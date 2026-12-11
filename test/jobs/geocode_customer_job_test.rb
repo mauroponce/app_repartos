@@ -24,5 +24,6 @@ class GeocodeCustomerJobTest < ActiveJob::TestCase
     job.perform(customer.company_id, customer.id)
     assert_equal "ambiguous", customer.reload.geocoding_precision
     assert_not customer.located?
+    assert_equal "ambiguous", customer.geocoding_review["precision"]
   end
 end

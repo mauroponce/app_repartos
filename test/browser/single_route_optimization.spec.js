@@ -32,8 +32,8 @@ test("review a road proposal on mobile, apply only positions and download the co
     await page.getByRole("link",{name:"Optimizar ruta",exact:true}).click()
     await page.getByRole("button",{name:"Calcular propuesta",exact:true}).click()
     await expect(page.getByRole("heading",{name:"Ruta propuesta",exact:true})).toBeVisible({timeout:60000})
-    await expect(page.locator(".route-preview-map svg polyline")).toHaveCount(1)
-    await expect(page.locator(".route-preview-map svg circle")).toHaveCount(5)
+    await expect(page.locator(".route-preview-map .leaflet-overlay-pane path")).toHaveCount(1)
+    await expect(page.locator(".route-preview-map .leaflet-marker-icon")).toHaveCount(5)
     expect(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     const preview = fixture("inspect",data.company_id)
     expect(preview.actual_ids).toEqual(data.original_ids)
@@ -64,6 +64,7 @@ test("confirm a route asynchronously and publish the final order to the driver w
   try {
     await login(page,data.manager_email,data.password)
     await page.goto(`/admin/repartos/${data.run_id}`)
+    page.once("dialog", dialog => dialog.accept())
     await page.getByRole("button",{name:"Confirmar y optimizar",exact:true}).click()
     await expect(page).toHaveURL(new RegExp(`/admin/repartos/${data.run_id}$`),{timeout:30000})
     if (process.env.OSRM_BROWSER_LIVE !== "1") fixture("publish",data.company_id)

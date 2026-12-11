@@ -134,7 +134,7 @@ export default class extends Controller {
     navigator.geolocation.getCurrentPosition(position => {
       if (this.disconnected) return
       this.location = { latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy, captured_at: new Date(position.timestamp).toISOString() }
-      this.locationStatusTarget.textContent = `Ubicación disponible · precisión aproximada ${Math.round(position.coords.accuracy)} m.`
+      this.locationStatusTarget.textContent = `Ubicación disponible · precisión aproximada ${Math.round(position.coords.accuracy)} m · tomada ${new Date(position.timestamp).toLocaleString("es-AR")}.`
       this.locationButtonTarget.disabled = false
     }, () => {
       if (this.disconnected) return

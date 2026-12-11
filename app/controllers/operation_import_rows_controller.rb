@@ -8,11 +8,11 @@ class OperationImportRowsController < ManagementController
 
   def update
     return redirect_to operation_import_path(@import), alert: "Esperá a que termine la confirmación." unless @import.state.in?(%w[review finished])
-    unless @row.operation_import_group&.state.in?(%w[review ready pending])
+    unless @row.operation_import_group&.state.in?(%w[review ready pending conflict])
       return redirect_to operation_import_path(@import), alert: "Esta fila ya no se puede corregir."
     end
     submitted = params.expect(row: OperationImports::Reader::HEADERS.map(&:to_sym) + %i[product_id new_product]).to_h
-    raw = @row.original.merge(submitted.slice(*OperationImports::Reader::HEADERS))
+    raw = @row.data.slice(*OperationImports::Reader::HEADERS).merge(submitted.slice(*OperationImports::Reader::HEADERS))
     data, issues = OperationImports::Normalizer.call(raw)
     if submitted["new_product"] == "1"
       data["new_product"] = true
@@ -27,25 +27,27 @@ class OperationImportRowsController < ManagementController
       return redirect_to operation_import_path(@import), alert: "Esperá a que termine la confirmación." unless @import.state.in?(%w[review finished])
       @row.reload
       old_group = @row.operation_import_group
-      unless old_group&.state.in?(%w[review ready pending])
+      unless old_group&.state.in?(%w[review ready pending conflict])
         return redirect_to operation_import_path(@import), alert: "Esta fila ya no se puede corregir."
       end
-      groups = [ old_group ]
-      if (other = @import.groups.find_by(group_key: data["group_key"])) && other.id != old_group.id
-        unless other.state.in?(%w[review ready pending])
-          return redirect_to edit_operation_import_row_path(@import, @row), alert: "El destino ya fue importado."
+      target = @import.groups.find_by(group_key: data["group_key"])
+      if target && target != old_group
+        fields = %w[cliente calle localidad codigo_cliente repartidor tipo_pedido fecha_puntual dia_semana hora_desde hora_hasta orden_visita referencia_pedido]
+        unless target.state.in?(%w[review ready pending]) && fields.all? { |field| target.data[field] == data[field] }
+          return redirect_to edit_operation_import_row_path(@import, @row), alert: "El grupo de destino tiene otros datos o ya fue guardado."
         end
-        groups << other
       end
-      groups.each do |group|
-        @import.rows.where(operation_import_group_id: group.id).update_all(operation_import_group_id: nil)
-        group.destroy!
+      unless target
+        same_people = data["customer_key"] == old_group.data["customer_key"] && data["driver_key"] == old_group.data["driver_key"]
+        target = @import.groups.create!(company: Current.company, group_key: data["group_key"], data: data,
+          decisions: same_people ? old_group.decisions : {})
       end
-      @row.update!(original: raw, data: data, issues: issues)
-      @import.update!(state: "analyzing")
+      @row.update!(data: data, issues: issues, operation_import_group: target)
+      processor = OperationImports::Processor.new(@import)
+      processor.refresh_group!(target)
+      processor.refresh_group!(old_group) if old_group != target
     end
-    OperationImportJob.perform_later(Current.company.id, @import.id, "analyze")
-    redirect_to operation_import_path(@import), notice: "Fila corregida; se está analizando de nuevo."
+    redirect_to operation_import_path(@import), notice: "Fila corregida y analizada."
   end
 
   private

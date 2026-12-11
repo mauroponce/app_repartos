@@ -1,6 +1,7 @@
 class DeliveryRun < ApplicationRecord
   include RoutingChangeHooks
   has_one :route_publication, dependent: :restrict_with_error
+  has_many :delivery_run_driver_changes, dependent: :restrict_with_error
   scope :published_to_driver, -> { where.not(id: RoutePublication.where(state: %w[pending failed]).select(:delivery_run_id)) }
   has_many :route_optimization_proposals, dependent: :restrict_with_error
   validates :routing_origin, inclusion: { in: %w[company open] }
@@ -13,6 +14,7 @@ class DeliveryRun < ApplicationRecord
   before_validation -> { self.currency ||= company&.currency }, on: :create
   validates :currency, inclusion: { in: %w[ARS USD EUR] }, allow_nil: true
   validates :vehicle_label, length: { maximum: 255 }
+  validates :planning_departure, format: { with: /\A(?:[01]\d|2[0-3]):[0-5]\d\z/ }, allow_nil: true
   validate :protect_accounting
   belongs_to :driver, class_name: "User", optional: true
   has_many :visits, -> { order(:position, :id) }, inverse_of: :delivery_run, dependent: :restrict_with_error

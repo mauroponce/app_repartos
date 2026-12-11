@@ -1,16 +1,50 @@
-<% content_for :title, "Operaciones en vivo · App Repartos" %>
+<% content_for :title, "Centro de operaciones · Reparto360" %>
 <% content_for :head do %><meta name="turbo-cache-control" content="no-cache"><% end %>
 <%= turbo_stream_from Current.company, :operations, channel: OperationsChannel %>
-<div class="operations-center" data-controller="operations" data-operations-url-value="<%= operations_snapshot_path %>"
+<div class="operations-center" data-controller="operations" data-mobile-tab="map"
+     data-operations-url-value="<%= operations_snapshot_path %>" data-operations-map-url-value="<%= operations_map_data_path %>"
      data-operations-tiles-value="<%= ENV['OSM_TILES_URL'].presence || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' %>"
      data-action="operations:changed@document->operations#schedule visibilitychange@document->operations#refresh online@window->operations#refresh turbo:before-stream-render@document->operations#guardUpdate">
-  <div class="page-heading"><div><div class="eyebrow"><%= l(Current.company.local_date, format: :long) %></div><h1>Operaciones en vivo</h1><p>El avance de los repartos y las entregas de hoy.</p></div><button class="btn btn-secondary" data-action="operations#refresh">Actualizar</button></div>
+  <div class="operations-topbar">
+    <div><div class="eyebrow"><%= Current.company.name %></div><h1>Centro de operaciones</h1></div>
+    <div class="operations-top-actions">
+      <label>Fecha <input type="date" value="<%= @snapshot.date.iso8601 %>" data-operations-target="date" data-action="change->operations#dateChanged"></label>
+      <%= link_to "Planificar", new_delivery_run_path, class: "btn btn-primary" %>
+      <button type="button" class="btn btn-secondary" data-action="operations#refresh">Actualizar</button>
+      <button type="button" class="btn btn-secondary" data-action="operations#showPending">Ver pendientes</button>
+      <button type="button" class="btn btn-secondary" data-action="operations#showClosure">Revisar cierre</button>
+    </div>
+  </div>
   <p class="operations-connection" data-operations-target="status" role="status">Conectando actualizaciones…</p>
   <%= render "stats", snapshot: @snapshot %>
-  <section class="management-panel"><h2>Repartidores activos</h2><p>Última ubicación compartida. Los puntos grises tienen más de 2 minutos o la ubicación detenida.</p>
-    <div class="operations-map" data-operations-target="map" aria-label="Mapa de última ubicación de repartidores"></div>
-    <p data-operations-target="mapStatus">Todavía no hay ubicaciones compartidas.</p>
-    <small>La PWA comparte ubicación mientras está visible, con permiso del repartidor. El teléfono bloqueado o la app cerrada pueden interrumpir los envíos.</small>
-  </section>
-  <%= render "board", snapshot: @snapshot %>
+  <nav class="operations-mobile-tabs" aria-label="Secciones del centro de operaciones">
+    <button type="button" data-tab="map" data-action="operations#tab">Mapa</button>
+    <button type="button" data-tab="routes" data-action="operations#tab">Rutas</button>
+    <button type="button" data-tab="detail" data-action="operations#tab">Detalle</button>
+  </nav>
+  <div class="operations-workspace">
+    <aside class="operations-sidebar" aria-label="Hojas de la jornada">
+      <div class="operations-filterbar">
+        <label>Repartidor <select data-operations-target="driverFilter" data-action="change->operations#filter"><option value="">Todos</option><% Current.company.users.active.driver.order(:name).each do |driver| %><option value="<%= driver.id %>"><%= driver.name %></option><% end %></select></label>
+        <label>Estado <select data-operations-target="statusFilter" data-action="change->operations#filter"><option value="">Todos</option><% DeliveryRun.statuses.each_key do |status| %><option value="<%= status %>"><%= operation_status(status) %></option><% end %></select></label>
+        <label>Localidad <select data-operations-target="zoneFilter" data-action="change->operations#filter"><option value="">Todas</option><% @snapshot.runs.flat_map { |run| run.visits.filter_map { |visit| visit.customer&.city.presence } }.uniq.sort.each do |city| %><option value="<%= city %>"><%= city %></option><% end %></select></label>
+        <label><input type="checkbox" data-operations-target="riskFilter" data-action="change->operations#filter"> En riesgo</label>
+        <label><input type="checkbox" data-operations-target="locationFilter" data-action="change->operations#filter"> Sin posición reciente</label>
+      </div>
+      <%= render "board", snapshot: @snapshot %>
+    </aside>
+    <section class="operations-map-panel" aria-label="Mapa de la jornada">
+      <div class="operations-map-tools">
+        <strong>Mapa de rutas y paradas</strong>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="operations#fitVisible">Centrar visibles</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-layer="routes" aria-pressed="true" data-action="operations#toggleLayer">Recorridos</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-layer="locations" aria-pressed="true" data-action="operations#toggleLayer">GPS</button>
+        <label><input type="checkbox" data-operations-target="unassignedToggle" data-action="change->operations#filter"> Sin asignar</label>
+      </div>
+      <div class="operations-map" data-operations-target="map" role="application" aria-label="Mapa OpenStreetMap de rutas y paradas"></div>
+      <p class="operations-map-status" data-operations-target="mapStatus" role="status">Cargando paradas verificadas…</p>
+      <p class="operations-map-hint">● Paradas numeradas · D Depósito · Puntos violeta: ubicación compartida voluntariamente. El trazado aparece solo si existe geometría vial vigente de OSRM. Sin tránsito en vivo.</p>
+    </section>
+    <aside class="operations-detail" aria-label="Detalle de la hoja"><div data-operations-target="detail">Elegí una hoja o una parada para ver el detalle.</div></aside>
+  </div>
 </div>

@@ -22,6 +22,7 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
       assert_select "head meta[name=turbo-cache-control][content=no-cache]", count: 1
       assert_no_match "Comercio Privado Norte", response.body
       assert_equal "no-store", response.headers["Cache-Control"]
+      assert_not_equal "no-referrer", response.headers["Referrer-Policy"]
       assert_broadcasts(Turbo::StreamsChannel.verified_stream_name(Turbo::StreamsChannel.signed_stream_name([ @company, :operations ])), 1) do
         @order.update!(notes: "Aviso")
       end
@@ -41,10 +42,28 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     assert_response :forbidden
     get operations_snapshot_path
     assert_response :forbidden
+    get operations_map_data_path
+    assert_response :forbidden
     sign_in_as users(:two)
     post operations_dispatch_path(order_id: @order.id), params: { dispatch: {
       revision: OperationsDispatch.revision(@order.reload), target_run_id: "", date: @company.local_date + 1, reason: "Otro día" } }
     assert_response :not_found
+  end
+
+  test "map endpoint serves stops without GPS and scopes date and tenant" do
+    sign_in_as users(:one)
+    get operations_map_data_path
+    assert_response :success
+    payload = response.parsed_body
+    assert_equal [ @run.id ], payload.fetch("runs").map { |row| row.fetch("id") }
+    assert_equal @order.id, payload.dig("runs", 0, "stops", 0, "order_ids", 0)
+    assert_empty payload.fetch("locations")
+    assert_nil payload.dig("runs", 0, "geometry")
+    etag = response.headers.fetch("ETag")
+    get operations_map_data_path, headers: { "If-None-Match" => etag }
+    assert_response :not_modified
+    get operations_map_data_path(date: (@company.local_date + 1).iso8601)
+    assert_empty response.parsed_body.fetch("runs")
   end
 
   test "supervisor reprograms from operations and audit is visible" do

@@ -244,16 +244,16 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     assert_equal "Comercio Privado Norte", customer.reload.name
   end
 
-  test "editing address and city preserves the selected point" do
+  test "editing address and city without confirming invalidates the old point" do
     customer = customers(:one)
-    latitude, longitude = customer.latitude, customer.longitude
-    patch customer_path(customer), params: { customer: { address: "Otra calle 123", city: "Otra localidad", latitude: latitude, longitude: longitude } }
+    patch customer_path(customer), params: { customer: { address: "Otra calle 123", city: "Otra localidad", latitude: customer.latitude, longitude: customer.longitude } }
     assert_redirected_to customer_path(customer)
     customer.reload
     assert_equal "Otra calle 123", customer.address
     assert_equal "Otra localidad", customer.city
-    assert_equal latitude, customer.latitude
-    assert_equal longitude, customer.longitude
+    assert_nil customer.latitude
+    assert_nil customer.longitude
+    assert_equal "pending", customer.location_verification
   end
 
   test "a customer without coordinates can be edited" do

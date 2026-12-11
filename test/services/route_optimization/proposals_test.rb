@@ -7,6 +7,41 @@ class RouteOptimizationProposalsTest < ActiveSupport::TestCase
 
   setup { @run = single_route; @manager = users(:one); @company = companies(:one) }
 
+  test "ready proposal stays hidden from the driver until an explicit publish" do
+    @run.update!(status: :draft)
+    proposal = ready_single_proposal(@run)
+    assert_equal "draft", @run.reload.status
+    assert_nil @run.route_publication
+    proposal.publish!(user: @manager)
+    assert_equal "assigned", @run.reload.status
+    assert_equal "applied", proposal.reload.status
+    assert_equal proposal.result.dig("proposed", "visit_ids"), @run.visits.pluck(:id)
+  end
+
+  test "changed driver rejects the stale proposal before publication" do
+    @run.update!(status: :draft)
+    proposal = ready_single_proposal(@run)
+    @run.update!(driver: nil)
+    assert_raises(ArgumentError) { proposal.publish!(user: @manager) }
+    assert_equal "draft", @run.reload.status
+    assert_equal "ready", proposal.reload.status
+  end
+
+  test "readiness reports viable risk and unknown without inventing a workday" do
+    @run.update!(status: :draft)
+    proposal = ready_single_proposal(@run)
+    unknown = RouteOptimization::Readiness.new(run: @run.reload, proposal: proposal)
+    assert_equal "No evaluable", unknown.state
+    @company.update!(routing_workday_minutes: 60)
+    assert_equal "No evaluable", RouteOptimization::Readiness.new(run: @run.reload, proposal: proposal.reload).state
+    proposal = ready_single_proposal(@run)
+    assert_equal "Viable estimada", RouteOptimization::Readiness.new(run: @run.reload, proposal: proposal).state
+    result = proposal.result.deep_dup
+    result["proposed"]["finish"] = result["proposed"]["departure"] + 61 * 60
+    proposal.update!(result: result)
+    assert_equal "Riesgo por ventana/jornada", RouteOptimization::Readiness.new(run: @run.reload, proposal: proposal.reload).state
+  end
+
   test "preview request persists only a proposal and reuses concurrent retries" do
     before = [ @run.reload.attributes, @run.visits.map(&:attributes), @company.delivery_orders.order(:id).map(&:attributes) ]
     assert_enqueued_with(job: OptimizeDeliveryRunJob) do

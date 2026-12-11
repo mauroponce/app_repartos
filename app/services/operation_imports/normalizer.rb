@@ -11,6 +11,8 @@ module OperationImports
 
     def self.call(raw)
       data = raw.transform_values { |value| value.to_s.strip }
+      excel_date_1904 = raw.key?("__excel_date_1904") ? raw["__excel_date_1904"] : nil
+      data.delete("__excel_date_1904")
       issues = []
       %w[repartidor cliente localidad calle].each { |field| issues << "Falta #{field}" if data[field].blank? }
       %w[repartidor cliente localidad calle nombre_producto codigo_cliente referencia_pedido].each do |field|
@@ -18,12 +20,12 @@ module OperationImports
       end
       issues << "Tipo de pedido inválido" unless TYPES.include?(data["tipo_pedido"])
       if data["tipo_pedido"] == "pedido_puntual"
-        date = parse_date(data["fecha_puntual"])
+        date = parse_date(data["fecha_puntual"], excel_date_1904: excel_date_1904)
         issues << "Fecha puntual inválida" unless date
         issues << "Un pedido puntual no lleva día semanal" if data["dia_semana"].present?
         data["fecha_puntual"] = date&.iso8601
       else
-        day = WEEKDAYS[key(data["dia_semana"])]
+        day = WEEKDAYS[key(data["dia_semana"])] || (data["dia_semana"].to_i if data["dia_semana"].to_s.match?(/\A[1-7]\z/))
         issues << "Día semanal inválido" unless day
         issues << "Una programación no lleva fecha puntual" if data["fecha_puntual"].present?
         data["dia_semana"] = day
@@ -60,31 +62,43 @@ module OperationImports
       data["address_identity_key"] = %w[cliente calle localidad].map { |field| key(data[field]) }.join("|")
       data["geocode_address_key"] = %w[calle localidad].map { |field| key(data[field]) }.join("|")
       data["product_key"] = key(data["nombre_producto"])
-      identity = [ data["customer_key"], data["driver_key"], data["tipo_pedido"] ]
-      if data["referencia_pedido"].present?
-        identity << "ref:#{key(data['referencia_pedido'])}"
-      else
-        identity.concat([ data["fecha_puntual"], data["dia_semana"], data["hora_desde"], data["hora_hasta"] ])
-      end
+      # Driver and time belong to the content being reconciled. Including them
+      # here would silently create a second record when an assignment changes.
+      identity = [ data["customer_key"], data["tipo_pedido"], data["fecha_puntual"], data["dia_semana"] ]
+      identity << "ref:#{key(data['referencia_pedido'])}" if data["referencia_pedido"].present?
       data["group_key"] = Digest::SHA256.hexdigest(identity.join("\0"))
+      data["identity_version"] = 2
       [ data, issues ]
     end
 
-    def self.parse_date(value)
+    def self.parse_date(value, excel_date_1904: nil)
       return nil if value.blank?
-      return (Date.new(1899, 12, 30) + value.to_i) if value.to_s.match?(/\A\d{5}\z/)
-      Date.iso8601(value.to_s)
+      text = value.to_s.strip
+      if text.match?(/\A\d{1,6}(?:\.0+)?\z/) && !excel_date_1904.nil?
+        serial = text.to_i
+        return nil unless serial.between?(excel_date_1904 ? 0 : 1, 2_958_465)
+        return Date.new(1904, 1, 1) + serial if excel_date_1904
+        return nil if serial == 60 # Excel's fictitious 1900-02-29.
+        return Date.new(1899, 12, 31) + serial - (serial > 60 ? 1 : 0)
+      end
+      return Date.iso8601(text) if text.match?(/\A\d{4}-\d{2}-\d{2}\z/)
+      if (match = text.match(/\A(\d{1,2})\/(\d{1,2})\/(\d{4})\z/))
+        return Date.new(match[3].to_i, match[2].to_i, match[1].to_i)
+      end
+      nil
     rescue Date::Error
       nil
     end
 
     def self.parse_time(value)
       return nil if value.blank?
-      if value.to_s.match?(/\A0?\.\d+\z/)
-        minutes = (value.to_f * 1440).round
+      text = value.to_s.strip
+      if text.match?(/\A(?:0?\.\d+|0)\z/)
+        minutes = (BigDecimal(text) * 1440).round.to_i
         return format("%02d:%02d", minutes / 60, minutes % 60) if minutes.between?(0, 1439)
       end
-      match = value.to_s.match(/\A(\d{1,2}):(\d{2})(?::00)?\z/)
+      return format("%02d:00", text.to_i) if text.match?(/\A\d{1,2}\z/) && text.to_i < 24
+      match = text.match(/\A(\d{1,2}):(\d{2})(?::00)?\z/)
       format("%02d:%02d", match[1].to_i, match[2].to_i) if match && match[1].to_i < 24 && match[2].to_i < 60
     end
 

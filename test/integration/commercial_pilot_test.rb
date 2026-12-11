@@ -30,7 +30,7 @@ class CommercialPilotTest < ActionDispatch::IntegrationTest
     customer = @company.customers.find_by!(external_code: "000123")
     assert_nil customer.phone
     assert_not customer.located?
-    patch customer_path(customer), params: { customer: { city: "Adrogué", latitude: -34.8, longitude: -58.39 } }
+    patch customer_path(customer), params: { customer: { city: "Adrogué", latitude: -34.8, longitude: -58.39, location_confirmed: "true" } }
     assert_redirected_to customer_path(customer)
     assert customer.reload.located?
 

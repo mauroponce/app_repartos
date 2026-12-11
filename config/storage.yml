@@ -1,6 +1,6 @@
 test:
   service: Disk
-  root: <%= Rails.root.join("tmp/storage-test") %>
+  root: <%= ENV["PWA_TEST_STORAGE_ROOT"].presence || Rails.root.join("tmp/storage-test") %>
 
 local:
   service: Disk

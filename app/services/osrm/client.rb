@@ -23,6 +23,8 @@ module Osrm
     def table(coordinates)
       points = validate_coordinates(coordinates)
       body = get("table", points, annotations: "duration,distance")
+      validate_snaps!(body["sources"], points)
+      validate_snaps!(body["destinations"], points)
       matrices = %w[durations distances].to_h do |key|
         rows = body[key]
         unless rows.is_a?(Array) && rows.size == points.size && rows.all? { |row| row.is_a?(Array) && row.size == points.size && row.all? { |v| v.nil? || nonnegative?(v) } }
@@ -42,6 +44,7 @@ module Osrm
     def route(coordinates)
       points = validate_coordinates(coordinates, limit: MAX_COORDINATES + 1)
       body = get("route", points, overview: "full", geometries: "geojson", steps: "false")
+      validate_snaps!(body["waypoints"], points)
       route = body.fetch("routes", []).first
       unless route.is_a?(Hash) && nonnegative?(route["distance"]) && nonnegative?(route["duration"]) && route["legs"].is_a?(Array) && route["legs"].size == points.size - 1 && route["legs"].all? { |leg| leg.is_a?(Hash) && nonnegative?(leg["distance"]) && nonnegative?(leg["duration"]) }
         raise InvalidResponse, "OSRM devolvió un recorrido incompleto"
@@ -65,6 +68,21 @@ module Osrm
     end
 
     private
+
+    def validate_snaps!(waypoints, points)
+      return if waypoints.nil? # Some test transports and older OSRM builds omit them.
+      raise InvalidResponse, "OSRM devolvió puntos de ajuste incompletos" unless waypoints.is_a?(Array) && waypoints.size == points.size
+      limit = Integer(ENV.fetch("OSRM_MAX_SNAP_METERS", "250"), exception: false)
+      limit = 250 unless limit&.between?(10, 1000)
+      waypoints.each_with_index do |waypoint, index|
+        raise InvalidResponse, "OSRM devolvió un ajuste inválido" unless waypoint.is_a?(Hash) && waypoint["location"].is_a?(Array) && valid_point?(waypoint["location"])
+        original = { "latitude" => points[index][1], "longitude" => points[index][0] }
+        adjusted = { "latitude" => waypoint["location"][1], "longitude" => waypoint["location"][0] }
+        distance = Geocoding::Address.distance(original, adjusted)
+        distance = [ distance, waypoint["distance"].to_f ].max if waypoint["distance"].is_a?(Numeric)
+        raise OutsideCoverage, "Una parada quedó a más de #{limit} m de la calle transitable; revisá su ubicación" if distance > limit
+      end
+    end
 
     def validate_coordinates(points, limit: MAX_COORDINATES)
       unless points.is_a?(Array) && points.size.in?(2..limit) && points.all? { |point| valid_point?(point) }

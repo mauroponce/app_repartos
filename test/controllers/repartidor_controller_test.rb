@@ -27,6 +27,18 @@ class RepartidorControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "map data escapes customer text while preserving the historical name" do
+    name = "</script><img src=x onerror=alert(1)>"
+    @visit.update_columns(customer_name: name)
+    get repartidor_root_path
+    assert_response :success
+    assert_no_match(/<img src=x onerror=/, response.body)
+    assert_select 'script[data-repartidor-target="routeData"]' do |scripts|
+      data = JSON.parse(scripts.first.text)
+      assert_equal name, data.fetch("stops").first.fetch("name")
+    end
+  end
+
   test "driver app requires an active driver session and admin pages hide admin navigation on denial" do
     get repartidor_root_path
     assert_response :success

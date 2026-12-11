@@ -28,10 +28,11 @@ begin
   wait_for.call("mapping")
   CustomerImports::Workflow.start!(import)
   wait_for.call("review")
-  raise "Expected six reliable HTTP fixture results" unless import.import_rows.where(review_state: "automatic").count == 6
-  CustomerImports::Workflow.confirm!(import, acknowledge_duplicates: false, acknowledge_pending: false)
+  raise "Expected six approximate HTTP fixture results" unless import.import_rows.where(review_state: "pending", precision: "approximate").count == 6
+  CustomerImports::Workflow.confirm!(import, acknowledge_duplicates: false, acknowledge_pending: true)
   wait_for.call("completed")
   raise "Queue did not create all customers" unless company.customers.count == 6
+  raise "Unconfirmed points must not be used for routing" if company.customers.any?(&:routing_location?)
   worker.stop
   worker = nil
   raise "Chained queue stages were not recorded as finished" unless queued.where.not(finished_at: nil).count == 4
@@ -41,5 +42,6 @@ ensure
   SolidQueue::Job.where(class_name: "CustomerImportJob").where("arguments::jsonb->'arguments'->>0 = ?", company.id.to_s).destroy_all
   company.customer_imports.each { |record| record.source_file.purge; record.destroy! }
   [ GeocodingCacheEntry, Customer ].each { |model| model.where(company: company).delete_all }
+  company.association(:customers).reset
   company.destroy!
 end

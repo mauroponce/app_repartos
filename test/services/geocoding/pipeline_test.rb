@@ -22,8 +22,8 @@ class GeocodingPipelineTest < ActiveSupport::TestCase
       georef: provider([ candidate(provider: "georef", precision: "interpolated") ], calls, :georef),
       photon: provider([ candidate ], calls, :photon), gemini: ai(nil, calls))
     result = pipeline.call({ "address" => "Belgrano 450", "city" => "Adrogué" })
-    assert_equal "reliable", result["precision"]
-    assert_equal [ :georef, :photon ], calls
+    assert_equal "approximate", result["precision"]
+    assert_equal [ :georef ], calls
   end
 
   test "Gemini interprets only unresolved addresses and all interpreted points still require review" do
@@ -67,7 +67,7 @@ class GeocodingPipelineTest < ActiveSupport::TestCase
       photon: provider([], calls, :photon), gemini: ai(nil, calls))
     result = pipeline.call({ "address" => "Belgrano 450", "city" => "Adrogué" })
     assert_equal "approximate", result["precision"]
-    assert_equal [ :georef, :photon ], calls
+    assert_equal [ :georef ], calls
   end
   test "AI-assisted matches retained from an initial search cannot become automatically reliable" do
     calls = []

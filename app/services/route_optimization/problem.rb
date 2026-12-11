@@ -36,13 +36,13 @@ module RouteOptimization
     end
 
     def fingerprint
-      snapshot = [ run.attributes, company.attributes.slice("province", "time_zone", "depot_latitude", "depot_longitude", "routing_departure", "routing_return_to_depot", "routing_preferred_tolerance", "routing_service_minutes"),
+      snapshot = [ run.attributes, company.attributes.slice("province", "time_zone", "depot_latitude", "depot_longitude", "routing_departure", "routing_return_to_depot", "routing_preferred_tolerance", "routing_service_minutes", "routing_workday_minutes"),
         settings, visits.map { |visit| [ visit.attributes, visit.customer.attributes.slice("id", "latitude", "longitude", "address", "city", "location_verification", "updated_at"), visit.delivery_schedule&.attributes, visit.delivery_items.map(&:attributes), visit.delivery_orders.sort_by(&:id).map { |order| [ order.attributes, order.delivery_order_items.map(&:attributes) ] } ] } ]
       Digest::SHA256.hexdigest(JSON.generate(canonical(snapshot)))
     end
 
     def calculate(client: Osrm::Client.new)
-      RoutingCacheEntry.transaction(requires_new: true) { calculate_with_cache(client: client) }
+      calculate_with_cache(client: client)
     end
 
     def calculate_with_cache(client:)
@@ -115,7 +115,7 @@ module RouteOptimization
         run.routing_return_to_depot.nil? ? (run.routing_origin == "open" ? false : company.routing_return_to_depot) : run.routing_return_to_depot
       end
       raise ArgumentError, "El regreso requiere salida desde un depósito" if back && origin != "depot"
-      departure = input["departure"].presence || company.routing_departure
+      departure = input["departure"].presence || run.planning_departure.presence || company.routing_departure
       clock(departure)
       { "origin" => origin, "return_to_depot" => !!back, "departure" => departure }
     end

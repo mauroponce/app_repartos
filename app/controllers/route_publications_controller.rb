@@ -13,7 +13,8 @@ class RoutePublicationsController < ManagementController
   end
 
   def manual
-    RoutePublication.use_manual!(user: Current.user, run: @run)
+    raise ArgumentError, "Revisá la hoja antes de publicar" if params[:review_key].blank?
+    RoutePublication.use_manual!(user: Current.user, run: @run, review_key: params[:review_key])
     redirect_to delivery_run_path(@run), notice: "Hoja publicada con el orden manual. No se ejecutarán cambios automáticos pendientes.", status: :see_other
   end
 

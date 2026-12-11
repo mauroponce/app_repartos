@@ -21,6 +21,48 @@ elsif action == "operations"
   driver = company.users.create!(name: "Second Driver", email_address: "driver2-#{company.slug}@example.test", role: :driver, password: "Offline-test-2026")
   target = company.delivery_runs.create!(name: "Ruta de refuerzo", scheduled_date: company.local_date, driver: driver, status: :assigned)
   puts({ manager_email: manager.email_address, target_run_id: target.id, order_ids: company.delivery_orders.order(:id).pluck(:id), date: company.local_date }.to_json)
+elsif action == "pwa_map"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
+  company.customers.first.update_columns(latitude: -34.8, longitude: -58.35, location_verification: "legacy")
+  puts({ visit_ids: company.visits.order(:position).pluck(:id) }.to_json)
+elsif action == "pwa_many_stops"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
+  run = company.delivery_runs.first
+  customer = company.customers.first
+  now = Time.current
+  ids = Visit.insert_all!((4..100).map do |position|
+    { company_id: company.id, delivery_run_id: run.id, customer_id: customer.id, position: position,
+      customer_name: "Parada #{position}", customer_address: "#{customer.address}, #{customer.city}", created_at: now, updated_at: now }
+  end, returning: %w[id]).rows.flatten
+  DeliveryItem.insert_all!(ids.map.with_index do |visit_id, index|
+    { company_id: company.id, visit_id: visit_id, description: "Caja #{index + 4}", unit: "box", planned_quantity: 1,
+      created_at: now, updated_at: now }
+  end)
+  puts({ run_id: run.id, total: run.visits.count }.to_json)
+elsif action == "operations_map"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
+  ids = 2.times.map do |route_index|
+    driver = company.users.create!(name: "Mapa Chofer #{route_index}", email_address: "map-#{route_index}-#{company.slug}@example.test", role: :driver, password: "Offline-test-2026")
+    run = company.delivery_runs.new(name: "Mapa #{route_index + 1}", scheduled_date: company.local_date, driver: driver, status: :assigned)
+    run.save!
+    now = Time.current
+    customers = 30.times.map do |index|
+      { company_id: company.id, name: "Parada #{route_index}-#{index}", address: "Calle #{index} 100", city: route_index.zero? ? "Adrogué" : "Claypole",
+        latitude: -34.78 - route_index * 0.03 - index * 0.0005, longitude: -58.34 - index * 0.0005,
+        location_verification: "manual", created_at: now, updated_at: now }
+    end
+    customer_ids = Customer.insert_all!(customers, returning: %w[id]).rows.flatten
+    Visit.insert_all!(customer_ids.each_with_index.map do |customer_id, index|
+      { company_id: company.id, delivery_run_id: run.id, customer_id: customer_id, position: index + 1,
+        customer_name: customers[index][:name], customer_address: "#{customers[index][:address]}, #{customers[index][:city]}",
+        created_at: now, updated_at: now }
+    end)
+    run.id
+  end
+  puts({ run_ids: ids, date: company.local_date }.to_json)
 elsif action == "opportunities"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
@@ -66,7 +108,7 @@ elsif action == "cleanup"
   raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
   company.incident_photos.each { |photo| photo.file.purge }
   company.delivery_evidences.each { |evidence| evidence.file.purge; evidence.destroy! }
-  [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, CommercialOpportunity, Incident, CommercialRuleSetting, NotificationEvent, CustomerNotification, CommunicationConsent, DeliveryStatusEvent, DeliveryRunCost, RunStockMovement, DeliveryDispatchChange, DriverLocation, DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun ].each { |model| model.where(company: company).delete_all }
+  [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, CommercialOpportunity, Incident, CommercialRuleSetting, NotificationEvent, CustomerNotification, CommunicationConsent, DeliveryStatusEvent, DeliveryRunCost, RunStockMovement, DeliveryDispatchChange, DeliveryRunDriverChange, DriverLocation, DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun ].each { |model| model.where(company: company).delete_all }
   Session.where(user_id: company.users.select(:id)).delete_all
   company.customers.delete_all(:delete_all)
   User.where(company: company).delete_all

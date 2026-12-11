@@ -36,6 +36,7 @@ module OperationImports
           if buffer.size >= 200
             OperationImportRow.insert_all(buffer, unique_by: :operation_rows_source_number)
             buffer.clear
+            @import.touch
           end
         end
         OperationImportRow.insert_all(buffer, unique_by: :operation_rows_source_number) if buffer.any?
@@ -45,9 +46,13 @@ module OperationImports
 
     def analyze_batch
       keys = @import.rows.where(operation_import_group_id: nil).distinct.limit(100).pluck(Arel.sql("data->>'group_key'"))
+      @existing_cache = {}
+      @company.delivery_orders.where(import_key: keys).includes(:customer, :driver_profile, delivery_order_items: :product).each { |record| @existing_cache[record.import_key] = record }
+      @company.delivery_schedules.where(import_key: keys).includes(:customer, :driver_profile, delivery_schedule_items: :product).each { |record| @existing_cache[record.import_key] = record }
+      @customer_cache, @driver_cache, @product_issue_cache = {}, {}, {}
       keys.each do |key|
         @import.with_lock do
-          rows = @import.rows.where("data->>'group_key' = ?", key)
+          rows = @import.rows.where(operation_import_group_id: nil).where("data->>'group_key' = ?", key)
           first = rows.order(:id).first&.data
           next unless first
           issues = []
@@ -72,7 +77,8 @@ module OperationImports
           if first["tipo_pedido"] != "visita_semanal" && seen_products.empty?
             issues << "El pedido no tiene productos"
           end
-          issues.concat(self.class.product_issues(@company, unresolved_products))
+          unresolved_products.each { |name| @product_issue_cache[name] ||= self.class.product_issues(@company, [ name ]) }
+          issues.concat(unresolved_products.flat_map { |name| @product_issue_cache[name] })
           customer, customer_issue = find_customer(first)
           driver, driver_issue = find_driver(first)
           issues << customer_issue if customer_issue
@@ -81,19 +87,29 @@ module OperationImports
               first["customer_key"], first["address_identity_key"]).exists?
             issues << "El mismo código identifica clientes o direcciones diferentes en la planilla"
           end
-          if @company.delivery_schedules.where(import_key: key).exists? || @company.delivery_orders.where(import_key: key).exists?
-            state = "duplicate"
-          else
-            state = issues.any? ? "review" : "ready"
-          end
-          group = @import.groups.create!(company: @company, group_key: key, data: first, issues: issues, state: state,
+          group = @import.groups.create!(company: @company, group_key: key, data: first, issues: issues, state: "pending",
             customer: customer, driver_profile: driver, row_count: row_count)
           rows.update_all(operation_import_group_id: group.id)
+          group.update!(content_digest: Content.digest(Content.source(group)))
+          existing = existing_record(group)
+          if existing && issues.empty?
+            if existing == :ambiguous
+              group.update!(state: "conflict", issues: [ "Hay varios registros anteriores para este cliente, fecha y referencia; elegí cuál corresponde." ])
+            elsif Content.digest(Content.source(group)) == Content.digest(Content.saved(existing))
+              group.update!(state: "duplicate")
+            else
+              group.update!(state: "conflict", issues: [ "El registro existente tiene datos diferentes; revisá cliente, repartidor, horario y productos. No se modificó." ])
+            end
+          else
+            group.update!(state: issues.any? ? "review" : "ready")
+          end
         end
       end
       remaining = @import.rows.where(operation_import_group_id: nil).exists?
       @import.update!(processed_rows: @import.rows.where.not(operation_import_group_id: nil).count, state: remaining ? "analyzing" : "review")
       remaining
+    ensure
+      @existing_cache = @customer_cache = @driver_cache = @product_issue_cache = nil
     end
 
     def commit_batch
@@ -111,6 +127,10 @@ module OperationImports
             end
           end
           customers_to_geocode.add(customer_id) if customer_id
+          @import.touch
+        rescue ActiveRecord::Deadlocked, ActiveRecord::SerializationFailure, ActiveRecord::ConnectionNotEstablished,
+          ActiveRecord::ConnectionTimeoutError
+          raise
         rescue ReviewRequired, ActiveRecord::RecordInvalid, ActiveRecord::StatementInvalid => error
           @import.groups.where(id: id).update_all(state: "review", issues: [ "No se pudo guardar el grupo: #{error.message.to_s.first(250)}" ])
         end
@@ -121,9 +141,48 @@ module OperationImports
       remaining
     end
 
+    # Reconcile an edited group without discarding selected customers, drivers
+    # or products. Only pending groups may pass through this path.
+    def refresh_group!(group)
+      rows = group.rows.order(:id).to_a
+      return group.destroy! if rows.empty?
+      first = rows.first.data
+      fields = %w[cliente calle localidad codigo_cliente repartidor tipo_pedido fecha_puntual dia_semana hora_desde hora_hasta orden_visita referencia_pedido]
+      issues = rows.flat_map(&:issues)
+      issues << "Las filas del grupo tienen datos incompatibles" if rows.any? { |row| fields.any? { |field| row.data[field] != first[field] } }
+      products = rows.filter_map { |row| Normalizer.key(row.data["nombre_producto"]) if row.data["nombre_producto"].present? }
+      issues << "Posibles pedidos independientes con la misma combinación; indicá referencia_pedido" if first["referencia_pedido"].blank? && products.uniq.size != products.size
+      issues << "El pedido no tiene productos" if first["tipo_pedido"] != "visita_semanal" && products.empty?
+      issues.concat(self.class.product_issues(@company, rows.filter_map { |row| Normalizer.key(row.data["nombre_producto"]) if row.data["nombre_producto"].present? && row.data["product_id"].blank? && !row.data["new_product"] }.to_set))
+      customer, customer_issue = find_customer(first)
+      driver, driver_issue = find_driver(first)
+      issues << customer_issue if customer_issue && group.decisions["customer_id"].blank? && !group.decisions["new_customer"]
+      issues << driver_issue if driver_issue && group.decisions["driver_profile_id"].blank? && !group.decisions["new_driver"]
+      group.update!(group_key: first["group_key"], data: first, row_count: rows.size,
+        customer: group.decisions["customer_id"].present? ? @company.customers.find(group.decisions["customer_id"]) : customer,
+        driver_profile: group.decisions["driver_profile_id"].present? ? @company.driver_profiles.find(group.decisions["driver_profile_id"]) : driver,
+        issues: issues.uniq, state: issues.any? ? "review" : "ready")
+      group.update!(content_digest: Content.digest(Content.source(group)))
+      if issues.empty? && (existing = existing_record(group))
+        identical = existing != :ambiguous && Content.digest(Content.source(group)) == Content.digest(Content.saved(existing))
+        group.update!(state: identical ? "duplicate" : "conflict",
+          issues: identical ? [] : [ existing == :ambiguous ? "Hay varios registros anteriores para esta identidad; elegí cuál corresponde." : "El registro existente tiene datos diferentes; no se modificó." ])
+      end
+      group
+    end
+
     private
 
     def find_customer(data)
+      if @customer_cache
+        cache_key = [ data["customer_key"], data["address_identity_key"] ]
+        return @customer_cache[cache_key] if @customer_cache.key?(cache_key)
+        return @customer_cache[cache_key] = find_customer_uncached(data)
+      end
+      find_customer_uncached(data)
+    end
+
+    def find_customer_uncached(data)
       code = data["codigo_cliente"].presence
       if code
         matches = @company.customers.where("lower(external_code) = ?", code.downcase).limit(2).to_a
@@ -144,6 +203,14 @@ module OperationImports
     end
 
     def find_driver(data)
+      if @driver_cache
+        return @driver_cache[data["driver_key"]] if @driver_cache.key?(data["driver_key"])
+        return @driver_cache[data["driver_key"]] = find_driver_uncached(data)
+      end
+      find_driver_uncached(data)
+    end
+
+    def find_driver_uncached(data)
       profiles = @company.driver_profiles.where(name_key: data["driver_key"]).limit(2).to_a
       return [ nil, "Repartidor ambiguo" ] if profiles.size > 1
       [ profiles.first, nil ]
@@ -161,7 +228,11 @@ module OperationImports
       data = group.data
       decision = group.decisions
       key = group.group_key
-      if @company.delivery_orders.exists?(import_key: key) || @company.delivery_schedules.exists?(import_key: key)
+      if (existing = existing_record(group))
+        raise ReviewRequired, "Hay varios registros anteriores para esta identidad; elegí cuál corresponde." if existing == :ambiguous
+        if Content.digest(Content.source(group)) != Content.digest(Content.saved(existing))
+          raise ReviewRequired, "El registro existente cambió o tiene datos diferentes; no se modificó."
+        end
         group.update!(state: "duplicate")
         return nil
       end
@@ -170,7 +241,9 @@ module OperationImports
       elsif decision["customer_id"].present?
         @company.customers.find(decision["customer_id"])
       else
-        group.customer || find_customer(data).first
+        match, issue = find_customer(data)
+        raise ReviewRequired, issue if issue
+        match
       end
       customer ||= @company.customers.create!(name: data["cliente"], address: data["calle"], city: data["localidad"],
         external_code: data["codigo_cliente"].presence, location_verification: "pending")
@@ -182,7 +255,9 @@ module OperationImports
       elsif decision["driver_profile_id"].present?
         @company.driver_profiles.find(decision["driver_profile_id"])
       else
-        group.driver_profile || find_driver(data).first
+        match, issue = find_driver(data)
+        raise ReviewRequired, issue if issue
+        match
       end
       driver ||= @company.driver_profiles.create!(name: data["repartidor"], name_key: data["driver_key"])
       if data["tipo_pedido"] == "pedido_puntual"
@@ -203,7 +278,10 @@ module OperationImports
         add_items(group, schedule) if data["tipo_pedido"] == "pedido_semanal"
       end
       group.update!(state: "imported", customer: customer, driver_profile: driver)
-      customer.id unless customer.located?
+      if !customer.located? && customer.geocoding_requested_at.nil?
+        customer.update_columns(geocoding_requested_at: Time.current)
+        customer.id
+      end
     end
 
     def add_items(group, parent, except_row_id: nil, start_position: 0)
@@ -238,13 +316,42 @@ module OperationImports
         end
         return selected
       end
-      matches = @company.products.where(name_key: Normalizer.key(name)).limit(2).to_a
+      @product_cache ||= {}
+      normalized_name = Normalizer.key(name)
+      return @product_cache[normalized_name] if @product_cache.key?(normalized_name)
+      matches = @company.products.where(name_key: normalized_name).limit(2).to_a
       raise ReviewRequired, "Producto ambiguo: #{name}" if matches.size > 1
       product = matches.one? && Normalizer.key(matches.first.name) == Normalizer.key(name) ? matches.first : nil
       product ||= @company.products.create!(name: name, unit: "unit")
       raise ReviewRequired, "Producto inactivo: #{name}" unless product.active?
       raise ReviewRequired, "Producto con otra unidad: #{name}" unless product.unit == "unit"
-      product
+      @product_cache[normalized_name] = product
+    end
+
+    def existing_record(group)
+      key = group.group_key
+      direct = @existing_cache ? @existing_cache[key] :
+        (@company.delivery_orders.find_by(import_key: key) || @company.delivery_schedules.find_by(import_key: key))
+      return direct if direct
+      @legacy_groups_present = OperationImportGroup.where(company_id: @company.id, state: "imported")
+        .where("data->>'identity_version' IS NULL").exists? if @legacy_groups_present.nil?
+      return nil unless @legacy_groups_present
+
+      # Earlier imports used driver and time in their key. Look up their saved
+      # source groups so an old assignment or window is never duplicated.
+      data = group.data
+      candidates = OperationImportGroup.where(company_id: @company.id, state: "imported")
+        .where("data->>'identity_version' IS NULL")
+        .where("data->>'customer_key' = ? AND data->>'tipo_pedido' = ?", data["customer_key"], data["tipo_pedido"])
+        .where("data->>'fecha_puntual' IS NOT DISTINCT FROM ? AND data->>'dia_semana' IS NOT DISTINCT FROM ?",
+          data["fecha_puntual"], data["dia_semana"]&.to_s)
+        .pluck(:group_key, :data)
+        .select { |_old_key, old_data| Normalizer.key(old_data["referencia_pedido"]) == Normalizer.key(data["referencia_pedido"]) }
+        .map(&:first).uniq
+      return :ambiguous if candidates.size > 1
+      old_key = candidates.first
+      return nil unless old_key
+      @company.delivery_orders.find_by(import_key: old_key) || @company.delivery_schedules.find_by(import_key: old_key)
     end
   end
 end

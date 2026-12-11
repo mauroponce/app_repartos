@@ -13,6 +13,9 @@ production:
   customer_import_maintenance:
     class: CustomerImportMaintenanceJob
     schedule: every 5 minutes
+  operation_import_maintenance:
+    class: OperationImportMaintenanceJob
+    schedule: every 5 minutes
   route_proposal_maintenance:
     class: RouteProposalMaintenanceJob
     schedule: every 5 minutes

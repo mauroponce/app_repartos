@@ -1,0 +1,12 @@
+<%= turbo_frame_tag "available_orders" do %>
+  <div class="planner-order-list" data-route-workspace-target="list">
+    <% @available_orders.each do |order| %>
+      <% located = order.customer.routing_location? && order.customer_address == [order.customer.address, order.customer.city].compact.join(", ") %>
+      <article class="planner-order" data-route-workspace-target="order" data-action="click->route-workspace#focusOrder" data-id="<%= order.id %>" data-key="<%= order.planning_key.to_json %>" data-customer="<%= order.customer_name %>" data-address="<%= order.customer_address %>" data-city="<%= order.customer.city %>" data-hour="<%= (order.window_start || order.preferred_time || order.window_end)&.hour %>" data-time="<%= schedule_time(order) %>" data-located="<%= located %>" data-latitude="<%= order.customer.latitude if located %>" data-longitude="<%= order.customer.longitude if located %>" data-position="<%= order.visit&.position %>" data-search="<%= [order.customer_name, order.customer_address, order.customer.city, merchandise_summary(order)].join(' ').downcase %>">
+        <label><input type="checkbox" name="order_ids[]" value="<%= order.id %>" <%= "checked" if Array(@selected_ids).include?(order.id.to_s) %> data-route-workspace-target="selectedOrder" data-action="change->route-workspace#selectionChanged"><span><strong><%= order.customer_name %></strong><small><%= order.customer_address %></small><small><%= schedule_time(order) %> · Pedido #<%= order.id %></small><small><%= merchandise_summary(order) %></small><% unless located %><small class="planner-warning">Ubicación pendiente: se puede guardar manualmente, sin cálculo vial.</small><% end %></span></label>
+        <input type="checkbox" aria-label="Marcar entrega #<%= order.id %>" data-route-workspace-target="marked">
+      </article>
+    <% end %>
+    <% if @available_orders.empty? %><div class="empty"><h2>No hay entregas para esta fecha</h2><p>Registrá entregas o elegí otro día.</p></div><% end %>
+  </div>
+<% end %>

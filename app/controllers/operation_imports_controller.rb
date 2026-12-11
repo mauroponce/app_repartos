@@ -1,4 +1,5 @@
 require "digest"
+require "csv"
 
 class OperationImportsController < ManagementController
   before_action :set_import, only: %i[show confirm]
@@ -30,16 +31,20 @@ class OperationImportsController < ManagementController
 
   def show
     @counts = @import.groups.group(:state).count
-    if @import.state.in?(%w[analyzing review])
-      @customer_matches = @import.groups.where.not(customer_id: nil).distinct.count(:customer_id)
-      @driver_matches = @import.groups.where.not(driver_profile_id: nil).distinct.count(:driver_profile_id)
-    end
-    states = %w[review pending ready imported duplicate excluded]
+    @customer_matches = @import.groups.joins(:customer).where("customers.created_at < operation_import_groups.created_at").distinct.count(:customer_id)
+    @driver_matches = @import.groups.joins(:driver_profile).where("driver_profiles.created_at < operation_import_groups.created_at").distinct.count(:driver_profile_id)
+    states = %w[conflict review pending ready imported duplicate excluded]
     @selected_state = states.include?(params[:state]) ? params[:state] : nil
     groups = @import.groups
     groups = groups.where(state: @selected_state) if @selected_state
-    @groups = groups.order(Arel.sql("CASE state WHEN 'review' THEN 0 WHEN 'pending' THEN 1 WHEN 'ready' THEN 2 ELSE 3 END"), :id)
+    if params[:q].present?
+      query = "%#{ActiveRecord::Base.sanitize_sql_like(params[:q].to_s.strip.first(100))}%"
+      groups = groups.where("data->>'cliente' ILIKE :q OR data->>'calle' ILIKE :q OR data->>'repartidor' ILIKE :q", q: query)
+    end
+    @groups = groups.order(Arel.sql("CASE state WHEN 'conflict' THEN 0 WHEN 'review' THEN 1 WHEN 'pending' THEN 2 WHEN 'ready' THEN 3 ELSE 4 END"), :id)
       .limit(50).offset(params[:page].to_i.clamp(0, 1000) * 50)
+    @kinds = @import.groups.group(Arel.sql("data->>'tipo_pedido'")).count
+    @location_counts = Current.company.customers.where(id: @import.groups.where.not(customer_id: nil).select(:customer_id)).group(:geocoding_precision).count
     @detected = @import.rows.select("COUNT(DISTINCT data->>'customer_key') AS customers_count,
       COUNT(DISTINCT data->>'driver_key') AS drivers_count,
       COUNT(DISTINCT NULLIF(data->>'product_key', '')) AS products_count,
@@ -72,6 +77,18 @@ class OperationImportsController < ManagementController
   def template
     send_file Rails.root.join("docs/ejemplos/operacion/plantilla_importacion_operacion.xlsx"), filename: "plantilla_importacion_operacion.xlsx",
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", disposition: "attachment"
+  end
+
+  def errors
+    batch = Current.company.operation_imports.find(params[:id])
+    csv = CSV.generate do |out|
+      out << %w[fila motivo]
+      batch.rows.where.not(issues: []).find_each { |row| out << [ row.number, row.issues.join("; ") ] }
+      batch.groups.where(state: %w[review conflict]).find_each do |group|
+        group.rows.find_each { |row| out << [ row.number, group.issues.join("; ") ] } if group.issues.any?
+      end
+    end
+    send_data csv, filename: "importacion-#{batch.id}-errores.csv", type: "text/csv; charset=utf-8"
   end
 
   private

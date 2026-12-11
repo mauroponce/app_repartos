@@ -32,7 +32,12 @@ module Geocoding
       end
       %w[city district province].each do |field|
         next if address[field].blank?
-        if Address.context_key(address[field]) == Address.context_key(candidate[field])
+        direct_match = Address.context_key(address[field]) == Address.context_key(candidate[field])
+        census_match = field == "city" && candidate["census_city"].present? &&
+          Address.context_key(address["city"]) == Address.context_key(candidate["census_city"]) &&
+          candidate["city"].blank? &&
+          address["province"].present? && Address.context_key(address["province"]) == Address.context_key(candidate["province"])
+        if direct_match || census_match
           score += { "city" => 25, "district" => 5, "province" => 5 }.fetch(field)
         else
           reasons << "No coincide #{ { "city" => "la localidad", "district" => "el partido/departamento", "province" => "la provincia" }.fetch(field)}"

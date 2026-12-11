@@ -1,65 +1,62 @@
-require "set"
-
 class OperationImportGroupsController < ManagementController
   def update
     batch = Current.company.operation_imports.find(params[:operation_import_id])
     group = batch.groups.find(params[:id])
+    notice = nil
     batch.with_lock do
-      return redirect_to operation_import_path(batch), alert: "Esperá a que termine la confirmación." unless batch.state.in?(%w[review finished])
-      group.reload
-      return redirect_to operation_import_path(batch), alert: "El grupo ya fue guardado." unless group.state.in?(%w[review ready excluded pending])
-      action = params[:decision].to_s
-      case action
+      unless batch.state.in?(%w[review finished]) && group.reload.state.in?(%w[review ready excluded pending conflict])
+        return redirect_to operation_import_path(batch), alert: "El grupo ya fue guardado o se está confirmando."
+      end
+      case params[:decision].to_s
       when "exclude", "pending"
-        group.update!(state: action == "exclude" ? "excluded" : "pending")
+        group.update!(state: params[:decision] == "exclude" ? "excluded" : "pending")
       when "use", "create"
-        customer = params[:customer_id].present? ? Current.company.customers.find(params[:customer_id]) : nil
-        driver = params[:driver_profile_id].present? ? Current.company.driver_profiles.find(params[:driver_profile_id]) : nil
-        if action == "use" && customer.nil? && driver.nil?
+        customer = Current.company.customers.find(params[:customer_id]) if params[:customer_id].present?
+        driver = Current.company.driver_profiles.find(params[:driver_profile_id]) if params[:driver_profile_id].present?
+        if params[:decision] == "use" && !customer && !driver
           return redirect_to operation_import_path(batch), alert: "Elegí al menos una coincidencia."
         end
         corrections = params.permit(:cliente, :calle, :localidad, :repartidor).to_h
-        normalized = nil
-        issues = []
-        seen_products = Set.new
-        unresolved_products = Set.new
-        repeated_product = false
-        fields = %w[cliente calle localidad codigo_cliente repartidor tipo_pedido fecha_puntual dia_semana hora_desde hora_hasta orden_visita]
-        group.rows.find_each(batch_size: 200) do |row|
-          data, row_issues = OperationImports::Normalizer.call(row.original.merge(corrections))
-          normalized ||= data
-          issues.concat(row_issues)
-          issues << "Las filas del grupo siguen siendo incompatibles" if fields.any? { |field| data[field] != normalized[field] }
-          name = OperationImports::Normalizer.key(data["nombre_producto"])
-          repeated_product = true if name.present? && seen_products.include?(name)
-          seen_products.add(name) if name.present?
-          unresolved_products.add(name) if name.present? && row.data["product_id"].blank? && !row.data["new_product"]
+        updates = group.rows.order(:id).map do |row|
+          input = row.data.slice(*OperationImports::Reader::HEADERS).merge(corrections)
+          data, issues = OperationImports::Normalizer.call(input)
+          data["product_id"] = row.data["product_id"] if row.data["product_id"].present?
+          data["new_product"] = true if row.data["new_product"]
+          [ row, data, issues ]
         end
-        issues.uniq!
-        return redirect_to operation_import_path(batch), alert: "El grupo no tiene filas." unless normalized
-        issues.concat(OperationImports::Processor.product_issues(Current.company, unresolved_products))
-        if normalized["referencia_pedido"].blank? && repeated_product
-          issues << "Posibles pedidos independientes; corregí la referencia de cada fila"
+        return redirect_to operation_import_path(batch), alert: "El grupo no tiene filas." if updates.empty?
+        destination = batch.groups.find_by(group_key: updates.first[1]["group_key"])
+        destination = nil if destination == group
+        if destination
+          fields = %w[cliente calle localidad codigo_cliente repartidor tipo_pedido fecha_puntual dia_semana hora_desde hora_hasta orden_visita referencia_pedido]
+          compatible = destination.state.in?(%w[review ready pending]) &&
+            fields.all? { |field| destination.data[field] == updates.first[1][field] } &&
+            (destination.decisions.blank? || group.decisions.blank? || destination.decisions == group.decisions)
+          unless compatible
+            return redirect_to operation_import_path(batch), alert: "El grupo coincide con otro pedido, pero sus datos o decisiones difieren. Corregí las filas por separado."
+          end
         end
-        if issues.any?
-          group.update!(issues: issues)
+        decisions = group.decisions.merge(
+          "customer_id" => params.key?(:customer_id) ? customer&.id : group.decisions["customer_id"],
+          "driver_profile_id" => params.key?(:driver_profile_id) ? driver&.id : group.decisions["driver_profile_id"],
+          "new_customer" => params.key?(:new_customer) ? params[:new_customer] == "1" : group.decisions["new_customer"],
+          "new_driver" => params.key?(:new_driver) ? params[:new_driver] == "1" : group.decisions["new_driver"])
+        if destination && destination.decisions.blank?
+          destination.update!(decisions: decisions)
         else
-          if normalized["group_key"] != group.group_key
-            return redirect_to operation_import_path(batch), alert: "Corregí primero las filas que cambian la identidad del pedido."
-          end
-          group.transaction do
-            group.rows.find_each(batch_size: 200) do |row|
-              data = OperationImports::Normalizer.call(row.original.merge(corrections)).first
-              data["product_id"] = row.data["product_id"] if row.data["product_id"].present?
-              data["new_product"] = true if row.data["new_product"]
-              row.update!(data: data)
-            end
-            group.update!(data: normalized, decisions: { "customer_id" => customer&.id, "driver_profile_id" => driver&.id,
-              "new_customer" => params[:new_customer] == "1", "new_driver" => params[:new_driver] == "1" }, issues: [], state: "ready")
-          end
+          group.update!(decisions: decisions)
+        end
+        updates.each { |row, data, issues| row.update!(data: data, issues: issues, operation_import_group: destination || group) }
+        if destination
+          group.destroy!
+          OperationImports::Processor.new(batch).refresh_group!(destination)
+          notice = "Grupos compatibles fusionados y analizados."
+        else
+          OperationImports::Processor.new(batch).refresh_group!(group)
+          notice = "Grupo corregido y analizado."
         end
       end
     end
-    redirect_to operation_import_path(batch)
+    redirect_to operation_import_path(batch), notice: notice
   end
 end

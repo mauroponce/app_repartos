@@ -56,6 +56,7 @@ test("Turbo Streams update delivery counters and show driver GPS without polling
     await expect(admin.locator('[data-count="completed"]')).toHaveText("1", { timeout: 12000 })
     await expect(admin.locator('[data-count="pending"]')).toHaveText("2")
     await ready(page)
+    await page.bringToFront()
     await context.grantPermissions(["geolocation"])
     await context.setGeolocation({ latitude: -34.8, longitude: -58.34, accuracy: 12 })
     await page.locator('[data-repartidor-target="nav"][data-tab="profile"]').click()
@@ -92,6 +93,7 @@ test("dispatch changes update the PWA automatically and preserve an open deliver
     const admin = await adminContext.newPage()
     await login(admin, setup.manager_email, data.password)
     await admin.goto("/admin/operaciones")
+    await admin.getByRole("button", { name: "Rutas", exact: true }).click()
     await admin.locator(`[data-order-id="${setup.order_ids[1]}"] button`).click()
     const dispatch = admin.locator(`#dispatch-${setup.order_ids[1]}`)
     await dispatch.locator("select").selectOption(String(setup.target_run_id))
@@ -117,6 +119,7 @@ test("dispatch changes update the PWA automatically and preserve an open deliver
     await expect(page.locator(`.delivery-item[data-visit-id="${data.visit_ids[2]}"]`)).toHaveCount(1)
     await page.locator('[data-repartidor-target="pauseStatus"]').click()
     // With no draft, an unassignment is applied as soon as fresh work arrives.
+    await admin.getByRole("button", { name: "Rutas", exact: true }).click()
     await admin.locator(`[data-order-id="${setup.order_ids[2]}"] button`).click()
     const reprogram = admin.locator(`#dispatch-${setup.order_ids[2]}`)
     const tomorrow = new Date(`${setup.date}T12:00:00Z`)

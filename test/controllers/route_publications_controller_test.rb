@@ -43,7 +43,7 @@ class RoutePublicationsControllerTest < ActionDispatch::IntegrationTest
   test "explicit manual publication bypasses a pending calculation without dropping orders" do
     post delivery_run_route_publication_path(@run)
     original = @run.visits.pluck(:id)
-    post manual_delivery_run_route_publication_path(@run)
+    post manual_delivery_run_route_publication_path(@run), params: { review_key: RoutePublication.review_key(@run.reload) }
     assert_redirected_to delivery_run_path(@run)
     assert_equal "manual", @run.reload.route_publication.state
     assert_equal "assigned", @run.status

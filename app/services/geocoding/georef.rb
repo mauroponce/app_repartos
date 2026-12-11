@@ -13,7 +13,7 @@ module Geocoding
       keys = addresses.map { |address| parameters(address) }
       results = keys.to_h { |input| [ input, @cache.read(input) ] }
       missing = results.select { |_key, value| value.nil? }.keys
-      missing.each_slice(25) do |inputs|
+      missing.each_slice(Config.integer("GEOREF_BATCH_SIZE", 100, 1..250)) do |inputs|
         response = @http.call(path: "direcciones", body: { direcciones: inputs })
         values = response["resultados"]
         raise InvalidResponse, "Georef devolvió un lote inválido." unless values.is_a?(Array) && values.size == inputs.size

@@ -1,17 +1,28 @@
 import { Controller } from "@hotwired/stimulus"
 import { OfflineStore, unresolved } from "offline/store"
 import { SyncEngine } from "offline/sync"
+import { DriverRouteMap } from "driver_route_map"
 
 export default class extends Controller {
-  static targets = ["screen", "nav", "content", "delivery", "emptyList", "map", "mapMessage", "fullMap", "nextMap", "pauseStatus", "pauseLabel", "recordButton", "connection", "notice", "noticeTitle", "noticeBody", "toast", "visitDialog", "saveButton", "syncStatus", "queue", "queueRows", "downloadedRoutes", "planUpdate"]
-  static values = { markers: Array, tilesUrl: String, invalidVisit: Number, account: String, runId: String, workRevision: String, paused: Boolean, initialTab: String, restored: Boolean }
+  static targets = ["screen", "nav", "content", "delivery", "emptyList", "map", "mapMessage", "routeData", "fullMap", "nextMap", "pendingMap", "allMap", "nextSummary", "nextSummaryTitle", "nextSummaryBody", "pauseStatus", "pauseLabel", "recordButton", "connection", "notice", "noticeTitle", "noticeBody", "toast", "visitDialog", "saveButton", "syncStatus", "queue", "queueRows", "downloadedRoutes", "planUpdate"]
+  static values = { tilesUrl: String, invalidVisit: Number, account: String, runId: String, workRevision: String, paused: Boolean, initialTab: String,
+    initialFilter: String, initialSearch: String, initialScroll: Number, mapView: Object, selectedStop: String, restored: Boolean }
 
   connect() {
     this.connected = true
+    const routeData = JSON.parse(this.routeDataTarget.textContent)
+    this.stops = routeData.stops || []
+    this.routeGeometry = routeData.geometry
     this.workerChanged = () => this.checkWorker()
     navigator.serviceWorker?.addEventListener("controllerchange", this.workerChanged)
-    this.filterName = "pending"
-    this.query = ""
+    this.filterName = this.hasInitialFilterValue ? this.initialFilterValue : "pending"
+    this.query = this.hasInitialSearchValue ? this.initialSearchValue : ""
+    this.element.querySelectorAll("[data-filter]").forEach(button => {
+      button.classList.toggle("active", button.dataset.filter === this.filterName)
+      button.setAttribute("aria-pressed", String(button.dataset.filter === this.filterName))
+    })
+    const searchInput = this.element.querySelector(".route-stops input[type=search]")
+    if (searchInput) searchInput.value = this.query
     this.paused = this.pausedValue
     this.renderPause()
     this.filterDeliveries()
@@ -24,6 +35,7 @@ export default class extends Controller {
     this.connection()
     this.initMap()
     if (this.initialTabValue) this.tab({ currentTarget: { dataset: { tab: this.initialTabValue } } })
+    if (this.hasInitialScrollValue) this.contentTarget.scrollTop = this.initialScrollValue
     if (this.invalidVisitValue) this.showVisit(this.invalidVisitValue)
     if ("serviceWorker" in navigator && window.isSecureContext) {
       navigator.serviceWorker.register("/repartidor/service-worker.js", { scope: "/repartidor" }).then(() => navigator.serviceWorker.ready).then(() => this.checkWorker())
@@ -38,7 +50,7 @@ export default class extends Controller {
     clearTimeout(this.syncTimer)
     this.channel?.close()
     this.store?.db?.close()
-    this.map?.remove()
+    this.routeMap?.disconnect()
   }
 
   async chooseRun(event) {
@@ -54,13 +66,16 @@ export default class extends Controller {
 
   tab(event) {
     const tab = event.currentTarget.dataset.tab
-    this.screenTargets.forEach(screen => { screen.hidden = screen.id !== `screen-${tab}` })
+    this.screenTargets.forEach(screen => { screen.hidden = screen.id !== `screen-${tab === "deliveries" ? "route" : tab}` })
     this.navTargets.forEach(button => {
       button.classList.toggle("active", button.dataset.tab === tab)
       button.setAttribute("aria-current", button.dataset.tab === tab ? "page" : "false")
     })
     this.contentTarget.scrollTop = 0
-    if (tab === "route") this.map?.invalidateSize()
+    if (tab === "route" || tab === "deliveries") {
+      this.routeMap?.shared?.map.invalidateSize()
+      if (tab === "deliveries") this.element.querySelector("#driver-stops")?.scrollIntoView({ block: "start" })
+    }
   }
 
   filter(event) {
@@ -77,10 +92,15 @@ export default class extends Controller {
   filterDeliveries() {
     let visible = 0
     this.deliveryTargets.forEach(delivery => {
-      delivery.hidden = (this.filterName !== "all" && delivery.dataset.status !== this.filterName) || !delivery.dataset.search.includes(this.query)
+      const status = delivery.dataset.status, outcome = delivery.dataset.outcome
+      const matches = this.filterName === "all" || this.filterName === "pending" && status === "pending" ||
+        this.filterName === "completed" && status === "completed" ||
+        this.filterName === "problems" && (delivery.dataset.localState === "conflict" || delivery.dataset.localState === "invalid" ||
+          status !== "pending" && (status !== "completed" || outcome === "partial" || outcome === "attention"))
+      delivery.hidden = !matches || !delivery.dataset.search.includes(this.query)
       if (!delivery.hidden) visible++
     })
-    this.emptyListTarget.hidden = visible !== 0
+    if (this.hasEmptyListTarget) this.emptyListTarget.hidden = visible !== 0
   }
 
   showVisit(id) {
@@ -88,7 +108,8 @@ export default class extends Controller {
     if (dialog && !dialog.open) dialog.showModal()
   }
 
-  openVisit(event) { this.showVisit(event.currentTarget.dataset.visitId) }
+  openVisit(event) { const id = event.currentTarget.dataset.visitId; this.selectStop(id, true); this.showVisit(id) }
+  openNextVisit() { const next = this.deliveryTargets.find(card => card.dataset.status === "pending"); if (next) this.showVisit(next.dataset.visitId) }
   closeDialog(event) { event.currentTarget.closest("dialog").close(); this.applyWorkUpdates() }
 
   resultChanged(event) {
@@ -269,6 +290,14 @@ export default class extends Controller {
     // metadata of the older document after another tab changed accounts.
     root.dataset.repartidorRestoredValue = "true"
     root.dataset.repartidorInitialTabValue = this.navTargets.find(nav => nav.getAttribute("aria-current") === "page")?.dataset.tab || "route"
+    root.dataset.repartidorInitialFilterValue = this.filterName
+    root.dataset.repartidorInitialSearchValue = this.query
+    root.dataset.repartidorInitialScrollValue = String(this.contentTarget.scrollTop)
+    if (String(pack.id) === this.runIdValue && this.routeMap?.shared) {
+      const map = this.routeMap.shared.map
+      root.dataset.repartidorMapViewValue = JSON.stringify({ center: map.getCenter(), zoom: map.getZoom() })
+      if (this.routeMap.selected) root.dataset.repartidorSelectedStopValue = this.routeMap.selected
+    }
     history.replaceState(null, "", pack.id === "empty" ? "/repartidor" : `/repartidor?run_id=${pack.id}`)
     this.element.replaceWith(root)
   }
@@ -291,17 +320,28 @@ export default class extends Controller {
     const downloaded = packs.length ? `Datos descargados ${new Date(packs.at(-1).downloaded_at).toLocaleString("es-AR")}. ` : "Datos aún sin descargar. "
     this.syncStatusTarget.textContent = `${downloaded}${waiting} pendientes · ${conflicts} requieren atención. ${this.syncing ? "Sincronizando…" : this.networkError ? "Sin confirmar conexión con el servidor." : rows.length && !waiting && !conflicts ? "Sincronizado." : ""}${this.workerReady ? " Acceso offline preparado." : ""}`
     this.syncStatusTarget.parentElement.dataset.error = String(conflicts > 0)
+    this.deliveryTargets.forEach(card => {
+      card.dataset.status = card.dataset.serverStatus
+      card.dataset.outcome = card.dataset.serverOutcome || ""
+      delete card.dataset.localState
+    })
     for (const row of rows) this.overlayOperation(row)
     this.filterDeliveries()
-    const states = this.deliveryTargets.map(row => row.dataset.status)
+    const states = this.deliveryTargets.map(card => card.dataset.serverStatus)
     const total = states.length, pending = states.filter(status => status === "pending").length
-    const stats = this.element.querySelectorAll(".sum-stat strong")
-    if (stats.length) { stats[1].textContent = String(pending).padStart(2, "0"); stats[2].textContent = String(states.filter(status => status === "completed").length).padStart(2, "0") }
+    const counts = { total, pending, completed: states.filter(status => status === "completed").length,
+      failed: states.filter(status => status !== "pending" && status !== "completed").length,
+      local: rows.filter(row => row.operation_type !== "visit_checkpoint" && row.operation_type !== "workflow" && ["pending", "syncing"].includes(row.state) && this.deliveryTargets.some(card => card.dataset.visitId === String(row.visit_id))).length,
+      "full-orders": this.deliveryTargets.reduce((sum, card) => sum + Number(card.dataset.serverFullOrders || 0), 0),
+      "partial-orders": this.deliveryTargets.reduce((sum, card) => sum + Number(card.dataset.serverPartialOrders || 0), 0) }
+    Object.entries(counts).forEach(([name, value]) => { const target = this.element.querySelector(`[data-count="${name}"]`); if (target) target.textContent = String(value) })
     const progress = total ? Math.round((total - pending) * 100 / total) : 0
     const bar = this.element.querySelector(".progress-track")
     if (bar) { bar.setAttribute("aria-valuenow", progress); bar.firstElementChild.style.width = `${progress}%` }
     const label = this.element.querySelector(".progress-meta strong")
-    if (label) label.textContent = `${total - pending} de ${total} guardadas; ver estado de sincronización`
+    if (label) label.textContent = `${total - pending} de ${total} confirmadas · ${counts.local} locales sin enviar`
+    this.updateMapStops()
+    this.updateNextSummary()
   }
 
   overlayOperation(row) {
@@ -310,10 +350,25 @@ export default class extends Controller {
     const stateLabels = { pending: "Guardada en el dispositivo", syncing: "Sincronizando", synced: "Sincronizada", conflict: "Conflicto: requiere administración", invalid: "Error de validación: requiere revisión" }
     const card = this.deliveryTargets.find(card => card.dataset.visitId === String(row.visit_id))
     if (card) {
+      card.dataset.localState = row.state
       card.dataset.status = row.status
+      const orderResults = row.receipt?.result?.orders || []
+      const quantities = (row.items || []).map(item => ({ delivered: Number(item.delivered_quantity),
+        planned: Number(row.snapshot?.items?.find(original => String(original.id) === String(item.id))?.planned_quantity) }))
+      const outcome = row.status !== "completed" ? "attention" : orderResults.length ?
+        orderResults.some(order => order.fulfillment === "partial") ? "partial" : orderResults.some(order => order.fulfillment !== "full") ? "attention" : "full" :
+        quantities.length && quantities.every(item => Number.isFinite(item.planned) && item.delivered === item.planned) ? "full" :
+          quantities.some(item => item.delivered > 0) && quantities.some(item => item.delivered < item.planned) ? "partial" : "attention"
+      card.dataset.outcome = outcome
+      if (row.state === "synced" && row.receipt?.result?.visit_status) {
+        card.dataset.serverStatus = row.receipt.result.visit_status
+        card.dataset.serverOutcome = card.dataset.outcome
+        card.dataset.serverFullOrders = String(orderResults.filter(order => order.fulfillment === "full" && order.status === "completed").length)
+        card.dataset.serverPartialOrders = String(orderResults.filter(order => order.fulfillment === "partial").length)
+      }
       const badge = card.querySelector(".delivery-state")
-      badge.textContent = `${statusLabels[row.status]} · ${stateLabels[row.state]}`
-      badge.className = `delivery-state ${row.state === "synced" ? "state-done" : "state-issue"}`
+      badge.textContent = `${statusLabels[row.status]}${outcome === "partial" ? " · entrega parcial" : outcome === "attention" && row.status === "completed" ? " · requiere revisión" : ""} · ${stateLabels[row.state]}`
+      badge.className = `delivery-state ${row.state === "synced" && row.status === "completed" && outcome === "full" ? "state-done" : "state-issue"}`
     }
     const dialog = this.visitDialogTargets.find(dialog => dialog.id === `visit-${row.visit_id}`)
     if (dialog) {
@@ -327,7 +382,7 @@ export default class extends Controller {
       }).join("; ")}. ${row.notes || ""}`
       this.localEvidence(dialog, row)
     }
-    this.element.querySelectorAll(`.next-card [data-visit-id="${row.visit_id}"], .mini-stop[data-visit-id="${row.visit_id}"]`).forEach(button => {
+    if (row.state !== "conflict" && row.state !== "invalid") this.element.querySelectorAll(`.next-card [data-visit-id="${row.visit_id}"], .mini-stop[data-visit-id="${row.visit_id}"]`).forEach(button => {
       button.closest(".next-card, .mini-stop")?.setAttribute("hidden", "")
     })
   }
@@ -448,51 +503,69 @@ export default class extends Controller {
   async initMap() {
     if (!this.hasMapTarget) return
     try {
-      this.L = await import("leaflet")
-      if (!this.connected) return
-      const points = this.markersValue.map(stop => [stop.latitude, stop.longitude])
-      if (!points.length) {
-        this.mapMessageTarget.textContent = "Las paradas todavía no tienen coordenadas. Podés navegar usando su dirección."
-        return
+      this.routeMap = new DriverRouteMap({ element: this.mapTarget, tilesUrl: this.tilesUrlValue,
+        stops: this.mapStops(), geometry: this.routeGeometry,
+        onSelect: id => this.highlightStop(id), onOpen: id => this.showVisit(id),
+        onTileError: () => { if (this.connected) this.mapMessageTarget.textContent = "No se cargaron las teselas. La lista y los registros siguen disponibles." } })
+      await this.routeMap.connect()
+      if (!this.connected) { this.routeMap.disconnect(); return }
+      if (this.hasMapViewValue && this.mapViewValue.center && Number.isFinite(this.mapViewValue.zoom)) {
+        const { lat, lng } = this.mapViewValue.center
+        if (Number.isFinite(lat) && Number.isFinite(lng)) this.routeMap.shared?.map.setView([lat, lng], this.mapViewValue.zoom)
       }
-      this.map = this.L.map(this.mapTarget, { zoomControl: false, scrollWheelZoom: false })
-      this.L.tileLayer(this.tilesUrlValue, {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-      }).on("tileerror", () => { this.mapMessageTarget.textContent = "No pudimos cargar el mapa. Las direcciones y el orden de las paradas siguen disponibles." }).addTo(this.map)
-      // This line shows stop order; turn-by-turn directions open in Google Maps.
-      if (points.length > 1) {
-        this.L.polyline(points, { color: "#fff", weight: 9, interactive: false }).addTo(this.map)
-        this.L.polyline(points, { color: "#4258f5", weight: 4, dashArray: "8 6", interactive: false }).addTo(this.map)
+      if (this.hasSelectedStopValue && this.stops.some(stop => String(stop.id) === this.selectedStopValue)) this.routeMap.select(this.selectedStopValue)
+      if (!this.stops.some(stop => Number.isFinite(stop.latitude) && Number.isFinite(stop.longitude))) {
+        this.mapMessageTarget.textContent = "Las paradas no tienen coordenadas verificadas. Consultá las direcciones en la lista."
       }
-      this.markersValue.forEach(stop => {
-        const pin = document.createElement("span")
-        pin.className = `stop-pin ${stop.status === "completed" ? "done" : stop.status !== "pending" ? "issue" : stop.current ? "current" : "future"}`
-        pin.textContent = stop.status === "completed" ? "✓" : String(stop.position).padStart(2, "0")
-        this.L.marker([stop.latitude, stop.longitude], {
-          icon: this.L.divIcon({ className: "stop-icon-anchor", html: pin, iconSize: [39, 39], iconAnchor: [19, 19] }),
-          title: `Parada ${stop.position}: ${stop.name}`
-        }).addTo(this.map).on("click", () => this.showVisit(stop.id))
-      })
-      this.fitRoute()
-    } catch {
+    } catch (error) {
+      console.error("No se pudo inicializar el mapa del repartidor", error)
       if (this.connected) this.mapMessageTarget.textContent = "El mapa no está disponible. Podés consultar las direcciones de tus entregas."
     }
   }
 
+  mapStops() {
+    return this.stops.map(stop => {
+      const card = this.deliveryTargets.find(row => row.dataset.visitId === String(stop.id))
+      return card ? { ...stop, status: card.dataset.status, outcome: card.dataset.outcome, localState: card.dataset.localState } : stop
+    })
+  }
+
+  updateMapStops() { this.routeMap?.update(this.mapStops()) }
+
+  highlightStop(id) {
+    this.deliveryTargets.forEach(card => card.classList.toggle("selected", card.dataset.visitId === String(id)))
+    this.deliveryTargets.find(card => card.dataset.visitId === String(id))?.scrollIntoView({ block: "nearest" })
+  }
+
+  selectStop(id, center = false) { this.routeMap?.select(id, { center }); this.highlightStop(id) }
+
+  updateNextSummary() {
+    if (!this.hasNextSummaryTarget) return
+    const first = this.deliveryTargets.find(card => card.dataset.status === "pending")
+    const original = this.element.querySelector(".next-card")
+    if (original) original.hidden = !first || original.querySelector(`[data-visit-id="${first.dataset.visitId}"]`) === null
+    this.nextSummaryTarget.hidden = !!original && !original.hidden
+    if (!this.nextSummaryTarget.hidden) {
+      this.nextSummaryTitleTarget.textContent = first ? `Próxima parada: ${first.querySelector(".delivery-info strong")?.textContent}` : "Todas las visitas tienen un registro local o confirmado"
+      this.nextSummaryBodyTarget.textContent = first ? "Podés registrar la siguiente visita. El avance se confirma en administración después de sincronizar." : "Revisá los registros sin sincronizar o con conflicto antes de cerrar la jornada."
+      this.nextSummaryTarget.querySelector("button").hidden = !first
+    }
+  }
+
   fitRoute() {
-    if (!this.map) return
+    if (!this.routeMap) return
     this.fullMapTarget.classList.add("active")
     this.nextMapTarget.classList.remove("active")
-    this.map.fitBounds(this.markersValue.map(stop => [stop.latitude, stop.longitude]), { paddingTopLeft: [35, 65], paddingBottomRight: [35, 90], maxZoom: 15 })
+    this.routeMap.fit()
   }
 
   nextStop() {
-    const next = this.markersValue.find(stop => stop.current)
-    if (!next || !this.map) { this.toast("La próxima parada no tiene ubicación disponible"); return }
+    if (!this.routeMap?.next()) { this.toast("La próxima parada no tiene ubicación disponible"); return }
     this.fullMapTarget.classList.remove("active")
     this.nextMapTarget.classList.add("active")
-    this.map.setView([next.latitude, next.longitude], 16)
   }
+
+  togglePendingMap() { this.routeMap?.setPendingOnly(true); this.pendingMapTarget.setAttribute("aria-pressed", "true"); this.allMapTarget.setAttribute("aria-pressed", "false") }
+  showAllMap() { this.routeMap?.setPendingOnly(false); this.pendingMapTarget.setAttribute("aria-pressed", "false"); this.allMapTarget.setAttribute("aria-pressed", "true") }
 
 }

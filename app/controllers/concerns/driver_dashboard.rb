@@ -12,16 +12,15 @@ module DriverDashboard
     @run = run_id.present? ? @runs.find { |run| run.id.to_s == run_id.to_s } : (@runs.find { |run| !run.completed? } || @runs.first)
     raise ActiveRecord::RecordNotFound if run_id.present? && !@run
     @dashboard_visits ||= {}
-    @visits = @run ? (@dashboard_visits[@run.id] ||= @run.visits.includes(:customer, :delivery_items, :delivery_schedule, :delivery_orders).to_a) : []
+    @visits = @run ? (@dashboard_visits[@run.id] ||= @run.visits.includes(:customer, :delivery_items, :delivery_schedule, delivery_orders: { delivery_order_items: :delivery_item }).to_a) : []
     @next_visit = @visits.find(&:pending?)
     @resolved_count = @visits.count { |visit| !visit.pending? }
     @completed_count = @visits.count(&:completed?)
     @progress = @visits.empty? ? 0 : (@resolved_count * 100.0 / @visits.size).round
-    @markers = @visits.filter_map do |visit|
-      next unless visit.current_customer_location?
-      { id: visit.id, position: visit.position, name: visit.customer_name, latitude: visit.customer.latitude.to_f,
-        longitude: visit.customer.longitude.to_f, status: visit.status, current: visit == @next_visit }
-    end
+    @route_map_data = DriverRouteMapData.new(run: @run, visits: @visits)
+    @markers = @route_map_data.stops
+    @route_geometry = @route_map_data.geometry
+    @planned_finish = @route_map_data.planned_finish if @route_geometry
     week = @today.beginning_of_week..@today.end_of_week
     confirmed = Current.company.visits.where(confirmed_by_id: Current.user.id).where.not(confirmed_at: nil)
     completed = confirmed.completed

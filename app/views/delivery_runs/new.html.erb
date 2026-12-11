@@ -1,4 +1,5 @@
-<% content_for :title, "Nueva hoja de ruta · App Repartos" %>
-<div class="breadcrumb"><%= link_to "Hojas de ruta", delivery_runs_path %><%= icon("chevron-right") %><strong>Nueva hoja</strong></div>
-<div class="heading"><div><div class="eyebrow">Organizá el recorrido</div><h1>Nueva hoja de ruta</h1><p>Elegí los pedidos, ordená las paradas y asigná un repartidor.</p></div></div>
-<%= render "wizard" %>
+<% content_for :title, "Planificar hoja de ruta · Reparto360" %>
+<% content_for :head do %><meta name="turbo-cache-control" content="no-cache"><% end %>
+<div class="breadcrumb"><%= link_to "Hojas de ruta", delivery_runs_path %><%= icon("chevron-right") %><strong>Planificar</strong></div>
+<div class="heading planner-heading"><div><div class="eyebrow">Una hoja · un repartidor</div><h1>Planificar hoja de ruta</h1><p>Seleccioná entregas, ordená las paradas y revisá la ruta antes de publicarla.</p></div></div>
+<%= render "planner" %>

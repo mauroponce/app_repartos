@@ -36,7 +36,7 @@ class DeliveryOrder < ApplicationRecord
   # never offsets a shortage on another. NULL means unknown, never zero.
   def fulfillment_result
     return "unrecorded" if (pending? || cancelled?) && (visit.nil? || visit.pending?)
-    items = delivery_order_items.includes(:delivery_item).to_a
+    items = delivery_order_items.loaded? ? delivery_order_items.to_a : delivery_order_items.includes(:delivery_item).to_a
     return "unknown" if items.empty? || items.any? { |item| item.remaining_quantity.nil? || item.delivery_item.visit_id != visit_id }
     return "full" if items.all? { |item| item.remaining_quantity.zero? }
     items.all? { |item| item.delivery_item.delivered_quantity.zero? } ? "none" : "partial"

@@ -6,6 +6,7 @@ module OperationImports
   class Reader
     InvalidFile = Class.new(StandardError)
     HEADERS = %w[repartidor cliente tipo_pedido fecha_puntual dia_semana hora_desde hora_hasta localidad calle nombre_producto cantidad_producto codigo_cliente referencia_pedido orden_visita].freeze
+    OPTIONAL_HEADERS = %w[codigo_cliente referencia_pedido orden_visita].freeze
     MAX_ROWS = 50_000
     MAX_BYTES = 25.megabytes
     MAX_SHARED_BYTES = 30.megabytes
@@ -33,13 +34,16 @@ module OperationImports
         next if values.all?(&:blank?)
         if headers.nil?
           headers = values.map { |value| value.to_s.strip.downcase }
-          raise InvalidFile, "Encabezados incompletos, duplicados o desconocidos" unless headers.sort == HEADERS.sort
+          raise InvalidFile, "Encabezados incompletos, duplicados o desconocidos" unless headers.uniq.size == headers.size &&
+            (HEADERS - OPTIONAL_HEADERS - headers).empty? && (headers - HEADERS).empty?
           next
         end
         count += 1
         raise InvalidFile, "Se admiten hasta #{MAX_ROWS} filas" if count > MAX_ROWS
-        raise InvalidFile, "Fila #{number} con demasiadas columnas" if values.size > HEADERS.size
-        yield headers.zip(values.map { |value| value.to_s.strip }).to_h, number
+        raise InvalidFile, "Fila #{number} con demasiadas columnas" if values.size > headers.size
+        row = headers.zip(values.map { |value| value.to_s }).to_h
+        row["__excel_date_1904"] = @excel_date_1904 if @extension == ".xlsx"
+        yield row, number
       end
       raise InvalidFile, "La planilla no contiene registros" if count.zero?
     rescue CSV::MalformedCSVError, EncodingError, Zip::Error, Roo::Excelx::ExceedsMaxError, Nokogiri::XML::SyntaxError => error
@@ -61,6 +65,12 @@ module OperationImports
         end
       else
         Zip::File.open(@path) do |archive|
+          workbook = archive.find_entry("xl/workbook.xml")
+          document = Nokogiri::XML(workbook.get_input_stream.read) { |config| config.nonet }
+          raise InvalidFile, "XLSX con libro inválido" if document.errors.any?
+          date_system = document.at_xpath("//*[local-name()='workbookPr']")&.[]("date1904")
+          raise InvalidFile, "XLSX con sistema de fechas inválido" unless date_system.nil? || date_system.in?(%w[0 1 false true])
+          @excel_date_1904 = date_system.in?(%w[1 true])
           strings = []
           if (shared = archive.find_entry("xl/sharedStrings.xml"))
             source = shared.get_input_stream.read(MAX_SHARED_BYTES + 1)

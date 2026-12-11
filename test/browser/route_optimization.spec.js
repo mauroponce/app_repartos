@@ -26,7 +26,7 @@ test("review several vehicles, reassign a stop, validate and save the proposed r
     await page.locator('[name="password"]').fill(data.password)
     await page.getByRole("button", { name: "Ingresar" }).click()
     await page.waitForURL(/\/admin\/?$/)
-    await page.goto(`/admin/repartos/new?date=${data.date}&${data.order_ids.map(id => `order_ids[]=${id}`).join("&")}`)
+    await page.goto(`/admin/repartos/varios-repartidores?date=${data.date}&${data.order_ids.map(id => `order_ids[]=${id}`).join("&")}`)
     await page.getByLabel("Nombre de la hoja").fill("Optimización de prueba")
     await page.getByRole("button", { name: "Organizar paradas" }).click()
     await page.getByText("Optimización automática entre varios vehículos", { exact: true }).click()

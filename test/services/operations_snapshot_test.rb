@@ -23,7 +23,9 @@ class OperationsSnapshotTest < ActiveSupport::TestCase
       assert_empty snapshot.overdue
     end
     travel_to boundary + 1.minute do
-      assert_equal [ orders.last.id ], OperationsSnapshot.new(company: company).overdue.map(&:id)
+      snapshot = OperationsSnapshot.new(company: company)
+      assert_equal [ orders.last.id ], snapshot.overdue.map(&:id)
+      assert_includes snapshot.run_risk_explanation(snapshot.runs.find { |row| row.id == run.id }), "ventana vencida desde 11:00"
     end
   end
 
@@ -35,6 +37,7 @@ class OperationsSnapshotTest < ActiveSupport::TestCase
     location = company.driver_locations.create!(user: driver, latitude: -34, longitude: -58, accuracy: 10, captured_at: Time.current)
     companies(:two).driver_locations.create!(user: users(:other_driver), latitude: -33, longitude: -57, accuracy: 10, captured_at: Time.current)
     assert_equal [ driver.id ], OperationsSnapshot.new(company: company).markers.pluck(:id)
+    assert_includes OperationsSnapshot.new(company: company).run_risk_explanation(run), "GPS reciente"
     location.update!(captured_at: 3.minutes.ago)
     assert_not OperationsSnapshot.new(company: company).markers.first[:fresh]
     driver.update!(status: :inactive)

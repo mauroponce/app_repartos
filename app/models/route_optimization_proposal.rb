@@ -54,9 +54,19 @@ class RouteOptimizationProposal < ApplicationRecord
       Current.set(applying_route_optimization: true) do
         DeliveryRunReorderer.call(company: company, delivery_run: current, visit_ids: ids)
       end
-      update!(status: "applied", applied_by: user, applied_at: Time.current)
+      update!(status: "applied", applied_by: user, applied_at: Time.current,
+        result: result.merge("map_fingerprint" => RouteGeometryFingerprint.for(current.reload)))
     end
     self
+  end
+
+  def publish!(user:)
+    company.with_lock do
+      reload
+      raise ArgumentError, "La propuesta debe estar lista y ser viable antes de publicarla" unless status == "ready" && result.dig("proposed", "feasible") == true
+      apply!(user: user)
+      RoutePublication.use_manual!(user: user, run: company.delivery_runs.find(delivery_run_id))
+    end
   end
 
   def publish_if_current!

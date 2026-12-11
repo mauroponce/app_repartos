@@ -293,7 +293,7 @@ class RouteOptimizationPublicationTest < ActiveSupport::TestCase
     assert_match(/venció/, @publication.error_message)
   end
 
-  test "changing the map during computation rolls back all newly cached results" do
+  test "changing the map during computation never publishes stale results" do
     proposal = confirm
     original = @client.method(:table)
     @client.define_singleton_method(:table) do |points|
@@ -302,8 +302,12 @@ class RouteOptimizationPublicationTest < ActiveSupport::TestCase
     end
     finish(proposal)
     assert_equal "failed", @publication.reload.state
-    assert_equal 0, @company.routing_cache_entries.count
     assert_equal "draft", @run.reload.status
+    old_entries = @company.routing_cache_entries.count
+    assert_operator old_entries, :>, 0
+    result = RouteOptimization::Problem.new(@run.reload).calculate(client: @client)
+    assert_equal RouteOptimization::Dataset.identity, result[:dataset_identity]
+    assert_operator @company.routing_cache_entries.count, :>, old_entries
   end
 
   test "cache keys reuse unchanged inputs and ignore visit positions and customer metadata" do

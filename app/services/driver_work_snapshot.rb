@@ -34,6 +34,7 @@ class DriverWorkSnapshot
       records(company.delivery_orders.where(visit_id: visits.select(:id))),
       records(company.delivery_schedules.where(id: visits.select(:delivery_schedule_id))),
       records(company.route_publications.where(delivery_run_id: company.delivery_runs.where(driver_id: user.id, scheduled_date: today).select(:id))),
+      records(company.route_optimization_proposals.where(delivery_run_id: runs.select(:id), status: "applied")),
       confirmed.order(confirmed_at: :desc, id: :desc).limit(10).pluck(*Visit.column_names),
       confirmed.completed.where(confirmed_at: today.beginning_of_week.beginning_of_day..today.end_of_week.end_of_day).order(:id).pluck(:id, :confirmed_at),
       DriverInbox.new(user).pending_count ]

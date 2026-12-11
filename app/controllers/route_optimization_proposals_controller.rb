@@ -16,6 +16,7 @@ class RouteOptimizationProposalsController < ManagementController
     @proposal = @run.route_optimization_proposals.find(params[:id])
     @visits = @run.visits.index_by(&:id)
     @expired = @proposal.expires_at <= Time.current && @proposal.status != "applied"
+    @readiness = RouteOptimization::Readiness.new(run: @run, proposal: @proposal)
     respond_to do |format|
       format.html
       format.json { render json: { status: @expired ? "expired" : @proposal.status, location: delivery_run_optimization_proposal_path(@run, @proposal) } }
@@ -26,6 +27,12 @@ class RouteOptimizationProposalsController < ManagementController
     proposal = @run.route_optimization_proposals.find(params[:id])
     proposal.apply!(user: Current.user)
     redirect_to delivery_run_path(@run), notice: "Orden confirmado. Los pedidos y cantidades se conservaron.", status: :see_other
+  end
+
+  def publish
+    proposal = @run.route_optimization_proposals.find(params[:id])
+    proposal.publish!(user: Current.user)
+    redirect_to delivery_run_path(@run), notice: "Recorrido revisado y publicado para el repartidor.", status: :see_other
   end
 
   def destroy

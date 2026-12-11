@@ -126,9 +126,11 @@ class DriverSyncControllerTest < ActionDispatch::IntegrationTest
     assert_equal historical_address, visit["customer_address"]
     assert_nil visit["latitude"]
     assert_nil visit["longitude"]
-    links = Nokogiri::HTML.fragment(package["html"]).css('a[href*="google.com/maps/dir/"]')
-    assert links.any?
-    links.each { |link| assert_equal historical_address, URI.decode_www_form(URI.parse(link["href"]).query).to_h["destination"] }
+    links = Nokogiri::HTML.fragment(package["html"]).css('a[href*="openstreetmap.org/"]')
+    assert links.all? { |link| link["href"].include?("/search?query=") }
+    assert links.all? { |link| link.text.include?("Buscar dirección en OpenStreetMap") }
+    assert links.all? { |link| URI.decode_www_form(URI.parse(link["href"]).query).to_h.fetch("query") == historical_address }
+    assert_includes package["html"], "Revisá la dirección antes de viajar"
   end
 
   test "failed visit is synced with zero quantities and an immutable incident" do

@@ -33,7 +33,7 @@ class RouteOptimizationsControllerTest < ActionDispatch::IntegrationTest
     end
     post route_optimizations_path, params: { optimization: optimization_input([ order ], drivers: [ users(:other_driver) ]).except(:company) }, as: :json
     assert_response :not_found
-    get new_delivery_run_path
+    get multi_delivery_runs_path
     assert_response :success
     assert_select "fieldset[disabled] button", text: "Optimizar rutas"
     assert_select "input[name='delivery_run[name]']"

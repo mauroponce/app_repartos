@@ -59,6 +59,7 @@ export default class extends Controller {
     const frame = this.element.querySelector("turbo-frame#available_orders")
     const url = new URL(this.availableUrlValue, window.location.origin)
     url.searchParams.set("date", this.dateTarget.value)
+    url.searchParams.set("mode", "multi")
     this.loading = true
     this.orderTargets.forEach(order => { order.checked = false; order.disabled = true })
     this.selection()

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_19_050000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_10_012000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -131,12 +131,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_19_050000) do
     t.integer "routing_service_minutes", default: 5, null: false
     t.string "province", default: "Buenos Aires", null: false
     t.bigint "primary_administrator_id"
+    t.integer "routing_workday_minutes"
     t.index ["primary_administrator_id"], name: "index_companies_on_primary_administrator_id"
     t.index ["slug"], name: "index_companies_on_slug", unique: true
     t.check_constraint "currency::text = ANY (ARRAY['ARS'::character varying, 'USD'::character varying, 'EUR'::character varying]::text[])", name: "companies_currency"
     t.check_constraint "depot_latitude IS NULL AND depot_longitude IS NULL OR depot_latitude IS NOT NULL AND depot_longitude IS NOT NULL AND depot_latitude >= '-90'::integer::numeric AND depot_latitude <= 90::numeric AND depot_longitude >= '-180'::integer::numeric AND depot_longitude <= 180::numeric", name: "company_depot_coordinates"
     t.check_constraint "length(btrim(province::text)) > 0 AND length(province::text) <= 100", name: "company_province_present"
     t.check_constraint "routing_preferred_tolerance >= 0 AND routing_preferred_tolerance <= 120 AND routing_service_minutes >= 0 AND routing_service_minutes <= 240 AND routing_departure::text ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text AND (NOT routing_return_to_depot OR depot_latitude IS NOT NULL)", name: "company_routing_settings"
+    t.check_constraint "routing_workday_minutes IS NULL OR routing_workday_minutes >= 60 AND routing_workday_minutes <= 1440", name: "company_routing_workday_minutes"
   end
 
   create_table "customer_import_rows", force: :cascade do |t|
@@ -246,12 +248,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_19_050000) do
     t.string "geocoding_precision"
     t.datetime "geocoding_checked_at"
     t.string "import_identity_key"
+    t.jsonb "geocoding_review", default: {}, null: false
+    t.datetime "geocoding_requested_at"
     t.index ["company_id", "external_code"], name: "index_customers_on_company_id_and_external_code", unique: true, where: "(external_code IS NOT NULL)"
     t.index ["company_id", "id"], name: "index_customers_on_company_id_and_id", unique: true
     t.index ["company_id", "import_identity_key"], name: "index_customers_on_company_id_and_import_identity_key"
     t.index ["company_id", "name", "id"], name: "index_customers_on_company_id_and_name_and_id"
     t.index ["company_id", "status"], name: "index_customers_on_company_id_and_status"
     t.index ["company_id"], name: "index_customers_on_company_id"
+    t.index ["geocoding_requested_at", "geocoding_checked_at"], name: "customers_pending_geocode", where: "(geocoding_requested_at IS NOT NULL)"
     t.check_constraint "external_code IS NULL OR length(btrim(external_code::text)) > 0 AND length(external_code::text) <= 255", name: "customers_external_code_present"
     t.check_constraint "latitude IS NULL AND longitude IS NULL OR latitude IS NOT NULL AND longitude IS NOT NULL AND latitude >= '-90'::integer::numeric AND latitude <= 90::numeric AND longitude >= '-180'::integer::numeric AND longitude <= 180::numeric", name: "customers_valid_coordinates"
     t.check_constraint "location_verification::text = ANY (ARRAY['legacy'::character varying, 'pending'::character varying, 'provided'::character varying, 'reliable'::character varying, 'manual'::character varying]::text[])", name: "customers_location_verification"
@@ -422,6 +427,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_19_050000) do
     t.check_constraint "amount > '-1000000000000'::bigint::numeric AND amount < '1000000000000'::bigint::numeric AND (reversal_of_id IS NULL AND amount >= 0::numeric OR reversal_of_id IS NOT NULL AND amount <= 0::numeric)", name: "run_costs_amount"
   end
 
+  create_table "delivery_run_driver_changes", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "delivery_run_id", null: false
+    t.bigint "user_id", null: false
+    t.bigint "from_driver_id"
+    t.bigint "to_driver_id", null: false
+    t.integer "assignment_version", null: false
+    t.string "reason", limit: 500, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id"], name: "index_delivery_run_driver_changes_on_company_id"
+    t.index ["delivery_run_id", "assignment_version"], name: "index_driver_changes_on_run_and_version", unique: true
+    t.index ["delivery_run_id"], name: "index_delivery_run_driver_changes_on_delivery_run_id"
+    t.index ["user_id"], name: "index_delivery_run_driver_changes_on_user_id"
+  end
+
   create_table "delivery_runs", force: :cascade do |t|
     t.bigint "company_id", null: false
     t.bigint "driver_id"
@@ -440,6 +461,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_19_050000) do
     t.bigint "costs_closed_by_id"
     t.string "routing_origin", default: "company", null: false
     t.boolean "routing_return_to_depot"
+    t.string "planning_departure"
     t.index ["company_id", "generation_key"], name: "index_delivery_runs_on_company_id_and_generation_key", unique: true, where: "(generation_key IS NOT NULL)"
     t.index ["company_id", "id"], name: "index_delivery_runs_on_company_id_and_id", unique: true
     t.index ["company_id", "optimization_key", "driver_id"], name: "runs_unique_optimization_vehicle", unique: true, where: "(optimization_key IS NOT NULL)"
@@ -450,6 +472,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_19_050000) do
     t.check_constraint "assignment_version >= 0", name: "runs_assignment_version"
     t.check_constraint "costs_closed_at IS NULL AND costs_closed_by_id IS NULL OR costs_closed_at IS NOT NULL AND costs_closed_by_id IS NOT NULL", name: "runs_cost_closure"
     t.check_constraint "currency IS NULL OR (currency::text = ANY (ARRAY['ARS'::character varying, 'USD'::character varying, 'EUR'::character varying]::text[]))", name: "runs_currency"
+    t.check_constraint "planning_departure IS NULL OR planning_departure::text ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text", name: "run_planning_departure"
     t.check_constraint "routing_origin::text = ANY (ARRAY['company'::character varying, 'open'::character varying]::text[])", name: "run_routing_origin"
     t.check_constraint "status::text = ANY (ARRAY['draft'::character varying, 'assigned'::character varying, 'in_progress'::character varying, 'completed'::character varying, 'cancelled'::character varying]::text[])", name: "runs_valid_status"
   end
@@ -705,6 +728,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_19_050000) do
     t.integer "row_count", default: 0, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "content_digest"
     t.index ["company_id", "id"], name: "index_operation_import_groups_on_company_id_and_id", unique: true
     t.index ["company_id", "state"], name: "index_operation_import_groups_on_company_id_and_state"
     t.index ["company_id"], name: "index_operation_import_groups_on_company_id"
@@ -712,6 +736,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_19_050000) do
     t.index ["driver_profile_id"], name: "index_operation_import_groups_on_driver_profile_id"
     t.index ["operation_import_id", "group_key"], name: "operation_groups_unique_key", unique: true
     t.index ["operation_import_id"], name: "index_operation_import_groups_on_operation_import_id"
+    t.check_constraint "content_digest IS NULL OR content_digest::text ~ '^[0-9a-f]{64}$'::text", name: "operation_groups_content_digest"
   end
 
   create_table "operation_import_rows", force: :cascade do |t|
@@ -1088,6 +1113,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_19_050000) do
   add_foreign_key "delivery_run_costs", "delivery_run_costs", column: ["company_id", "reversal_of_id"], primary_key: ["company_id", "id"], name: "run_costs_reversal_tenant"
   add_foreign_key "delivery_run_costs", "delivery_runs", column: ["company_id", "delivery_run_id"], primary_key: ["company_id", "id"], name: "delivery_run_costs_delivery_run_tenant"
   add_foreign_key "delivery_run_costs", "users", column: ["company_id", "user_id"], primary_key: ["company_id", "id"], name: "delivery_run_costs_user_tenant"
+  add_foreign_key "delivery_run_driver_changes", "companies"
+  add_foreign_key "delivery_run_driver_changes", "delivery_runs"
+  add_foreign_key "delivery_run_driver_changes", "users"
+  add_foreign_key "delivery_run_driver_changes", "users", column: "from_driver_id"
+  add_foreign_key "delivery_run_driver_changes", "users", column: "to_driver_id"
   add_foreign_key "delivery_runs", "companies"
   add_foreign_key "delivery_runs", "users", column: "costs_closed_by_id"
   add_foreign_key "delivery_runs", "users", column: "driver_id"

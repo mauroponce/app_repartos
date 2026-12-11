@@ -52,13 +52,19 @@ class Customer < ApplicationRecord
 
   def confirm_form_location
     return unless validation_context == :geocoded
-    self.location_verification = located? ? "manual" : "pending"
+    if !located?
+      self.location_verification = "pending"
+    elsif new_record? || ActiveModel::Type::Boolean.new.cast(location_confirmed)
+      self.location_verification = "manual"
+    end
   end
 
   def clear_outdated_location
-    return if validation_context == :geocoded
     return unless persisted? && (will_save_change_to_address? || will_save_change_to_city?)
-    return if will_save_change_to_latitude? || will_save_change_to_longitude?
+    self.geocoding_review = {}
+    self.geocoding_requested_at = nil
+    self.geocoding_checked_at = nil
+    self.geocoding_precision = nil
     return if ActiveModel::Type::Boolean.new.cast(location_confirmed)
 
     self.latitude = nil

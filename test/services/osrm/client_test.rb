@@ -20,6 +20,13 @@ class OsrmClientTest < ActiveSupport::TestCase
     assert_equal [ [ 0, 400 ], [ 900, 0 ] ], result[:distances]
   end
 
+  test "distant OSRM snapping is rejected even when a route exists" do
+    body = table_body.merge(sources: [ { location: [ -58.38, -34.60 ], distance: 0 },
+      { location: [ -58.41, -34.61 ], distance: 900 } ], destinations: [
+        { location: [ -58.38, -34.60 ], distance: 0 }, { location: [ -58.40, -34.61 ], distance: 0 } ])
+    assert_raises(Osrm::Client::OutsideCoverage) { client(body).table(POINTS) }
+  end
+
   test "coordinates are longitude latitude and one matrix request covers every pair" do
     requests = []
     c = client { |uri| requests << uri; Struct.new(:code, :body).new("200", table_body.to_json) }

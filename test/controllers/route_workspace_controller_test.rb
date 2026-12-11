@@ -1,0 +1,170 @@
+require "test_helper"
+require_relative "../test_helpers/single_route_test_helper"
+
+class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
+  include SingleRouteTestHelper
+
+  setup { sign_in_as users(:one) }
+
+  test "new workspace groups twelve orders into eight visits and keeps them unpublished" do
+    company = companies(:one)
+    date = company.local_date + 1.day
+    orders = 8.times.flat_map do |index|
+      customer = company.customers.create!(name: "Plan #{index}", address: "Calle #{index}", city: "Adrogué")
+      (index < 4 ? 2 : 1).times.map do
+        company.delivery_orders.create!(customer: customer, scheduled_date: date,
+          delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 1 } ])
+      end
+    end
+    get new_delivery_run_path, params: { date: date }
+    assert_response :success
+    assert_select ".planner-grid"
+    assert_select ".planner-order", count: 12
+    assert_difference "DeliveryRun.count", 1 do
+      post delivery_runs_path, params: { delivery_run: { scheduled_date: date, driver_id: "" }, planning_action: "draft", order_ids: orders.map(&:id), ordered_order_ids: orders.map(&:id) }
+      assert_response :see_other
+    end
+    run = company.delivery_runs.order(:id).last
+    assert_equal "draft", run.status
+    assert_nil run.driver
+    assert_equal 12, run.delivery_orders.count
+    assert_equal 8, run.visits.count
+    assert_nil run.route_publication
+    get plan_delivery_run_path(run)
+    assert_response :success
+    assert_select ".planner-order input[data-route-workspace-target=selectedOrder][checked]", count: 12
+  end
+
+  test "one customer with different windows remains two stops" do
+    company = companies(:one)
+    date = company.local_date + 1.day
+    customer = company.customers.create!(name: "Dos ventanas", address: "Uno 123", city: "Adrogué")
+    orders = [ [ "09:00", "10:00" ], [ "09:00", "10:00" ], [ "11:00", "12:00" ] ].map do |start_time, end_time|
+      company.delivery_orders.create!(customer: customer, scheduled_date: date, window_start: start_time, window_end: end_time,
+        delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 1 } ])
+    end
+    post delivery_runs_path, params: { delivery_run: { scheduled_date: date }, planning_action: "draft", order_ids: orders.map(&:id), ordered_order_ids: orders.map(&:id) }
+    assert_response :see_other
+    run = company.delivery_runs.order(:id).last
+    assert_equal 2, run.visits.count
+    assert_equal 3, run.delivery_orders.count
+    assert_equal orders[0].reload.visit_id, orders[1].reload.visit_id
+    assert_not_equal orders[0].visit_id, orders[2].reload.visit_id
+  end
+
+  test "date endpoint only returns unplanned orders from the requested date" do
+    company = companies(:one)
+    first_date = company.local_date + 1.day
+    second_date = first_date + 1.day
+    first = company.delivery_orders.create!(customer: customers(:one), scheduled_date: first_date, delivery_order_items_attributes: [ { description: "Uno", unit: "box", quantity: 1 } ])
+    second = company.delivery_orders.create!(customer: customers(:one), scheduled_date: second_date, delivery_order_items_attributes: [ { description: "Dos", unit: "box", quantity: 1 } ])
+    get available_delivery_runs_path, params: { date: second_date }
+    assert_response :success
+    assert_select ".planner-order[data-id='#{second.id}']", count: 1
+    assert_select ".planner-order[data-id='#{first.id}']", count: 0
+  end
+
+  test "customer text is escaped in list and map data" do
+    company = companies(:one)
+    customer = company.customers.create!(name: "<img src=x onerror=alert(1)>", address: "Uno 123", city: "Adrogué")
+    company.delivery_orders.create!(customer: customer, scheduled_date: company.local_date + 1.day,
+      delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 1 } ])
+    get new_delivery_run_path, params: { date: company.local_date + 1.day }
+    assert_response :success
+    assert_select ".planner-order[data-customer=?]", customer.name
+    assert_select ".planner-order img", count: 0
+  end
+
+  test "optimize creates a draft and reviewable proposal without publication" do
+    existing = single_route(status: :draft)
+    ids = existing.delivery_orders.pluck(:id)
+    ids.each { |id| DeliveryRunPlanner.remove(company: existing.company, delivery_run: existing, order_id: id) }
+    assert_difference "DeliveryRun.count", 1 do
+      post delivery_runs_path, params: { delivery_run: { scheduled_date: existing.scheduled_date, driver_id: users(:driver).id }, planning_action: "optimize", order_ids: ids, ordered_order_ids: ids, optimization: { departure: "08:00", origin: "open" } }
+      assert_response :see_other
+    end
+    run = existing.company.delivery_runs.order(:id).last
+    assert_equal "draft", run.status
+    assert_equal 1, run.route_optimization_proposals.count
+    assert_nil run.route_publication
+    assert_redirected_to delivery_run_optimization_proposal_path(run, run.route_optimization_proposals.first)
+  end
+
+  test "manual publication requires an active driver and selected orders" do
+    run = single_route(status: :draft, driver: nil)
+    post manual_delivery_run_route_publication_path(run), params: { review_key: RoutePublication.review_key(run) }
+    assert_equal "draft", run.reload.status
+    run.update!(driver: users(:driver))
+    post manual_delivery_run_route_publication_path(run), params: { review_key: RoutePublication.review_key(run.reload) }
+    assert_equal "assigned", run.reload.status
+    assert_equal "manual", run.route_publication.reload.state
+  end
+
+  test "draft keeps the departure setting and manual planning works without OSRM" do
+    company = companies(:one)
+    date = company.local_date + 1.day
+    order = company.delivery_orders.create!(customer: customers(:one), scheduled_date: date, delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 1 } ])
+    post delivery_runs_path, params: { delivery_run: { scheduled_date: date }, planning_action: "draft", order_ids: [ order.id ], ordered_order_ids: [ order.id ], optimization: { departure: "09:30", origin: "open" } }
+    assert_response :see_other
+    run = company.delivery_runs.order(:id).last
+    assert_equal "09:30", run.planning_departure
+    assert_equal "open", run.routing_origin
+    assert_equal "draft", run.status
+    assert_equal 1, run.delivery_orders.count
+    get plan_delivery_run_path(run)
+    assert_select "input[name='optimization[departure]'][value='09:30']"
+  end
+
+  test "missing verified location rejects optimization without creating a ghost run" do
+    company = companies(:one)
+    date = company.local_date + 1.day
+    customer = company.customers.create!(name: "Sin ubicación", address: "Uno 123", city: "Adrogué")
+    order = company.delivery_orders.create!(customer: customer, scheduled_date: date,
+      delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 1 } ])
+    assert_no_difference "DeliveryRun.count" do
+      post delivery_runs_path, params: { delivery_run: { scheduled_date: date }, planning_action: "optimize", order_ids: [ order.id ], ordered_order_ids: [ order.id ] }
+      assert_response :unprocessable_entity
+    end
+    assert_nil order.reload.visit_id
+    post delivery_runs_path, params: { delivery_run: { scheduled_date: date }, planning_action: "draft", order_ids: [ order.id ], ordered_order_ids: [ order.id ] }
+    assert_response :see_other
+    assert_equal "draft", company.delivery_runs.order(:id).last.status
+  end
+
+  test "returning from a current proposal shows real estimates and stale inputs hide them" do
+    run = single_route(status: :draft)
+    ready_single_proposal(run)
+    get plan_delivery_run_path(run)
+    assert_response :success
+    assert_select "[data-route-workspace-geometry-value]"
+    assert_select "[data-route-workspace-target=distance]", text: /km estimados/
+    run.update!(driver: nil)
+    get plan_delivery_run_path(run)
+    assert_response :success
+    assert_select "[data-route-workspace-geometry-value]", count: 0
+    assert_select "[data-route-workspace-target=distance]", text: "Sin calcular"
+  end
+
+  test "saving a revised draft cancels an older automatic publication" do
+    run = single_route(status: :draft)
+    publication = RoutePublication.request!(user: users(:one), run: run)
+    ids = run.delivery_orders.pluck(:id)
+    patch save_plan_delivery_run_path(run), params: { delivery_run: { name: "Revisada", scheduled_date: run.scheduled_date, driver_id: users(:driver).id }, planning_action: "draft", order_ids: ids, ordered_order_ids: ids }
+    assert_response :see_other
+    assert_equal "draft", run.reload.status
+    assert_equal "manual", publication.reload.state
+    PrepareRoutePublicationJob.perform_now(run.company_id, run.id)
+    assert_equal "draft", run.reload.status
+    assert_equal "manual", publication.reload.state
+  end
+
+  test "manual publication rejects a stale reviewed snapshot" do
+    run = single_route(status: :draft)
+    token = RoutePublication.review_key(run)
+    run.update!(name: "Cambio de otra sesión")
+    post manual_delivery_run_route_publication_path(run), params: { review_key: token }
+    assert_redirected_to delivery_run_path(run)
+    assert_equal "draft", run.reload.status
+    assert_nil run.route_publication
+  end
+end

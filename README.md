@@ -114,6 +114,8 @@ Los seeds agregan escenarios **Demo OSRM** sin reemplazar datos existentes. OSRM
 
 Documentación de mapas, algoritmo, límites, configuración, tests reales y benchmarks: [OSRM y optimización](docs/osrm.md).
 
+El [Centro de operaciones](docs/centro_operaciones.md) reúne hojas, paradas, riesgo, transferencias y mapa Leaflet en `/admin/operaciones`; documenta el endpoint interno, GPS consentido, cierre y configuración de teselas OSM autohospedadas.
+
 ## Direcciones y coordenadas
 
 El alta y la edición incluyen búsqueda de direcciones con **Photon**, mapa **Leaflet 1.9.4** sobre OpenStreetMap y un marcador ajustable con clic o arrastre. La selección completa dirección y ciudad; conserva el nombre del comercio si ya fue ingresado. Las búsquedas se ejecutan desde el navegador después de 350 ms y 3 caracteres, priorizando el centro del mapa y limitando resultados a Argentina y Uruguay, como en el ejemplo suministrado. No se envían teléfono, email ni identificadores de empresa a Photon. Las respuestas antiguas se descartan y las búsquedas tienen cancelación y timeout.
@@ -143,6 +145,18 @@ El Service Worker sólo cachea recursos públicos y el shell. Los datos privados
 Arquitectura, API, política de conflictos, comandos de tests y pruebas manuales pendientes de Android y Safari/iPhone: [PWA offline](docs/pwa_offline.md). Se verifica automáticamente con Rails, JavaScript y Chromium; eso no valida todavía dispositivos físicos ni iOS.
 
 ## Preparación del piloto comercial
+
+### Importación de operación
+
+En **Importar operación**, descargá la plantilla y cargá un CSV o XLSX de hasta 50.000 filas. Los códigos de cliente, referencias y orden de visita son opcionales. Si un cliente tiene dos pedidos del mismo tipo y fecha, asignales referencias distintas para que el sistema pueda separarlos sin adivinar. El sistema analiza los grupos y muestra primero conflictos y excepciones; revisá los detalles, corregí filas o grupos y descargá el CSV de errores. **Confirmar grupos válidos** guarda sólo los grupos listos. Un grupo con la misma identidad y otro contenido queda en conflicto: el pedido o programación anterior se conserva. Los resultados se pueden filtrar y paginar. Las direcciones sin verificación confiable no entran a la optimización; desde la ficha del cliente se pueden revisar candidatos y ajustar el marcador.
+
+La tarea de mantenimiento reanuda importaciones detenidas tras un reinicio. `GEOREF_BATCH_SIZE` ajusta el lote (predeterminado 100) y `OSRM_MAX_SNAP_METERS` limita la distancia entre el punto elegido y la calle transitable (predeterminado 250 m). Una medición puntual del endpoint público de Georef v2 con direcciones de prueba únicas obtuvo: 25 direcciones en 1,045 s; 100 en 1,409 s; 250 en 2,725 s (HTTP 200 y todos los resultados presentes). El rendimiento y las cuotas pueden variar, por lo que el lote sigue configurable. Para medir localmente el flujo completo con geocodificadores simulados y bases de prueba aisladas:
+
+```sh
+docker compose exec -T -e BENCHMARK_IMPORT=1 web bin/rails test test/performance/operation_import_benchmark_test.rb
+```
+
+El benchmark imprime `IMPORT_BENCHMARK` con tiempos, consultas SQL, memoria y llamadas simuladas. No mide la latencia real ni la cuota de Georef o Photon; probá cambios de lote contra el proveedor bajo su cuota antes de subir el valor en producción.
 
 - [Importación de clientes Excel/CSV](docs/importacion_clientes.md): código externo por empresa, mapeo libre, geocodificación asíncrona, provincia obligatoria, revisión y confirmación idempotente. Teléfono y coordenadas opcionales en la importación; ubicación pendiente hasta completarla.
 - [GPS opcional](docs/gps_opcional.md): consentimiento explícito, revocación durable, primer plano y retención; sin recorridos históricos.

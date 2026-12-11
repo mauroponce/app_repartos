@@ -49,14 +49,36 @@ class RoutePublication < ApplicationRecord
     publication
   end
 
-  def self.use_manual!(user:, run:)
+  def self.review_key(run)
+    visits = run.visits.reorder(:id).to_a
+    orders = run.company.delivery_orders.where(visit_id: visits.map(&:id)).order(:id).to_a
+    customers = run.company.customers.where(id: visits.map(&:customer_id)).order(:id).to_a
+    snapshot = [ run.attributes, visits.map(&:attributes), orders.map(&:attributes), customers.map { |customer| customer.attributes.slice("id", "address", "city", "latitude", "longitude", "location_verification", "updated_at") },
+      run.company.attributes.slice("time_zone", "routing_departure", "routing_workday_minutes", "depot_latitude", "depot_longitude") ]
+    Digest::SHA256.hexdigest(JSON.generate(snapshot))
+  end
+
+  def self.use_manual!(user:, run:, review_key: nil)
     user.company.with_lock do
       user.reload
       raise ArgumentError, "No tenés permiso para publicar la hoja" unless user.active? && user.manages_customers? && run.company_id == user.company_id
       run = user.company.delivery_runs.find(run.id)
+      run.lock!
       raise ArgumentError, "La hoja ya tiene ejecución o está finalizada" unless run.editable?
       raise ArgumentError, "Asigná un repartidor activo antes de publicar" unless run.driver&.active?
-      find_by(company: user.company, delivery_run: run)&.use_manual!
+      user.company.customers.where(id: run.visits.select(:customer_id)).order(:id).lock.load
+      run.visits.reorder(:id).lock.load
+      orders = user.company.delivery_orders.where(visit_id: run.visits.select(:id)).lock.to_a
+      raise ArgumentError, "La hoja no tiene paradas para publicar" if run.draft? && run.visits.empty?
+      unless orders.all? { |order| order.pending? && order.scheduled_date == run.scheduled_date && order.visit&.delivery_run_id == run.id }
+        raise ArgumentError, "Las entregas cambiaron; revisá la hoja antes de publicar"
+      end
+      if review_key && review_key != self.review_key(run)
+        raise ArgumentError, "La hoja cambió desde la revisión; volvé a revisarla antes de publicar"
+      end
+      publication = find_or_initialize_by(company: user.company, delivery_run: run)
+      publication.use_manual! if publication.persisted?
+      publication.update!(requested_by: user, state: "manual", input_key: self.review_key(run), error_message: nil)
       run.update!(status: :assigned) if run.draft?
     end
   end

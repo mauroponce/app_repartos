@@ -20,6 +20,7 @@ class Company < ApplicationRecord
   validates :routing_departure, format: { with: /\A(?:[01]\d|2[0-3]):[0-5]\d\z/ }
   validates :routing_preferred_tolerance, numericality: { only_integer: true, in: 0..120 }
   validates :routing_service_minutes, numericality: { only_integer: true, in: 0..240 }
+  validates :routing_workday_minutes, numericality: { only_integer: true, in: 60..1440 }, allow_nil: true
   validate do
     errors.add(:base, "Completá ambas coordenadas del depósito") if depot_latitude.nil? != depot_longitude.nil?
     errors.add(:routing_return_to_depot, "requiere un depósito configurado") if routing_return_to_depot && depot_latitude.nil?
@@ -53,6 +54,7 @@ class Company < ApplicationRecord
   has_many :driver_sync_operations, dependent: :restrict_with_error
   has_many :driver_locations, dependent: :delete_all
   has_many :delivery_dispatch_changes, dependent: :restrict_with_error
+  has_many :delivery_run_driver_changes, dependent: :restrict_with_error
   has_many :delivery_evidences, dependent: :restrict_with_error
   has_many :product_imports, dependent: :destroy
   has_many :customer_imports, dependent: :destroy

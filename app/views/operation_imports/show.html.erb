@@ -4,8 +4,13 @@
 <section class="management-panel">
   <h2>Resumen</h2>
   <p>Detectados: <strong><%= @detected.customers_count %></strong> clientes · <strong><%= @detected.drivers_count %></strong> repartidores · <strong><%= @detected.products_count %></strong> productos · <strong><%= @detected.addresses_count %></strong> direcciones</p>
+  <p>Pedidos puntuales: <strong><%= @kinds.fetch("pedido_puntual", 0) %></strong> · Programaciones semanales: <strong><%= @kinds.fetch("pedido_semanal", 0) + @kinds.fetch("visita_semanal", 0) %></strong></p>
+  <p>Importados: <strong><%= @counts.fetch("imported", 0) %></strong> · Idénticos omitidos: <strong><%= @counts.fetch("duplicate", 0) %></strong> · Conflictos: <strong><%= @counts.fetch("conflict", 0) %></strong> · Pendientes de revisión: <strong><%= @counts.fetch("review", 0) + @counts.fetch("pending", 0) %></strong></p>
+  <p>Direcciones verificadas: <strong><%= @location_counts.fetch("reliable", 0) %></strong> · Aproximadas: <strong><%= @location_counts.fetch("approximate", 0) %></strong> · Ambiguas: <strong><%= @location_counts.fetch("ambiguous", 0) %></strong> · Sin procesar: <strong><%= @location_counts.fetch(nil, 0) %></strong></p>
   <% if @customer_matches %><p>Coincidencias encontradas: <strong><%= @customer_matches %></strong> clientes · <strong><%= @driver_matches %></strong> repartidores</p><% end %>
-  <p><%= link_to "Todos (#{@counts.values.sum})", operation_import_path(@import) %> · <% %w[review pending ready imported duplicate excluded].each do |state| %><%= link_to "#{state} (#{@counts.fetch(state, 0)})", operation_import_path(@import, state: state) %> · <% end %></p>
+  <p><%= link_to "Todos (#{@counts.values.sum})", operation_import_path(@import) %> · <% %w[conflict review pending ready imported duplicate excluded].each do |state| %><%= link_to "#{state} (#{@counts.fetch(state, 0)})", operation_import_path(@import, state: state) %> · <% end %></p>
+  <%= form_with url: operation_import_path(@import), method: :get do |form| %><%= form.search_field :q, value: params[:q], placeholder: "Buscar cliente, calle o repartidor" %><%= form.hidden_field :state, value: @selected_state if @selected_state %><%= form.submit "Buscar", class: "btn btn-white" %><% end %>
+  <p><%= link_to "Descargar errores por fila (CSV)", errors_operation_import_path(@import), class: "btn btn-white" %></p>
   <% if @import.state.in?(%w[review finished]) && @counts.fetch("ready", 0).positive? %><%= button_to "Confirmar grupos válidos", confirm_operation_import_path(@import), class: "btn btn-dark" %><% end %>
 </section>
 <section class="management-panel"><h2>Grupos y excepciones</h2>
@@ -14,8 +19,15 @@
       <h3><%= group.data["cliente"] %> · <%= group.data["tipo_pedido"] %></h3>
       <p><%= group.data["repartidor"] %> · <%= group.data["calle"] %>, <%= group.data["localidad"] %> · <%= group.row_count %> fila(s) · <strong><%= group.state %></strong></p>
       <% if group.issues.any? %><ul><% group.issues.each do |issue| %><li><%= issue %></li><% end %></ul><% end %>
-      <% if group.state.in?(%w[review pending ready]) %><p>Filas: <% group.rows.order(:number).limit(20).each do |row| %><%= link_to "#{row.number}", edit_operation_import_row_path(@import, row) %> <% end %></p><% end %>
-      <% if group.state.in?(%w[review pending ready]) %>
+      <% if group.state.in?(%w[review pending ready conflict]) %>
+        <% row_page = params[:rows_group].to_s == group.id.to_s ? params[:rows_page].to_i.clamp(0, 2500) : 0 %>
+        <p>Filas <%= row_page * 20 + 1 %>–<%= [ (row_page + 1) * 20, group.row_count ].min %> de <%= group.row_count %>:
+          <% group.rows.order(:number).offset(row_page * 20).limit(20).each do |row| %><%= link_to row.number, edit_operation_import_row_path(@import, row) %> <% end %>
+        </p>
+        <p><%= link_to "Filas anteriores", operation_import_path(@import, state: @selected_state, q: params[:q], page: params[:page], rows_group: group.id, rows_page: row_page - 1) if row_page.positive? %>
+          <%= link_to "Más filas", operation_import_path(@import, state: @selected_state, q: params[:q], page: params[:page], rows_group: group.id, rows_page: row_page + 1) if (row_page + 1) * 20 < group.row_count %></p>
+      <% end %>
+      <% if group.state.in?(%w[review pending ready conflict]) %>
         <%= form_with url: operation_import_group_path(@import, group), method: :patch, class: "management-form" do |form| %>
           <div class="field"><%= form.label :cliente, "Cliente" %><%= form.text_field :cliente, value: group.data["cliente"] %></div>
           <div class="field"><%= form.label :calle, "Calle y número" %><%= form.text_field :calle, value: group.data["calle"] %></div>
@@ -23,12 +35,12 @@
           <div class="field"><%= form.label :repartidor, "Repartidor" %><%= form.text_field :repartidor, value: group.data["repartidor"] %></div>
           <div class="field"><%= label_tag "customer_id_#{group.id}", "Reutilizar cliente" %><%= select_tag :customer_id, options_from_collection_for_select(@customers, :id, :name, group.customer_id), include_blank: "Crear o detectar", id: "customer_id_#{group.id}" %></div>
           <div class="field"><%= label_tag "driver_profile_id_#{group.id}", "Reutilizar repartidor" %><%= select_tag :driver_profile_id, options_from_collection_for_select(@drivers, :id, :name, group.driver_profile_id), include_blank: "Crear o detectar", id: "driver_profile_id_#{group.id}" %></div>
-          <div class="field"><%= check_box_tag :new_customer, "1", false, id: "new_customer_#{group.id}" %><%= label_tag "new_customer_#{group.id}", "Crear otro cliente aunque coincida el nombre" %></div>
-          <div class="field"><%= check_box_tag :new_driver, "1", false, id: "new_driver_#{group.id}" %><%= label_tag "new_driver_#{group.id}", "Crear otro repartidor homónimo" %></div>
+          <div class="field"><%= hidden_field_tag :new_customer, "0" %><%= check_box_tag :new_customer, "1", group.decisions["new_customer"] == true, id: "new_customer_#{group.id}" %><%= label_tag "new_customer_#{group.id}", "Crear otro cliente aunque coincida el nombre" %></div>
+          <div class="field"><%= hidden_field_tag :new_driver, "0" %><%= check_box_tag :new_driver, "1", group.decisions["new_driver"] == true, id: "new_driver_#{group.id}" %><%= label_tag "new_driver_#{group.id}", "Crear otro repartidor homónimo" %></div>
           <div class="form-actions"><%= form.button "Corregir / crear", name: :decision, value: "create", class: "btn btn-dark" %><%= form.button "Dejar pendiente", name: :decision, value: "pending", class: "btn btn-white" %><%= form.button "Excluir", name: :decision, value: "exclude", class: "btn btn-white" %></div>
         <% end %>
       <% end %>
     </article>
   <% end %>
-  <p><%= link_to "Siguiente página", operation_import_path(@import, state: @selected_state, page: params[:page].to_i + 1) if @groups.size == 50 %></p>
+  <p><%= link_to "Página anterior", operation_import_path(@import, state: @selected_state, q: params[:q], page: params[:page].to_i - 1) if params[:page].to_i > 0 %> <%= link_to "Siguiente página", operation_import_path(@import, state: @selected_state, q: params[:q], page: params[:page].to_i + 1) if @groups.size == 50 %></p>
 </section>

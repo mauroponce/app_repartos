@@ -1,9 +1,10 @@
-<div class="app" data-controller="repartidor driver-workflow" data-repartidor-markers-value="<%= @markers.to_json %>"
+<div class="app" data-controller="repartidor driver-workflow"
      data-repartidor-account-value="<%= Current.company.id %>:<%= Current.user.id %>" data-repartidor-run-id-value="<%= @run&.id || 'empty' %>"
      data-repartidor-work-revision-value="<%= DriverWorkSnapshot.package_revision(run: @run, runs: @runs, visits: @visits, date: @today) %>"
      data-repartidor-tiles-url-value="<%= ENV['OSM_TILES_URL'].presence || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' %>"
      data-repartidor-invalid-visit-value="<%= @invalid_visit_id %>"
      data-action="online@window->repartidor#connection offline@window->repartidor#connection focus@window->repartidor#resume visibilitychange@document->repartidor#resume workflow:changed@document->driver-workflow#schedule online@window->driver-workflow#schedule beforeinstallprompt@window->repartidor#prepareInstall input->repartidor#markDraft change->repartidor#markDraft pointerdown->repartidor#markDraft">
+  <script type="application/json" data-repartidor-target="routeData"><%= raw json_escape({ stops: @markers, geometry: @route_geometry }.to_json) %></script>
   <header class="header">
     <div class="header-left"><span class="app-brand-mark"><%= icon("route") %></span><span class="app-logo">reparto<i>.</i></span></div>
     <div class="header-right">
@@ -18,7 +19,7 @@
     <%= render "shared/flash" %>
     <% if @recording_error %><div class="validation-errors" role="alert"><%= @recording_error %></div><% end %>
     <section class="screen" id="screen-route" data-repartidor-target="screen" aria-label="Mi ruta">
-      <div class="greeting"><div class="eyebrow"><%= l(@today, format: "%A %-d de %B") %></div><h2>¡Buen día, <%= Current.user.name.split.first %>!</h2><p>Tu próxima parada, siempre a mano.</p></div>
+      <div class="greeting"><div class="eyebrow"><%= l(@run&.scheduled_date || @today, format: "%A %-d de %B") %></div><h2>Mi recorrido · <%= Current.user.name.split.first %></h2><p><%= @run&.name || "Sin ruta asignada" %> · <%= @visits.size %> paradas</p></div>
       <p><%= link_to "Próximas hojas asignadas", repartidor_runs_path, data: { turbo: false } %></p>
       <% if @runs.size > 1 %>
         <%= form_with url: repartidor_root_path, method: :get, class: "route-picker" do |form| %>
@@ -27,13 +28,17 @@
         <% end %>
       <% end %>
       <div class="summary-card">
-        <div class="summary-top"><span class="eyebrow">Tu jornada de hoy</span><span class="route-code"><%= @run ? "Ruta ##{@run.id}" : "Sin ruta asignada" %></span></div>
+        <div class="summary-top"><span class="eyebrow"><%= @run&.name || "Tu jornada de hoy" %></span><span class="route-code"><%= @run ? "Ruta ##{@run.id}" : "Sin ruta asignada" %></span></div>
+        <% if @run %><p class="route-schedule">Salida: <%= @run.planning_departure.presence || Current.company.routing_departure.presence || "No indicada" %> · Fin previsto: <%= @planned_finish ? l(@planned_finish, format: "%H:%M") + " (estimado OSRM)" : "No calculado" %></p><% end %>
         <div class="summary-stats">
-          <div class="sum-stat"><strong><%= @visits.size.to_s.rjust(2, "0") %></strong><small>Paradas</small></div>
-          <div class="sum-stat"><strong><%= @visits.count(&:pending?).to_s.rjust(2, "0") %></strong><small>Pendientes</small></div>
-          <div class="sum-stat"><strong><%= @completed_count.to_s.rjust(2, "0") %></strong><small>Entregadas</small></div>
+          <div class="sum-stat"><strong data-count="total"><%= @visits.size %></strong><small>Paradas</small></div>
+          <div class="sum-stat"><strong data-count="completed"><%= @completed_count %></strong><small>Visitas realizadas</small></div>
+          <div class="sum-stat"><strong data-count="failed"><%= @visits.count { |visit| !visit.pending? && !visit.completed? } %></strong><small>Sin entrega</small></div>
+          <div class="sum-stat"><strong data-count="pending"><%= @visits.count(&:pending?) %></strong><small>Pendientes</small></div>
+          <div class="sum-stat"><strong data-count="local">0</strong><small>Sin sincronizar</small></div>
         </div>
-        <div class="progress-meta"><span>Progreso del recorrido</span><strong><%= @resolved_count %> de <%= @visits.size %> resueltas</strong></div>
+        <p class="order-report"><strong data-count="full-orders"><%= @visits.sum { |visit| visit.delivery_orders.count(&:fully_delivered?) } %></strong> pedidos entregados por completo · <strong data-count="partial-orders"><%= @visits.sum { |visit| visit.delivery_orders.count { |order| order.fulfillment_result == 'partial' } } %></strong> parciales confirmados</p>
+        <div class="progress-meta"><span>Visitas resueltas en servidor</span><strong><%= @resolved_count %> de <%= @visits.size %> confirmadas</strong></div>
         <div class="progress-track" role="progressbar" aria-label="Avance del recorrido" aria-valuenow="<%= @progress %>" aria-valuemin="0" aria-valuemax="100"><div class="progress-fill" style="width:<%= @progress %>%"></div></div>
       </div>
       <% if @visits.any? %>
@@ -43,43 +48,28 @@
           <div class="map-top-overlay"><div class="map-tabs" role="group" aria-label="Vista del mapa">
             <button type="button" class="active" data-action="repartidor#fitRoute" data-repartidor-target="fullMap">Ruta completa</button>
             <button type="button" data-action="repartidor#nextStop" data-repartidor-target="nextMap">Siguiente</button>
+            <button type="button" data-action="repartidor#togglePendingMap" data-repartidor-target="pendingMap" aria-pressed="false">Pendientes</button>
+            <button type="button" data-action="repartidor#showAllMap" data-repartidor-target="allMap" aria-pressed="true">Todas</button>
           </div></div>
-          <div class="map-message" data-repartidor-target="mapMessage"></div>
-          <div class="map-bottom-caption"><span class="caption-dot"></span><span><%= @markers.size %> de <%= @visits.size %> paradas ubicadas · orden de visita</span></div>
+          <div class="map-message" data-repartidor-target="mapMessage"><%= @route_geometry ? "Recorrido vial calculado con OSRM. Los estados reflejan visitas declaradas, no una traza GPS." : "Trazado vial no disponible. Se muestran las paradas, sin distancia ni ETA calculada." %></div>
+          <div class="map-bottom-caption"><span class="caption-dot"></span><span><%= @markers.count { |point| point[:latitude] && point[:longitude] } %> de <%= @visits.size %> paradas ubicadas</span></div>
         </div>
         <% if @next_visit %>
           <%= render "repartidor/next_visit", visit: @next_visit %>
         <% else %>
           <div class="empty-route"><%= icon("check") %><h3>¡Recorrido finalizado!</h3><p>Resolviste todas las paradas. Podés revisar las entregas y sus incidencias.</p></div>
         <% end %>
+        <div class="next-local" data-repartidor-target="nextSummary" hidden><strong data-repartidor-target="nextSummaryTitle"></strong><p data-repartidor-target="nextSummaryBody"></p><button type="button" class="btn btn-primary" data-repartidor-target="recordButton" data-action="repartidor#openNextVisit">Registrar próxima visita</button></div>
         <div class="upcoming"><div class="section-heading"><h3>Después de esta parada</h3><button class="text-link" type="button" data-action="repartidor#tab" data-tab="deliveries">Ver todas <%= icon("right") %></button></div>
           <% @visits.select(&:pending?).drop(1).first(3).each do |visit| %>
             <button class="mini-stop" type="button" data-action="repartidor#openVisit" data-visit-id="<%= visit.id %>"><span class="mini-stop-n"><%= visit.position.to_s.rjust(2, "0") %></span><span class="mini-stop-info"><strong><%= visit.customer_name %></strong><small><%= visit.customer_address %></small></span><time class="mini-time"><%= driver_visit_time(visit) %></time><%= icon("right") %></button>
           <% end %>
         </div>
+        <%= render "repartidor/stop_list" %>
       <% else %>
         <div class="empty-route"><h3><%= @run ? "Tu ruta todavía no tiene paradas" : "Todavía no tenés una ruta para hoy" %></h3><p>Cuando administración te asigne un reparto con paradas, lo vas a encontrar acá.</p><%= link_to "Actualizar mi ruta", repartidor_root_path, class: "btn btn-secondary" %></div>
       <% end %>
       <div class="install-tip">Tu ruta, a un toque. <button type="button" data-action="repartidor#install">Instalar Repartos</button></div>
-    </section>
-    <section class="screen" id="screen-deliveries" data-repartidor-target="screen" aria-label="Entregas" hidden>
-      <div class="screen-head"><div class="eyebrow"><%= @run&.name || "Tu jornada" %></div><h2>Tus entregas</h2><p>Todas las paradas y su mercadería en un solo lugar.</p></div>
-      <div class="segmented" role="group" aria-label="Filtrar entregas">
-        <% [["pending", "Pendientes"], ["completed", "Entregadas"], ["all", "Todas"]].each do |filter, label| %>
-          <button type="button" class="<%= 'active' if filter == 'pending' %>" aria-pressed="<%= filter == 'pending' %>" data-action="repartidor#filter" data-filter="<%= filter %>"><%= label %></button>
-        <% end %>
-      </div>
-      <label class="search-field"><%= icon("search") %><input type="search" placeholder="Buscar cliente o dirección" aria-label="Buscar entrega" data-action="input->repartidor#search"></label>
-      <div class="delivery-list">
-        <% @visits.each do |visit| %>
-          <button class="delivery-item" type="button" data-repartidor-target="delivery" data-status="<%= visit.status %>" data-search="<%= "#{visit.customer_name} #{visit.customer_address} #{visit.id}".downcase %>" data-action="repartidor#openVisit" data-visit-id="<%= visit.id %>">
-            <span class="delivery-item-head"><span class="delivery-id">PARADA #<%= visit.id %></span><span class="delivery-state <%= visit.completed? ? 'state-done' : visit.pending? ? 'state-pending' : 'state-issue' %>"><%= operation_status(visit.status) %></span></span>
-            <span class="delivery-item-main"><span class="delivery-pin <%= 'done' if visit.completed? %>"><%= visit.position.to_s.rjust(2, "0") %></span><span class="delivery-info"><strong><%= visit.customer_name %></strong><span><%= visit.customer_address %></span></span><%= icon("right") %></span>
-            <span class="delivery-item-foot"><span><%= driver_visit_time(visit) %></span><span><%= pluralize(visit.delivery_items.size, "producto", "productos") %></span></span>
-          </button>
-        <% end %>
-      </div>
-      <p class="empty-state" data-repartidor-target="emptyList">No hay entregas para este filtro.</p>
     </section>
     <section class="screen" id="screen-activity" data-repartidor-target="screen" aria-label="Actividad" hidden><%= render "repartidor/activity" %></section>
     <section class="screen" id="screen-inbox" data-repartidor-target="screen" aria-label="Avisos y tareas" hidden><div class="screen-head"><div class="eyebrow">Comunicación interna</div><h2>Avisos y tareas</h2><p role="status" data-driver-workflow-target="status">Últimos datos recibidos del servidor.</p></div><%= render "driver_workflows/report_form" %><div data-driver-workflow-target="inbox"><%= render "driver_workflows/inbox", inbox: @driver_inbox, page: 1 %></div></section>

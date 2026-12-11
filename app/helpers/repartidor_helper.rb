@@ -5,12 +5,15 @@ module RepartidorHelper
   end
 
   def driver_navigation_url(visit)
-    customer = visit.customer
-    destination = if visit.current_customer_location?
-      "#{customer.latitude},#{customer.longitude}"
-    else
-      visit.customer_address
+    if visit.current_customer_location?
+      latitude, longitude = visit.customer.latitude, visit.customer.longitude
+      "https://www.openstreetmap.org/?#{ { mlat: latitude, mlon: longitude }.to_query }#map=16/#{latitude}/#{longitude}"
+    elsif visit.customer_address.present?
+      "https://www.openstreetmap.org/search?#{ { query: visit.customer_address }.to_query }"
     end
-    "https://www.google.com/maps/dir/?#{ { api: 1, destination: destination, travelmode: 'driving' }.to_query }"
+  end
+
+  def driver_navigation_label(visit)
+    visit.current_customer_location? ? "Ver ubicación en OpenStreetMap" : "Buscar dirección en OpenStreetMap"
   end
 end

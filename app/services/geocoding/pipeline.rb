@@ -34,7 +34,12 @@ module Geocoding
       candidates = []
       if address["geocodable"]
         candidates.concat(safely { @georef.search(address) })
-        candidates.concat(safely { @photon.search(address) }) unless @evaluator.call(address, candidates)["precision"] == "reliable"
+        georef_result = @evaluator.call(address, candidates)
+        # A complete interpolated Georef address already supplies the useful
+        # evidence. Photon cannot make that interpolation exact.
+        needs_second_source = georef_result["precision"].in?(%w[unlocated ambiguous]) ||
+          georef_result["candidate"].nil? || address["ambiguities"].present?
+        candidates.concat(safely { @photon.search(address) }) if needs_second_source
         unless @evaluator.call(address, candidates)["precision"] == "reliable"
           evaluation = @evaluator.call(address, candidates)
           interpretation = if evaluation["precision"] == "unlocated" || address["missing_information"].present?

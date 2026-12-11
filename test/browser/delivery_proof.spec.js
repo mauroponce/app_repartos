@@ -96,7 +96,7 @@ test("photos signature GPS and partial delivery survive offline browser restart 
     await page.mouse.move(bounds.x + 90, bounds.y + 50, { steps: 5 })
     await page.mouse.move(bounds.x + 140, bounds.y + 20, { steps: 4 })
     await page.mouse.up()
-    await dialog.getByRole("button", { name: "Registrar ubicación actual" }).click()
+    await dialog.getByRole("button", { name: "Registrar mi ubicación (opcional)" }).click()
     await expect(dialog.locator('[data-delivery-proof-target="locationStatus"]')).toContainText("Ubicación disponible")
     await dialog.locator('input[type="checkbox"]').check()
     await dialog.getByRole("button", { name: "Guardar visita", exact: true }).click()

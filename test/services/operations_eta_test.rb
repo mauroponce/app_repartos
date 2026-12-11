@@ -32,11 +32,43 @@ class OperationsEtaTest < ActiveSupport::TestCase
         assert_equal @run.visits.pluck(:id), data["stops"].pluck("visit_id")
         assert_equal "10:00", Time.iso8601(data["stops"][0]["arrival_at"]).in_time_zone(@company.time_zone).strftime("%H:%M")
         assert_equal "11:15", Time.iso8601(data["stops"][1]["arrival_at"]).in_time_zone(@company.time_zone).strftime("%H:%M")
+        assert_equal true, data["complete"]
+        assert_equal "11:30", Time.iso8601(data["finish_at"]).in_time_zone(@company.time_zone).strftime("%H:%M")
         snapshot = OperationsSnapshot.new(company: @company)
         assert_equal 2, snapshot.estimates(snapshot.runs.first).size
         @orders.last.update!(notes: "Cambió la planificación")
         snapshot = OperationsSnapshot.new(company: @company)
         assert_empty snapshot.estimates(snapshot.runs.first)
+      end
+    end
+  end
+
+  test "estimates the full remaining queue beyond the former three-stop limit" do
+    2.times do |index|
+      @orders << @company.delivery_orders.create!(customer: customers(:one), scheduled_date: @date,
+        window_start: "#{12 + index}:00", window_end: "#{12 + index}:30", service_minutes: 15,
+        delivery_order_items_attributes: [ { description: "Pan", quantity: 1, unit: "pack" } ])
+    end
+    DeliveryRunPlanner.call(company: @company, delivery_run: @run, order_ids: @orders.map(&:id))
+    travel_to @now do
+      point = location
+      with_endpoint({ code: "Ok", routes: [ { legs: 4.times.map { { duration: 600 } } } ] }.to_json) do
+        result = OperationsEta.call(run: @run.reload, location: point)
+        assert_equal 4, result[:stops].size
+        assert_equal true, result[:complete]
+        assert result[:finish_at]
+      end
+    end
+  end
+
+  test "finish includes the OSRM return leg when the route returns to its depot" do
+    @company.update!(depot_latitude: -34.8, depot_longitude: -58.33, routing_return_to_depot: true)
+    travel_to @now do
+      point = location
+      with_endpoint({ code: "Ok", routes: [ { legs: 3.times.map { { duration: 600 } } } ] }.to_json) do
+        result = OperationsEta.call(run: @run.reload, location: point)
+        assert_equal true, result[:return_to_depot]
+        assert_equal "11:25", Time.iso8601(result[:finish_at]).in_time_zone(@company.time_zone).strftime("%H:%M")
       end
     end
   end

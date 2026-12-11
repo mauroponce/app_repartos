@@ -134,7 +134,7 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     await expect(page.locator("body")).toContainText(`Distribuidora ${data.slug}`)
 
     const importUrl = await importCustomers(page, data, "clientes_demo.xlsx")
-    expect(inspect(data).imports[0].precision).toEqual({ reliable: 20, approximate: 2, ambiguous: 2, unlocated: 6 })
+    expect(inspect(data).imports[0].precision).toEqual({ approximate: 24, unlocated: 6 })
     await page.goto(`${importUrl}?q=${encodeURIComponent(source.customers[20].name)}`)
     await page.getByRole("link", { name: /Revisar fila/ }).click()
     await page.getByRole("button", { name: "Ver este candidato en el mapa" }).first().click()
@@ -142,6 +142,13 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     await page.locator('[name="next"]').uncheck()
     await page.getByRole("button", { name: "Confirmar manualmente la ubicación" }).click()
     await expect(page.locator('.import-summary-item[href*="manual"] strong')).toHaveText("1")
+    for (let i = 0; i < 20; i++) {
+      await page.goto(`${importUrl}?q=${encodeURIComponent(source.customers[i].name)}`)
+      await page.getByRole("link", { name: /Revisar fila/ }).click()
+      await page.getByRole("button", { name: "Ver este candidato en el mapa" }).first().click()
+      await page.locator('[name="next"]').uncheck()
+      await page.getByRole("button", { name: "Confirmar manualmente la ubicación" }).click()
+    }
     await page.locator('[name="acknowledge_pending"]').check()
     await page.getByRole("button", { name: "Confirmar importación", exact: true }).click()
     fixture("drain", data.slug)
@@ -153,7 +160,7 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     expect(state.customers).toHaveLength(30)
     expect(state.customers.filter(row => row.routing)).toHaveLength(21)
     expect(state.customers.filter(row => row.location_verification === "pending").every(row => !row.latitude && !row.longitude)).toBe(true)
-    expect(state.imports[0].summary).toMatchObject({ created: 30, reliable: 20, manual: 1, pending_location: 9, approximate: 1, ambiguous: 2, unlocated: 6 })
+    expect(state.imports[0].summary).toMatchObject({ created: 30, manual: 21, pending_location: 9, approximate: 3, unlocated: 6 })
     await page.getByRole("link", { name: "Ver clientes", exact: true }).click()
     await expect(page.getByRole("heading", { name: "Clientes", exact: true })).toBeVisible()
     await page.goto(`/admin/clientes/${state.customers[0].id}`)
@@ -259,6 +266,7 @@ test("Excel mínimo: extrae localidad de Dirección sin inventar coordenadas", a
     await page.getByRole("button", { name: "Cerrar sesión de plataforma" }).click()
     await login(page, data.email, data.password)
     await importCustomers(page, data, "clientes_demo_minimo.xlsx")
+    await page.locator('[name="acknowledge_pending"]').check()
     await page.getByRole("button", { name: "Confirmar importación", exact: true }).click()
     fixture("drain", data.slug)
     await page.reload()
@@ -266,7 +274,7 @@ test("Excel mínimo: extrae localidad de Dirección sin inventar coordenadas", a
     const customers = inspect(data).customers
     expect(customers).toHaveLength(6)
     expect(customers.map(row => row.city)).toEqual(source.customers.slice(0, 6).map(row => row.city))
-    expect(customers.every(row => row.location_verification === "reliable" && row.routing)).toBe(true)
+    expect(customers.every(row => row.location_verification === "pending" && !row.routing && !row.latitude && !row.longitude)).toBe(true)
     expect(customers[0].address).toBe("Mitre 450, Adrogué, Buenos Aires")
   } finally { fixture("cleanup", data.slug) }
 })

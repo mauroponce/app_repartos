@@ -50,6 +50,15 @@ class GeocodingAddressAndEvaluatorTest < ActiveSupport::TestCase
     end
   end
 
+  test "census locality is evidence only with matching territorial context" do
+    address = Geocoding::Address.normalize("address" => "Belgrano 450", "city" => "Adrogué", "district" => "Almirante Brown", "province" => "Buenos Aires")
+    value = candidate(city: "Otra localidad", census_city: "Adrogué")
+    assert_equal "unlocated", Geocoding::Evaluator.new.call(address, [ value.merge("precision" => "interpolated") ])["precision"]
+    assert_equal "approximate", Geocoding::Evaluator.new.call(address, [ value.merge("city" => nil, "precision" => "interpolated") ])["precision"]
+    assert_equal "unlocated", Geocoding::Evaluator.new.call(address, [ value.merge("district" => "Quilmes") ])["precision"]
+    assert_equal "unlocated", Geocoding::Evaluator.new.call(address, [ value.merge("province" => "Córdoba") ])["precision"]
+  end
+
   test "disagreement between providers and truncated or conflicting evidence is ambiguous" do
     address = Geocoding::Address.normalize("address" => "Belgrano 450", "city" => "Adrogué")
     result = Geocoding::Evaluator.new.call(address, [ candidate, candidate(provider: "georef", precision: "interpolated", latitude: -34.82) ])

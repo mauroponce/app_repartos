@@ -50,7 +50,9 @@ Rails.application.routes.draw do
     post "repartos/:delivery_run_id/datos/movimientos", to: "delivery_run_data#create_stock", as: :create_stock_delivery_run_data
     get "operaciones", to: "operations#show", as: :operations
     get "operaciones/estado", to: "operations#snapshot", as: :operations_snapshot
+    get "operaciones/mapa", to: "operations#map_data", as: :operations_map_data
     post "operaciones/entregas/:order_id/despachar", to: "operations#change_assignment", as: :operations_dispatch
+    post "operaciones/hojas/:run_id/repartidor", to: "operations#change_driver", as: :operations_change_driver
     resources :driver_sync_operations, path: "sincronizaciones", only: [ :index, :show ]
     get "/", to: "customers#index", as: :admin_root
     resources :drivers, path: "repartidores", path_names: { new: "nuevo", edit: "editar" } do
@@ -62,6 +64,7 @@ Rails.application.routes.draw do
     resources :products, path: "productos", except: [ :destroy ], path_names: { new: "nuevo", edit: "editar" }
     resources :operation_imports, path: "importar-operacion", only: %i[index new create show] do
       get :template, on: :collection
+      get :errors, on: :member
       post :confirm, on: :member
       resources :groups, controller: "operation_import_groups", only: :update
       resources :rows, controller: "operation_import_rows", only: %i[edit update]
@@ -91,6 +94,9 @@ Rails.application.routes.draw do
       post :reschedule, on: :member, path: "reprogramar"
     end
     resources :delivery_runs, path: "repartos", except: :destroy do
+      get :multi, on: :collection, path: "varios-repartidores"
+      get :plan, on: :member, path: "planificar"
+      patch :save_plan, on: :member, path: "planificar"
       post :create_optimized, on: :collection, path: "crear-optimizadas"
       get :available, on: :collection, path: "entregas-disponibles"
       post :add_orders, on: :member, path: "agregar-entregas"
@@ -101,6 +107,7 @@ Rails.application.routes.draw do
       end
       resources :optimization_proposals, controller: "route_optimization_proposals", path: "optimizacion", only: [ :new, :create, :show, :destroy ] do
         post :apply, on: :member, path: "aplicar"
+        post :publish, on: :member, path: "publicar"
       end
       resources :visits, path: "visitas", only: [ :new, :create, :edit, :update ]
     end

@@ -64,6 +64,21 @@ class OperationImportsControllerTest < ActionDispatch::IntegrationTest
     assert_select "a[href='#{operation_import_path(batch, state: 'review')}']", text: /review \(1\)/
   end
 
+  test "every row in a large group remains reachable for correction" do
+    batch = companies(:one).operation_imports.create!(sha256: SecureRandom.hex(32), state: "review")
+    group = batch.groups.create!(company: batch.company, group_key: "many-lines", state: "review", row_count: 21,
+      data: { "cliente" => "Kiosco", "tipo_pedido" => "pedido_puntual" })
+    rows = 21.times.map do |index|
+      batch.rows.create!(company: batch.company, operation_import_group: group, number: index + 2,
+        original: { "nombre_producto" => "Producto #{index}" }, data: { "nombre_producto" => "Producto #{index}" })
+    end
+
+    get operation_import_path(batch, rows_group: group.id, rows_page: 1)
+    assert_response :success
+    assert_select "a[href='#{edit_operation_import_row_path(batch, rows.last)}']", text: rows.last.number.to_s
+    assert_select "a[href='#{edit_operation_import_row_path(batch, rows.first)}']", false
+  end
+
   test "correcting one ambiguous row separates its order reference" do
     row = "Ana,Kiosco,pedido_puntual,2026-11-25,,09:00,10:00,Burzaco,Uno 123,Pan,2,,,"
     Tempfile.create([ "operation", ".csv" ]) do |file|
@@ -75,12 +90,36 @@ class OperationImportsControllerTest < ActionDispatch::IntegrationTest
     OperationImportJob.perform_now(batch.company_id, batch.id, "read")
     OperationImportJob.perform_now(batch.company_id, batch.id, "analyze")
     assert_equal "review", batch.groups.first.state
+    get errors_operation_import_path(batch)
+    assert_response :success
+    assert_includes response.body, "fila,motivo"
+    assert_includes response.body, "3,"
     source = batch.rows.order(:number).last
     patch operation_import_row_path(batch, source), params: { row: source.original.merge("referencia_pedido" => "SEGUNDO") }
     assert_redirected_to operation_import_path(batch)
     OperationImportJob.perform_now(batch.company_id, batch.id, "analyze")
     assert_equal 2, batch.groups.count
     assert_equal 2, batch.groups.where(state: "ready").count
+  end
+
+  test "correcting a whole group changes its identity and keeps original cell values" do
+    Tempfile.create([ "operation", ".csv" ]) do |file|
+      file.write(OperationImports::Reader::HEADERS.join(",") + "\nAna,Kiosco,visita_semanal,,lunes,,,Burzaco,Uno 123,,,,,\n")
+      file.flush
+      post operation_imports_path, params: { file: Rack::Test::UploadedFile.new(file.path, "text/csv") }
+    end
+    batch = companies(:one).operation_imports.last
+    OperationImportJob.perform_now(batch.company_id, batch.id, "read")
+    OperationImportJob.perform_now(batch.company_id, batch.id, "analyze")
+    group = batch.groups.first
+    old_key = group.group_key
+    patch operation_import_group_path(batch, group), params: { decision: "create", cliente: "Kiosco Nuevo",
+      calle: "Dos 234", localidad: "Burzaco", repartidor: "Ana" }
+    assert_redirected_to operation_import_path(batch)
+    assert_not_equal old_key, group.reload.group_key
+    assert_equal "ready", group.state
+    assert_equal "Kiosco", group.rows.first.original["cliente"]
+    assert_equal "Kiosco Nuevo", group.rows.first.data["cliente"]
   end
 
   test "an ambiguous product can be selected for one source row" do

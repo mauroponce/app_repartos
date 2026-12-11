@@ -42,7 +42,8 @@ class OperationImportsTest < ActiveSupport::TestCase
     replacement = @company.driver_profiles.create!(name: "Otro repartidor", name_key: "otro repartidor")
     schedules.last.update!(driver_profile: replacement)
     other = process_csv(csv)
-    assert_equal 2, other.groups.where(state: "duplicate").count
+    assert_equal 1, other.groups.where(state: "duplicate").count
+    assert_equal 1, other.groups.where(state: "conflict").count
     assert_equal replacement, schedules.last.reload.driver_profile
   end
 
@@ -181,6 +182,134 @@ class OperationImportsTest < ActiveSupport::TestCase
     processor.commit_batch
     processor.commit_batch
     assert_equal 2, @company.delivery_orders.where.not(import_key: nil).count
+  end
+
+  test "reused reference on another date does not merge orders" do
+    rows = %w[2026-11-20 2026-11-21].map do |date|
+      [ "Ana", "Cliente", "pedido_puntual", date, "", "09:00", "10:00", "Burzaco", "Uno 123", "Pan", "2", "", "REF-1", "" ]
+    end
+    batch = process_csv(csv_rows(rows))
+    assert_equal 2, batch.groups.where(state: "ready").count
+  end
+
+  test "reused reference with different hours on one date needs review" do
+    row = [ "Ana", "Cliente", "pedido_puntual", "2026-11-20", "", "09:00", "10:00", "Burzaco", "Uno 123", "Pan", "2", "", "REF-1", "" ]
+    later = row.dup
+    later[5] = "11:00"
+    later[6] = "12:00"
+    batch = process_csv(csv_rows([ row, later ]))
+    assert_equal 1, batch.groups.count
+    assert_equal "review", batch.groups.first.state
+    assert_match(/incompatibles/, batch.groups.first.issues.join)
+  end
+
+  test "reimported quantities produce a conflict and preserve the original" do
+    row = [ "Ana", "Cliente", "pedido_puntual", "20/11/2026", "", "9", "10", "Burzaco", "Uno 123", "Pan", "2", "", "REF-1", "" ]
+    first = process_csv(csv_rows([ row ]))
+    first.update!(state: "importing")
+    OperationImports::Processor.new(first).commit_batch
+    order = @company.delivery_orders.find_by!(import_key: first.groups.first.group_key)
+    changed = row.dup
+    changed[10] = "3"
+    second = process_csv(csv_rows([ changed ]))
+    assert_equal "conflict", second.groups.first.state
+    assert_equal 2, order.reload.delivery_order_items.first.quantity
+    assert_equal "09:00", first.rows.first.data["hora_desde"]
+  end
+
+  test "changed driver or time conflicts with the imported order" do
+    row = [ "Ana", "Cliente", "pedido_puntual", "2026-11-20", "", "09:00", "10:00", "Burzaco", "Uno 123", "Pan", "2", "", "REF-1", "" ]
+    first = process_csv(csv_rows([ row ]))
+    first.update!(state: "importing")
+    OperationImports::Processor.new(first).commit_batch
+    order = @company.delivery_orders.find_by!(import_key: first.groups.first.group_key)
+
+    changed = row.dup
+    changed[0] = "Otro repartidor"
+    changed[5] = "11:00"
+    changed[6] = "12:00"
+    second = process_csv(csv_rows([ changed ]))
+    assert_equal "conflict", second.groups.first.state
+    assert_equal 1, @company.delivery_orders.where.not(import_key: nil).count
+    assert_equal "Ana", order.reload.driver_profile.name
+    assert_equal "09:00", order.window_start.strftime("%H:%M")
+  end
+
+  test "reimport finds an order written with the previous key format" do
+    row = [ "Ana", "Cliente", "pedido_puntual", "2026-11-20", "", "09:00", "10:00", "Burzaco", "Uno 123", "Pan", "2", "", "REF-1", "" ]
+    first = process_csv(csv_rows([ row ]))
+    first.update!(state: "importing")
+    OperationImports::Processor.new(first).commit_batch
+    group = first.groups.first
+    order = @company.delivery_orders.find_by!(import_key: group.group_key)
+    data = group.data
+    old_identity = [ data["customer_key"], data["driver_key"], data["tipo_pedido"], data["fecha_puntual"], data["dia_semana"],
+      data["hora_desde"], data["hora_hasta"], "ref:#{OperationImports::Normalizer.key(data['referencia_pedido'])}" ]
+    old_key = Digest::SHA256.hexdigest(old_identity.join("\0"))
+    group.update!(group_key: old_key, data: data.except("identity_version"))
+    order.update!(import_key: old_key)
+
+    changed = row.dup
+    changed[5] = "11:00"
+    changed[6] = "12:00"
+    second = process_csv(csv_rows([ changed ]))
+    assert_equal "conflict", second.groups.first.state
+    assert_equal 1, @company.delivery_orders.where.not(import_key: nil).count
+  end
+
+  test "two same-day orders without references need review when times differ" do
+    row = [ "Ana", "Cliente", "pedido_puntual", "2026-11-20", "", "09:00", "10:00", "Burzaco", "Uno 123", "Pan", "2", "", "", "" ]
+    later = row.dup
+    later[5] = "11:00"
+    later[6] = "12:00"
+    batch = process_csv(csv_rows([ row, later ]))
+    assert_equal 1, batch.groups.count
+    assert_equal "review", batch.groups.first.state
+    assert_match(/incompatibles/, batch.groups.first.issues.join)
+  end
+
+  test "optional columns and Argentine dates are accepted without changing source cells" do
+    headers = OperationImports::Reader::HEADERS - %w[codigo_cliente referencia_pedido orden_visita]
+    Tempfile.create([ "operation", ".csv" ]) do |file|
+      file.write(CSV.generate { |csv| csv << headers; csv << [ " Ana ", "Kiosco", "pedido_puntual", "20/11/2026", "", "9", "09:30", "Burzaco", "Uno 123", "Pan", "2" ] })
+      file.flush
+      raw = nil
+      OperationImports::Reader.new(file.path, "operation.csv").each_row { |row, _| raw = row }
+      data, issues = OperationImports::Normalizer.call(raw)
+      assert_empty issues
+      assert_equal " Ana ", raw["repartidor"]
+      assert_equal "2026-11-20", data["fecha_puntual"]
+      assert_equal "09:00", data["hora_desde"]
+    end
+  end
+
+  test "XLSX native dates respect the workbook epoch and fractional hours" do
+    serial = (Date.new(2026, 11, 20) - Date.new(1904, 1, 1)).to_i
+    values = [ "Ana", "Cliente", "pedido_puntual", serial, "", "0.375", "0.5", "Burzaco", "Uno 123", "Pan", "2", "", "REF", "" ]
+    Tempfile.create([ "operation", ".xlsx" ]) do |file|
+      file.close
+      Zip::File.open(file.path, create: true) do |zip|
+        zip.get_output_stream("xl/workbook.xml") { |stream| stream.write('<workbook><workbookPr date1904="1"/></workbook>') }
+        rows = [ OperationImports::Reader::HEADERS, values ].each_with_index.map do |row, index|
+          cells = row.each_with_index.map do |value, column|
+            letter = (65 + column).chr
+            value.is_a?(Numeric) || value.to_s.match?(/\A0\.\d+\z/) ?
+              %(<c r="#{letter}#{index + 1}"><v>#{value}</v></c>) :
+              %(<c r="#{letter}#{index + 1}" t="inlineStr"><is><t>#{value}</t></is></c>)
+          end.join
+          %(<row r="#{index + 1}">#{cells}</row>)
+        end.join
+        zip.get_output_stream("xl/worksheets/sheet1.xml") { |stream| stream.write("<worksheet><sheetData>#{rows}</sheetData></worksheet>") }
+      end
+      raw = nil
+      OperationImports::Reader.new(file.path, "operation.xlsx").each_row { |row, _| raw = row }
+      data, issues = OperationImports::Normalizer.call(raw)
+      assert_empty issues
+      assert_equal "2026-11-20", data["fecha_puntual"]
+      assert_equal "09:00", data["hora_desde"]
+      assert_equal "12:00", data["hora_hasta"]
+      assert_equal serial.to_s, raw["fecha_puntual"]
+    end
   end
 
   test "a group made stale by another import creates no extra identities" do
