@@ -61,18 +61,58 @@ class DeliveryPlanningFlowTest < ActionDispatch::IntegrationTest
     assert_select "[role=alert]", text: /misma fecha/
   end
 
+  test "legacy structural edits advance revisions and reject a second manager's stale form" do
+    company = companies(:one)
+    date = company.local_date + 1
+    orders = [ "09:00", "11:00" ].map do |time|
+      company.delivery_orders.create!(customer: customers(:one), scheduled_date: date, preferred_time: time,
+        delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 1 } ])
+    end
+    run = company.delivery_runs.create!(name: "Borrador", scheduled_date: date, status: :draft)
+    initial = run.updated_at.iso8601(6)
+
+    post add_orders_delivery_run_path(run), params: { order_ids: orders.map(&:id), run_revision: initial }
+    assert_redirected_to delivery_run_path(run)
+    assert_not_equal initial, run.reload.updated_at.iso8601(6)
+    assert_equal 2, run.visits.count
+    patch delivery_run_path(run), params: { run_revision: initial, delivery_run: { name: "Edición obsoleta" } }
+    assert_response :unprocessable_entity
+    assert_equal "Borrador", run.reload.name
+    post delivery_run_visits_path(run), params: { run_revision: initial, visit: { customer_id: customers(:one).id } }
+    assert_response :unprocessable_entity
+    assert_equal 2, run.visits.count
+
+    before_reorder = run.updated_at.iso8601(6)
+    ids = run.visits.pluck(:id)
+    patch reorder_delivery_run_path(run), params: { visit_ids: ids.reverse, run_revision: before_reorder }
+    assert_redirected_to delivery_run_path(run)
+    assert_not_equal before_reorder, run.reload.updated_at.iso8601(6)
+    assert_equal ids.reverse, run.visits.reload.pluck(:id)
+    patch delivery_run_visit_path(run, ids.first), params: { run_revision: before_reorder, visit: { position: 3 } }
+    assert_response :unprocessable_entity
+    assert_equal ids.reverse, run.visits.reload.pluck(:id)
+    delete remove_order_delivery_run_path(run, order_id: orders.first.id), params: { run_revision: before_reorder }
+    assert_equal run.id, orders.first.reload.delivery_run.id
+
+    before_remove = run.updated_at.iso8601(6)
+    delete remove_order_delivery_run_path(run, order_id: orders.first.id), params: { run_revision: before_remove }
+    assert_redirected_to delivery_run_path(run)
+    assert_not_equal before_remove, run.reload.updated_at.iso8601(6)
+    assert_nil orders.first.reload.visit_id
+  end
+
   test "route endpoints add remove reorder filter and validate dates and tenants" do
     orders = DeliveryOrderGenerator.call(company: companies(:one), date: "2026-11-17")
     run = companies(:one).delivery_runs.create!(name: "Sur", scheduled_date: "2026-11-17")
     post add_orders_delivery_run_path(run), params: { order_ids: orders.map(&:id), run_revision: run.updated_at.iso8601(6) }
     assert_redirected_to delivery_run_path(run)
     visit = run.visits.first
-    post delivery_run_visits_path(run), params: { visit: { customer_id: customers(:one).id, position: 2 } }
+    post delivery_run_visits_path(run), params: { run_revision: run.reload.updated_at.iso8601(6), visit: { customer_id: customers(:one).id, position: 2 } }
     assert_redirected_to delivery_run_path(run)
     manual = run.visits.last
     patch reorder_delivery_run_path(run), params: { visit_ids: [ manual.id, visit.id ], run_revision: run.reload.updated_at.iso8601(6) }
     assert_equal [ manual.id, visit.id ], run.visits.reload.pluck(:id)
-    patch delivery_run_path(run), params: { run_revision: run.updated_at.iso8601(6), delivery_run: { driver_id: users(:driver).id } }
+    patch delivery_run_path(run), params: { run_revision: run.reload.updated_at.iso8601(6), delivery_run: { driver_id: users(:driver).id } }
     post manual_delivery_run_route_publication_path(run), params: { review_key: RoutePublication.review_key(run.reload) }
     assert_equal users(:driver), run.reload.driver
     get delivery_runs_path, params: { date: "2026-11-17", driver_id: users(:driver).id, status: "assigned" }

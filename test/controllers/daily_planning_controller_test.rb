@@ -62,6 +62,107 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_equal 1, run.reload.delivery_orders.count
   end
 
+  test "adding an order advances the draft revision before another manager edits it" do
+    sign_in_as users(:one)
+    run = @company.delivery_runs.create!(name: "Borrador compartido", scheduled_date: @date, status: :draft)
+    old_revision = run.updated_at.iso8601(6)
+
+    post daily_planning_assign_path, params: { date: @date, run_id: run.id, run_revision: old_revision, order_ids: [ @first.id ] }
+    assert_redirected_to daily_planning_path(date: @date, run_id: run.id)
+    assert_not_equal old_revision, run.reload.updated_at.iso8601(6)
+
+    patch daily_planning_update_run_path(run_id: run.id), params: { run_revision: old_revision,
+      delivery_run: { name: "Nombre de otra sesión" } }
+    assert_redirected_to daily_planning_path(date: @date)
+    assert_equal "Borrador compartido", run.reload.name
+  end
+
+  test "date counters refresh when another day gains orders and a route changes state" do
+    sign_in_as users(:one)
+    tomorrow = @date + 1
+    get daily_planning_path(date: @date)
+    assert_response :success
+    etag = css_select(".daily-planning").first["data-daily-planning-status-etag-value"]
+    counts_key = css_select("#daily-planning-date-strip").first["data-counts-key"]
+
+    orders = 3.times.map { create_order(scheduled_date: tomorrow) }
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => etag,
+      "X-Date-Counts-Key" => counts_key }
+    assert_response :success
+    assert_select "turbo-stream[target=daily-planning-date-strip]", count: 1
+    assert_match(/3 pedidos · 3 sin ruta/, response.body)
+    changed_etag = response.headers.fetch("ETag")
+
+    run = @company.delivery_runs.new(name: "Ruta de mañana", scheduled_date: tomorrow, driver: users(:driver), status: :draft)
+    DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ orders.first.id ])
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => changed_etag }
+    assert_response :success
+    assert_match(/3 pedidos · 2 sin ruta/, response.body)
+    assert_match(/1 borradores · 0 publicadas/, response.body)
+
+    RoutePublication.use_manual!(user: users(:one), run: run, review_key: RoutePublication.review_key(run.reload))
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html" }
+    assert_response :success
+    assert_match(/0 borradores · 1 publicadas/, response.body)
+  end
+
+  test "date counters follow cancellation date changes and prepared recurrence" do
+    sign_in_as users(:one)
+    tomorrow = @date + 1
+    later = @date + 2
+    order = create_order(scheduled_date: tomorrow)
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html" }
+    version = response.headers.fetch("ETag")
+
+    order.update!(scheduled_date: later)
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => version }
+    assert_response :success
+    assert_match(/1 pedidos · 1 sin ruta/, response.body)
+    version = response.headers.fetch("ETag")
+
+    DeliveryOrderEditor.call(order: order, cancel: true)
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => version }
+    assert_response :success
+    assert_select "turbo-stream[target=daily-planning-date-strip]"
+    version = response.headers.fetch("ETag")
+
+    tuesday = (@date..(@date + 7)).find { |day| day.cwday == 2 }
+    generated = DeliveryOrderGenerator.call(company: @company, date: tuesday)
+    assert generated.any?
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => version }
+    assert_response :success
+    assert_select "turbo-stream[target=daily-planning-date-strip]"
+    assert_match(/1 pedidos · 1 sin ruta/, response.body)
+  end
+
+  test "name driver and vehicle edits change their own revisions without invalidating road geometry" do
+    run = @company.delivery_runs.new(name: "Borrador", scheduled_date: @date, status: :draft)
+    DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ @first.id ])
+    run.reload
+    geometry = RouteGeometryFingerprint.for(run)
+    assignment = run.assignment_version
+    vehicle_version = run.vehicle_version
+
+    run.update!(name: "Otro nombre")
+    assert_equal geometry, RouteGeometryFingerprint.for(run.reload)
+    assert_equal assignment, run.assignment_version
+    assert_equal vehicle_version, run.vehicle_version
+
+    run.update!(driver: users(:driver))
+    assert_equal geometry, RouteGeometryFingerprint.for(run.reload)
+    assert_equal assignment + 1, run.assignment_version
+    assert_equal vehicle_version, run.vehicle_version
+
+    vehicle = @company.vehicles.create!(name: "Unidad")
+    run.update!(vehicle: vehicle)
+    assert_equal geometry, RouteGeometryFingerprint.for(run.reload)
+    assert_equal assignment + 1, run.assignment_version
+    assert_equal vehicle_version + 1, run.vehicle_version
+
+    run.update!(planning_departure: "10:00")
+    assert_not_equal geometry, RouteGeometryFingerprint.for(run.reload)
+  end
+
   test "driver cannot read or assign and another company cannot assign orders" do
     sign_in_as users(:driver)
     get daily_planning_path
@@ -207,8 +308,8 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
 
   private
 
-  def create_order
-    @company.delivery_orders.create!(customer: customers(:one), scheduled_date: @date,
+  def create_order(scheduled_date: @date)
+    @company.delivery_orders.create!(customer: customers(:one), scheduled_date: scheduled_date,
       window_start: "08:00", window_end: "09:00",
       delivery_order_items_attributes: [ { description: "Pan", unit: "pack", quantity: 10 } ])
   end

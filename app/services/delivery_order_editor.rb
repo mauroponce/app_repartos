@@ -14,6 +14,7 @@ class DeliveryOrderEditor
         end
         order.save!
         DeliveryRunPlanner.synchronize(order) if order.visit
+        order.visit.delivery_run.touch if order.visit
       end
       order
     end

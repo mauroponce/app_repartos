@@ -52,14 +52,15 @@ class RouteOptimizationProposalsTest < ActiveSupport::TestCase
     assert_equal before, [ @run.reload.attributes, @run.visits.map(&:attributes), @company.delivery_orders.order(:id).map(&:attributes) ]
   end
 
-  test "apply changes only visit position timestamp and records the accepting manager" do
+  test "apply changes visit order and draft revision without rewriting execution" do
     proposal = ready_single_proposal(@run)
     run_before = @run.reload.attributes
     orders_before = @run.delivery_orders.map(&:attributes).sort_by { |row| row["id"] }
     items_before = @run.visits.flat_map { |visit| visit.delivery_items.map(&:attributes) }.sort_by { |row| row["id"] }
     visits_before = @run.visits.index_by(&:id).transform_values { |visit| visit.attributes.except("position", "updated_at") }
     proposal.apply!(user: @manager)
-    assert_equal run_before, @run.reload.attributes
+    assert_equal run_before.except("updated_at"), @run.reload.attributes.except("updated_at")
+    assert_operator @run.updated_at, :>, run_before.fetch("updated_at")
     assert_equal orders_before, @run.delivery_orders.map(&:attributes).sort_by { |row| row["id"] }
     assert_equal items_before, @run.visits.reload.flat_map { |visit| visit.delivery_items.map(&:attributes) }.sort_by { |row| row["id"] }
     assert_equal visits_before, @run.visits.index_by(&:id).transform_values { |visit| visit.attributes.except("position", "updated_at") }

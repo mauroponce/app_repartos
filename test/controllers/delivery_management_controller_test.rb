@@ -162,7 +162,8 @@ class DeliveryManagementControllerTest < ActionDispatch::IntegrationTest
     assert_empty run.visits
     get new_delivery_run_visit_path(run)
     assert_response :success
-    post delivery_run_visits_path(run), params: { visit: { customer_id: customers(:one).id, delivery_items_attributes: [ { description: "Especial", unit: "bag", planned_quantity: 2 } ] } }
+    post delivery_run_visits_path(run), params: { run_revision: run.updated_at.iso8601(6),
+      visit: { customer_id: customers(:one).id, delivery_items_attributes: [ { description: "Especial", unit: "bag", planned_quantity: 2 } ] } }
     assert_redirected_to delivery_run_path(run)
     visit = run.visits.first
     assert_nil visit.delivery_schedule_id
@@ -171,7 +172,7 @@ class DeliveryManagementControllerTest < ActionDispatch::IntegrationTest
     assert_select "[role=alert]"
     assert_nil visit.delivery_items.first.reload.delivered_quantity
     orders = DeliveryOrderGenerator.call(company: companies(:one), date: run.scheduled_date)
-    post add_orders_delivery_run_path(run), params: { order_ids: orders.map(&:id), run_revision: run.updated_at.iso8601(6) }
+    post add_orders_delivery_run_path(run), params: { order_ids: orders.map(&:id), run_revision: run.reload.updated_at.iso8601(6) }
     assert_redirected_to delivery_run_path(run)
     assert_equal 2, run.visits.count
   end

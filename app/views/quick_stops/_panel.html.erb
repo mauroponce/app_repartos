@@ -47,10 +47,11 @@
     </section>
     <section class="quick-stop-step" data-step="3" aria-labelledby="quick-stop-destination-title">
       <h3 id="quick-stop-destination-title">Destino</h3>
-      <label><input type="radio" name="quick_stop[destination]" value="unassigned" checked> Dejar sin ruta</label>
-      <label><input type="radio" name="quick_stop[destination]" value="new"> Crear una hoja nueva en borrador</label>
+      <label><input type="radio" name="quick_stop[destination]" value="unassigned" checked data-action="change->quick-stop#destinationChanged"> Dejar sin ruta</label>
+      <label><input type="radio" name="quick_stop[destination]" value="new" data-action="change->quick-stop#destinationChanged"> Crear una hoja nueva en borrador</label>
       <div data-quick-stop-target="draftChoices"><% @drafts.each do |run| %><label><input type="radio" name="quick_stop[destination]" value="<%= run.id %>" data-revision="<%= run.updated_at.iso8601(6) %>" data-action="change->quick-stop#destinationChanged"> Agregar a <%= run.name %></label><% end %></div>
       <input type="hidden" name="quick_stop[run_revision]" data-quick-stop-target="runRevision">
+      <p class="hint" role="status" data-quick-stop-target="draftNotice"></p>
       <p class="hint">Si elegís una hoja, solo esta parada se agrega ahora. Las próximas ocurrencias habituales aparecerán al preparar sus fechas. El repartidor verá la hoja después de publicarla.</p>
     </section>
     </div>

@@ -112,6 +112,8 @@ La publicación cotidiana exige una confirmación explícita después de revisar
 
 Planificar rutas recibe avisos de Action Cable por empresa y comprueba versiones cada 15 segundos si se pierde la conexión de Cable. Conserva filtros, selecciones aún disponibles, paneles y vista del mapa; avisa cuando otro administrativo asigna un pedido seleccionado. Si se está editando una hoja, anuncia la nueva versión y espera a que se guarde o descarte el formulario antes de reemplazarlo. El alta rápida calcula y muestra la primera entrega semanal válida desde la fecha de inicio elegida.
 
+La barra de ocho fechas usa conteos del servidor incluidos en la versión del planificador; solo se reemplaza cuando sus cifras cambian, conservando el desplazamiento horizontal incluso mientras se edita una hoja. Agregar, quitar o reordenar pedidos y paradas avanza `delivery_runs.updated_at`, que es la revisión de edición del borrador. `assignment_version`, `vehicle_version`, la huella de geometría OSRM y la clave de revisión de publicación siguen siendo conceptos separados: cambiar el nombre, repartidor o vehículo no invalida el trazado vial por sí solo. Si la primera fecha de una recurrencia permanece igual, el alta rápida conserva la hoja elegida; si cambia, solicita una nueva elección y el servidor comprueba fecha y revisión antes de guardar.
+
 Preparación explícita del mapa AMBA (primera vez):
 
 ```sh

@@ -3,14 +3,7 @@ class DailyPlanningController < ManagementController
 
   def show
     @date = requested_date
-    @quick_dates = (0..7).map { |offset| Current.company.local_date + offset }
-    date_range = @quick_dates.first..@quick_dates.last
-    orders = Current.company.delivery_orders.where(scheduled_date: date_range).where.not(status: :cancelled)
-    runs = Current.company.delivery_runs.where(scheduled_date: date_range).where.not(status: :cancelled)
-    @date_counts = { orders: orders.group(:scheduled_date).count,
-      unassigned: orders.pending.where(visit_id: nil).group(:scheduled_date).count,
-      drafts: runs.draft.group(:scheduled_date).count,
-      published: runs.where(status: %w[assigned in_progress completed]).group(:scheduled_date).count }
+    load_date_counts
     @preparing = pending_recurrences?(@date)
     RecurringPreparationRequest.enqueue(company: Current.company, date: @date) if @preparing
     @snapshot = OperationsSnapshot.new(company: Current.company, date: @date)
@@ -24,6 +17,7 @@ class DailyPlanningController < ManagementController
 
   def status
     @date = requested_date
+    load_date_counts
     @preparing = pending_recurrences?(@date)
     @snapshot = OperationsSnapshot.new(company: Current.company, date: @date)
     @driver_options = Current.company.users.active.driver.order(:name).to_a
@@ -36,11 +30,15 @@ class DailyPlanningController < ManagementController
     if request.headers["If-None-Match"] == etag
       head :not_modified
     else
-      render turbo_stream: [ turbo_stream.replace("daily-planning-runs-list", partial: "daily_planning/runs_list"),
+      streams = [ turbo_stream.replace("daily-planning-runs-list", partial: "daily_planning/runs_list"),
         turbo_stream.replace("daily-planning-orders-list", partial: "daily_planning/orders_list"),
         turbo_stream.replace("daily-planning-summary", partial: "daily_planning/summary"),
         turbo_stream.replace("daily-planning-draft-choice", partial: "daily_planning/draft_choice"),
         turbo_stream.replace("daily-planning-transfer-controls", partial: "daily_planning/transfer_controls") ]
+      if request.headers["X-Date-Counts-Key"] != @date_counts_key
+        streams << turbo_stream.replace("daily-planning-date-strip", partial: "daily_planning/date_strip")
+      end
+      render turbo_stream: streams
     end
   end
 
@@ -99,7 +97,6 @@ class DailyPlanningController < ManagementController
       run = draft_run
       cancel_pending_publication(run)
       DeliveryRunReorderer.call(company: Current.company, delivery_run: run, visit_ids: params[:visit_ids])
-      run.touch
     end
     render json: { ok: true }
   rescue ArgumentError, ActiveRecord::RecordInvalid => error
@@ -165,7 +162,6 @@ class DailyPlanningController < ManagementController
       run = draft_run
       cancel_pending_publication(run)
       DeliveryRunPlanner.remove(company: Current.company, delivery_run: run, order_id: params[:order_id])
-      run.touch
     end
     render json: { ok: true }
   rescue ArgumentError, ActiveRecord::RecordInvalid => error
@@ -174,13 +170,25 @@ class DailyPlanningController < ManagementController
 
   private
 
+  def load_date_counts
+    @quick_dates = (0..7).map { |offset| Current.company.local_date + offset }
+    date_range = @quick_dates.first..@quick_dates.last
+    orders = Current.company.delivery_orders.where(scheduled_date: date_range).where.not(status: :cancelled)
+    runs = Current.company.delivery_runs.where(scheduled_date: date_range).where.not(status: :cancelled)
+    @date_counts = { orders: orders.group(:scheduled_date).count,
+      unassigned: orders.pending.where(visit_id: nil).group(:scheduled_date).count,
+      drafts: runs.draft.group(:scheduled_date).count,
+      published: runs.where(status: %w[assigned in_progress completed]).group(:scheduled_date).count }
+    @date_counts_key = Digest::SHA256.hexdigest([ @quick_dates, @date_counts ].to_json)
+  end
+
   def planner_etag
     versions = @snapshot.runs.map do |run|
       [ run.id, run.updated_at, run.status, run.driver&.updated_at, run.vehicle&.updated_at, run.manual_route_calculation&.updated_at,
         run.route_optimization_proposals.map { |proposal| [ proposal.id, proposal.updated_at, proposal.status ] },
         run.visits.map { |visit| [ visit.id, visit.updated_at, visit.status, visit.delivery_orders.map { |order| [ order.id, order.updated_at ] } ] } ]
     end
-    %("#{Digest::SHA256.hexdigest([ @date, Current.company.updated_at, RouteOptimization::Dataset.identity, versions,
+    %("#{Digest::SHA256.hexdigest([ @date, @date_counts_key, Current.company.updated_at, RouteOptimization::Dataset.identity, versions,
       @driver_options.map { |driver| [ driver.id, driver.updated_at ] }, @vehicle_options.map { |vehicle| [ vehicle.id, vehicle.updated_at ] },
       @snapshot.orders.map { |order| [ order.id, order.updated_at, order.status, order.visit_id, order.customer.updated_at ] }, @preparing ].to_json)}")
   end

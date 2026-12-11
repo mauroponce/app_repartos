@@ -3,12 +3,13 @@ import { Turbo } from "@hotwired/turbo-rails"
 import { photonPlaces } from "photon_places"
 
 export default class extends Controller {
-  static targets = ["form", "operationId", "error", "customerQuery", "customerResults", "chosenCustomer", "customerId", "newCustomerFields", "name", "address", "city", "externalCode", "duplicates", "addressQuery", "addressResults", "locationStatus", "latitude", "longitude", "locationConfirmed", "merchandise", "itemRows", "date", "recurring", "recurrenceFields", "weekday", "firstOccurrence", "draftChoices", "runRevision", "save"]
+  static targets = ["form", "operationId", "error", "customerQuery", "customerResults", "chosenCustomer", "customerId", "newCustomerFields", "name", "address", "city", "externalCode", "duplicates", "addressQuery", "addressResults", "locationStatus", "latitude", "longitude", "locationConfirmed", "merchandise", "itemRows", "date", "recurring", "recurrenceFields", "weekday", "firstOccurrence", "draftChoices", "draftNotice", "runRevision", "save"]
   static values = { customersUrl: String, productsUrl: String, duplicatesUrl: String, draftsUrl: String, photonUrl: String }
 
   connect() {
     this.dirty = false
     this.initialDraftChoices = [...this.draftChoicesTarget.children].map(row => row.cloneNode(true))
+    this.draftDate = this.dateTarget.value
     this.itemIndex = 0
     this.addItem()
     this.initialState = this.formState()
@@ -57,6 +58,8 @@ export default class extends Controller {
     this.recurrenceFieldsTarget.hidden = true
     this.merchandiseTarget.hidden = false
     this.draftChoicesTarget.replaceChildren(...this.initialDraftChoices.map(row => row.cloneNode(true)))
+    this.draftDate = this.dateTarget.value
+    this.draftNoticeTarget.textContent = ""
     this.itemRowsTarget.replaceChildren()
     this.itemIndex = 0
     this.addItem()
@@ -109,27 +112,49 @@ export default class extends Controller {
   }
   async dateChanged() {
     this.draftsAbort?.abort()
-    this.formTarget.querySelector("[name='quick_stop[destination]'][value='unassigned']").checked = true
-    this.runRevisionTarget.value = ""
-    this.draftChoicesTarget.replaceChildren()
     const requested = this.dateTarget.value
     this.previewRecurrence()
     if (!requested) return
     const destinationDate = this.firstOccurrence || requested
+    const chosen = this.formTarget.querySelector("[name='quick_stop[destination]']:checked")
+    const chosenId = chosen && this.draftChoicesTarget.contains(chosen) ? chosen.value : null
+    const chosenRevision = this.runRevisionTarget.value
+    const sameDate = destinationDate === this.draftDate
+    this.draftNoticeTarget.textContent = ""
+    if (!sameDate) {
+      if (chosenId) {
+        this.draftNoticeTarget.textContent = "La primera entrega cambió de fecha; elegí una hoja para el nuevo día o dejala sin ruta."
+        this.formTarget.querySelector("[name='quick_stop[destination]'][value='unassigned']").checked = true
+      }
+      this.runRevisionTarget.value = ""
+      this.draftChoicesTarget.replaceChildren()
+    }
     const controller = new AbortController(); this.draftsAbort = controller
     try {
       const response = await fetch(`${this.draftsUrlValue}?${new URLSearchParams({ date: destinationDate })}`, { signal: controller.signal, credentials: "same-origin" })
       if (!response.ok) throw new Error("Borradores no disponibles")
       const rows = await response.json()
       if (this.dateTarget.value !== requested || (this.firstOccurrence || requested) !== destinationDate) return
+      const available = sameDate && rows.some(row => String(row.id) === chosenId)
+      this.draftChoicesTarget.replaceChildren()
       rows.forEach(row => {
         const label = document.createElement("label")
         const input = document.createElement("input")
         input.type = "radio"; input.name = "quick_stop[destination]"; input.value = row.id; input.dataset.revision = row.revision
         input.addEventListener("change", event => this.destinationChanged(event))
+        if (available && String(row.id) === chosenId) input.checked = true
         label.append(input, document.createTextNode(` Agregar a ${row.name}`))
         this.draftChoicesTarget.append(label)
       })
+      this.draftDate = destinationDate
+      if (available) {
+        // Keep the revision the user reviewed. A concurrent change must fail validation on save.
+        this.runRevisionTarget.value = chosenRevision
+      } else if (chosenId && sameDate) {
+        this.formTarget.querySelector("[name='quick_stop[destination]'][value='unassigned']").checked = true
+        this.runRevisionTarget.value = ""
+        this.draftNoticeTarget.textContent = "La hoja elegida ya no está disponible; elegí otra o dejá la parada sin ruta."
+      }
     } catch (error) { if (error.name !== "AbortError") this.fail("No pudimos cargar los borradores de esta fecha. Podés dejar la parada sin ruta o crear una hoja nueva.") }
   }
   destinationChanged(event) { this.runRevisionTarget.value = event.target.dataset.revision || "" }

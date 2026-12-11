@@ -9,6 +9,7 @@ class DeliveryRunPlanner
       ids = Array(order_ids).reject(&:blank?).map(&:to_s).uniq
       orders = company.delivery_orders.where(id: ids).includes(:delivery_order_items).index_by { |order| order.id.to_s }
       raise ActiveRecord::RecordNotFound unless orders.size == ids.size
+      changed = false
       ids.each do |id|
         order = orders.fetch(id)
         next if order.pending? && order.visit&.delivery_run_id == run.id
@@ -19,7 +20,9 @@ class DeliveryRunPlanner
         visit ||= run.visits.create!(company: company, customer: order.customer, customer_name: order.customer_name, customer_address: order.customer_address, position: run.visits.maximum(:position).to_i + 1)
         order.update!(visit: visit)
         synchronize(order)
+        changed = true
       end
+      run.touch if changed
       run
     end
   end
@@ -43,6 +46,7 @@ class DeliveryRunPlanner
       order.update!(visit: nil)
       visit.destroy! if visit.delivery_orders.reload.empty? && visit.delivery_items.reload.empty?
       run.visits.each.with_index(1) { |stop, position| stop.update!(position: position) }
+      run.touch
     end
   end
 end

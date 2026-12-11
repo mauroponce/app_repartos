@@ -19,8 +19,13 @@ class VisitsController < ManagementController
     end
     saved = Current.company.with_lock do
       @delivery_run.reload
-      @visit.position = @delivery_run.visits.maximum(:position).to_i + 1 if visit_params[:position].blank?
-      @delivery_run.editable? && @visit.save
+      if params[:run_revision] != @delivery_run.updated_at.iso8601(6)
+        @visit.errors.add(:base, "La hoja cambió; actualizá antes de agregar la parada")
+        false
+      else
+        @visit.position = @delivery_run.visits.maximum(:position).to_i + 1 if visit_params[:position].blank?
+        @delivery_run.editable? && @visit.save.tap { |success| @delivery_run.touch if success }
+      end
     end
     if saved
       redirect_to delivery_run_path(@delivery_run), notice: "Visita agregada correctamente.", status: :see_other
@@ -39,7 +44,14 @@ class VisitsController < ManagementController
         @visit.assign_attributes(execution_params)
         @visit.confirmed_by = Current.user if @visit.status_in_database == "pending" && !@visit.pending?
         @visit.assign_attributes(recorded_at: Time.current, recorded_at_source: "server") if @visit.receipt_version == 1 && !@visit.pending? && @visit.recorded_at.nil?
-        @visit.save.tap do |success|
+        saved_visit = if @visit.will_save_change_to_position? && params[:run_revision] != @delivery_run.updated_at.iso8601(6)
+          @visit.errors.add(:position, "la hoja cambió; actualizá antes de reordenar")
+          false
+        else
+          @visit.save
+        end
+        saved_visit.tap do |success|
+          @delivery_run.touch if success && @visit.saved_change_to_position?
           if success && !@visit.pending? && (@delivery_run.assigned? || @delivery_run.in_progress?)
             @delivery_run.update!(status: @delivery_run.visits.pending.exists? ? :in_progress : :completed)
           end

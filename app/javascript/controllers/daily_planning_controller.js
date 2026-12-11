@@ -144,26 +144,39 @@ export default class extends Controller {
     try {
       const url = new URL(this.statusUrlValue, window.location.origin)
       url.searchParams.set("date", date)
+      const dateStrip = this.element.querySelector("#daily-planning-date-strip")
       const response = await fetch(url, { credentials: "same-origin", cache: "no-store", redirect: "error",
-        headers: { Accept: "text/vnd.turbo-stream.html", ...(this.statusEtag ? { "If-None-Match": this.statusEtag } : {}) }, signal: AbortSignal.any([request.signal, AbortSignal.timeout(12000)]) })
+        headers: { Accept: "text/vnd.turbo-stream.html", "X-Date-Counts-Key": dateStrip?.dataset.countsKey || "",
+          ...(this.statusEtag ? { "If-None-Match": this.statusEtag } : {}) }, signal: AbortSignal.any([request.signal, AbortSignal.timeout(12000)]) })
       if (response.status === 304) return
       if (!response.ok || !response.headers.get("content-type")?.includes("turbo-stream")) throw new Error("Estado no disponible")
+      const stream = await response.text()
+      if (!this.connected || this.dateTarget.value !== date) return
       if (this.hasEditedForms()) {
+        const fragment = document.createElement("template")
+        fragment.innerHTML = stream
+        const dateUpdate = fragment.content.querySelector('turbo-stream[target="daily-planning-date-strip"]')
+        if (dateUpdate) {
+          const dateScroll = dateStrip.scrollLeft
+          Turbo.renderStreamMessage(dateUpdate.outerHTML)
+          await new Promise(resolve => requestAnimationFrame(resolve))
+          this.element.querySelector("#daily-planning-date-strip").scrollLeft = dateScroll
+        }
         this.liveStatusTarget.textContent = "Hay cambios nuevos. Guardá o descartá la edición de la hoja para actualizar sin perderla."
         this.applyUpdatesTarget.hidden = false
         return
       }
-      const stream = await response.text()
-      if (!this.connected || this.dateTarget.value !== date) return
       this.statusEtag = response.headers.get("ETag")
       const list = this.element.querySelector("#daily-planning-runs-list")
       const orderList = this.element.querySelector("#daily-planning-orders-list")
       const orderScroll = orderList?.scrollTop || 0
       const scroll = list?.scrollTop || 0
+      const dateScroll = dateStrip?.scrollLeft || 0
       const selectedDraft = this.draftTarget.value
       Turbo.renderStreamMessage(stream)
       await new Promise(resolve => requestAnimationFrame(resolve))
       if (!this.connected || this.dateTarget.value !== date) return
+      this.element.querySelector("#daily-planning-date-strip").scrollLeft = dateScroll
       const updated = this.element.querySelector("#daily-planning-runs-list")
       updated.scrollTop = scroll
       const updatedOrders = this.element.querySelector("#daily-planning-orders-list")
