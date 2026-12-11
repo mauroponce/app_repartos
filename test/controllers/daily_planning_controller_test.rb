@@ -1,6 +1,7 @@
 require "test_helper"
 
 class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
+  include ActiveJob::TestHelper
   setup do
     @company = companies(:one)
     @date = @company.local_date
@@ -17,6 +18,19 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_select "input[name='order_ids[]']", count: 2
     assert_select "[data-daily-planning-target=mapStatus]"
     assert_select "a[href='#{operations_path(date: @date)}']"
+  end
+
+  test "reopening a date with missing recurrences does not enqueue redundant preparation" do
+    sign_in_as users(:one)
+    date = @date + 7.days
+    date += (2 - date.cwday) % 7
+    assert_enqueued_jobs 1, only: PrepareRecurringWorkJob do
+      2.times do
+        get daily_planning_path(date: date)
+        assert_response :success
+      end
+    end
+    assert_equal 1, @company.recurring_preparation_requests.where(scheduled_date: date).count
   end
 
   test "bulk assignment creates one draft and groups compatible orders into one stop" do

@@ -27,6 +27,8 @@ class DemoPilotSeedsTest < ActiveSupport::TestCase
   end
 
   test "demo route preparation keeps execution and becomes idempotent after two verified road results" do
+    previous_version = ENV["OSRM_MAP_VERSION"]
+    ENV["OSRM_MAP_VERSION"] = "demo-pilot-test"
     company = Company.create!(name: "Distribuidora Demo Piloto", slug: DemoPilotSeeds::SLUG, province: "Buenos Aires",
       depot_latitude: -34.797, depot_longitude: -58.34, routing_return_to_depot: true)
     DemoPilotSeeds.new(company).populate
@@ -44,5 +46,7 @@ class DemoPilotSeedsTest < ActiveSupport::TestCase
     assert_equal statuses, company.visits.order(:id).pluck(:id, :status, :confirmed_by_id)
     assert company.manual_route_calculations.all? { |calculation| calculation.current_for?(calculation.delivery_run) }
     assert_equal 2, company.manual_route_calculations.count
+  ensure
+    ENV["OSRM_MAP_VERSION"] = previous_version
   end
 end

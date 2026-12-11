@@ -72,4 +72,16 @@ class QuickStopCreatorTest < ActiveSupport::TestCase
     result = QuickStopCreator.call(user: @user, operation_id: SecureRandom.uuid, attributes: payload)
     assert_not_equal existing.id, result.fetch("customer_id")
   end
+
+  test "inactive customer cannot receive a quick stop until explicitly reactivated" do
+    customer = customers(:inactive)
+    payload = { customer_id: customer.id, operation_kind: "visit", scheduled_date: @date.iso8601 }
+    assert_no_difference "DeliveryOrder.count" do
+      error = assert_raises(ArgumentError) { QuickStopCreator.call(user: @user, operation_id: SecureRandom.uuid, attributes: payload) }
+      assert_match(/inactivo/, error.message)
+    end
+    customer.update!(status: :active)
+    result = QuickStopCreator.call(user: @user, operation_id: SecureRandom.uuid, attributes: payload)
+    assert_equal customer.id, result.fetch("customer_id")
+  end
 end

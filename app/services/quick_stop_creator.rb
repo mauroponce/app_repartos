@@ -52,7 +52,11 @@ class QuickStopCreator
   private
 
   def resolve_customer
-    return @company.customers.find(@values[:customer_id]) if @values[:customer_id].present?
+    if @values[:customer_id].present?
+      customer = @company.customers.find(@values[:customer_id])
+      raise ArgumentError, "El cliente está inactivo. Reactivalo desde Clientes antes de agregar una parada." unless customer.active?
+      return customer
+    end
     fields = @values.fetch(:customer, {}).slice(:name, :address, :city, :phone, :contact, :external_code, :notes)
     duplicate = self.class.duplicate_candidates(company: @company, attributes: fields).first
     raise DuplicateCustomer, duplicate if duplicate

@@ -1,6 +1,7 @@
 require "test_helper"
 
 class RecurringQuickStopsTest < ActiveSupport::TestCase
+  include ActiveJob::TestHelper
   setup do
     @company = companies(:one)
     @date = @company.local_date + 1
@@ -84,6 +85,73 @@ class RecurringQuickStopsTest < ActiveSupport::TestCase
     DeliveryOrderGenerator.call(company: @company, date: date + 1.week)
     future = @company.delivery_orders.find_by!(delivery_schedule: schedule, scheduled_date: date + 1.week)
     assert_equal 5, future.delivery_order_items.first.quantity
+  end
+
+  test "generated future occurrences change only after explicit selection with current revisions" do
+    result = QuickStopCreator.call(user: users(:one), operation_id: SecureRandom.uuid, attributes: {
+      customer_id: customers(:one).id, operation_kind: "delivery", scheduled_date: @date.iso8601,
+      recurring: true, weekdays: [ @date.cwday ], items: [ { description: "Cajas", unit: "box", quantity: "2" } ] })
+    schedule = @company.delivery_schedules.find(result.fetch("schedule_ids").first)
+    first = @company.delivery_orders.find(result.fetch("order_id"))
+    later_date = @date + 1.week
+    DeliveryOrderGenerator.call(company: @company, date: later_date)
+    later = @company.delivery_orders.find_by!(delivery_schedule: schedule, scheduled_date: later_date)
+    old_template_revision = GeneratedRecurrenceUpdater.template_revision(company: @company, schedule: schedule)
+    schedule.delivery_schedule_items.first.update!(description: "Cajas nuevas", quantity: 5)
+    assert_not_equal old_template_revision, GeneratedRecurrenceUpdater.template_revision(company: @company, schedule: schedule)
+    schedule.update!(notes: "Nueva indicación")
+    assert_equal 2, first.reload.delivery_order_items.first.quantity
+    assert_equal 2, later.reload.delivery_order_items.first.quantity
+
+    count = GeneratedRecurrenceUpdater.call(company: @company, schedule: schedule,
+      schedule_revision: GeneratedRecurrenceUpdater.template_revision(company: @company, schedule: schedule),
+      orders: { first.id.to_s => GeneratedRecurrenceUpdater.order_revision(first) })
+    assert_equal 1, count
+    assert_equal 5, first.reload.delivery_order_items.first.quantity
+    assert_equal "Cajas nuevas", first.delivery_order_items.first.description
+    assert_equal "Nueva indicación", first.notes
+    assert_equal 2, later.reload.delivery_order_items.first.quantity
+    assert_equal "Cajas", later.delivery_order_items.first.description
+    old_order_revision = GeneratedRecurrenceUpdater.order_revision(later)
+    later.delivery_order_items.first.update!(quantity: 3)
+    assert_raises(ArgumentError) do
+      GeneratedRecurrenceUpdater.call(company: @company, schedule: schedule,
+        schedule_revision: GeneratedRecurrenceUpdater.template_revision(company: @company, schedule: schedule),
+        orders: { first.id.to_s => GeneratedRecurrenceUpdater.order_revision(first), later.id.to_s => old_order_revision })
+    end
+    assert_equal 3, later.reload.delivery_order_items.first.quantity
+  end
+
+  test "assigned future occurrences remain untouched by bulk template application" do
+    result = create_group
+    schedule = @company.delivery_schedules.find(result.fetch("schedule_ids").first)
+    order = @company.delivery_orders.find(result.fetch("order_id"))
+    run = @company.delivery_runs.new(name: "Borrador", scheduled_date: @date, status: :draft)
+    DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ order.id ])
+    schedule.update!(notes: "Nueva indicación")
+    assert_raises(ArgumentError) do
+      GeneratedRecurrenceUpdater.call(company: @company, schedule: schedule,
+        schedule_revision: GeneratedRecurrenceUpdater.template_revision(company: @company, schedule: schedule),
+        orders: { order.id.to_s => GeneratedRecurrenceUpdater.order_revision(order.reload) })
+    end
+    assert_nil order.reload.notes
+  end
+
+  test "planning requests enqueue once for a company and date until completion" do
+    date = @date + 1.week
+    assert_enqueued_jobs 1, only: PrepareRecurringWorkJob do
+      assert RecurringPreparationRequest.enqueue(company: @company, date: date)
+      assert_not RecurringPreparationRequest.enqueue(company: @company, date: date)
+    end
+    request = @company.recurring_preparation_requests.find_by!(scheduled_date: date)
+    PrepareRecurringWorkJob.perform_now(@company.id, date.iso8601, 1, request.token)
+    assert request.reload.completed_at
+    assert_not RecurringPreparationRequest.enqueue(company: @company, date: date)
+    travel 2.minutes do
+      assert_enqueued_jobs 1, only: PrepareRecurringWorkJob do
+        assert RecurringPreparationRequest.enqueue(company: @company, date: date)
+      end
+    end
   end
 
   test "a no merchandise occurrence publishes and driver records it without quantities or GPS" do

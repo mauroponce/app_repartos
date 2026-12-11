@@ -2,6 +2,7 @@
   <% if customer.errors.any? %>
     <div class="validation-errors field full" role="alert"><strong>Revisá los datos del cliente</strong><ul><% customer.errors.full_messages.each do |message| %><li><%= message %></li><% end %></ul></div>
   <% end %>
+  <% if @duplicate_customer %><p class="hint field full">Posible cliente existente: <%= link_to @duplicate_customer.name, customer_path(@duplicate_customer), data: { turbo_frame: "_top" } %><%= @duplicate_customer.inactive? ? " · inactivo; podés reactivarlo desde su ficha" : "" %>.</p><% end %>
   <div class="field full"><%= form.label :name, "Nombre del cliente / comercio *" %><%= form.text_field :name, required: true, maxlength: 90, placeholder: "Ej. Almacén San Martín", autocomplete: "organization", autofocus: true, data: { location_target: "name" } %></div>
   <div class="field"><%= form.label :contact, "Persona de contacto" %><%= form.text_field :contact, maxlength: 255, autocomplete: "name" %></div>
   <div class="field"><%= form.label :phone, "Teléfono" %><%= form.telephone_field :phone, maxlength: 255, placeholder: "+54 11...", autocomplete: "tel" %></div>

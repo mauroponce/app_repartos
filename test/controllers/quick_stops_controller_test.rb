@@ -69,4 +69,17 @@ class QuickStopsControllerTest < ActionDispatch::IntegrationTest
     assert_not_includes response.parsed_body.map { |row| row.fetch("id") }, today.id
     assert_not_includes response.parsed_body.map { |row| row.fetch("name") }, "Privada"
   end
+
+  test "inactive customer is visible as inactive but cannot receive a quick stop" do
+    customer = customers(:inactive)
+    get quick_stop_customers_path(q: customer.name), as: :json
+    assert_response :success
+    assert_equal false, response.parsed_body.first.fetch("active")
+    assert_no_difference "DeliveryOrder.count" do
+      post quick_stops_path, params: { operation_id: SecureRandom.uuid, quick_stop: {
+        customer_id: customer.id, operation_kind: "visit", scheduled_date: @date.iso8601 } }, as: :json
+      assert_response :unprocessable_entity
+      assert_match(/inactivo/, response.parsed_body.fetch("error"))
+    end
+  end
 end

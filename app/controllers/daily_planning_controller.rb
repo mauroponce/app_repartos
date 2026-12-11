@@ -4,7 +4,7 @@ class DailyPlanningController < ManagementController
   def show
     @date = requested_date
     @preparing = pending_recurrences?(@date)
-    PrepareRecurringWorkJob.perform_later(Current.company.id, @date.iso8601, 1) if @preparing
+    RecurringPreparationRequest.enqueue(company: Current.company, date: @date) if @preparing
     @snapshot = OperationsSnapshot.new(company: Current.company, date: @date)
     @unassigned = @snapshot.orders.select { |order| order.pending? && order.visit_id.nil? }
     @drafts = @snapshot.runs.select(&:draft?)
@@ -35,10 +35,10 @@ class DailyPlanningController < ManagementController
 
   def prepare
     date = planning_date
-    PrepareRecurringWorkJob.perform_later(Current.company.id, date.iso8601, 1)
+    queued = RecurringPreparationRequest.enqueue(company: Current.company, date: date)
     respond_to do |format|
-      format.json { render json: { ok: true } }
-      format.html { redirect_to daily_planning_path(date: date), notice: "Preparación de recurrentes solicitada.", status: :see_other }
+      format.json { render json: { ok: true, queued: queued } }
+      format.html { redirect_to daily_planning_path(date: date), notice: queued ? "Preparación de recurrentes solicitada." : "La preparación de esta fecha ya está en curso o se completó recientemente.", status: :see_other }
     end
   rescue ArgumentError, Date::Error => error
     redirect_to daily_planning_path(date: requested_date), alert: error.message, status: :see_other

@@ -1,6 +1,6 @@
 # Integración continua
 
-El workflow `.github/workflows/ci.yml` responde a `push` y `pull_request` en cualquier rama. El job **Rails, JavaScript and security** usa Ubuntu 24.04, Ruby 3.4.13 desde `.ruby-version`, Rails 8.1 del lockfile, Node 24.19.0, Minitest y PostgreSQL 18. Las dependencias se instalan desde `Gemfile.lock` y `package-lock.json`.
+El workflow `.github/workflows/ci.yml` responde a `push` y `pull_request` en cualquier rama. El job **Rails, JavaScript and security** usa Ubuntu 24.04, Ruby 3.4.12 desde `.ruby-version`, Rails 8.1 del lockfile, Node 24.19.0, Minitest y PostgreSQL 18. Las dependencias se instalan desde `Gemfile.lock` y `package-lock.json`.
 
 El token sólo tiene `contents: read`; checkout no conserva credenciales y todas las actions están fijadas por SHA completo de sus repositorios oficiales. Al actualizar una action, verificar el commit upstream y actualizar su comentario de versión. No se usa `pull_request_target`, secretos, credenciales de producción ni deploy automático. La contraseña PostgreSQL del workflow es pública y exclusiva del servicio efímero de tests.
 
@@ -55,7 +55,7 @@ Actions conserva los diagnósticos disponibles (`test-results`, `playwright-repo
 
 ## Ejecución sin contenedor
 
-Con Ruby 3.4.13, Bundler 2.6.2, Node 24.19.0, las bibliotecas de PostgreSQL/libvips y un PostgreSQL 18 local dedicado a tests:
+Con Ruby 3.4.12, Bundler 2.6.2, Node 24.19.0, las bibliotecas de PostgreSQL/libvips y un PostgreSQL 18 local dedicado a tests:
 
 ```sh
 export DATABASE_HOST=127.0.0.1

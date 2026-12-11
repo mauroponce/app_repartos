@@ -117,12 +117,13 @@ export default class extends Controller {
         if (!response.ok) throw new Error("Búsqueda no disponible")
         const customers = await response.json()
         if (this.customerQueryTarget.value.trim() !== query) return
-        this.renderChoices(this.customerResultsTarget, customers, row => `${row.name} · ${row.address}, ${row.city}${row.external_code ? ` · ${row.external_code}` : ""}${row.active ? "" : " · inactivo"}`, row => this.chooseCustomer(row))
+        this.renderChoices(this.customerResultsTarget, customers, row => `${row.name} · ${row.address}, ${row.city}${row.external_code ? ` · ${row.external_code}` : ""}${row.active ? "" : " · inactivo: reactivá en Clientes"}`, row => this.chooseCustomer(row), true, row => row.active)
       } catch (error) { if (error.name !== "AbortError") this.fail("No se pudieron buscar clientes. Intentá nuevamente.") }
     }, 250)
   }
 
   chooseCustomer(row) {
+    if (!row.active) return this.fail("El cliente está inactivo. Reactivalo desde Clientes antes de agregar una parada.")
     this.customerIdTarget.value = row.id
     this.chosenCustomerTarget.textContent = `${row.name} · ${row.address}, ${row.city}${row.located ? "" : " · Ubicación pendiente"}`
     this.newCustomerFieldsTarget.hidden = true
@@ -140,7 +141,7 @@ export default class extends Controller {
       this.duplicatesTarget.replaceChildren()
       if (rows.length) {
         const label = document.createElement("p"); label.textContent = "Encontramos clientes parecidos. ¿Querés utilizar uno existente?"; this.duplicatesTarget.append(label)
-        this.renderChoices(this.duplicatesTarget, rows, row => `${row.name} · ${row.address}, ${row.city}`, row => this.chooseCustomer(row), false)
+        this.renderChoices(this.duplicatesTarget, rows, row => `${row.name} · ${row.address}, ${row.city}${row.active ? "" : " · inactivo: reactivá en Clientes"}`, row => this.chooseCustomer(row), false, row => row.active)
       }
     } catch { this.fail("No pudimos buscar clientes parecidos. Podés continuar; el servidor volverá a comprobarlos al guardar.") }
   }
@@ -210,11 +211,11 @@ export default class extends Controller {
     })
   }
 
-  renderChoices(container, rows, label, choose, clear = true) {
+  renderChoices(container, rows, label, choose, clear = true, enabled = () => true) {
     if (clear) container.replaceChildren()
     rows.forEach(row => {
       const button = document.createElement("button"); button.type = "button"; button.className = "quick-stop-choice"
-      button.textContent = label(row); button.addEventListener("click", () => choose(row)); container.append(button)
+      button.textContent = label(row); button.disabled = !enabled(row); button.addEventListener("click", () => choose(row)); container.append(button)
     })
   }
 
@@ -229,7 +230,7 @@ export default class extends Controller {
       const response = await fetch(this.formTarget.action, { method: "POST", credentials: "same-origin", body: data, headers: { Accept: "application/json" } })
       const result = await response.json()
       if (!response.ok) {
-        if (result.duplicate) { this.step = 0; this.showStep(); this.renderChoices(this.duplicatesTarget, [result.duplicate], row => `Usar ${row.name} · ${row.address}`, row => this.chooseCustomer(row)) }
+        if (result.duplicate) { this.step = 0; this.showStep(); this.renderChoices(this.duplicatesTarget, [result.duplicate], row => `${row.name} · ${row.address}${row.active ? "" : " · inactivo: reactivá en Clientes"}`, row => this.chooseCustomer(row), true, row => row.active) }
         throw new Error(result.error || "No se pudo guardar")
       }
       Turbo.visit(result.redirect_url)

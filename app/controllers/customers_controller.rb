@@ -33,7 +33,16 @@ class CustomersController < ApplicationController
 
   def create
     @customer = Current.company.customers.new(customer_params)
-    if @customer.save(context: :geocoded)
+    created = Current.company.with_lock do
+      if (duplicate = QuickStopCreator.duplicate_candidates(company: Current.company, attributes: customer_params.to_h).first)
+        @duplicate_customer = duplicate
+        @customer.errors.add(:base, "Ya existe un cliente parecido. Revisalo antes de crear otro.")
+        false
+      else
+        @customer.save(context: :geocoded)
+      end
+    end
+    if created
       redirect_to customers_path, notice: "Cliente creado correctamente.", status: :see_other
     else
       render :new, status: :unprocessable_entity

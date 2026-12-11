@@ -149,6 +149,22 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     assert_select ".customer-name", text: "Nuevo Comercio"
   end
 
+  test "conventional creation uses the same normalized duplicate detection as quick stop" do
+    existing = customers(:one)
+    assert_no_difference "Customer.count" do
+      post customers_path, params: { customer: valid_attributes.merge(name: existing.name.upcase,
+        address: " #{existing.address} ", city: existing.city, external_code: "") }
+      assert_response :unprocessable_entity
+      assert_select "[role=alert]", text: /cliente parecido/
+      assert_select "a[href='#{customer_path(existing)}']", text: existing.name
+    end
+    assert_difference "Customer.count", 1 do
+      post customers_path, params: { customer: valid_attributes.merge(name: customers(:other_company).name,
+        address: customers(:other_company).address, city: customers(:other_company).city) }
+      assert_redirected_to customers_path
+    end
+  end
+
   test "invalid customer shows Spanish errors and preserves entered values" do
     assert_no_difference "Customer.count" do
       post customers_path, params: { customer: valid_attributes.merge(phone: "", email: "invalid") }

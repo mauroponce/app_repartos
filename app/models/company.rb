@@ -1,4 +1,5 @@
 class Company < ApplicationRecord
+  has_many :recurring_preparation_requests, dependent: :delete_all
   has_many :manual_route_calculations, dependent: :restrict_with_error
   belongs_to :primary_administrator, class_name: "User", optional: true
   validate do

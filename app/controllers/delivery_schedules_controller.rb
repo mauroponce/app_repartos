@@ -1,6 +1,6 @@
 class DeliverySchedulesController < ManagementController
   before_action :set_customer
-  before_action :set_schedule, only: [ :edit, :update, :manage, :omit ]
+  before_action :set_schedule, only: [ :edit, :update, :manage, :omit, :generated, :apply_generated ]
   before_action :load_products, only: [ :new, :create, :edit, :update ]
 
   def new
@@ -21,14 +21,38 @@ class DeliverySchedulesController < ManagementController
     @weekdays = DeliveryScheduleGroupEditor.members(company: Current.company, schedule: @delivery_schedule).current_weekdays.pluck(:weekday)
   end
 
+  def generated
+    members = DeliveryScheduleGroupEditor.members(company: Current.company, schedule: @delivery_schedule).select(:id)
+    scope = Current.company.delivery_orders.where(delivery_schedule_id: members).where("scheduled_date > ?", Current.company.local_date)
+    @total = scope.count
+    @pages = [ (@total / 50.0).ceil, 1 ].max
+    @page = params[:page].to_i.clamp(1, @pages)
+    @orders = scope.includes(:visit, :delivery_schedule, :delivery_order_items).order(:scheduled_date, :id).limit(50).offset((@page - 1) * 50)
+  end
+
+  def apply_generated
+    rows = params.fetch(:orders, ActionController::Parameters.new)
+    raise ArgumentError, "Selección inválida" unless rows.is_a?(ActionController::Parameters)
+    selected = rows.each_pair.filter_map do |id, row|
+      next unless row.is_a?(ActionController::Parameters) && row[:selected] == "1"
+      [ id, row[:revision] ]
+    end.to_h
+    count = GeneratedRecurrenceUpdater.call(company: Current.company, schedule: @delivery_schedule,
+      schedule_revision: params[:schedule_revision], orders: selected)
+    redirect_to generated_customer_delivery_schedule_path(@customer, @delivery_schedule),
+      notice: "#{count} ocurrencias futuras actualizadas desde la programación.", status: :see_other
+  rescue ArgumentError, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
+    redirect_to generated_customer_delivery_schedule_path(@customer, @delivery_schedule), alert: error.message, status: :see_other
+  end
+
   def update
     @weekdays = Array(params[:weekdays]).map(&:to_i) if @delivery_schedule.group_key.present?
     if params[:weekdays]
       DeliveryScheduleGroupEditor.call(company: Current.company, schedule: @delivery_schedule,
         attributes: schedule_params.to_h.symbolize_keys, weekdays: params[:weekdays])
-      redirect_to customer_path(@customer), notice: "Programación actualizada. Las ocurrencias ya generadas conservan su contenido.", status: :see_other
+      redirect_to generated_customer_delivery_schedule_path(@customer, @delivery_schedule), notice: "Programación actualizada. Revisá las ocurrencias futuras ya generadas y elegí cuáles actualizar.", status: :see_other
     elsif @delivery_schedule.update(schedule_params)
-      redirect_to customer_path(@customer), notice: "Programación actualizada correctamente.", status: :see_other
+      redirect_to generated_customer_delivery_schedule_path(@customer, @delivery_schedule), notice: "Programación actualizada. Revisá las ocurrencias futuras ya generadas y elegí cuáles actualizar.", status: :see_other
     else
       render :edit, status: :unprocessable_entity
     end

@@ -99,7 +99,7 @@ class DeliveryManagementControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     item = schedule.delivery_schedule_items.first
     patch customer_delivery_schedule_path(customers(:one), schedule), params: { delivery_schedule: { active: false, delivery_schedule_items_attributes: { "0" => { id: item.id, _destroy: "1" } } } }
-    assert_redirected_to customer_path(customers(:one))
+    assert_redirected_to generated_customer_delivery_schedule_path(customers(:one), schedule)
     assert_not schedule.reload.active?
     assert_equal 1, schedule.delivery_schedule_items.count
   end

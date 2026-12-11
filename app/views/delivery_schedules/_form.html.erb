@@ -11,7 +11,7 @@
     <div class="field"><%= form.label :window_end, "Franja: fin" %><%= form.time_field :window_end %></div>
     <div class="field full"><%= form.label :notes, "Observaciones" %><%= form.text_area :notes, rows: 2 %></div>
   </div>
-  <h2 class="section-title">Productos habituales</h2><p class="hint">Las visitas sin mercadería no llevan productos. Los cambios de la plantilla solo afectan fechas todavía no generadas.</p>
+  <h2 class="section-title">Productos habituales</h2><p class="hint">Las visitas sin mercadería no llevan productos. Después de guardar podrás elegir cuáles entregas futuras ya generadas actualizar.</p>
   <div data-nested-items-target="list"><%= form.fields_for :delivery_schedule_items do |fields| %><%= render "shared/merchandise_row", fields: fields, delivery: false %><% end %></div>
   <template data-nested-items-target="template"><%= form.fields_for :delivery_schedule_items, DeliveryScheduleItem.new, child_index: "NEW_RECORD" do |fields| %><%= render "shared/merchandise_row", fields: fields, delivery: false %><% end %></template>
   <button type="button" class="btn btn-white" data-action="nested-items#add">+ Agregar producto o ítem manual</button>

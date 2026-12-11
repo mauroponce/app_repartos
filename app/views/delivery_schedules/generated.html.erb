@@ -1,0 +1,26 @@
+<div class="heading"><div><h1>Ocurrencias ya generadas</h1><p><%= @customer.name %> · <%= @total %> futuras de esta programación</p></div><%= link_to "Volver al cliente", customer_path(@customer), class: "btn btn-white" %></div>
+<section class="management-panel">
+  <p class="hint">Editar la programación no cambia entregas ya creadas. Seleccioná las futuras sin hoja que quieras actualizar desde la regla actual. Las asignadas y ejecutadas se revisan por separado para conservar su planificación e historial.</p>
+  <% if @orders.empty? %>
+    <p>No hay ocurrencias futuras generadas.</p>
+  <% else %>
+    <%= form_with url: apply_generated_customer_delivery_schedule_path(@customer, @delivery_schedule), method: :patch do |form| %>
+      <%= hidden_field_tag :schedule_revision, GeneratedRecurrenceUpdater.template_revision(company: Current.company, schedule: @delivery_schedule) %>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Ocurrencias futuras generadas">
+        <table class="data-table"><thead><tr><th>Actualizar</th><th>Fecha</th><th>Pedido</th><th>Estado</th><th>Acción</th></tr></thead><tbody>
+          <% @orders.each do |order| %>
+            <% applicable = order.pending? && order.visit_id.nil? && order.editable? %>
+            <tr>
+              <td><% if applicable %><%= check_box_tag "orders[#{order.id}][selected]", "1", false, aria: { label: "Actualizar entrega #{order.id} del #{l(order.scheduled_date)}" } %><%= hidden_field_tag "orders[#{order.id}][revision]", GeneratedRecurrenceUpdater.order_revision(order) %><% else %>—<% end %></td>
+              <td><%= l(order.scheduled_date) %></td><td><%= order.customer_name %> · #<%= order.id %></td>
+              <td><%= delivery_order_status(order) %><%= order.visit_id ? " · En hoja" : "" %></td>
+              <td><%= link_to "Revisar", delivery_order_path(order), class: "text-action" %><% if order.editable? %> · <%= link_to "Editar manualmente", edit_delivery_order_path(order), class: "text-action" %><% end %></td>
+            </tr>
+          <% end %>
+        </tbody></table>
+      </div>
+      <div class="form-actions"><%= form.submit "Actualizar seleccionadas", class: "btn btn-dark", data: { turbo_confirm: "¿Aplicar la programación actual a las ocurrencias seleccionadas? Los cambios quedarán guardados en esas entregas." } %></div>
+    <% end %>
+    <% if @pages > 1 %><nav aria-label="Páginas de ocurrencias"><% if @page > 1 %><%= link_to "← Anterior", generated_customer_delivery_schedule_path(@customer, @delivery_schedule, page: @page - 1), class: "text-action" %><% end %> Página <%= @page %> de <%= @pages %> <% if @page < @pages %><%= link_to "Siguiente →", generated_customer_delivery_schedule_path(@customer, @delivery_schedule, page: @page + 1), class: "text-action" %><% end %></nav><% end %>
+  <% end %>
+</section>

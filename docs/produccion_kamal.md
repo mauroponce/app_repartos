@@ -4,7 +4,7 @@ Preparación para **un único servidor** con Ubuntu 24.04 LTS, Docker, PostgreSQ
 
 ## Equipo que despliega
 
-Debe tener Docker/Buildx, Ruby 3.4.13 y Bundler (o un entorno equivalente de desarrollo), acceso SSH con clave y el repositorio privado. No necesita instalar OSRM en el host. Ejecutar `bundle install`; el lockfile fija Kamal 2.12.0.
+Debe tener Docker/Buildx, Ruby 3.4.12 y Bundler (o un entorno equivalente de desarrollo), acceso SSH con clave y el repositorio privado. No necesita instalar OSRM en el host. Ejecutar `bundle install`; el lockfile fija Kamal 2.12.0.
 
 Antes de un despliegue real, revisar y commitear los cambios que se quieran publicar. Kamal construye desde el checkout Git: los cambios locales sin commit no deben darse por incluidos. El procedimiento de deploy no crea commits ni hace push automáticamente; los commits por etapa de esta iniciativa están registrados en Git. No se realizó un despliegue real.
 

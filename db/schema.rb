@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_11_133000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_11_134000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -875,6 +875,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_133000) do
     t.check_constraint "unit_price IS NULL OR unit_price >= 0::numeric AND unit_price < '1000000000000'::bigint::numeric", name: "products_unit_price_range"
   end
 
+  create_table "recurring_preparation_requests", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.date "scheduled_date", null: false
+    t.uuid "token", null: false
+    t.datetime "enqueued_at", null: false
+    t.datetime "completed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "scheduled_date"], name: "recurring_preparation_company_date", unique: true
+    t.index ["company_id"], name: "index_recurring_preparation_requests_on_company_id"
+  end
+
   create_table "route_optimization_proposals", force: :cascade do |t|
     t.bigint "company_id", null: false
     t.bigint "delivery_run_id", null: false
@@ -1227,6 +1239,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_133000) do
   add_foreign_key "platform_sessions", "platform_admins"
   add_foreign_key "product_imports", "companies"
   add_foreign_key "products", "companies"
+  add_foreign_key "recurring_preparation_requests", "companies"
   add_foreign_key "route_optimization_proposals", "companies"
   add_foreign_key "route_optimization_proposals", "delivery_runs"
   add_foreign_key "route_optimization_proposals", "delivery_runs", column: ["delivery_run_id", "company_id"], primary_key: ["id", "company_id"]

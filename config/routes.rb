@@ -106,6 +106,8 @@ Rails.application.routes.draw do
       resources :delivery_schedules, path: "programaciones", only: [ :new, :create, :edit, :update ] do
         post :manage, on: :member, path: "estado"
         post :omit, on: :member, path: "omitir"
+        get :generated, on: :member, path: "ocurrencias"
+        patch :apply_generated, on: :member, path: "ocurrencias/aplicar"
       end
     end
     resources :delivery_orders, path: "entregas", except: :destroy, path_names: { new: "nueva", edit: "editar" } do

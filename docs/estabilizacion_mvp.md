@@ -6,7 +6,7 @@
 - El cierre de Operaciones selecciona pedidos compatibles de la fecha elegida y fechas anteriores en un lote de hasta 100, revalida versiones y conserva cantidades entregadas e intentos históricos.
 - Planificar rutas actualiza cálculos y propuestas mediante Turbo Stream y sondeo mientras hay trabajos pendientes. Solo sustituye la lista; conserva mapa, viewport, filtros y selección de transferencias. El estado usa ETag que incluye entradas, configuración de empresa y versión OSRM.
 - La demo añade un pendiente de ayer y prepara geometrías reales de OSRM para dos hojas publicadas mediante una tarea idempotente. El escenario y las tareas no se ejecutan en producción.
-- La imagen Docker y los servicios web, worker y CSS usan Ruby 3.4.13. Las trazas de Playwright quedan fuera de Git y de la imagen.
+- La imagen Docker y los servicios web, worker y CSS usan Ruby 3.4.12. Las trazas de Playwright quedan fuera de Git y de la imagen.
 
 No se añadieron migraciones en esta iteración. `db:migrate` terminó correctamente sobre la base de desarrollo existente.
 
@@ -15,7 +15,7 @@ No se añadieron migraciones en esta iteración. `db:migrate` terminó correctam
 | Comprobación | Resultado |
 | --- | --- |
 | Rails completo, imagen previa | 596 pruebas, 4386 aserciones, 0 fallos, 0 errores, 7 omisiones de benchmarks optativos |
-| Rails focalizado, imagen final Ruby 3.4.13 | 35 pruebas, 289 aserciones, 0 fallos, 0 errores |
+| Rails focalizado, imagen anterior Ruby 3.4.13 | 35 pruebas, 289 aserciones, 0 fallos, 0 errores |
 | Playwright Chromium completo, antes del cambio de imagen | 28 aprobadas, 6 omitidas por escenarios opcionales no activados, 0 fallidas |
 | JavaScript | 42 aprobadas, 0 fallidas |
 | Rendimiento de Operaciones | 4 casos aprobados: 3/60, 5/100, 10/300 y 15/500 repartidores/paradas; 0,058–0,349 s, 18–19 consultas SQL. Tabla completa en [Centro de Operaciones](centro_operaciones.md). |
@@ -24,7 +24,7 @@ No se añadieron migraciones en esta iteración. `db:migrate` terminó correctam
 | Base, OSRM y Solid Queue | `db:migrate` sobre base existente; `bin/test-osrm` OK (745 puntos en ruta de prueba); un trabajo nuevo terminó en Solid Queue tras el reinicio. |
 | Demo | `demo:pilot` repetido sin modificar datos existentes: 36 clientes, 3 repartidores, 57 pedidos, 3 hojas. `demo:pilot:prepare_routes` devolvió 0 al repetirse; dos recorridos publicados vigentes tienen 118 y 95 puntos OSRM. |
 
-La CI remota no se activó: el trabajo sigue sin commit ni push. `bin/ci` no se ejecutó como una sola orden local; se ejecutaron sus comprobaciones relevantes por separado. El Rails completo y Playwright completo corrieron antes de cambiar la imagen de Ruby 3.4.12 a 3.4.13; la pasada focalizada, el arranque, las capturas, Brakeman y Solid Queue se verificaron con la imagen final.
+En aquella iteración, la CI remota no se activó y `bin/ci` no se ejecutó como una sola orden local; se ejecutaron sus comprobaciones relevantes por separado. El Rails completo y Playwright completo corrieron con Ruby 3.4.12; la pasada focalizada, el arranque, las capturas, Brakeman y Solid Queue se verificaron después con Ruby 3.4.13. La configuración actual volvió a Ruby 3.4.12 para coincidir con CI.
 
 ## Preparar y repetir la demo
 
