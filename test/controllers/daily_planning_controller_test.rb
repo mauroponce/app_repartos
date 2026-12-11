@@ -155,6 +155,8 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html" }
     assert_response :success
     assert_select "turbo-stream[action=replace][target=daily-planning-runs-list]"
+    assert_select "turbo-stream[action=replace][target=daily-planning-draft-choice]"
+    assert_select "turbo-stream[action=replace][target=daily-planning-transfer-controls]"
     assert_select "#daily-planning-runs-list[data-pending=true]"
     assert_match "Calculando orden actual", response.body
     version = response.headers.fetch("ETag")
@@ -170,7 +172,13 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     @company.update!(routing_workday_minutes: 420)
     get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => changed_version }
     assert_response :success
+    customer_version = response.headers.fetch("ETag")
+    @first.customer.update!(name: "Cliente renombrado")
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => customer_version }
+    assert_response :success
 
+    post daily_planning_publish_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6) }
+    assert run.reload.draft?
     post daily_planning_publish_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), review_key: RoutePublication.review_key(run) }
     assert_redirected_to daily_planning_path(date: @date, run_id: run.id)
     assert run.reload.assigned?

@@ -39,6 +39,11 @@ test("twelve orders form eight stops in the desktop and mobile workspace, then s
     await expect(page.locator(".daily-planning-order")).toHaveCount(12)
     await page.getByRole("button", { name: "Seleccionar visibles" }).click()
     await expect(page.locator('[data-daily-planning-target="selectionCount"]')).toContainText("12 pedidos seleccionados")
+    await page.evaluate(async () => {
+      const root = document.querySelector('[data-controller="daily-planning"]')
+      await window.Stimulus.getControllerForElementAndIdentifier(root, "daily-planning").refreshStatus()
+    })
+    await expect(page.locator('.daily-planning-order input[type="checkbox"]:checked')).toHaveCount(12)
     await page.getByRole("button", { name: "Agregar a hoja" }).click()
     await expect(page.locator(".daily-planning-run")).toHaveCount(1)
     const runId = fixture("inspect", data.company_id).runs[0].id

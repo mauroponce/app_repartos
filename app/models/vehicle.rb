@@ -1,4 +1,5 @@
 class Vehicle < ApplicationRecord
+  include OperationsUpdates
   include TenantIntegrity
 
   KINDS = { "car" => "Auto", "van" => "Camioneta", "truck" => "Camión", "other" => "Otro" }.freeze

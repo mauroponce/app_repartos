@@ -25,15 +25,24 @@ class RoutePublication < ApplicationRecord
     update!(state: "manual", error_message: nil)
   end
 
-  def self.request!(user:, run:, settings: {})
+  def self.request!(user:, run:, settings: {}, review_key: nil)
     publication = nil
     enqueue = false
     user.company.with_lock do
       user.reload
       raise ArgumentError, "Requiere administración o supervisión" unless user.active? && user.manages_customers? && run.company_id == user.company_id
       run = user.company.delivery_runs.find(run.id)
+      run.lock!
       raise ArgumentError, "La hoja ya tiene ejecución o está finalizada" unless run.editable?
       raise ArgumentError, "Asigná un repartidor activo antes de confirmar" unless run.driver&.active?
+      stops = run.visits.reorder(:id)
+      user.company.customers.where(id: stops.select(:customer_id)).order(:id).lock.load
+      user.company.delivery_schedules.where(id: stops.select(:delivery_schedule_id)).order(:id).lock.load
+      stops.lock.load
+      user.company.delivery_orders.where(visit_id: stops.select(:id)).order(:id).lock.load
+      if review_key && review_key != self.review_key(run)
+        raise ArgumentError, "La hoja cambió desde la revisión; volvé a revisarla antes de publicar"
+      end
       problem = RouteOptimization::Problem.new(run, settings: settings)
       publication = find_or_initialize_by(company: user.company, delivery_run: run)
       key = problem.calculation_key

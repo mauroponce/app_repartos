@@ -3,7 +3,8 @@ class RoutePublicationsController < ManagementController
   rescue_from Osrm::Client::Error, ArgumentError, ActiveRecord::RecordInvalid, with: :invalid_request
 
   def create
-    RoutePublication.request!(user: Current.user, run: @run, settings: params.fetch(:optimization, ActionController::Parameters.new).permit(:origin, :departure, :return_to_depot).to_h)
+    raise ArgumentError, "Revisá la hoja antes de confirmar la publicación" if params[:review_key].blank?
+    RoutePublication.request!(user: Current.user, run: @run, review_key: params[:review_key], settings: params.fetch(:optimization, ActionController::Parameters.new).permit(:origin, :departure, :return_to_depot).to_h)
     redirect_to delivery_run_path(@run), notice: "Confirmación recibida. El recorrido se prepara en segundo plano y se publicará cuando esté listo.", status: :see_other
   end
 

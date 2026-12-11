@@ -1,4 +1,4 @@
-<aside class="quick-stop-panel" hidden data-controller="quick-stop" data-action="quick-stop:location-adjusted->quick-stop#locationAdjusted" data-quick-stop-customers-url-value="<%= quick_stop_customers_path %>" data-quick-stop-products-url-value="<%= quick_stop_products_path %>" data-quick-stop-duplicates-url-value="<%= quick_stop_duplicates_path %>" data-quick-stop-drafts-url-value="<%= quick_stop_drafts_path %>" data-quick-stop-photon-url-value="<%= ENV['PHOTON_URL'].presence || 'https://photon.komoot.io/api/' %>" aria-labelledby="quick-stop-title" role="dialog" aria-modal="false" data-daily-planning-target="quickPanel">
+<aside class="quick-stop-panel" hidden data-controller="quick-stop" data-action="quick-stop:location-adjusted->quick-stop#locationAdjusted keydown->quick-stop#escape" data-quick-stop-customers-url-value="<%= quick_stop_customers_path %>" data-quick-stop-products-url-value="<%= quick_stop_products_path %>" data-quick-stop-duplicates-url-value="<%= quick_stop_duplicates_path %>" data-quick-stop-drafts-url-value="<%= quick_stop_drafts_path %>" data-quick-stop-photon-url-value="<%= ENV['PHOTON_URL'].presence || 'https://photon.komoot.io/api/' %>" aria-labelledby="quick-stop-title" role="region" data-daily-planning-target="quickPanel">
   <div class="quick-stop-head"><div><span class="eyebrow">Planificar rutas</span><h2 id="quick-stop-title">Agregar parada</h2><p>Cliente, trabajo, fecha y destino en un formulario.</p></div><button type="button" class="icon-btn" aria-label="Cerrar alta rápida" data-action="quick-stop#close">×</button></div>
   <form action="<%= quick_stops_path %>" method="post" data-action="submit->quick-stop#submit input->quick-stop#markDirty change->quick-stop#markDirty" data-quick-stop-target="form">
     <%= hidden_field_tag :authenticity_token, form_authenticity_token %>
@@ -6,7 +6,7 @@
     <div class="quick-stop-fields">
     <p class="validation-errors" role="alert" hidden data-quick-stop-target="error"></p>
     <section class="quick-stop-step" data-step="0" aria-labelledby="quick-stop-customer-title">
-      <h3 id="quick-stop-customer-title">Cliente</h3><label>Buscar cliente existente<input type="search" autocomplete="off" placeholder="Comercio, código, dirección, localidad o teléfono" data-quick-stop-target="customerQuery" data-action="input->quick-stop#searchCustomers"></label>
+      <h3 id="quick-stop-customer-title">Cliente</h3><label>Buscar cliente existente<input type="search" autocomplete="off" placeholder="Comercio, código, dirección, localidad o teléfono" aria-describedby="quick-stop-title" data-quick-stop-target="customerQuery" data-action="input->quick-stop#searchCustomers"></label>
       <div class="quick-stop-results" role="group" aria-label="Clientes encontrados" data-quick-stop-target="customerResults"></div>
       <p class="hint" data-quick-stop-target="chosenCustomer">Elegí un cliente o creá uno nuevo.</p>
       <input type="hidden" name="quick_stop[customer_id]" data-quick-stop-target="customerId">
@@ -37,11 +37,12 @@
     </section>
     <section class="quick-stop-step" data-step="2" aria-labelledby="quick-stop-date-title">
       <h3 id="quick-stop-date-title">Fecha y horario</h3>
-      <label>Fecha de la primera ocurrencia *<input type="date" name="quick_stop[scheduled_date]" value="<%= @date.iso8601 %>" min="<%= Current.company.local_date.iso8601 %>" required data-quick-stop-target="date" data-action="change->quick-stop#dateChanged"></label>
+      <label>Fecha de la parada o inicio de programación *<input type="date" name="quick_stop[scheduled_date]" value="<%= @date.iso8601 %>" min="<%= Current.company.local_date.iso8601 %>" required data-quick-stop-target="date" data-action="change->quick-stop#dateChanged"></label>
       <label><input type="checkbox" name="quick_stop[recurring]" value="1" data-action="change->quick-stop#recurrenceChanged" data-quick-stop-target="recurring"> Todas las semanas</label>
-      <div hidden data-quick-stop-target="recurrenceFields"><fieldset><legend>Días habituales</legend><% DeliverySchedule::WEEKDAYS.each do |day, label| %><label><input type="checkbox" name="quick_stop[weekdays][]" value="<%= day %>" data-quick-stop-target="weekday"> <%= label %></label><% end %></fieldset>
-        <div class="quick-stop-two"><label>Desde<input type="date" name="quick_stop[starts_on]" value="<%= @date.iso8601 %>"></label><label>Hasta (opcional)<input type="date" name="quick_stop[ends_on]"></label></div>
-        <p class="hint">La fecha de la primera ocurrencia debe coincidir con uno de los días elegidos. La regla crea obligaciones independientes; editarla no cambia las ya generadas.</p></div>
+      <div hidden data-quick-stop-target="recurrenceFields"><fieldset><legend>Días habituales</legend><% DeliverySchedule::WEEKDAYS.each do |day, label| %><label><input type="checkbox" name="quick_stop[weekdays][]" value="<%= day %>" data-quick-stop-target="weekday" data-action="change->quick-stop#dateChanged"> <%= label %></label><% end %></fieldset>
+        <label>Hasta (opcional)<input type="date" name="quick_stop[ends_on]" data-action="change->quick-stop#previewRecurrence"></label>
+        <p class="hint" role="status" data-quick-stop-target="firstOccurrence"></p>
+        <p class="hint">La regla comienza en la fecha indicada. Las entregas ya generadas conservan su contenido al editar la programación.</p></div>
       <label>Horario preferido<input type="time" name="quick_stop[preferred_time]"></label><div class="quick-stop-two"><label>Ventana desde<input type="time" name="quick_stop[window_start]"></label><label>Ventana hasta<input type="time" name="quick_stop[window_end]"></label></div><p class="hint">Elegí horario preferido o una ventana completa.</p>
     </section>
     <section class="quick-stop-step" data-step="3" aria-labelledby="quick-stop-destination-title">

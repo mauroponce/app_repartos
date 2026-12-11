@@ -13,8 +13,17 @@ class RoutePublicationsControllerTest < ActionDispatch::IntegrationTest
     assert_nil @run.reload.route_publication
   end
 
-  test "admin confirms immediately and sees a background publication status" do
+  test "publication endpoint rejects a missing or stale review token" do
     post delivery_run_route_publication_path(@run)
+    assert_nil @run.reload.route_publication
+    prior = RoutePublication.review_key(@run)
+    @run.update!(name: "Recorrido editado")
+    post delivery_run_route_publication_path(@run), params: { review_key: prior }
+    assert_nil @run.reload.route_publication
+  end
+
+  test "admin confirms immediately and sees a background publication status" do
+    post delivery_run_route_publication_path(@run), params: { review_key: RoutePublication.review_key(@run) }
     assert_redirected_to delivery_run_path(@run)
     assert_equal "draft", @run.reload.status
     assert_equal "pending", @run.route_publication.state
@@ -27,7 +36,7 @@ class RoutePublicationsControllerTest < ActionDispatch::IntegrationTest
 
   test "driver download excludes a route awaiting the definitive order" do
     @run.update!(status: :assigned)
-    post delivery_run_route_publication_path(@run)
+    post delivery_run_route_publication_path(@run), params: { review_key: RoutePublication.review_key(@run) }
     sign_in_as users(:driver)
     get "/repartidor/api/v1/work"
     assert_response :success
@@ -38,7 +47,7 @@ class RoutePublicationsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "driver receives the definitive order only after background completion" do
-    post delivery_run_route_publication_path(@run)
+    post delivery_run_route_publication_path(@run), params: { review_key: RoutePublication.review_key(@run) }
     PrepareRoutePublicationJob.perform_now(@run.company_id, @run.id)
     proposal = @run.reload.route_publication.proposal
     with_single_client { OptimizeDeliveryRunJob.perform_now(@run.company_id, proposal.id) }
@@ -49,7 +58,7 @@ class RoutePublicationsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "explicit manual publication bypasses a pending calculation without dropping orders" do
-    post delivery_run_route_publication_path(@run)
+    post delivery_run_route_publication_path(@run), params: { review_key: RoutePublication.review_key(@run) }
     original = @run.visits.pluck(:id)
     post manual_delivery_run_route_publication_path(@run), params: { review_key: RoutePublication.review_key(@run.reload) }
     assert_redirected_to delivery_run_path(@run)
@@ -59,7 +68,7 @@ class RoutePublicationsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "viewing a completed calculation repeatedly does not enqueue computation" do
-    post delivery_run_route_publication_path(@run)
+    post delivery_run_route_publication_path(@run), params: { review_key: RoutePublication.review_key(@run) }
     PrepareRoutePublicationJob.perform_now(@run.company_id, @run.id)
     with_single_client { OptimizeDeliveryRunJob.perform_now(@run.company_id, @run.reload.route_publication.proposal_id) }
     assert_no_enqueued_jobs(only: [ PrepareRoutePublicationJob, OptimizeDeliveryRunJob ]) do

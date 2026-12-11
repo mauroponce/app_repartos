@@ -1,4 +1,5 @@
 class Customer < ApplicationRecord
+  include OperationsUpdates
   self.skip_time_zone_conversion_for_attributes = %i[usual_preferred_time usual_window_start usual_window_end]
   include RoutingChangeHooks
   belongs_to :company

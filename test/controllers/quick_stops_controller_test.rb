@@ -11,7 +11,7 @@ class QuickStopsControllerTest < ActionDispatch::IntegrationTest
     get daily_planning_path(date: @date)
     assert_response :success
     assert_select "button", text: /Agregar parada/
-    assert_select ".quick-stop-panel[role=dialog]"
+    assert_select ".quick-stop-panel[role=region]"
     assert_difference [ "Customer.count", "DeliveryOrder.count", "DeliveryRun.count", "Visit.count" ], 1 do
       post quick_stops_path, params: { operation_id: SecureRandom.uuid, quick_stop: {
         customer: { name: "Kiosco Rápido", address: "Calle 321", city: "Adrogué" },

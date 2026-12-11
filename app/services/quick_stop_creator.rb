@@ -27,10 +27,11 @@ class QuickStopCreator
     customer = resolve_customer
     recurring = ActiveModel::Type::Boolean.new.cast(@values[:recurring])
     schedules = recurring ? create_schedules(customer, kind, date) : []
+    date = first_occurrence(date, schedules) if recurring
     schedule = schedules.find { |row| row.weekday == date.cwday }
     order = create_order(customer, kind, date, schedule)
     run = assign(order, date)
-    { customer_id: customer.id, order_id: order.id, run_id: run&.id, schedule_ids: schedules.map(&:id) }
+    { customer_id: customer.id, order_id: order.id, run_id: run&.id, scheduled_date: date.iso8601, schedule_ids: schedules.map(&:id) }
   end
 
   def self.duplicate_candidates(company:, attributes:)
@@ -78,7 +79,9 @@ class QuickStopCreator
     raise ArgumentError, "Elegí al menos un día semanal" if weekdays.empty? || weekdays.any? { |day| !day.in?(1..7) }
     starts_on = Date.iso8601((@values[:starts_on].presence || date).to_s)
     ends_on = Date.iso8601(@values[:ends_on].to_s) if @values[:ends_on].present?
-    raise ArgumentError, "La fecha elegida debe corresponder a uno de los días y al período de la programación" unless weekdays.include?(date.cwday) && starts_on <= date && (!ends_on || date <= ends_on)
+    raise ArgumentError, "La fecha final es anterior al inicio de la programación" if ends_on && ends_on < starts_on
+    first_date = (0..6).map { |offset| [ date, starts_on ].max + offset }.find { |candidate| weekdays.include?(candidate.cwday) }
+    raise ArgumentError, "La fecha final es anterior a la primera entrega: #{I18n.l(first_date)}" if ends_on && first_date > ends_on
     group_key = SecureRandom.uuid
     weekdays.map do |weekday|
       schedule = @company.delivery_schedules.new(customer: customer, group_key: group_key, weekday: weekday,
@@ -89,6 +92,11 @@ class QuickStopCreator
       schedule.save!
       schedule
     end
+  end
+
+  def first_occurrence(date, schedules)
+    start = [ date, schedules.first.starts_on ].max
+    (0..6).map { |offset| start + offset }.find { |candidate| schedules.any? { |schedule| schedule.weekday == candidate.cwday } }
   end
 
   def create_order(customer, kind, date, schedule)

@@ -3,7 +3,7 @@ import { Turbo } from "@hotwired/turbo-rails"
 import { photonPlaces } from "photon_places"
 
 export default class extends Controller {
-  static targets = ["form", "operationId", "error", "customerQuery", "customerResults", "chosenCustomer", "customerId", "newCustomerFields", "name", "address", "city", "externalCode", "duplicates", "addressQuery", "addressResults", "locationStatus", "latitude", "longitude", "locationConfirmed", "merchandise", "itemRows", "date", "recurring", "recurrenceFields", "weekday", "draftChoices", "runRevision", "save"]
+  static targets = ["form", "operationId", "error", "customerQuery", "customerResults", "chosenCustomer", "customerId", "newCustomerFields", "name", "address", "city", "externalCode", "duplicates", "addressQuery", "addressResults", "locationStatus", "latitude", "longitude", "locationConfirmed", "merchandise", "itemRows", "date", "recurring", "recurrenceFields", "weekday", "firstOccurrence", "draftChoices", "runRevision", "save"]
   static values = { customersUrl: String, productsUrl: String, duplicatesUrl: String, draftsUrl: String, photonUrl: String }
 
   connect() {
@@ -11,6 +11,7 @@ export default class extends Controller {
     this.initialDraftChoices = [...this.draftChoicesTarget.children].map(row => row.cloneNode(true))
     this.itemIndex = 0
     this.addItem()
+    this.initialState = this.formState()
   }
 
   disconnect() {
@@ -20,18 +21,27 @@ export default class extends Controller {
     this.draftsAbort?.abort()
   }
 
-  open() {
+  open(event) {
+    this.opener = event?.currentTarget || document.activeElement
     this.element.hidden = false
     this.customerQueryTarget.focus()
   }
 
   close() {
-    if (this.dirty && !window.confirm("Hay una parada sin guardar. ¿Descartar estos datos?")) return
+    const changed = this.hasUnsavedChanges()
+    if (changed && !window.confirm("Tenés cambios sin guardar. ¿Querés descartarlos y continuar?")) return
     this.element.hidden = true
     this.dispatch("location", { detail: { clear: true } })
-    if (this.dirty) this.resetForm()
+    if (changed) this.resetForm()
+    this.opener?.focus()
   }
 
+  escape(event) { if (event.key === "Escape" && !this.element.hidden) { event.preventDefault(); this.close() } }
+  formState() {
+    return JSON.stringify({ fields: [...new FormData(this.formTarget)].filter(([key]) => !["authenticity_token", "operation_id"].includes(key)),
+      searches: [...this.formTarget.querySelectorAll("input:not([name])")].map(input => input.value) })
+  }
+  hasUnsavedChanges() { return !this.element.hidden && this.formState() !== this.initialState }
   markDirty() { this.dirty = true }
 
   resetForm() {
@@ -52,6 +62,8 @@ export default class extends Controller {
     this.addItem()
     this.errorTarget.hidden = true
     this.dirty = false
+    this.firstOccurrenceTarget.textContent = ""
+    this.initialState = this.formState()
   }
 
   validateForm() {
@@ -65,29 +77,51 @@ export default class extends Controller {
     }
     if (!this.dateTarget.value) return this.fail("Elegí una fecha.", this.dateTarget)
     if (this.recurringTarget.checked && !this.weekdayTargets.some(input => input.checked)) return this.fail("Elegí al menos un día semanal.", this.weekdayTargets[0])
+    const ending = this.formTarget.querySelector('[name="quick_stop[ends_on]"]')
+    if (this.recurringTarget.checked && ending.value && ending.value < this.firstOccurrence) return this.fail("La fecha final debe ser posterior a la primera entrega.", ending)
     return true
   }
 
   fail(message, field = null) { this.errorTarget.textContent = message; this.errorTarget.hidden = false; (field || this.errorTarget).scrollIntoView({ block: "center" }); field?.focus(); return false }
   kind() { return this.formTarget.querySelector("[name='quick_stop[operation_kind]']:checked")?.value }
   kindChanged() { this.merchandiseTarget.hidden = this.kind() === "visit" }
-  recurrenceChanged() { this.recurrenceFieldsTarget.hidden = !this.recurringTarget.checked }
+  recurrenceChanged() {
+    this.recurrenceFieldsTarget.hidden = !this.recurringTarget.checked
+    this.dateChanged()
+  }
+  previewRecurrence() {
+    this.firstOccurrence = null
+    if (!this.recurringTarget.checked || !this.dateTarget.value) { this.firstOccurrenceTarget.textContent = ""; return }
+    const weekdays = new Set(this.weekdayTargets.filter(input => input.checked).map(input => Number(input.value)))
+    if (!weekdays.size) { this.firstOccurrenceTarget.textContent = "Elegí al menos un día semanal."; return }
+    const start = new Date(`${this.dateTarget.value}T12:00:00Z`)
+    for (let offset = 0; offset < 7; offset++) {
+      const candidate = new Date(start); candidate.setUTCDate(start.getUTCDate() + offset)
+      if (weekdays.has(candidate.getUTCDay() || 7)) {
+        this.firstOccurrence = candidate.toISOString().slice(0, 10)
+        break
+      }
+    }
+    const end = this.formTarget.querySelector('[name="quick_stop[ends_on]"]')?.value
+    this.firstOccurrenceTarget.textContent = end && end < this.firstOccurrence ?
+      `La fecha final es anterior a la primera entrega (${this.firstOccurrence}).` :
+      `Primera entrega: ${new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${this.firstOccurrence}T12:00:00Z`))}.`
+  }
   async dateChanged() {
     this.draftsAbort?.abort()
     this.formTarget.querySelector("[name='quick_stop[destination]'][value='unassigned']").checked = true
     this.runRevisionTarget.value = ""
     this.draftChoicesTarget.replaceChildren()
     const requested = this.dateTarget.value
-    const date = new Date(`${requested}T12:00:00`)
-    const weekday = date.getDay() || 7
-    this.weekdayTargets.forEach(input => { if (!this.weekdayTargets.some(row => row.checked)) input.checked = Number(input.value) === weekday })
+    this.previewRecurrence()
     if (!requested) return
+    const destinationDate = this.firstOccurrence || requested
     const controller = new AbortController(); this.draftsAbort = controller
     try {
-      const response = await fetch(`${this.draftsUrlValue}?${new URLSearchParams({ date: requested })}`, { signal: controller.signal, credentials: "same-origin" })
+      const response = await fetch(`${this.draftsUrlValue}?${new URLSearchParams({ date: destinationDate })}`, { signal: controller.signal, credentials: "same-origin" })
       if (!response.ok) throw new Error("Borradores no disponibles")
       const rows = await response.json()
-      if (this.dateTarget.value !== requested) return
+      if (this.dateTarget.value !== requested || (this.firstOccurrence || requested) !== destinationDate) return
       rows.forEach(row => {
         const label = document.createElement("label")
         const input = document.createElement("input")
@@ -208,6 +242,11 @@ export default class extends Controller {
 
   nextItem(event) {
     event.preventDefault()
+    const row = event.currentTarget.closest(".quick-stop-item")
+    if (!row.querySelector("[name$='[quantity]']")?.value ||
+        !(row.querySelector("[name$='[product_id]']")?.value || row.querySelector("[name$='[description]']")?.value.trim())) return
+    const last = this.itemRowsTarget.lastElementChild
+    if (last !== row && !last.querySelector("[name$='[quantity]']")?.value) { last.querySelector("input[type=search]")?.focus(); return }
     this.addItem()
     this.itemRowsTarget.lastElementChild.querySelector("input[type=search]")?.focus()
   }
@@ -249,6 +288,7 @@ export default class extends Controller {
         if (result.duplicate) this.renderChoices(this.duplicatesTarget, [result.duplicate], row => `${row.name} · ${row.address}${row.active ? "" : " · inactivo: reactivá en Clientes"}`, row => this.chooseCustomer(row), true, row => row.active)
         throw new Error(result.error || "No se pudo guardar")
       }
+      this.initialState = this.formState()
       Turbo.visit(result.redirect_url)
     } catch (error) { this.fail(error.message || "Sin conexión. Reintentá cuando vuelva la conexión."); this.saveTarget.disabled = false; this.saveTarget.textContent = "Guardar parada" }
   }

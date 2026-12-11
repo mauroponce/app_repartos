@@ -18,7 +18,8 @@ class DailyPlanningController < ManagementController
     @vehicle_options = Current.company.vehicles.active.order(:name).to_a
     @unassigned = @snapshot.orders.select { |order| order.pending? && order.visit_id.nil? }
     @drafts = @snapshot.runs.select(&:draft?)
-    @destinations = (@snapshot.destination_runs.to_a + @drafts).uniq(&:id).select { |run| run.scheduled_date == @date }
+    @destinations = @snapshot.runs.select { |run| run.draft? || (run.status.in?(%w[assigned in_progress]) && run.driver&.active?) }
+    @status_etag = planner_etag
   end
 
   def status
@@ -28,21 +29,18 @@ class DailyPlanningController < ManagementController
     @driver_options = Current.company.users.active.driver.order(:name).to_a
     @vehicle_options = Current.company.vehicles.active.order(:name).to_a
     @unassigned = @snapshot.orders.select { |order| order.pending? && order.visit_id.nil? }
-    versions = @snapshot.runs.map do |run|
-      [ run.id, run.updated_at, run.status, run.driver&.updated_at, run.vehicle&.updated_at, run.manual_route_calculation&.updated_at,
-        run.route_optimization_proposals.map { |proposal| [ proposal.id, proposal.updated_at, proposal.status ] },
-        run.visits.map { |visit| [ visit.id, visit.updated_at, visit.status, visit.delivery_orders.map { |order| [ order.id, order.updated_at ] } ] } ]
-    end
-    etag = %("#{Digest::SHA256.hexdigest([ @date, Current.company.updated_at, RouteOptimization::Dataset.identity, versions,
-      @driver_options.map { |driver| [ driver.id, driver.updated_at ] }, @vehicle_options.map { |vehicle| [ vehicle.id, vehicle.updated_at ] },
-      @snapshot.orders.map { |order| [ order.id, order.updated_at, order.status, order.visit_id ] }, @preparing ].to_json)}")
+    @drafts = @snapshot.runs.select(&:draft?)
+    @destinations = @snapshot.runs.select { |run| run.draft? || (run.status.in?(%w[assigned in_progress]) && run.driver&.active?) }
+    etag = planner_etag
     response.headers["ETag"] = etag
     if request.headers["If-None-Match"] == etag
       head :not_modified
     else
       render turbo_stream: [ turbo_stream.replace("daily-planning-runs-list", partial: "daily_planning/runs_list"),
         turbo_stream.replace("daily-planning-orders-list", partial: "daily_planning/orders_list"),
-        turbo_stream.replace("daily-planning-summary", partial: "daily_planning/summary") ]
+        turbo_stream.replace("daily-planning-summary", partial: "daily_planning/summary"),
+        turbo_stream.replace("daily-planning-draft-choice", partial: "daily_planning/draft_choice"),
+        turbo_stream.replace("daily-planning-transfer-controls", partial: "daily_planning/transfer_controls") ]
     end
   end
 
@@ -154,6 +152,7 @@ class DailyPlanningController < ManagementController
       raise ArgumentError, "La propuesta cambió; revisala de nuevo" unless proposal.fingerprint == params[:proposal_fingerprint]
       proposal.publish!(user: Current.user)
     else
+      raise ArgumentError, "Revisá la hoja antes de publicar" if params[:review_key].blank?
       RoutePublication.use_manual!(user: Current.user, run: run, review_key: params[:review_key])
     end
     respond_action(run, "Hoja publicada. El repartidor la recibirá al sincronizar la PWA.")
@@ -174,6 +173,17 @@ class DailyPlanningController < ManagementController
   end
 
   private
+
+  def planner_etag
+    versions = @snapshot.runs.map do |run|
+      [ run.id, run.updated_at, run.status, run.driver&.updated_at, run.vehicle&.updated_at, run.manual_route_calculation&.updated_at,
+        run.route_optimization_proposals.map { |proposal| [ proposal.id, proposal.updated_at, proposal.status ] },
+        run.visits.map { |visit| [ visit.id, visit.updated_at, visit.status, visit.delivery_orders.map { |order| [ order.id, order.updated_at ] } ] } ]
+    end
+    %("#{Digest::SHA256.hexdigest([ @date, Current.company.updated_at, RouteOptimization::Dataset.identity, versions,
+      @driver_options.map { |driver| [ driver.id, driver.updated_at ] }, @vehicle_options.map { |vehicle| [ vehicle.id, vehicle.updated_at ] },
+      @snapshot.orders.map { |order| [ order.id, order.updated_at, order.status, order.visit_id, order.customer.updated_at ] }, @preparing ].to_json)}")
+  end
 
   def cancel_pending_publication(run)
     publication = run.route_publication

@@ -1,4 +1,5 @@
 class User < ApplicationRecord
+  include OperationsUpdates
   has_secure_password
   belongs_to :company
   has_many :delivery_runs, foreign_key: :driver_id, inverse_of: :driver, dependent: :restrict_with_error

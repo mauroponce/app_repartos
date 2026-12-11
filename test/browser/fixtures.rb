@@ -61,6 +61,17 @@ elsif action == "daily_planning"
     company.delivery_orders.create!(attributes)
   end
   puts({ order_ids: orders.map(&:id), date: company.local_date }.to_json)
+elsif action == "daily_concurrent"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
+  date = company.local_date + 1
+  orders = 10.times.map do |index|
+    company.delivery_orders.create!(customer: company.customers.first, scheduled_date: date,
+      delivery_order_items_attributes: [ { description: "Caja #{index}", unit: "box", quantity: 1 } ])
+  end
+  first = company.delivery_runs.create!(name: "Primera hoja", scheduled_date: date, status: :draft)
+  second = company.delivery_runs.create!(name: "Segunda hoja", scheduled_date: date, status: :draft)
+  puts({ date: date.iso8601, order_ids: orders.map(&:id), first_run_id: first.id, second_run_id: second.id }.to_json)
 elsif action == "quick_visit_setup"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")

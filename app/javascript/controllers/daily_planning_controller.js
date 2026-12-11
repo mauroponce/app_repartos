@@ -3,8 +3,8 @@ import { Turbo } from "@hotwired/turbo-rails"
 import { createRouteMap, numberedIcon, validLineGeometry, validPoint } from "route_map"
 
 export default class extends Controller {
-  static targets = ["date", "search", "zone", "timeFilter", "unlocated", "order", "orderCheck", "selectionCount", "draft", "revision", "targetRun", "targetRevision", "map", "mapStatus", "run", "transferCheck", "actionError", "liveStatus", "quickPanel"]
-  static values = { mapUrl: String, statusUrl: String, tiles: String }
+  static targets = ["date", "search", "zone", "timeFilter", "unlocated", "order", "orderCheck", "selectionCount", "draft", "revision", "targetRun", "targetRevision", "map", "mapStatus", "run", "transferCheck", "actionError", "liveStatus", "applyUpdates", "quickPanel"]
+  static values = { mapUrl: String, statusUrl: String, statusEtag: String, tiles: String }
 
   connect() {
     this.connected = true
@@ -12,14 +12,26 @@ export default class extends Controller {
     this.orderMarkers = new Map()
     this.stopMarkers = new Map()
     this.lines = new Map()
+    this.statusEtag = this.statusEtagValue || null
+    this.lastStatusCheck = Date.now()
     this.restoreView()
+    this.detailOpen = new Map([...this.element.querySelectorAll(".daily-planning-run details")].map(detail => [this.detailKey(detail), detail.open]))
+    this.selectedTransferNames = new Set(this.transferCheckTargets.filter(check => check.checked).map(check => check.name))
     const requestedOrders = new URLSearchParams(window.location.search).getAll("order_ids[]")
     this.orderCheckTargets.forEach(check => { if (requestedOrders.includes(check.value)) check.checked = true })
     const requestedRun = Number(new URLSearchParams(window.location.search).get("run_id"))
     if (requestedRun && this.runTargets.some(row => Number(row.dataset.runId) === requestedRun)) this.selectedRunId = requestedRun
     this.initMap()
     this.selectionChanged()
-    this.pollTimer = setInterval(() => { if (this.element.querySelector("#daily-planning-runs-list")?.dataset.pending === "true" || this.element.querySelector("#daily-planning-orders-list")?.dataset.preparing === "true" || Date.now() < (this.preparingUntil || 0)) this.refreshStatus() }, 3000)
+    this.formBaselines = new WeakMap()
+    this.captureFormBaselines()
+    this.beforeUnload = event => { if (this.hasUnsavedChanges()) { event.preventDefault(); event.returnValue = "" } }
+    window.addEventListener("beforeunload", this.beforeUnload)
+    this.pollTimer = setInterval(() => {
+      const pending = this.element.querySelector("#daily-planning-runs-list")?.dataset.pending === "true" ||
+        this.element.querySelector("#daily-planning-orders-list")?.dataset.preparing === "true" || Date.now() < (this.preparingUntil || 0)
+      if (pending || Date.now() - (this.lastStatusCheck || 0) >= 15000) this.refreshStatus()
+    }, 3000)
   }
 
   disconnect() {
@@ -29,6 +41,7 @@ export default class extends Controller {
     this.request?.abort()
     this.statusRequest?.abort()
     this.routeMap?.destroy()
+    window.removeEventListener("beforeunload", this.beforeUnload)
   }
 
   async initMap() {
@@ -112,20 +125,19 @@ export default class extends Controller {
       this.lines.forEach((line, id) => line.setStyle({ weight: id === this.selectedRunId ? 6 : 3, opacity: id === this.selectedRunId ? 1 : .3 }))
     }
     this.filter()
-    this.selectionChanged()
+    this.paintSelection()
   }
 
   scheduleRefresh() {
     if (!this.connected || document.visibilityState === "hidden") return
-    if (this.element.querySelector("#daily-planning-runs-list")?.dataset.pending !== "true" && this.element.querySelector("#daily-planning-orders-list")?.dataset.preparing !== "true") return
     clearTimeout(this.refreshTimer)
     this.refreshTimer = setTimeout(() => this.refreshStatus(), 250)
   }
 
   async refreshStatus() {
     if (!this.connected || this.refreshing || document.visibilityState === "hidden") return
-    if (document.activeElement?.closest(".daily-planning-run-form")) return
     this.refreshing = true
+    this.lastStatusCheck = Date.now()
     const request = new AbortController()
     this.statusRequest = request
     const date = this.dateTarget.value
@@ -136,16 +148,19 @@ export default class extends Controller {
         headers: { Accept: "text/vnd.turbo-stream.html", ...(this.statusEtag ? { "If-None-Match": this.statusEtag } : {}) }, signal: AbortSignal.any([request.signal, AbortSignal.timeout(12000)]) })
       if (response.status === 304) return
       if (!response.ok || !response.headers.get("content-type")?.includes("turbo-stream")) throw new Error("Estado no disponible")
+      if (this.hasEditedForms()) {
+        this.liveStatusTarget.textContent = "Hay cambios nuevos. Guardá o descartá la edición de la hoja para actualizar sin perderla."
+        this.applyUpdatesTarget.hidden = false
+        return
+      }
       const stream = await response.text()
       if (!this.connected || this.dateTarget.value !== date) return
       this.statusEtag = response.headers.get("ETag")
       const list = this.element.querySelector("#daily-planning-runs-list")
       const orderList = this.element.querySelector("#daily-planning-orders-list")
-      const selectedOrders = new Set(this.orderCheckTargets.filter(check => check.checked).map(check => check.value))
       const orderScroll = orderList?.scrollTop || 0
       const scroll = list?.scrollTop || 0
-      const open = [...(list?.querySelectorAll("details[open]") || [])].map(row => [row.closest(".daily-planning-run")?.dataset.runId, row.className])
-      const selectedTransfers = new Set([...(list?.querySelectorAll('input[name^="orders["]:checked') || [])].map(check => check.name))
+      const selectedDraft = this.draftTarget.value
       Turbo.renderStreamMessage(stream)
       await new Promise(resolve => requestAnimationFrame(resolve))
       if (!this.connected || this.dateTarget.value !== date) return
@@ -153,14 +168,27 @@ export default class extends Controller {
       updated.scrollTop = scroll
       const updatedOrders = this.element.querySelector("#daily-planning-orders-list")
       updatedOrders.scrollTop = orderScroll
-      this.orderCheckTargets.forEach(check => { check.checked = selectedOrders.has(check.value) })
+      const draftAvailable = !selectedDraft || [...this.draftTarget.options].some(option => option.value === selectedDraft)
+      if (draftAvailable) { this.draftTarget.value = selectedDraft; this.draftChanged() }
+      this.orderCheckTargets.forEach(check => { if (this.selectedOrderIds.has(check.value)) check.checked = true })
+      const unavailable = [...this.selectedOrderIds].filter(id => !this.orderCheckTargets.some(check => check.value === id))
       this.filter()
       this.selectionChanged()
-      open.forEach(([id, className]) => { const detail = [...updated.querySelectorAll(".daily-planning-run")].find(row => row.dataset.runId === id)?.querySelector(`details.${className}`); if (detail) detail.open = true })
-      updated.querySelectorAll('input[name^="orders["]').forEach(check => { check.checked = selectedTransfers.has(check.name) })
+      updated.querySelectorAll(".daily-planning-run details").forEach(detail => {
+        const key = this.detailKey(detail)
+        if (this.detailOpen.has(key)) detail.open = this.detailOpen.get(key)
+        else this.detailOpen.set(key, detail.open)
+      })
+      this.transferCheckTargets.forEach(check => { if (this.selectedTransferNames.has(check.name)) check.checked = true })
+      const lostTransfers = [...this.selectedTransferNames].filter(name => !this.transferCheckTargets.some(check => check.name === name))
+      this.transferChanged()
+      this.captureFormBaselines()
+      this.applyUpdatesTarget.hidden = true
       await this.refreshMapData(date)
       if (updatedOrders.dataset.preparing !== "true") this.preparingUntil = 0
-      this.liveStatusTarget.textContent = "Resultados actualizados. Revisá la hoja antes de publicar."
+      this.liveStatusTarget.textContent = unavailable.length || lostTransfers.length || !draftAvailable ?
+        `${unavailable.length} pedido(s) seleccionado(s) y ${lostTransfers.length} transferencia(s) dejaron de estar disponibles.${draftAvailable ? "" : " La hoja de destino cambió o ya no está disponible."} Revisá el plan antes de guardar.` :
+        "Resultados actualizados. Revisá la hoja antes de publicar."
     } catch (error) {
       if (this.connected && error.name !== "AbortError") this.liveStatusTarget.textContent = "Sin actualización del cálculo. Se conserva el borrador y se reintentará con conexión."
     } finally { this.refreshing = false }
@@ -193,8 +221,8 @@ export default class extends Controller {
     } catch { this.liveStatusTarget.textContent = "No se pudo preparar la fecha. Reintentá con conexión." }
   }
 
-  openQuickStop() {
-    this.application.getControllerForElementAndIdentifier(this.quickPanelTarget, "quick-stop")?.open()
+  openQuickStop(event) {
+    this.application.getControllerForElementAndIdentifier(this.quickPanelTarget, "quick-stop")?.open(event)
     if (window.innerWidth <= 768) {
       this.showTab("map")
       this.mapTarget.scrollIntoView({ block: "start", behavior: "auto" })
@@ -295,6 +323,10 @@ export default class extends Controller {
   selectVisible() { this.orderTargets.filter(row => !row.hidden).forEach(row => { row.querySelector("input[type=checkbox]").checked = true }); this.selectionChanged() }
   clearSelection() { this.orderCheckTargets.forEach(check => { check.checked = false }); this.selectionChanged() }
   selectionChanged() {
+    this.selectedOrderIds = new Set(this.orderCheckTargets.filter(check => check.checked).map(check => check.value))
+    this.paintSelection()
+  }
+  paintSelection() {
     const count = this.orderCheckTargets.filter(check => check.checked).length
     this.selectionCountTarget.textContent = `${count} ${count === 1 ? "pedido seleccionado" : "pedidos seleccionados"}`
     this.orderTargets.forEach(row => row.classList.toggle("selected", row.querySelector("input[type=checkbox]").checked))
@@ -302,6 +334,56 @@ export default class extends Controller {
       const selected = marker.orderIds.some(id => this.orderTargets.find(row => row.dataset.orderId === id)?.querySelector("input[type=checkbox]").checked)
       marker.setIcon(numberedIcon(this.L, marker.orderIds.length, selected ? "daily-unassigned-pin chosen" : "daily-unassigned-pin"))
     })
+  }
+
+  detailKey(detail) { return `${detail.closest(".daily-planning-run")?.dataset.runId}:${detail.className}` }
+  detailClick(event) {
+    const detail = event.target.closest("summary")?.parentElement
+    if (!detail?.matches(".daily-planning-run details")) return
+    if (detail.open && detail.classList.contains("daily-planning-run-detail")) {
+      const form = detail.querySelector(".daily-planning-run-form")
+      if (form && this.formBaselines.get(form) !== this.formState(form)) {
+        if (!window.confirm("Tenés cambios sin guardar. ¿Querés descartarlos y cerrar el panel?")) { event.preventDefault(); return }
+        form.reset()
+        this.formBaselines.set(form, this.formState(form))
+        this.scheduleRefresh()
+      }
+    }
+    this.detailOpen.set(this.detailKey(detail), !detail.open)
+  }
+  transferChanged() { this.selectedTransferNames = new Set(this.transferCheckTargets.filter(check => check.checked).map(check => check.name)) }
+
+  formState(form) {
+    return JSON.stringify([...new FormData(form)].filter(([name]) => !["authenticity_token", "run_revision"].includes(name) && !/^orders\[.+\]\[(selected|revision)\]$/.test(name)))
+  }
+  captureFormBaselines() {
+    this.element.querySelectorAll(".daily-planning-run-form, #daily-planning-transfer-form").forEach(form => {
+      this.formBaselines.set(form, this.formState(form))
+    })
+  }
+  hasEditedForms() {
+    return [...this.element.querySelectorAll(".daily-planning-run-form, #daily-planning-transfer-form")].some(form => {
+      if (!this.formBaselines.has(form)) this.formBaselines.set(form, this.formState(form))
+      return this.formBaselines.get(form) !== this.formState(form)
+    })
+  }
+  hasUnsavedChanges() {
+    return this.hasEditedForms() || this.orderCheckTargets.some(check => check.checked) ||
+      this.transferCheckTargets.some(check => check.checked) ||
+      this.application.getControllerForElementAndIdentifier(this.quickPanelTarget, "quick-stop")?.hasUnsavedChanges()
+  }
+  discardEdits() {
+    if (!window.confirm("Tenés cambios sin guardar. ¿Querés descartarlos y actualizar?")) return
+    this.element.querySelectorAll(".daily-planning-run-form, #daily-planning-transfer-form").forEach(form => form.reset())
+    this.captureFormBaselines()
+    this.refreshStatus()
+  }
+  confirmDiscard() {
+    return !this.hasUnsavedChanges() || window.confirm("Tenés cambios sin guardar. ¿Querés descartarlos y continuar?")
+  }
+  beforeVisit(event) {
+    if (this.allowNextVisit) { this.allowNextVisit = false; return }
+    if (!this.confirmDiscard()) event.preventDefault()
   }
 
   draftChanged() { this.revisionTarget.value = this.draftTarget.selectedOptions[0]?.dataset.revision || "" }
@@ -360,6 +442,7 @@ export default class extends Controller {
       const result = await response.json()
       if (!response.ok || result.ok !== true) throw new Error(result.error || "No se pudo confirmar el cambio")
       button?.blur()
+      this.formBaselines.set(form, this.formState(form))
       this.statusEtag = null
       this.actionErrorTarget.textContent = result.message
       await this.refreshStatus()
@@ -401,22 +484,27 @@ export default class extends Controller {
       this.filter()
     } catch { /* Ignore stale browser state. */ }
   }
-  submitAssign(event) { if (!this.orderCheckTargets.some(check => check.checked)) { event.preventDefault(); this.selectionCountTarget.textContent = "Seleccioná al menos un pedido" } }
+  submitAssign(event) {
+    if (!this.orderCheckTargets.some(check => check.checked)) { event.preventDefault(); this.selectionCountTarget.textContent = "Seleccioná al menos un pedido" }
+    else this.allowNextVisit = true
+  }
   submitTransfer(event) {
     const selected = this.transferCheckTargets.filter(check => check.checked)
     const target = this.element.querySelector('select[name="target_run_id"]')?.value
     if (!selected.length) { event.preventDefault(); window.alert("Seleccioná al menos un pedido pendiente") }
     else if (selected.some(check => check.closest(".daily-planning-run")?.dataset.runId === target)) { event.preventDefault(); window.alert("Elegí una hoja diferente de las hojas de origen seleccionadas") }
     else if (!window.confirm("¿Confirmás la transferencia de los pedidos pendientes seleccionados?")) event.preventDefault()
+    else this.allowNextVisit = true
   }
   confirmDateChange() {
-    return !(this.orderCheckTargets.some(check => check.checked) || this.transferCheckTargets.some(check => check.checked)) || window.confirm("La selección sin guardar se perderá al cambiar de fecha. ¿Continuar?")
+    return this.confirmDiscard()
   }
   navigateDate(nextDate, url) {
     if (!nextDate) return false
     if (!this.confirmDateChange()) return false
     this.saveView({ date: this.dateTarget.defaultValue, includeSelection: false })
     this.skipSave = true
+    this.allowNextVisit = true
     Turbo.visit(url)
     return true
   }

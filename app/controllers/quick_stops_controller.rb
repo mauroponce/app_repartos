@@ -33,7 +33,7 @@ class QuickStopsController < ManagementController
 
   def create
     result = QuickStopCreator.call(user: Current.user, operation_id: params[:operation_id], attributes: stop_params.to_h)
-    render json: { ok: true, result: result, redirect_url: daily_planning_path(date: stop_params[:scheduled_date], run_id: result["run_id"]) }
+    render json: { ok: true, result: result, redirect_url: daily_planning_path(date: result.fetch("scheduled_date"), run_id: result["run_id"]) }
   rescue QuickStopCreator::DuplicateCustomer => error
     render json: { error: error.message, duplicate: customer_data(error.customer) }, status: :conflict
   rescue WorkflowCommands::Conflict, WorkflowCommands::Forbidden, ArgumentError, Date::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error

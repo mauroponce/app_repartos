@@ -47,6 +47,22 @@ class QuickStopCreatorTest < ActiveSupport::TestCase
     assert_equal 2, other.delivery_order_items.first.quantity
   end
 
+  test "weekly rule starts on the next selected weekday without an off day order" do
+    start = @company.local_date
+    payload = { customer_id: customers(:one).id, operation_kind: "visit", scheduled_date: start.iso8601,
+      recurring: true, weekdays: [ 2, 4 ], destination: "unassigned" }
+    result = QuickStopCreator.call(user: @user, operation_id: SecureRandom.uuid, attributes: payload)
+    expected = (0..6).map { |offset| start + offset }.find { |date| date.cwday.in?([ 2, 4 ]) }
+    assert_equal expected.iso8601, result.fetch("scheduled_date")
+    assert_equal expected, @company.delivery_orders.find(result.fetch("order_id")).scheduled_date
+    assert_equal 1, @company.delivery_orders.where(customer: customers(:one), scheduled_date: expected).where.not(delivery_schedule_id: nil).count
+    assert_no_difference -> { @company.delivery_orders.where(delivery_schedule_id: result.fetch("schedule_ids"), scheduled_date: expected).count } do
+      2.times { DeliveryOrderGenerator.call(company: @company, date: expected) }
+    end
+    ending = payload.merge(ends_on: (expected - 1.day).iso8601)
+    assert_raises(ArgumentError) { QuickStopCreator.call(user: @user, operation_id: SecureRandom.uuid, attributes: ending) }
+  end
+
   test "existing customer gets a delivery tomorrow in a compatible draft without a second customer" do
     customer = customers(:one)
     run = @company.delivery_runs.create!(name: "Mañana", scheduled_date: @date, status: :draft)
