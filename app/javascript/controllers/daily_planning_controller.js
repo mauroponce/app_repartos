@@ -173,6 +173,8 @@ export default class extends Controller {
       const scroll = list?.scrollTop || 0
       const dateScroll = dateStrip?.scrollLeft || 0
       const selectedDraft = this.draftTarget.value
+      // The DOM is authoritative: a panel may have opened while this request was in flight.
+      this.detailOpen = new Map([...list.querySelectorAll(".daily-planning-run details")].map(detail => [this.detailKey(detail), detail.open]))
       Turbo.renderStreamMessage(stream)
       await new Promise(resolve => requestAnimationFrame(resolve))
       if (!this.connected || this.dateTarget.value !== date) return

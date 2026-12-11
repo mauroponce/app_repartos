@@ -151,6 +151,7 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     expect(inspect(data).administrator.role).toBe("administrator")
     await page.getByRole("button", { name: "Cerrar sesión de plataforma" }).click()
     await expect(page).toHaveURL(/\/plataforma\/session\/new$/)
+    await expect(page).toHaveURL(/\/plataforma\/session\/new$/)
     await login(page, data.email, data.password)
     await expect(page.locator("body")).toContainText(`Distribuidora ${data.slug}`)
 
@@ -267,6 +268,7 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     await login(otherPage, data.platform_email, data.password, true)
     await createCompany(otherPage, other)
     await otherPage.getByRole("button", { name: "Cerrar sesión de plataforma" }).click()
+    await expect(otherPage).toHaveURL(/\/plataforma\/session\/new$/)
     await login(otherPage, other.email, other.password)
     for (const url of [`/admin/clientes/${state.customers[0].id}`, `/admin/importaciones-clientes/${state.imports[0].id}`, `/admin/importaciones-productos/${state.product_import_id}`, `/admin/repartos/${run.id}`]) expect((await otherPage.goto(url)).status()).toBe(404)
     await otherPage.goto("/admin")
@@ -294,6 +296,7 @@ test("Excel mínimo: extrae localidad de Dirección sin inventar coordenadas", a
     await login(page, data.platform_email, data.password, true)
     await createCompany(page, data)
     await page.getByRole("button", { name: "Cerrar sesión de plataforma" }).click()
+    await expect(page).toHaveURL(/\/plataforma\/session\/new$/)
     await login(page, data.email, data.password)
     await importCustomers(page, data, "clientes_demo_minimo.xlsx")
     await page.locator('[name="acknowledge_pending"]').check()
