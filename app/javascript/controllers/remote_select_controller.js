@@ -47,6 +47,15 @@ export default class extends Controller {
     if (event.key === "ArrowDown") { event.preventDefault(); this.selectTarget.focus() }
   }
 
+  clear() {
+    this.request?.abort()
+    this.queryTarget.value = ""
+    this.selectTarget.value = ""
+    this.selectTarget.dispatchEvent(new Event("change", { bubbles: true }))
+    this.statusTarget.textContent = "Selección borrada. Buscá nuevamente."
+    this.queryTarget.focus()
+  }
+
   choose() {
     if (this.kindValue !== "customer") return
     const option = this.selectTarget.selectedOptions[0]

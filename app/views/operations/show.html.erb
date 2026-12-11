@@ -3,6 +3,7 @@
 <%= turbo_stream_from Current.company, :operations, channel: OperationsChannel %>
 <div class="operations-center" data-controller="operations" data-mobile-tab="map"
      data-operations-url-value="<%= operations_snapshot_path %>" data-operations-map-url-value="<%= operations_map_data_path %>"
+     data-operations-order-detail-url-value="<%= operations_order_detail_path(order_id: ":id") %>"
      data-operations-tiles-value="<%= ENV['OSM_TILES_URL'].presence || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' %>"
      data-action="operations:changed@document->operations#schedule visibilitychange@document->operations#refresh online@window->operations#refresh turbo:before-stream-render@document->operations#guardUpdate">
   <div class="operations-topbar">
@@ -10,12 +11,25 @@
     <div class="operations-top-actions">
       <label>Fecha <input type="date" value="<%= @snapshot.date.iso8601 %>" data-operations-target="date" data-action="change->operations#dateChanged"></label>
       <%= link_to "Planificar", daily_planning_path(date: @snapshot.date), class: "btn btn-dark" %>
+      <%= link_to "Planificar mañana", daily_planning_path(date: Current.company.local_date + 1), class: "btn btn-secondary" %>
       <button type="button" class="btn btn-secondary" data-action="operations#refresh">Actualizar</button>
       <button type="button" class="btn btn-secondary" data-action="operations#showPending">Ver pendientes</button>
       <button type="button" class="btn btn-secondary" data-action="operations#showClosure">Revisar cierre</button>
     </div>
   </div>
   <p class="operations-connection" data-operations-target="status" role="status">Conectando actualizaciones…</p>
+  <% if @show_start_guide %>
+    <section class="operations-start-guide" aria-label="Preparar la primera jornada">
+      <div><strong>Prepará tu primera jornada</strong><p>Completá lo que falte y empezá a planificar. El vehículo y el GPS son opcionales.</p></div>
+      <ol>
+        <li><%= @getting_started[:depot] ? "✓ Depósito configurado" : "1. Configurar depósito" %> · <%= link_to "Abrir configuración", edit_company_settings_path %></li>
+        <li><%= @getting_started[:driver] ? "✓ Repartidor disponible" : "2. Agregar repartidor" %> · <%= link_to "Agregar", new_driver_path %><% unless @getting_started[:vehicle] %> · <%= link_to "Vehículo opcional", new_vehicle_path %><% end %></li>
+        <li><%= @getting_started[:customer] ? "✓ Clientes disponibles" : "3. Crear o importar clientes" %> · <%= link_to "Crear cliente", new_customer_path %> · <%= link_to "Importar Excel", new_customer_import_path %> · <%= link_to "Crear entrega", new_delivery_order_path %></li>
+        <li>4. <%= link_to "Preparar la primera ruta", daily_planning_path(date: @first_route_date || Current.company.local_date) %></li>
+      </ol>
+    </section>
+  <% end %>
+  <% if @show_first_route && !@show_start_guide %><section class="operations-start-guide"><strong>Ya tenés entregas para organizar</strong> · <%= link_to "Planificar primera ruta", daily_planning_path(date: @first_route_date), class: "btn btn-primary btn-sm" %></section><% end %>
   <%= render "stats", snapshot: @snapshot %>
   <nav class="operations-mobile-tabs" aria-label="Secciones del centro de operaciones">
     <button type="button" data-tab="map" data-action="operations#tab">Mapa</button>
@@ -40,11 +54,11 @@
         <button type="button" class="btn btn-secondary btn-sm" data-action="operations#fitVisible">Centrar visibles</button>
         <button type="button" class="btn btn-secondary btn-sm" data-layer="routes" aria-pressed="true" data-action="operations#toggleLayer">Recorridos</button>
         <button type="button" class="btn btn-secondary btn-sm" data-layer="locations" aria-pressed="true" data-action="operations#toggleLayer">GPS</button>
-        <label><input type="checkbox" data-operations-target="unassignedToggle" data-action="change->operations#filter"> Sin asignar</label>
+        <label><input type="checkbox" checked data-operations-target="unassignedToggle" data-action="change->operations#filter"> Sin asignar</label>
       </div>
       <div class="operations-map" data-operations-target="map" role="application" aria-label="Mapa OpenStreetMap de rutas y paradas"></div>
       <p class="operations-map-status" data-operations-target="mapStatus" role="status">Cargando paradas verificadas…</p>
-      <p class="operations-map-hint">● Paradas numeradas · D Depósito · Puntos violeta: ubicación compartida voluntariamente. El trazado aparece solo si existe geometría vial vigente de OSRM. Sin tránsito en vivo.</p>
+      <p class="operations-map-hint">Número: parada o grupo de paradas cercanas (ampliá para separarlas) · D: depósito · Puntos pequeños: pedidos sin hoja · GPS: posición voluntaria solo si existe. El trazado aparece solo con geometría vial OSRM vigente. Sin tránsito en vivo.</p>
     </section>
     <aside class="operations-detail" aria-label="Detalle de la hoja"><div data-operations-target="detail">Elegí una hoja o una parada para ver el detalle.</div></aside>
   </div>

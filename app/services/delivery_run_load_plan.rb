@@ -8,10 +8,10 @@ class DeliveryRunLoadPlan
   def rows
     @rows ||= begin
       totals = {}
-      @run.delivery_orders.includes(delivery_order_items: :product).where.not(status: :cancelled).each do |order|
+      @run.delivery_orders.includes(:delivery_order_items).where.not(status: :cancelled).each do |order|
         order.delivery_order_items.each do |item|
-          description = item.product&.name || item.description
-          key = [ item.product_id || "manual:#{description.strip.downcase}", item.unit ]
+          description = item.description
+          key = [ item.product_id, item.unit, description ]
           total = totals[key] ||= { product_id: item.product_id, description: description, unit: item.unit, quantity: 0.to_d, order_ids: [] }
           total[:quantity] += item.quantity
           total[:order_ids] << order.id unless total[:order_ids].include?(order.id)

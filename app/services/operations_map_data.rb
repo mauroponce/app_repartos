@@ -13,16 +13,29 @@ class OperationsMapData
     company = @snapshot.company
     {
       date: @snapshot.date.iso8601,
+      current_date: company.local_date.iso8601,
       time_zone: company.time_zone,
       generated_at: @snapshot.now.iso8601,
       depot: company.depot_latitude && company.depot_longitude ? { latitude: company.depot_latitude.to_f, longitude: company.depot_longitude.to_f } : nil,
       vehicles: company.vehicles.active.order(:name).map { |vehicle| { id: vehicle.id, label: vehicle.label } },
       drivers: company.users.active.driver.order(:name).map { |driver| { id: driver.id, name: driver.name } },
-      destinations: @snapshot.destination_runs.map { |run| { id: run.id, date: run.scheduled_date.iso8601, name: run.name, driver: run.driver&.name } },
+      destinations: @snapshot.destination_runs.map { |run| { id: run.id, date: run.scheduled_date.iso8601, name: run.name,
+        status: run.status, driver: run.driver&.name, vehicle: run.vehicle&.label } },
       runs: @snapshot.runs.each_with_index.map { |run, index| run_data(run, COLORS[index % COLORS.size], @snapshot.applied_proposal(run)) },
       unassigned: @snapshot.orders.filter_map { |order| unassigned_data(order) if order.pending? && order.visit_id.nil? },
       locations: @snapshot.markers.map { |point| point.slice(:id, :name, :latitude, :longitude, :fresh, :captured_at, :captured_at_iso, :accuracy, :fresh_for_ms) }
     }
+  end
+
+  def self.order_detail(order)
+    { id: order.id, status: order.status, kind: order.operation_kind, date: order.scheduled_date.iso8601,
+      preferred_time: order.preferred_time&.strftime("%H:%M"),
+      window_start: order.window_start&.strftime("%H:%M"), window_end: order.window_end&.strftime("%H:%M") }.merge(
+      revision: order.pending? ? OperationsDispatch.revision(order) : nil,
+      notes: order.notes,
+      items: order.delivery_order_items.map { |item| { description: item.description, unit: item.unit,
+        requested: item.quantity.to_s("F"), delivered: item.delivery_item&.delivered_quantity&.to_s("F") } }
+    )
   end
 
   private
@@ -81,9 +94,7 @@ class OperationsMapData
       id: visit.id, position: visit.position, name: visit.customer_name, address: visit.customer_address,
       status: visit.status, outcome: VisitOutcome.call(visit, orders: orders),
       order_count: orders.size, order_ids: orders.map(&:id),
-      orders: orders.map { |order| { id: order.id, status: order.status, kind: order.operation_kind,
-        revision: order.pending? ? OperationsDispatch.revision(order) : nil,
-        items: order.delivery_order_items.map { |item| { description: item.description, unit: item.unit, requested: item.quantity.to_s("F"), delivered: item.delivery_item&.delivered_quantity&.to_s("F") } } } },
+      orders: orders.map { |order| order_data(order) },
       phone: visit.customer&.phone, notes: visit.notes,
       latitude: point&.latitude&.to_f, longitude: point&.longitude&.to_f,
       routing_coverage: coverage(point),
@@ -100,8 +111,16 @@ class OperationsMapData
 
   def unassigned_data(order)
     customer = order.customer
-    return unless customer.routing_location? && order.customer_address == [ customer.address, customer.city ].compact.join(", ")
-    { id: order.id, name: order.customer_name, latitude: customer.latitude.to_f, longitude: customer.longitude.to_f }
+    located = customer.routing_location? && order.customer_address == [ customer.address, customer.city ].compact.join(", ")
+    order_data(order).merge(name: order.customer_name, address: order.customer_address, city: customer.city,
+      latitude: located ? customer.latitude.to_f : nil, longitude: located ? customer.longitude.to_f : nil,
+      location_status: located ? coverage(customer) : "ubicacion_pendiente")
+  end
+
+  def order_data(order)
+    { id: order.id, status: order.status, kind: order.operation_kind, date: order.scheduled_date.iso8601,
+      preferred_time: order.preferred_time&.strftime("%H:%M"),
+      window_start: order.window_start&.strftime("%H:%M"), window_end: order.window_end&.strftime("%H:%M") }
   end
 
   def valid_geometry(geometry)

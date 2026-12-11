@@ -32,9 +32,9 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
     assert_equal 12, run.delivery_orders.count
     assert_equal 8, run.visits.count
     assert_nil run.route_publication
-    get plan_delivery_run_path(run)
+    get daily_planning_path(date: date, run_id: run.id)
     assert_response :success
-    assert_select ".planner-order input[data-route-workspace-target=selectedOrder][checked]", count: 12
+    assert_select ".daily-planning-run[data-run-id='#{run.id}']", text: /8 paradas · 12 entregas/
   end
 
   test "one customer with different windows remains two stops" do
@@ -60,10 +60,10 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
     second_date = first_date + 1.day
     first = company.delivery_orders.create!(customer: customers(:one), scheduled_date: first_date, delivery_order_items_attributes: [ { description: "Uno", unit: "box", quantity: 1 } ])
     second = company.delivery_orders.create!(customer: customers(:one), scheduled_date: second_date, delivery_order_items_attributes: [ { description: "Dos", unit: "box", quantity: 1 } ])
-    get available_delivery_runs_path, params: { date: second_date }
+    get daily_planning_path(date: second_date)
     assert_response :success
-    assert_select ".planner-order[data-id='#{second.id}']", count: 1
-    assert_select ".planner-order[data-id='#{first.id}']", count: 0
+    assert_select ".daily-planning-order[data-order-id='#{second.id}']", count: 1
+    assert_select ".daily-planning-order[data-order-id='#{first.id}']", count: 0
   end
 
   test "customer text is escaped in list and map data" do
@@ -115,8 +115,8 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
     assert_equal "open", run.routing_origin
     assert_equal "draft", run.status
     assert_equal 1, run.delivery_orders.count
-    get plan_delivery_run_path(run)
-    assert_select "input[name='optimization[departure]'][value='09:30']"
+    get daily_planning_path(date: date, run_id: run.id)
+    assert_select ".daily-planning-run[data-run-id='#{run.id}'] input[name='delivery_run[planning_departure]'][value='09:30']"
   end
 
   test "missing verified location rejects optimization without creating a ghost run" do
@@ -135,25 +135,24 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
     assert_equal "draft", company.delivery_runs.order(:id).last.status
   end
 
-  test "returning from a current proposal shows real estimates and stale inputs hide them" do
+  test "daily planner identifies a current proposal and invalidates it after an input change" do
     run = single_route(status: :draft)
-    ready_single_proposal(run)
-    get plan_delivery_run_path(run)
+    proposal = ready_single_proposal(run)
+    assert RouteOptimization::Readiness.new(run: run, proposal: proposal).current?
+    get daily_planning_path(date: run.scheduled_date, run_id: run.id)
     assert_response :success
-    assert_select "[data-route-workspace-geometry-value]"
-    assert_select "[data-route-workspace-target=distance]", text: /km estimados/
+    assert_select ".daily-planning-run[data-run-id='#{run.id}'] .daily-planning-review", text: /Propuesta:/
     run.update!(driver: nil)
-    get plan_delivery_run_path(run)
+    assert_not RouteOptimization::Readiness.new(run: run.reload, proposal: proposal).current?
+    get daily_planning_path(date: run.scheduled_date, run_id: run.id)
     assert_response :success
-    assert_select "[data-route-workspace-geometry-value]", count: 0
-    assert_select "[data-route-workspace-target=distance]", text: "Sin calcular"
+    assert_select ".daily-planning-run[data-run-id='#{run.id}'] .daily-planning-review", text: /No evaluable/
   end
 
   test "saving a revised draft cancels an older automatic publication" do
     run = single_route(status: :draft)
     publication = RoutePublication.request!(user: users(:one), run: run)
-    ids = run.delivery_orders.pluck(:id)
-    patch save_plan_delivery_run_path(run), params: { delivery_run: { name: "Revisada", scheduled_date: run.scheduled_date, driver_id: users(:driver).id }, planning_action: "draft", order_ids: ids, ordered_order_ids: ids }
+    patch daily_planning_update_run_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), delivery_run: { name: "Revisada", driver_id: users(:driver).id } }
     assert_response :see_other
     assert_equal "draft", run.reload.status
     assert_equal "manual", publication.reload.state

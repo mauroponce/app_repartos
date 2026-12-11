@@ -30,6 +30,8 @@ class DeliveryOrdersControllerTest < ActionDispatch::IntegrationTest
     get new_delivery_order_path
     assert_response :success
     assert_select "[data-controller='nested-items']"
+    assert_select "input[type=hidden][name='delivery_order[load_units]'][value='1']"
+    assert_select "button[data-action='remote-select#clear']", text: "Cambiar cliente"
     assert_select "select[name='delivery_order[visit_id]']", count: 0
     order = nil
     assert_difference [ "DeliveryOrder.count" ], 1 do
@@ -59,6 +61,7 @@ class DeliveryOrdersControllerTest < ActionDispatch::IntegrationTest
       post delivery_orders_path, params: { delivery_order: attributes.deep_merge(delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: "1.5" } ]) }
       assert_response :unprocessable_entity
       assert_select "[role=alert]"
+      assert_select "input[name$='[description]'][value='Caja']"
       post delivery_orders_path, params: { delivery_order: attributes.merge(customer_id: customers(:other_company).id) }
       assert_response :unprocessable_entity
       post delivery_orders_path, params: { delivery_order: attributes.merge(delivery_order_items_attributes: [ { product_id: products(:almonds).id, quantity: 1 } ]) }

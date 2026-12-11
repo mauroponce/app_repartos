@@ -114,13 +114,13 @@ Esta recreación produce una interrupción breve de OSRM; conviene hacerla sin c
 
 ## Persistencia, seguridad y operación
 
-### Confirmación y publicación automática
+### Propuestas y publicación
 
-**Confirmar y optimizar** en el cierre del asistente o en una hoja editable crea/actualiza `RoutePublication` y encola `PrepareRoutePublicationJob`. La respuesta no espera OSRM. La preparación reutiliza `RouteOptimizationProposal` y `OptimizeDeliveryRunJob`; una propuesta viable se aplica con la autorización del administrador/supervisor que confirmó y luego se publica. Se revalidan su rol/estado, el repartidor activo, la edición de la hoja y los datos bajo los bloqueos de planificación. Los encolados se difieren hasta el commit de la transacción.
+En el planificador diario, **Optimizar** calcula una propuesta de una hoja sin publicarla. **Calcular recorrido** obtiene geometría y métricas del orden manual sin cambiarlo ni publicarlo. Tras revisar, administración puede aplicar una propuesta vigente y publicar explícitamente. El flujo avanzado heredado **Confirmar y optimizar** de varias hojas crea/actualiza `RoutePublication` y encola `PrepareRoutePublicationJob`; esa acción explícita sí autoriza la publicación automática de un resultado viable. Se revalidan rol, repartidor, edición y datos bajo bloqueos de planificación. Los trabajos se encolan tras el commit.
 
 `RoutePublication` mantiene estados `pending`, `ready`, `failed`, `manual`, configuración e identidad de entradas y propuesta actual. La PWA excluye hojas pendientes/fallidas y ambos registradores de ejecución rechazan descargas anteriores. Los cambios relevantes invalidan la autorización de descarga y la publicación dentro de la misma transacción, y encolan preparación tras el commit. Un job viejo no puede publicar si perdió su vínculo con la publicación actual. Las jornadas iniciadas no se optimizan. Ante fallo se puede corregir/reintentar o usar **Publicar con orden manual**; un reordenamiento manual también desactiva la publicación automática.
 
-La vista de la hoja consulta un endpoint de estado liviano cada tres segundos mientras está pendiente. Consultar una hoja lista no calcula otra ruta. El flujo anterior de propuesta con revisión/aplicación explícita sigue disponible. Las hojas manuales preexistentes mantienen su comportamiento.
+El planificador diario consulta un endpoint de estado liviano mientras hay trabajo pendiente. Consultar una hoja lista no calcula otra ruta. Las hojas manuales preexistentes mantienen su comportamiento.
 
 ### Reutilización de datos viales y soluciones
 

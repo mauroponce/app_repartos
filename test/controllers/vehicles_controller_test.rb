@@ -32,4 +32,19 @@ class VehiclesControllerTest < ActionDispatch::IntegrationTest
     post vehicles_path, params: { vehicle: { name: "No autorizado" } }
     assert_response :forbidden
   end
+
+  test "historical usual driver remains visible when that driver becomes inactive" do
+    driver = @company.users.create!(name: "Histórico", email_address: "historico-#{SecureRandom.hex(4)}@test.local",
+      role: :driver, password: "Password-2026")
+    vehicle = @company.vehicles.create!(name: "Unidad histórica", usual_driver: driver)
+    driver.update!(status: :inactive)
+    sign_in_as users(:one)
+    get edit_vehicle_path(vehicle)
+    assert_response :success
+    assert_select "select[name='vehicle[usual_driver_id]'] option[selected][value='#{driver.id}']", text: /Histórico \(inactivo\)/
+    patch vehicle_path(vehicle), params: { vehicle: { name: "Unidad histórica", kind: vehicle.kind, status: vehicle.status,
+      usual_driver_id: driver.id } }
+    assert_response :see_other
+    assert_equal driver.id, vehicle.reload.usual_driver_id
+  end
 end

@@ -8,20 +8,31 @@ class DemoPilotSeedsTest < ActiveSupport::TestCase
     DemoPilotSeeds.new(company).ensure_previous
     DemoPilotSeeds.new(company).ensure_recurring
     DemoPilotSeeds.new(company).ensure_recurring
+    DemoPilotSeeds.new(company).ensure_scale
+    DemoPilotSeeds.new(company).ensure_scale
+    DemoPilotSeeds.new(company).ensure_tomorrow
+    DemoPilotSeeds.new(company).ensure_tomorrow
 
-    assert_equal 3, company.users.driver.count
-    assert_equal 3, company.vehicles.count
-    assert_equal 3, company.products.count
+    assert_equal 5, company.users.driver.count
+    assert_equal 5, company.vehicles.count
+    assert_equal 12, company.products.count
     assert company.delivery_runs.all? { |run| run.vehicle_id.present? }
-    assert_equal 36, company.customers.count
-    assert_equal 57, company.delivery_orders.count
+    assert_equal 48, company.customers.count
+    assert_equal 122, company.delivery_orders.count
     assert_equal 1, company.delivery_orders.where(import_key: "pilot:v1:previous:1").count
     assert_equal 3, company.delivery_schedules.count
     assert_equal 1, company.delivery_schedules.where(operation_kind: "visita_semanal").count
     assert_equal [ 2, 4 ], company.delivery_schedules.where(operation_kind: "pedido_semanal").order(:weekday).pluck(:weekday)
-    assert_equal 3, company.delivery_runs.count
-    assert_equal 20, company.delivery_orders.where(scheduled_date: company.local_date + 1).count
-    assert_equal 8, company.delivery_orders.unplanned.where(scheduled_date: company.local_date).count
+    assert_equal 5, company.delivery_runs.count
+    assert_equal 60, company.delivery_orders.where(scheduled_date: company.local_date).count
+    assert_equal 61, company.delivery_orders.where(scheduled_date: company.local_date + 1).count
+    assert_equal 60, company.delivery_orders.where(scheduled_date: company.local_date + 1, operation_kind: "delivery").count
+    assert_equal 1, company.delivery_orders.where(scheduled_date: company.local_date + 1, operation_kind: "visit").count
+    assert_equal 1, company.incidents.where(source_key: "pilot:v3:manual:1").count
+    assert_equal 2, company.customers.where(location_verification: "pending").count
+    assert_equal 2, company.delivery_orders.where(scheduled_date: company.local_date + 1, operation_kind: "delivery",
+      customer_id: company.customers.where(location_verification: "pending").select(:id)).count
+    assert_equal 12, company.delivery_orders.unplanned.where(scheduled_date: company.local_date).count
     assert_equal 2, company.route_publications.where(state: "manual").count
     assert_equal 1, company.delivery_run_driver_changes.count
     assert_equal 2, company.delivery_orders.needs_attention.count

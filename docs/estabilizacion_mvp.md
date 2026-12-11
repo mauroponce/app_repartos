@@ -1,5 +1,7 @@
 # Estabilización final del MVP · 11/12/2026
 
+Esta página conserva el resultado de aquella iteración. La versión Ruby vigente se consulta en `.ruby-version` y en [CI](ci.md).
+
 ## Resultado
 
 - La PWA exige inicio antes de registrar visitas o cerrar, distingue eventos locales de confirmados y procesa la cola en orden. Un inicio rechazado bloquea las operaciones posteriores para revisión. El cierre no resuelve automáticamente paradas pendientes.

@@ -100,4 +100,21 @@ class OperationsDispatchTest < ActiveSupport::TestCase
     assert_raises(ArgumentError) { dispatch(pending, target: target) }
     assert_equal source.id, pending.reload.visit.delivery_run_id
   end
+
+  test "a future destination requires matching order date and a current revision" do
+    pending = order
+    source = plan_run([ pending ])
+    future = @company.delivery_runs.create!(name: "Mañana", scheduled_date: @date + 1, driver: @driver, status: :assigned)
+    assert_raises(ArgumentError) { dispatch(pending, target: future, date: @date) }
+    assert_equal source.id, pending.reload.visit.delivery_run_id
+    revision = OperationsDispatch.revision(pending)
+    dispatch(pending, target: future, date: @date + 1)
+    assert_equal @date + 1, pending.reload.scheduled_date
+    assert_equal future.id, pending.visit.delivery_run_id
+    assert_raises(ArgumentError) do
+      OperationsDispatch.call(user: @manager, order_id: pending.id, target_run_id: nil, date: @date + 2,
+        revision: revision, reason: "Pedido concurrente")
+    end
+    assert_equal future.id, pending.reload.visit.delivery_run_id
+  end
 end

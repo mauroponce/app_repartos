@@ -26,28 +26,14 @@
   <details class="operations-news"><summary>Novedades confirmadas · <%= snapshot.news.size %></summary>
     <% if snapshot.news.empty? %><p>Sin novedades confirmadas para esta fecha.</p><% end %>
     <% snapshot.news.each do |event| %>
-      <% visit = event.visit || event.delivery_order&.visit %>
-      <% run = event.delivery_run || visit&.delivery_run %>
-      <p><time><%= event.occurred_at.in_time_zone(snapshot.company.time_zone).strftime("%H:%M") %></time> · <%= event.user&.name || "Sistema" %> · <%= run&.name || "Sin hoja" %> · <%= visit&.customer_name || event.delivery_order&.customer_name || "Jornada" %> · <%= operation_status(event.to_status) %>
-        <% if visit %><button type="button" class="text-action" data-run-id="<%= run.id %>" data-stop-id="<%= visit.id %>" data-action="operations#focusStop">Ver parada</button><% end %>
+      <p data-news-key="<%= event.key %>"><time><%= event.occurred_at.in_time_zone(snapshot.company.time_zone).strftime("%H:%M") %></time> · <strong><%= event.label %></strong> · <%= event.actor || "Sistema" %> · <%= event.run&.name || "Sin hoja" %><% if event.visit || event.order %> · <%= event.visit&.customer_name || event.order&.customer_name %><% end %>
+        <% if event.visit && event.run && event.run.scheduled_date == snapshot.date %><button type="button" class="text-action" data-run-id="<%= event.run.id %>" data-stop-id="<%= event.visit.id %>" data-action="operations#focusStop">Ver parada</button><% elsif event.run && event.run.scheduled_date == snapshot.date %><button type="button" class="text-action" data-run-id="<%= event.run.id %>" data-action="operations#selectRun">Ver hoja</button><% elsif event.order %><%= link_to "Ver entrega", delivery_order_path(event.order), class: "text-action" %><% end %>
       </p>
     <% end %>
   </details>
   <section id="operations-pending" class="operations-pending"><h2>Entregas y visitas pendientes</h2><p>Transferí una obligación pendiente a otra hoja o reprogramala. Los intentos históricos se conservan.</p>
-    <% destinations = snapshot.destination_runs.to_a %>
     <% pending_orders.first(100).each do |order| %>
-      <div class="operations-order" data-order-id="<%= order.id %>"><div><strong><%= link_to "##{order.id} · #{order.customer_name}", delivery_order_path(order) %></strong><p><%= order.visit&.delivery_run&.name || "Sin asignar" %> · <%= order.customer_address %><%= " · ubicación pendiente" unless order.customer.routing_location? %></p></div><button class="btn btn-secondary btn-sm" data-action="operations#openDispatch" data-dialog-id="dispatch-<%= order.id %>">Transferir / reprogramar</button></div>
-      <dialog id="dispatch-<%= order.id %>" class="operations-dialog" data-action="close->operations#schedule">
-        <h2>Gestionar <%= order.visit_kind? ? 'visita' : 'entrega' %> #<%= order.id %></h2><p><%= order.customer_name %> · <%= order.customer_address %></p>
-        <%= form_with url: operations_dispatch_path(order_id: order.id), scope: :dispatch, data: { turbo: false } do |form| %>
-          <%= form.hidden_field :revision, value: OperationsDispatch.revision(order) %>
-          <div class="form-field"><%= form.label :date, "Fecha" %><%= form.date_field :date, value: order.scheduled_date, min: snapshot.company.local_date, required: true %></div>
-          <div class="form-field"><%= form.label :target_run_id, "Hoja destino" %><%= form.select :target_run_id, destinations.reject { |run| run.id == order.visit&.delivery_run_id }.map { |run| ["#{run.scheduled_date} · #{run.name} · #{run.driver.name}", run.id] }, include_blank: "Sin asignar (planificar después)" %></div>
-          <div class="form-field"><%= form.label :reason, "Motivo del cambio" %><%= form.text_area :reason, required: true, maxlength: 500 %></div>
-          <p>Las operaciones guardadas sin conexión con la asignación anterior quedarán para revisión en Sincronizaciones. La PWA verá el cambio cuando se conecte.</p>
-          <div class="heading-actions"><button type="button" class="btn btn-secondary" data-action="operations#closeDispatch">Cancelar</button><%= form.submit "Guardar cambio", class: "btn btn-primary" %></div>
-        <% end %>
-      </dialog>
+      <div class="operations-order" data-order-id="<%= order.id %>"><div><strong><%= link_to "##{order.id} · #{order.customer_name}", delivery_order_path(order) %></strong><p><%= order.visit&.delivery_run&.name || "Sin asignar" %> · <%= order.customer_address %><%= " · ubicación pendiente" unless order.customer.routing_location? %></p></div><button type="button" class="btn btn-secondary btn-sm" data-action="operations#<%= order.visit ? 'focusStop' : 'selectOrder' %>" <%= "data-run-id=#{order.visit.delivery_run_id} data-stop-id=#{order.visit_id}" if order.visit %> data-order-id="<%= order.id %>">Ver en el mapa</button></div>
     <% end %>
     <% if pending_orders.empty? %><p>No hay entregas ni visitas pendientes para esta fecha.</p><% end %>
     <% if pending_orders.size > 100 %><p>Mostrando 100 de <%= pending_orders.size %> pedidos pendientes. <%= link_to "Ver todos los pedidos", delivery_orders_path(date: snapshot.date), class: "text-action" %></p><% end %>
@@ -85,5 +71,4 @@
     <% end %><% end %>
   </details>
   <% if snapshot.orders.any?(&:needs_attention?) %><details class="operations-close"><summary>Entregas con incidencias</summary><% snapshot.orders.select(&:needs_attention?).each do |order| %><p><%= link_to "##{order.id} · #{order.customer_name}", delivery_order_path(order) %> · <%= order.visit&.failure_reason && Visit::FAILURE_REASONS[order.visit.failure_reason] || "Revisar cantidades y resultado" %></p><% end %></details><% end %>
-  <details id="operations-history" class="operations-close"><summary>Últimos cambios operativos</summary><% snapshot.changes.each do |change| %><p><strong><%= change.created_at.in_time_zone(snapshot.company.time_zone).strftime("%H:%M") %> · <%= change.user.name %> · #<%= change.delivery_order_id %></strong><br><%= change.before_data["date"] %> / hoja <%= change.before_data["run_id"] || "sin asignar" %> → <%= change.after_data["date"] %> / hoja <%= change.after_data["run_id"] || "sin asignar" %> · <%= change.reason %></p><% end %><% if snapshot.changes.empty? %><p>Sin cambios operativos registrados.</p><% end %></details>
 </div>

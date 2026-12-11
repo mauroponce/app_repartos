@@ -116,6 +116,9 @@ class DeliveryOrder < ApplicationRecord
 
   def valid_associations_and_times
     same_company(:customer)
+    if customer&.inactive? && (new_record? || will_save_change_to_customer_id?)
+      errors.add(:customer, "está inactivo; reactivá el cliente antes de crear una entrega")
+    end
     same_company(:driver_profile)
     same_company(:delivery_schedule)
     same_company(:visit)

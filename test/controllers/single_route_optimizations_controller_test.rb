@@ -6,8 +6,9 @@ class SingleRouteOptimizationsControllerTest < ActionDispatch::IntegrationTest
   setup { @run = single_route; sign_in_as users(:one) }
 
   test "administrator sees functional configuration preview loading result and confirmation" do
-    get delivery_run_path(@run)
-    assert_select "a", text: "Optimizar ruta"
+    @run.update!(status: :draft)
+    get daily_planning_path(date: @run.scheduled_date)
+    assert_select "button", text: "Optimizar orden"
     get new_delivery_run_optimization_proposal_path(@run)
     assert_response :success
     assert_equal "no-store", response.headers["Cache-Control"]
@@ -77,10 +78,10 @@ class SingleRouteOptimizationsControllerTest < ActionDispatch::IntegrationTest
     assert_equal supervisor, @run.route_optimization_proposals.sole.requested_by
   end
 
-  test "terminal route has disabled button and request is rejected" do
+  test "terminal route has no planning action and request is rejected" do
     @run.update_columns(status: "completed")
-    get delivery_run_path(@run)
-    assert_select "button[disabled]", text: "Optimizar ruta"
+    get daily_planning_path(date: @run.scheduled_date)
+    assert_select "button", text: "Optimizar orden", count: 0
     assert_no_difference "RouteOptimizationProposal.count" do
       post delivery_run_optimization_proposals_path(@run), params: { optimization: { origin: "open" } }
       assert_redirected_to delivery_run_path(@run)

@@ -32,7 +32,7 @@ Ampliar la cobertura no requiere rediseñar los pedidos ni la PWA. Sí requiere 
 
 ## 2. Qué significa «Optimizar ruta»
 
-Al terminar el asistente o desde una hoja editable, **Confirmar y optimizar** responde enseguida y deja el cálculo en segundo plano. Se muestra **Preparando recorrido** y el repartidor recibe la hoja cuando el orden definitivo está listo. No necesita quedarse esperando en la pantalla.
+En `/admin/planificar-rutas`, **Optimizar** encola el cálculo de una hoja en segundo plano. La propuesta queda para revisión; el repartidor recibe la hoja solamente después de **Publicar** y la revalidación del servidor. El cálculo manual del orden actual tampoco publica.
 
 La optimización con vista previa también sigue disponible para comparar tiempos y distancias antes de aplicar una propuesta. La planificación manual se conserva.
 
@@ -41,17 +41,17 @@ La optimización con vista previa también sigue disponible para comparar tiempo
 - **Capacidad:** ordenar una hoja no valida por sí mismo que el vehículo soporte el peso, volumen o tipo de mercadería asignada. Esa asignación debe revisarse en la planificación.
 - **Criterio:** se buscan recorridos viables según horarios y luego una mejor combinación de tiempo total y preferencias. El recorrido recomendado puede tener más kilómetros si permite atender en horario o reducir tiempo.
 - **Resultado:** para recorridos grandes se busca una buena solución, sin garantizar que sea la mejor combinación matemáticamente posible. Tampoco se garantiza un porcentaje mínimo de ahorro.
-- **Control administrativo:** «Confirmar y optimizar» autoriza a aplicar y publicar el resultado automáticamente si es viable. En el flujo de vista previa, la propuesta espera una confirmación posterior. En ambos casos se conservan pedidos, cantidades, repartidor e información histórica.
+- **Control administrativo:** la propuesta de una hoja espera una confirmación posterior. El flujo avanzado heredado de varias hojas todavía dispone de una acción explícita **Confirmar y optimizar** que autoriza aplicar y publicar su resultado; no es el botón principal del planificador diario. En ambos casos se conservan pedidos, cantidades, repartidor e información histórica.
 
 Solo se optimizan hojas que todavía admiten edición. Una hoja con ejecución o finalizada conserva su recorrido histórico. Las propuestas de vista previa vencen a los 30 minutos; un recorrido ya confirmado conserva su resultado y consultar la hoja no vuelve a calcularlo.
 
 ### Cuándo se vuelve a calcular
 
-En una hoja confirmada con optimización automática, agregar o quitar paradas, cambiar coordenadas, ventanas, duración de atención, depósito o criterios de salida deja el recorrido pendiente y solicita una nueva preparación. Mientras tanto, no se permite comenzar entregas con el plan anterior. Cambiar un nombre, teléfono, precio o cantidad de mercadería no obliga por sí solo a buscar otro orden.
+En una hoja con propuesta o cálculo pendiente, agregar o quitar paradas, cambiar coordenadas, ventanas, duración de atención, depósito o criterios de salida invalida el resultado anterior. La hoja debe recalcularse y revisarse antes de publicar. Cambiar un nombre, teléfono o cantidad de mercadería no obliga por sí solo a buscar otro orden.
 
 Las distancias y tiempos entre ubicaciones se guardan por separado. Si solo cambia un horario o la duración de descarga, se vuelve a evaluar el orden reutilizando esos datos viales. También se reutilizan el orden calculado y su trazado cuando sus condiciones siguen iguales. La reutilización respeta cada empresa y la versión del mapa; una actualización vial se revisa en segundo plano, sin reordenar jornadas ya iniciadas.
 
-Si el cálculo falla o los horarios son incompatibles, la hoja queda pendiente de revisión. Administración puede corregir y reintentar o elegir **Publicar con orden manual**. Reordenar manualmente una hoja desactiva su publicación automática, para conservar esa decisión.
+Si el cálculo falla o los horarios son incompatibles, administración puede corregir y reintentar o elegir **Publicar orden actual** tras revisar las advertencias. Reordenar un borrador invalida la propuesta y la geometría anteriores.
 
 Los cálculos evitan trabajo repetido y se limita a uno el proceso pesado de optimización simultáneo. Los datos reutilizables que no se usan durante 90 días pueden limpiarse; el historial de propuestas y entregas se conserva.
 

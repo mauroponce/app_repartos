@@ -3,6 +3,17 @@ class OperationsController < ManagementController
 
   def show
     @snapshot = OperationsSnapshot.new(company: Current.company, date: requested_date)
+    @getting_started = {
+      depot: Current.company.depot_latitude.present? && Current.company.depot_longitude.present?,
+      driver: Current.company.users.active.driver.exists?,
+      vehicle: Current.company.vehicles.active.exists?,
+      customer: Current.company.customers.active.exists?,
+      orders: Current.company.delivery_orders.exists?,
+      runs: Current.company.delivery_runs.where.not(status: :cancelled).exists?
+    }
+    @show_start_guide = !@getting_started[:runs] && !(@getting_started[:orders] && @getting_started[:driver])
+    @show_first_route = !@getting_started[:runs] && @getting_started[:orders]
+    @first_route_date = Current.company.delivery_orders.pending.where("scheduled_date >= ?", Current.company.local_date).minimum(:scheduled_date) || Current.company.local_date if @show_first_route
   end
 
   def snapshot
@@ -25,12 +36,18 @@ class OperationsController < ManagementController
     end
   end
 
+  def order_detail
+    order = Current.company.delivery_orders.includes(delivery_order_items: :delivery_item).find(params[:order_id])
+    render json: OperationsMapData.order_detail(order)
+  end
+
   def change_assignment
     attributes = params.expect(dispatch: [ :target_run_id, :date, :revision, :reason ])
-    OperationsDispatch.call(user: Current.user, order_id: params[:order_id], **attributes.to_h.symbolize_keys)
+    order = OperationsDispatch.call(user: Current.user, order_id: params[:order_id], **attributes.to_h.symbolize_keys)
+    destination_state = order.visit&.delivery_run&.status == "draft" ? "draft" : order.visit_id ? "published" : "unassigned"
     respond_to do |format|
-      format.json { render json: { ok: true } }
-      format.html { redirect_to operations_path(date: params[:view_date].presence), notice: "Entrega actualizada. El repartidor recibirá el cambio al conectarse.", status: :see_other }
+      format.json { render json: { ok: true, order_id: order.id, destination_state: destination_state } }
+      format.html { redirect_to operations_path(date: params[:view_date].presence), notice: destination_state == "published" ? "Entrega actualizada. El repartidor recibirá el cambio al conectarse." : "Entrega actualizada. Revisá la nueva fecha o publicá el borrador cuando corresponda.", status: :see_other }
     end
   rescue ArgumentError, ActiveRecord::RecordInvalid => error
     respond_to do |format|

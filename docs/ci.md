@@ -1,8 +1,8 @@
 # Integración continua
 
-El 11/12/2026, la ejecución local `docker compose -f compose.ci.yml run --rm ci bin/ci` sobre la imagen CI reconstruida con el árbol final terminó con código 0: **602 pruebas Rails, 4420 aserciones, 0 fallas, 0 errores y 7 omisiones; 42 pruebas JavaScript; 37 escenarios Chromium; 10 pruebas Python**. RuboCop inspeccionó 389 archivos sin infracciones, Brakeman encontró 0 advertencias y pasaron las auditorías de gems, npm e importmap. Duración total: 13 min 58 s. Las 54 migraciones se verificaron también desde una base local de test vacía. El último run remoto de Actions aún corresponde al commit anterior y no valida estos cambios sin commit.
+El 11/12/2026, una ejecución local anterior de `docker compose -f compose.ci.yml run --rm ci bin/ci` terminó con código 0: **602 pruebas Rails, 4420 aserciones, 0 fallas, 0 errores y 7 omisiones; 42 pruebas JavaScript; 37 escenarios Chromium; 10 pruebas Python**. RuboCop inspeccionó 389 archivos sin infracciones, Brakeman encontró 0 advertencias y pasaron las auditorías de gems, npm e importmap. Duración total: 13 min 58 s. Es un resultado histórico, anterior a los ajustes de esta entrega; la verificación final debe repetirse.
 
-El workflow `.github/workflows/ci.yml` responde a `push` y `pull_request` en cualquier rama. El job **Rails, JavaScript and security** usa Ubuntu 24.04, Ruby 3.4.13 desde `.ruby-version`, Rails 8.1 del lockfile, Node 24.19.0, Minitest y PostgreSQL 18. Las dependencias se instalan desde `Gemfile.lock` y `package-lock.json`. `ruby/setup-ruby` está fijado a [v1.342.0](https://github.com/ruby/setup-ruby/releases/tag/v1.342.0), que incorporó los binarios de Ruby 3.4.13. Esta versión de Ruby corrige [fallos de seguridad publicados por Ruby](https://www.ruby-lang.org/en/news/2026/11/18/multiple-vulnerabilities-in-regexp-and-string/).
+El workflow `.github/workflows/ci.yml` responde a `push` y `pull_request` en cualquier rama. El job **Rails, JavaScript and security** usa Ubuntu 24.04, Ruby 3.4.13 desde `.ruby-version`, Rails 8.1 del lockfile, Node 24.19.0, Minitest y PostgreSQL 18. Las dependencias se instalan desde `Gemfile.lock` y `package-lock.json`. `ruby/setup-ruby` está fijado a [v1.342.0](https://github.com/ruby/setup-ruby/releases/tag/v1.342.0). El run [48813001052](https://github.com/mauroponce/app_repartos/actions/runs/48813001052) instaló Ruby y gems correctamente; fue cancelado después de 25 minutos en la etapa de pruebas. Brakeman 8.1.1 marca Ruby 3.4.12 como vulnerable por CVE-2026-132825, por lo que la versión actual permanece en 3.4.13 y se amplió el límite del job a 45 minutos.
 
 El token sólo tiene `contents: read`; checkout no conserva credenciales y todas las actions están fijadas por SHA completo de sus repositorios oficiales. Al actualizar una action, verificar el commit upstream y actualizar su comentario de versión. No se usa `pull_request_target`, secretos, credenciales de producción ni deploy automático. La contraseña PostgreSQL del workflow es pública y exclusiva del servicio efímero de tests.
 
@@ -49,11 +49,11 @@ Para consultar un fallo antes de limpiar:
 
 ```sh
 docker compose -f compose.ci.yml logs ci
-docker compose -f compose.ci.yml cp ci:/rails/test-results ./test-results
+docker compose -f compose.ci.yml cp ci:/rails/test/browser/test-results ./test-results
 docker compose -f compose.ci.yml cp ci:/rails/log/test.log ./log/ci-test.log
 ```
 
-Actions conserva los diagnósticos disponibles (`test-results`, `playwright-report`, `log/test.log`) durante siete días cuando falla un paso. Las trazas pueden abrirse con `npx playwright show-trace test-results/RUTA/trace.zip`.
+Actions conserva los diagnósticos disponibles (`test/browser/test-results`, `playwright-report`, `log/test.log`) durante siete días cuando falla un paso. Las trazas pueden abrirse con `npx playwright show-trace test-results/RUTA/trace.zip` después de copiarlas al host.
 
 ## Ejecución sin contenedor
 

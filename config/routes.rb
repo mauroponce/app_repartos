@@ -55,6 +55,7 @@ Rails.application.routes.draw do
     delete "planificar-rutas/hojas/:run_id/pedidos/:order_id", to: "daily_planning#remove", as: :daily_planning_remove
     get "operaciones/estado", to: "operations#snapshot", as: :operations_snapshot
     get "operaciones/mapa", to: "operations#map_data", as: :operations_map_data
+    get "operaciones/entregas/:order_id/detalle", to: "operations#order_detail", as: :operations_order_detail
     post "operaciones/entregas/:order_id/despachar", to: "operations#change_assignment", as: :operations_dispatch
     post "operaciones/hojas/:run_id/repartidor", to: "operations#change_driver", as: :operations_change_driver
     post "operaciones/hojas/:run_id/vehiculo", to: "operations#change_vehicle", as: :operations_change_vehicle
@@ -105,8 +106,6 @@ Rails.application.routes.draw do
     resources :delivery_runs, path: "repartos", except: :destroy do
       get :load_plan, on: :member, path: "plan-carga"
       get :multi, on: :collection, path: "varios-repartidores"
-      get :plan, on: :member, path: "planificar"
-      patch :save_plan, on: :member, path: "planificar"
       post :create_optimized, on: :collection, path: "crear-optimizadas"
       get :available, on: :collection, path: "entregas-disponibles"
       post :add_orders, on: :member, path: "agregar-entregas"

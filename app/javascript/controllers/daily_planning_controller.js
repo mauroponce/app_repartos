@@ -105,7 +105,8 @@ export default class extends Controller {
     if (!preserveView && this.savedMapView && validPoint(this.savedMapView.latitude, this.savedMapView.longitude) && Number.isFinite(this.savedMapView.zoom)) {
       this.map.setView([this.savedMapView.latitude, this.savedMapView.longitude], this.savedMapView.zoom)
     }
-    this.mapStatusTarget.textContent = `${data.unassigned.length} pedidos sin ruta con ubicación · ${data.runs.reduce((total, run) => total + run.stops.length, 0)} paradas en hojas.${data.depot ? "" : " Depósito sin configurar."}${this.tileFailed ? " Teselas no disponibles." : ""}`
+    const locatedOrders = data.unassigned.filter(order => validPoint(order.latitude, order.longitude)).length
+    this.mapStatusTarget.textContent = `${locatedOrders} pedidos sin ruta con ubicación · ${data.unassigned.length - locatedOrders} sin ubicación · ${data.runs.reduce((total, run) => total + run.stops.length, 0)} paradas en hojas.${data.depot ? "" : " Depósito sin configurar."}${this.tileFailed ? " Teselas no disponibles." : ""}`
     if (this.selectedRunId) {
       this.runTargets.forEach(row => row.classList.toggle("selected", row.dataset.runId === String(this.selectedRunId)))
       this.lines.forEach((line, id) => line.setStyle({ weight: id === this.selectedRunId ? 6 : 3, opacity: id === this.selectedRunId ? 1 : .3 }))

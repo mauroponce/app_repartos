@@ -4,7 +4,8 @@
   <div class="field"><%= form.label :license_plate, "Patente" %><%= form.text_field :license_plate, maxlength: 32 %></div>
   <div class="field"><%= form.label :kind, "Tipo *" %><%= form.select :kind, Vehicle::KINDS.map { |value, label| [label, value] } %></div>
   <div class="field"><%= form.label :status, "Estado *" %><%= form.select :status, [["Activo", "active"], ["Inactivo", "inactive"]] %></div>
-  <div class="field"><%= form.label :usual_driver_id, "Repartidor habitual" %><%= form.collection_select :usual_driver_id, Current.company.users.active.driver.order(:name), :id, :name, include_blank: "Sin repartidor habitual" %></div>
+  <% drivers = Current.company.users.active.driver.order(:name).to_a; drivers << @vehicle.usual_driver if @vehicle.usual_driver && drivers.exclude?(@vehicle.usual_driver) %>
+  <div class="field"><%= form.label :usual_driver_id, "Repartidor habitual" %><%= form.select :usual_driver_id, drivers.map { |driver| ["#{driver.name}#{driver.inactive? ? ' (inactivo)' : ''}", driver.id] }, include_blank: "Sin repartidor habitual" %></div>
   <div class="field"><%= form.label :capacity_quantity, "Capacidad (opcional)" %><%= form.number_field :capacity_quantity, min: 0.001, step: 0.001 %></div>
   <div class="field"><%= form.label :capacity_unit, "Unidad de capacidad" %><%= form.text_field :capacity_unit, maxlength: 40, placeholder: "kg, m³, pallets…" %></div>
   <p class="hint full">Indicá cantidad y unidad juntas. El plan de carga se basa en productos y cantidades de pedidos.</p>

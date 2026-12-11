@@ -4,40 +4,46 @@ import { createRouteMap, numberedIcon, validLineGeometry, validPoint } from "rou
 
 export default class extends Controller {
   static targets = ["board", "status", "map", "mapStatus", "detail", "date", "driverFilter", "vehicleFilter", "statusFilter", "zoneFilter", "riskFilter", "locationFilter", "unassignedToggle"]
-  static values = { url: String, mapUrl: String, tiles: String }
+  static values = { url: String, mapUrl: String, orderDetailUrl: String, tiles: String }
 
   connect() {
     this.connected = true
     this.runLayers = new Map()
+    this.unassignedMarkers = new Map()
     this.selectedRunId = null
     this.selectedStopId = null
+    this.selectedOrderId = null
+    this.orderDetails = new Map()
+    this.pendingDetails = new Set()
+    this.detailAbort = new AbortController()
     this.boardSeenAt = performance.now()
     this.timer = setInterval(() => this.refresh(), 15000)
     this.initMap()
     this.renderStatus()
     if (window.location.hash === "#operations-close") queueMicrotask(() => this.showClosure())
-    if (window.location.hash === "#operations-history") queueMicrotask(() => { const section = this.boardTarget.querySelector("#operations-history"); if (section) { section.open = true; section.scrollIntoView({ block: "start" }) } })
   }
   disconnect() {
     this.connected = false
     clearInterval(this.timer); clearTimeout(this.debounce); clearTimeout(this.locationExpiry)
-    this.request?.abort(); this.mapRequest?.abort(); this.routeMap?.destroy()
+    this.request?.abort(); this.mapRequest?.abort(); this.detailAbort.abort(); this.routeMap?.destroy()
   }
   boardTargetConnected() {
     this.boardSeenAt = performance.now(); this.expireLocations()
     this.boardTarget.querySelectorAll(".operations-run[data-run-id]").forEach(card => card.classList.toggle("selected", Number(card.dataset.runId) === this.selectedRunId))
     if (this.connected) this.renderStatus()
   }
-  renderStatus() { if (this.hasBoardTarget) this.statusTarget.textContent = `Actualizado ${this.boardTarget.dataset.updatedAt}. Consulta de respaldo cada 15 segundos.` }
+  renderStatus() { if (this.hasBoardTarget) this.statusTarget.textContent = `${this.confirmationMessage ? `${this.confirmationMessage} ` : ""}Actualizado ${this.boardTarget.dataset.updatedAt}. Consulta de respaldo cada 15 segundos.` }
   schedule() { clearTimeout(this.debounce); this.debounce = setTimeout(() => this.refresh(), 250) }
   dateChanged() {
-    this.selectedRunId = null; this.selectedStopId = null; this.fitted = false
+    this.confirmationMessage = null
+    this.selectedRunId = null; this.selectedStopId = null; this.selectedOrderId = null; this.fitted = false
+    this.detailAbort.abort(); this.detailAbort = new AbortController(); this.orderDetails.clear(); this.pendingDetails.clear()
     this.mapEtag = null; this.snapshotData = null
     this.zoneFilterTarget.replaceChildren(new Option("Todas", ""))
     this.request?.abort(); this.mapRequest?.abort(); this.loading = false
     this.runLayers.forEach(row => { row.line?.remove(); row.markers.forEach(marker => marker.remove()) })
     this.runLayers.clear(); this.stopsLayer?.clearLayers(); this.depotLayer?.clearLayers()
-    this.unassignedLayer?.clearLayers(); this.locationsLayer?.clearLayers()
+    this.unassignedLayer?.clearLayers(); this.unassignedMarkers.clear(); this.locationsLayer?.clearLayers()
     this.mapStatusTarget.textContent = "Cargando rutas de la fecha elegida…"
     this.refresh()
   }
@@ -109,7 +115,8 @@ export default class extends Controller {
       const data = await response.json()
       if (!this.connected || data.date !== this.dateTarget.value) return
       this.mapEtag = response.headers.get("ETag")
-      this.snapshotData = data; this.updateZones(); this.renderMap()
+      this.detailAbort.abort(); this.detailAbort = new AbortController(); this.pendingDetails.clear(); this.orderDetails.clear()
+      this.snapshotData = data; this.updateZones(); this.renderMap(); this.loadSelectedDetails()
     } catch (error) {
       if (this.connected && error.name !== "AbortError") {
         console.error("Operations map update failed", error)
@@ -170,11 +177,21 @@ export default class extends Controller {
       this.L.marker([depot.latitude, depot.longitude], { icon: numberedIcon(this.L, "D", "depot"), title: "Depósito" }).addTo(this.depotLayer)
       bounds.push([depot.latitude, depot.longitude])
     }
-    this.unassignedLayer.clearLayers()
+    const activeOrders = new Set(this.snapshotData.unassigned.map(order => order.id))
+    for (const [id, row] of this.unassignedMarkers) {
+      if (!activeOrders.has(id)) { row.marker.remove(); this.unassignedMarkers.delete(id) }
+    }
     this.snapshotData.unassigned.forEach(order => {
+      const fingerprint = JSON.stringify([order.latitude, order.longitude, order.name])
+      const previous = this.unassignedMarkers.get(order.id)
+      if (previous?.fingerprint === fingerprint) { bounds.push(previous.marker.getLatLng()); return }
+      previous?.marker.remove(); this.unassignedMarkers.delete(order.id)
       if (!validPoint(order.latitude, order.longitude)) return
       const tip = document.createElement("span"); tip.textContent = `#${order.id} · ${order.name}`
-      this.L.circleMarker([order.latitude, order.longitude], { radius: 5, color: "#756b7a", fillOpacity: .6 }).bindTooltip(tip).addTo(this.unassignedLayer)
+      const marker = this.L.circleMarker([order.latitude, order.longitude], { radius: 7, color: "#756b7a", fillOpacity: .7, className: "ops-unassigned-marker" })
+        .bindTooltip(tip).on("click", () => this.chooseOrder(order.id, true)).addTo(this.unassignedLayer)
+      this.unassignedMarkers.set(order.id, { marker, fingerprint })
+      bounds.push(marker.getLatLng())
     })
     this.locationsLayer.clearLayers()
     this.snapshotData.locations.forEach(point => {
@@ -253,7 +270,7 @@ export default class extends Controller {
   }
   selectRun(event) { this.chooseRun(Number(event.currentTarget.dataset.runId), true) }
   chooseRun(id, focus = false) {
-    this.selectedRunId = id; this.selectedStopId = null; this.applyFilters(); this.renderDetail()
+    this.selectedRunId = id; this.selectedStopId = null; this.selectedOrderId = null; this.applyFilters(); this.renderDetail()
     this.boardTarget.querySelectorAll("[data-run-id]").forEach(card => card.classList.toggle("selected", Number(card.dataset.runId) === id))
     const row = this.runLayers.get(id)
     if (focus && row) {
@@ -266,6 +283,7 @@ export default class extends Controller {
   }
   chooseStop(runId, stopId) {
     this.chooseRun(runId); this.selectedStopId = stopId; this.renderDetail()
+    this.loadSelectedDetails()
     const stop = this.snapshotData.runs.find(run => run.id === runId)?.stops.find(row => row.id === stopId)
     if (stop && validPoint(stop.latitude, stop.longitude)) {
       this.map.setView([stop.latitude, stop.longitude], Math.max(this.map.getZoom(), 17))
@@ -274,6 +292,18 @@ export default class extends Controller {
     this.detailTarget.querySelector(".ops-stop-detail")?.scrollIntoView({ block: "nearest" })
   }
   focusStop(event) { this.chooseStop(Number(event.currentTarget.dataset.runId), Number(event.currentTarget.dataset.stopId)); if (window.innerWidth <= 820) this.showTab("map") }
+  selectOrder(event) { this.chooseOrder(Number(event.currentTarget.dataset.orderId), true) }
+  chooseOrder(id, focus = false) {
+    const order = this.snapshotData?.unassigned.find(row => row.id === id)
+    if (!order) return
+    this.selectedOrderId = id; this.selectedRunId = null; this.selectedStopId = null
+    this.renderDetail(); this.applyFilters()
+    this.loadSelectedDetails()
+    this.boardTarget.querySelectorAll(".operations-order[data-order-id]").forEach(row => row.classList.toggle("selected", Number(row.dataset.orderId) === id))
+    const marker = this.unassignedMarkers.get(id)?.marker
+    if (focus && marker) { this.fitted = true; this.map.setView(marker.getLatLng(), Math.max(this.map.getZoom(), 16)) }
+    if (window.innerWidth <= 820) this.showTab("detail")
+  }
   fitVisible() {
     const points = [...this.runLayers.values()].flatMap(row => row.visible ? row.markers.map(marker => marker.getLatLng()) : [])
     if (points.length) this.map.fitBounds(points, { padding: [35, 35], maxZoom: 13 })
@@ -286,8 +316,31 @@ export default class extends Controller {
   }
   showTab(tab) { this.element.dataset.mobileTab = tab; this.map?.invalidateSize({ pan: false }) }
   tab(event) { this.showTab(event.currentTarget.dataset.tab) }
-  closeDetail() { this.selectedRunId = null; this.selectedStopId = null; this.renderDetail(); this.applyFilters(); if (window.innerWidth <= 820) this.showTab("map") }
-  markEditing() { this.editing = true; this.statusTarget.textContent = "Edición en curso; los cambios nuevos se mostrarán al guardar o cancelar." }
+  closeDetail() { this.selectedRunId = null; this.selectedStopId = null; this.selectedOrderId = null; this.renderDetail(); this.applyFilters(); if (window.innerWidth <= 820) this.showTab("map") }
+  loadSelectedDetails() {
+    const unassigned = this.snapshotData?.unassigned.find(row => row.id === this.selectedOrderId)
+    const stop = this.snapshotData?.runs.find(row => row.id === this.selectedRunId)?.stops.find(row => row.id === this.selectedStopId)
+    const ids = unassigned ? [unassigned.id] : (stop?.orders || []).map(row => row.id)
+    ids.forEach(id => this.fetchOrderDetail(id))
+  }
+  async fetchOrderDetail(id) {
+    if (this.orderDetails.has(id) || this.pendingDetails.has(id)) return
+    this.pendingDetails.add(id)
+    const signal = this.detailAbort.signal
+    try {
+      const url = this.orderDetailUrlValue.replace(":id", encodeURIComponent(id))
+      const response = await fetch(url, { credentials: "same-origin", cache: "no-store", redirect: "error", signal, headers: { Accept: "application/json" } })
+      if (!response.ok) throw new Error("No se pudo consultar el detalle")
+      const data = await response.json()
+      if (data.id !== id) throw new Error("Detalle inesperado")
+      if (signal.aborted) return
+      this.orderDetails.set(id, data)
+      if (this.connected && !this.editing && (this.selectedOrderId === id || this.selectedStopId)) this.renderDetail()
+    } catch (error) {
+      if (this.connected && error.name !== "AbortError") this.statusTarget.textContent = "El detalle de la entrega no se pudo actualizar. Elegí la parada nuevamente para reintentar."
+    } finally { if (!signal.aborted) this.pendingDetails.delete(id) }
+  }
+  markEditing() { this.editing = true; this.confirmationMessage = null; this.statusTarget.textContent = "Edición en curso; los cambios nuevos se mostrarán al guardar o cancelar." }
   cancelEditing() { this.editing = false; this.renderDetail(); this.refresh() }
   editor(kind, action, fields, submitLabel) {
     const form = document.createElement("form")
@@ -316,6 +369,88 @@ export default class extends Controller {
     const message = document.createElement("p"); message.setAttribute("role", "alert"); form.append(message)
     return form
   }
+  dispatchEditor(order, sourceRunId = null) {
+    const form = this.editor("dispatch", `/admin/operaciones/entregas/${order.id}/despachar`, [
+      { label: "Motivo", name: "dispatch[reason]" },
+      { label: "", name: "dispatch[revision]", value: order.revision, required: false }
+    ], "Confirmar cambio")
+    const modeRow = document.createElement("label"); modeRow.className = "ops-edit-field"; modeRow.textContent = "Operación"
+    const mode = document.createElement("select")
+    mode.add(new Option(sourceRunId ? "Transferir a otra hoja" : "Agregar a una hoja", "transfer"))
+    mode.add(new Option("Reprogramar para otro día", "reschedule"))
+    modeRow.append(mode)
+    const dateRow = document.createElement("label"); dateRow.className = "ops-edit-field"; dateRow.textContent = "Fecha de la entrega"
+    const date = document.createElement("input"); date.type = "date"; date.name = "dispatch[date]"; date.required = true
+    date.min = this.snapshotData.current_date; date.value = order.date
+    dateRow.append(date)
+    const destinationRow = document.createElement("label"); destinationRow.className = "ops-edit-field"; destinationRow.textContent = "Hoja destino"
+    const destination = document.createElement("select"); destination.name = "dispatch[target_run_id]"
+    destinationRow.append(destination)
+    const info = document.createElement("p"); info.className = "ops-dispatch-info"
+    const available = this.snapshotData.destinations.filter(row => row.id !== sourceRunId)
+    const updateInfo = () => {
+      const target = available.find(row => String(row.id) === destination.value)
+      if (mode.value === "transfer") info.textContent = target?.status === "draft" ? `La entrega pasará al ${target.date} y quedará en un borrador. El repartidor la recibirá solo después de publicarlo.` : target?.status === "in_progress" ? `La hoja del ${target.date} ya está en recorrido. Solo podés mover una entrega pendiente; el cambio llegará a la PWA al sincronizar.` : target ? `La entrega pasará al ${target.date}. El cambio llegará a la PWA al sincronizar.` : "Elegí una hoja compatible para continuar."
+      else info.textContent = target?.status === "draft" ? "La entrega quedará en un borrador hasta su publicación." : "Elegí una nueva fecha. Podés dejar la entrega sin hoja o asignarla a una hoja de ese día."
+    }
+    const updateOptions = () => {
+      const previous = destination.value
+      const options = mode.value === "transfer" ? available : available.filter(row => row.date === date.value)
+      destination.replaceChildren()
+      destination.add(new Option(mode.value === "transfer" ? "Elegir hoja" : "Dejar sin asignar", ""))
+      options.forEach(row => destination.add(new Option(`${row.date} · ${row.name} · ${row.status === "draft" ? "Borrador" : "Publicada"} · ${row.driver || "Sin repartidor"} · ${row.vehicle || "Sin vehículo"}`, String(row.id))))
+      if (options.some(row => String(row.id) === previous)) destination.value = previous
+      destination.required = mode.value === "transfer"
+      updateInfo()
+    }
+    mode.addEventListener("change", () => {
+      if (mode.value === "reschedule") {
+        date.readOnly = false
+        date.min = order.date >= this.snapshotData.current_date ? this.nextDate(order.date) : this.snapshotData.current_date
+        date.value = ""
+      } else { date.value = order.date; date.readOnly = true }
+      updateOptions()
+    })
+    destination.addEventListener("change", () => {
+      if (mode.value === "transfer") {
+        const target = available.find(row => String(row.id) === destination.value)
+        date.value = target?.date || order.date
+      }
+      updateInfo()
+    })
+    date.addEventListener("change", () => {
+      if (mode.value === "reschedule") destination.value = ""
+      updateOptions()
+    })
+    date.readOnly = true
+    updateOptions()
+    form.insertBefore(modeRow, form.querySelector(".ops-edit-field"))
+    form.insertBefore(dateRow, form.querySelector(".ops-edit-field:nth-of-type(2)"))
+    form.insertBefore(destinationRow, form.querySelector(".ops-edit-field:nth-of-type(3)"))
+    form.insertBefore(info, form.querySelector(".heading-actions"))
+    return form
+  }
+  renderOrderDetail(order) {
+    this.element.dataset.detailOpen = "true"
+    const close = document.createElement("button"); close.type = "button"; close.className = "text-action ops-detail-close"; close.dataset.action = "operations#closeDetail"; close.textContent = "Cerrar detalle"
+    const heading = document.createElement("h2"); heading.textContent = `${order.kind === "visit" ? "Visita" : "Entrega"} #${order.id} · ${order.name}`
+    const address = document.createElement("p"); address.textContent = order.address
+    const city = document.createElement("p"); city.textContent = order.city ? `Localidad: ${order.city}` : "Localidad sin informar"
+    const schedule = document.createElement("p"); schedule.textContent = `Fecha ${order.date}${order.window_start ? ` · ventana ${order.window_start}–${order.window_end}` : order.preferred_time ? ` · horario preferido ${order.preferred_time}` : " · sin horario indicado"}`
+    const location = document.createElement("p"); location.textContent = order.location_status === "ubicacion_pendiente" ? "Ubicación pendiente de verificación; disponible para planificación manual." : order.location_status === "fuera_de_cobertura" ? "Ubicación fuera de cobertura OSRM." : "Ubicación verificada."
+    const elements = [close, heading, address, city, schedule, location]
+    const detail = this.orderDetails.get(order.id)
+    if (detail) {
+      detail.items.forEach(item => { const line = document.createElement("p"); line.textContent = `${item.description} · ${item.requested} ${item.unit}`; elements.push(line) })
+      if (detail.notes) { const notes = document.createElement("p"); notes.textContent = `Observaciones: ${detail.notes}`; elements.push(notes) }
+      const action = document.createElement("details"); action.open = true
+      const title = document.createElement("summary"); title.textContent = "Agregar o reprogramar"; action.append(title, this.dispatchEditor(detail))
+      elements.push(action)
+    } else { const loading = document.createElement("p"); loading.textContent = "Consultando productos y opciones…"; elements.push(loading) }
+    const link = document.createElement("a"); link.href = `/admin/entregas/${order.id}`; link.className = "text-action"; link.textContent = "Ver detalle completo"; elements.push(link)
+    this.detailTarget.replaceChildren(...elements)
+  }
+  nextDate(value) { const date = new Date(`${value}T12:00:00Z`); date.setUTCDate(date.getUTCDate() + 1); return date.toISOString().slice(0, 10) }
   async submitInline(event) {
     event.preventDefault()
     const form = event.currentTarget
@@ -324,15 +459,24 @@ export default class extends Controller {
     try {
       const response = await fetch(form.action, { method: "POST", body: new FormData(form), credentials: "same-origin", redirect: "error",
         headers: { Accept: "application/json", "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || "" } })
-      const result = await response.json()
-      if (!response.ok || result.ok !== true) throw new Error(result.error || "No se pudo guardar")
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok || result.ok !== true) throw new Error(result.error || "La operación cambió; actualizá y volvé a intentar.")
       this.editing = false
-      this.statusTarget.textContent = "Cambio confirmado por el servidor. La PWA lo verá al sincronizar."
+      this.confirmationMessage = result.destination_state === "draft" ? "Cambio confirmado por el servidor. La hoja sigue en borrador hasta publicarla." : result.destination_state === "unassigned" ? "Cambio confirmado por el servidor. La entrega quedó sin hoja." : "Cambio confirmado por el servidor. La PWA lo verá al sincronizar."
+      this.renderStatus()
       await this.refresh()
+      if (result.order_id && this.snapshotData) {
+        const match = this.snapshotData.runs.flatMap(run => run.stops.map(stop => ({ run, stop }))).find(({ stop }) => stop.order_ids.includes(result.order_id))
+        if (match) { this.selectedOrderId = null; this.selectedRunId = match.run.id; this.selectedStopId = match.stop.id; this.renderDetail(); this.loadSelectedDetails(); this.applyFilters() }
+        else if (this.snapshotData.unassigned.some(order => order.id === result.order_id)) this.chooseOrder(result.order_id)
+        else { this.selectedOrderId = null; this.selectedStopId = null; this.renderDetail() }
+      }
     } catch (error) { message.textContent = error instanceof TypeError ? "Sin conexión. El cambio no se confirmó; reintentá." : error.message }
   }
   renderDetail() {
     if (!this.hasDetailTarget) return
+    const unassigned = this.snapshotData?.unassigned.find(row => row.id === this.selectedOrderId)
+    if (unassigned) { this.renderOrderDetail(unassigned); return }
     const run = this.snapshotData?.runs.find(row => row.id === this.selectedRunId)
     this.element.dataset.detailOpen = String(!!run)
     if (!run) { this.detailTarget.replaceChildren(); this.detailTarget.textContent = "Elegí una hoja o una parada para ver el detalle."; return }
@@ -379,15 +523,12 @@ export default class extends Controller {
       ;(selected.orders || []).forEach(row => {
         const order = document.createElement("a"); order.href = `/admin/entregas/${row.id}`; order.className = "text-action"; order.textContent = `${row.kind === "visit" ? "Visita" : "Entrega"} #${row.id} · ${row.status}`
         card.append(order)
-        row.items.forEach(item => { const line = document.createElement("p"); line.textContent = `${item.description}: ${item.requested} ${item.unit} solicitados · ${item.delivered == null ? "entrega sin confirmar" : `${item.delivered} entregados`}`; card.append(line) })
-        if (row.status === "pending") {
+        const detail = this.orderDetails.get(row.id)
+        if (!detail) { const loading = document.createElement("p"); loading.textContent = "Consultando productos…"; card.append(loading) }
+        detail?.items.forEach(item => { const line = document.createElement("p"); line.textContent = `${item.description}: ${item.requested} ${item.unit} solicitados · ${item.delivered == null ? "entrega sin confirmar" : `${item.delivered} entregados`}`; card.append(line) })
+        if (row.status === "pending" && detail?.revision) {
           const transfer = document.createElement("details"); const title = document.createElement("summary"); title.textContent = `Transferir o reprogramar #${row.id}`; transfer.append(title)
-          transfer.append(this.editor("dispatch", `/admin/operaciones/entregas/${row.id}/despachar`, [
-            { label: "Fecha", name: "dispatch[date]", value: this.snapshotData.date },
-            { label: "Hoja destino", name: "dispatch[target_run_id]", choices: [["Sin asignar", ""], ...this.snapshotData.destinations.filter(destination => destination.id !== run.id).map(destination => [`${destination.date} · ${destination.name}`, destination.id])], required: false },
-            { label: "Motivo", name: "dispatch[reason]" },
-            { label: "", name: "dispatch[revision]", value: row.revision, required: false }
-          ], "Confirmar cambio"))
+          transfer.append(this.dispatchEditor(detail, run.id))
           card.append(transfer)
         }
       })

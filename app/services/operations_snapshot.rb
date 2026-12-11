@@ -1,5 +1,5 @@
 class OperationsSnapshot
-  attr_reader :company, :now, :date, :runs, :orders, :locations, :counts, :overdue, :changes
+  attr_reader :company, :now, :date, :runs, :orders, :locations, :counts, :overdue
 
   def initialize(company:, now: Time.current, date: company.local_date)
     @company, @now, @date = company, now, date
@@ -24,7 +24,6 @@ class OperationsSnapshot
       visit_pending: visit_orders.count(&:pending?), visit_completed: visit_orders.count(&:completed?),
       visit_needs_attention: visit_orders.count(&:needs_attention?) }
     @overdue = date == company.local_date ? orders.select { |order| order.pending? && deadline(order)&.<(now) } : []
-    @changes = company.delivery_dispatch_changes.includes(:user, :delivery_order).order(id: :desc).limit(10)
   end
 
   def deadline(order)
@@ -106,14 +105,12 @@ class OperationsSnapshot
   end
 
   def news
-    @news ||= company.delivery_status_events.where(occurred_at: date.in_time_zone(company.time_zone).beginning_of_day..date.in_time_zone(company.time_zone).end_of_day)
-      .where.not(source: "baseline").includes(:user, :delivery_run, visit: :delivery_run, delivery_order: { visit: :delivery_run })
-      .order(id: :desc).limit(30).to_a
+    @news ||= OperationsNews.new(company: company, date: date).entries
   end
 
   def destination_runs
-    company.delivery_runs.where(scheduled_date: [ date, company.local_date ].max.., status: %w[assigned in_progress])
-      .joins(:driver).merge(User.active).includes(:driver).order(:scheduled_date, :id)
+    @destination_runs ||= company.delivery_runs.where(scheduled_date: [ date, company.local_date ].max.., status: %w[draft assigned in_progress])
+      .includes(:driver, :vehicle).order(:scheduled_date, :id).select { |run| run.draft? || run.driver&.active? }
   end
 
   def closure_orders

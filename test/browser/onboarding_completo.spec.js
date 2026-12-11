@@ -150,6 +150,7 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     expect(inspect(data).customers).toHaveLength(0)
     expect(inspect(data).administrator.role).toBe("administrator")
     await page.getByRole("button", { name: "Cerrar sesión de plataforma" }).click()
+    await expect(page).toHaveURL(/\/plataforma\/session\/new$/)
     await login(page, data.email, data.password)
     await expect(page.locator("body")).toContainText(`Distribuidora ${data.slug}`)
 

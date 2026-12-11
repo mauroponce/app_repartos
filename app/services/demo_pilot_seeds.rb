@@ -3,7 +3,9 @@
 class DemoPilotSeeds
   SLUG = "distribuidora-demo-piloto"
   PASSWORD = "Piloto-demo-2026"
-  DRIVERS = [ [ "Juan Demo", "juan@demo-piloto.test" ], [ "Camila Demo", "camila@demo-piloto.test" ], [ "Martín Demo", "martin@demo-piloto.test" ] ].freeze
+  DRIVERS = [ [ "Juan Demo", "juan@demo-piloto.test" ], [ "Camila Demo", "camila@demo-piloto.test" ],
+    [ "Martín Demo", "martin@demo-piloto.test" ], [ "Lucía Demo", "lucia@demo-piloto.test" ],
+    [ "Diego Demo", "diego@demo-piloto.test" ] ].freeze
 
   def self.call
     raise "Los datos de demostración solo se cargan en desarrollo" unless Rails.env.development?
@@ -20,6 +22,8 @@ class DemoPilotSeeds
         end
         new(company).ensure_previous
         new(company).ensure_recurring
+        new(company).ensure_scale
+        new(company).ensure_tomorrow
         new(company).ensure_fleet
       end
       company
@@ -38,9 +42,7 @@ class DemoPilotSeeds
       @company.users.create!(name: name, email_address: email, password: PASSWORD, role: :driver, status: :active)
     end
     vehicles = ensure_fleet(drivers: drivers)
-    products = [ [ "Gaseosa 2 L", "unit" ], [ "Agua 500 ml", "pack" ], [ "Harina 1 kg", "bag" ] ].each_with_index.map do |(name, unit), index|
-      @company.products.create!(name: name, sku: "DEMO-#{index + 1}", unit: unit)
-    end
+    products = ensure_products
     customers = 36.times.map do |index|
       row, column = index.divmod(6)
       @company.customers.create!(external_code: "PILOTO-#{(index + 1).to_s.rjust(2, '0')}",
@@ -111,6 +113,82 @@ class DemoPilotSeeds
       @company.vehicles.find_or_create_by!(license_plate: "DEMO#{index + 1}AA") do |vehicle|
         vehicle.assign_attributes(name: "Unidad #{index + 1}", kind: index == 2 ? "car" : "van", usual_driver: driver)
       end
+    end
+  end
+
+  def ensure_products
+    [ [ "Gaseosa 2 L", "unit" ], [ "Agua 500 ml", "pack" ], [ "Harina 1 kg", "bag" ],
+      [ "Aceite 900 ml", "unit" ], [ "Arroz 1 kg", "bag" ], [ "Yerba 1 kg", "bag" ],
+      [ "Leche 1 L", "box" ], [ "Azúcar 1 kg", "bag" ], [ "Fideos 500 g", "pack" ],
+      [ "Galletitas 250 g", "pack" ], [ "Detergente 500 ml", "unit" ], [ "Papel 4 rollos", "pack" ] ].each_with_index.map do |(name, unit), index|
+      @company.products.find_or_create_by!(sku: "DEMO-#{index + 1}") do |product|
+        product.assign_attributes(name: name, unit: unit)
+      end
+    end
+  end
+
+  def ensure_scale
+    drivers = DRIVERS.map do |name, email|
+      @company.users.find_or_create_by!(email_address: email) do |user|
+        user.assign_attributes(name: name, password: PASSWORD, role: :driver, status: :active)
+      end
+    end
+    vehicles = ensure_fleet(drivers: drivers)
+    extra_customers = (37..48).map do |number|
+      index = number - 1
+      @company.customers.find_or_create_by!(external_code: "PILOTO-#{number}") do |customer|
+        row, column = (index - 36).divmod(6)
+        city, base_latitude, base_longitude = number <= 42 ? [ "Burzaco", -34.825, -58.372 ] : [ "Claypole", -34.803, -58.335 ]
+        customer.assign_attributes(name: "Comercio ficticio #{number}", address: "Punto ilustrativo #{number}", city: city,
+          status: :active, latitude: number > 46 ? nil : base_latitude - row * 0.001,
+          longitude: number > 46 ? nil : base_longitude - column * 0.001,
+          location_verification: number > 46 ? "pending" : "manual",
+          contact: "DEMO: coordenada sintética o pendiente; no representa el domicilio")
+      end
+    end
+    original_customers = (1..12).map { |number| @company.customers.find_by!(external_code: "PILOTO-#{number.to_s.rjust(2, '0')}") }
+    products = ensure_products
+    orders = (original_customers + extra_customers).each_with_index.map do |customer, index|
+      @company.delivery_orders.find_or_create_by!(import_key: "pilot:v2:extra:#{index + 1}") do |order|
+        product = products[index % products.size]
+        order.assign_attributes(customer: customer, scheduled_date: @company.local_date,
+          window_start: "10:00", window_end: "18:00", service_minutes: 7,
+          notes: "DEMO: pedido adicional de la jornada sintética")
+        order.delivery_order_items.build(product: product, description: product.name, unit: product.unit, quantity: 3)
+      end
+    end
+    [ [ 4, drivers[3], vehicles[3], orders.first(10) ], [ 5, drivers[4], vehicles[4], orders.slice(10, 10) ] ].each do |number, driver, vehicle, selected|
+      next if @company.delivery_runs.exists?(generation_key: "pilot:v2:draft:#{number}")
+      run = @company.delivery_runs.new(generation_key: "pilot:v2:draft:#{number}", name: "Borrador · unidad #{number}",
+        scheduled_date: @company.local_date, status: :draft, driver: driver, vehicle: vehicle, routing_origin: "company")
+      DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: selected.map(&:id))
+    end
+  end
+
+  def ensure_tomorrow
+    tomorrow = @company.local_date + 1
+    products = ensure_products
+    customer_numbers = (1..38).to_a + [ 47, 48 ]
+    customers = customer_numbers.map { |number| @company.customers.find_by!(external_code: "PILOTO-#{number.to_s.rjust(2, '0')}") }
+    remaining = [ 60 - @company.delivery_orders.where(scheduled_date: tomorrow, operation_kind: "delivery").count, 0 ].max
+    remaining.times do |index|
+      customer = customers[index % customers.size]
+      @company.delivery_orders.find_or_create_by!(import_key: "pilot:v3:tomorrow:#{tomorrow}:#{index + 1}") do |order|
+        product = products[index % products.size]
+        order.assign_attributes(customer: customer, scheduled_date: tomorrow, service_minutes: 7,
+          window_start: index.even? ? "08:00" : "13:00", window_end: index.even? ? "12:00" : "18:00",
+          notes: "DEMO: entrega de la próxima jornada")
+        order.delivery_order_items.build(product: product, description: product.name, unit: product.unit, quantity: (index % 5) + 2)
+      end
+    end
+    unless @company.delivery_orders.exists?(scheduled_date: tomorrow, operation_kind: "visit", notes: "DEMO: visita comercial sin mercadería")
+      @company.delivery_orders.create!(import_key: "pilot:v3:tomorrow:#{tomorrow}:visit", customer: customers.last,
+        scheduled_date: tomorrow, operation_kind: "visit", load_units: 0, service_minutes: 8,
+        notes: "DEMO: visita comercial sin mercadería")
+    end
+    @company.incidents.find_or_create_by!(source_key: "pilot:v3:manual:1") do |incident|
+      incident.assign_attributes(reporter: @company.primary_administrator, delivery_run: @company.delivery_runs.find_by!(generation_key: "pilot:v1:published:1"),
+        kind: "vehicle", description: "DEMO: demora operativa informada por administración", occurred_at: Time.current)
     end
   end
 

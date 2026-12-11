@@ -6,6 +6,8 @@ El flujo de [alta rápida de clientes, entregas y visitas recurrentes](docs/alta
 
 El administrador se organiza en **Operaciones, Planificar rutas, Clientes, Productos y Flota**, con Configuración aparte. El [plan de carga](docs/administrador_rutahoy.md) suma cantidades solicitadas por producto y unidad para cada hoja. El MVP no incluye contabilidad, stock, costos, oportunidades automáticas ni comunicaciones comerciales. Las incidencias, comprobantes, auditoría y sincronización offline permanecen disponibles.
 
+Para empezar con una flota pequeña, seguí [Cómo organizar mañana los repartos de una distribuidora con cinco camionetas](docs/guia_cinco_camionetas.md). El [escenario de piloto](docs/demo_piloto.md) contiene cinco repartidores, cinco vehículos y sesenta entregas sintéticas para preparar mañana.
+
 Alcance del producto, cobertura AMBA, pasos para ofrecerlo en otras provincias y condiciones de uso: [Decisiones y limitaciones funcionales](docs/decisiones_y_limitaciones_funcionales.md).
 
 Los estados, el cumplimiento por producto, la reprogramación y la autoría de las visitas están documentados en [Entregas y auditoría](docs/entregas_y_auditoria.md).
@@ -102,9 +104,9 @@ Preparación de Ubuntu, secretos, primer despliegue, migraciones, actualización
 
 En `/admin/planificar-rutas`, cada borrador permite asignar chofer y salida, calcular el recorrido vial del **orden manual** con OSRM, pedir una propuesta de optimización y publicar explícitamente después de revisarla. Un cálculo manual se ejecuta en Solid Queue, no altera el orden ni publica, y solo aparece en Operaciones y PWA mientras su huella de paradas/mapa siga vigente. La PWA permite declarar inicio y fin de actividad sin GPS, incluso offline; administración recibe únicamente eventos sincronizados. El cierre en Operaciones reprograma lotes pendientes con auditoría y conserva intentos parciales/fallidos mediante nuevos pedidos vinculados. Aplicar migraciones y mantener activo el worker Solid Queue.
 
-La planificación manual y la distribución multivehículo con VROOM se conservan. En el piloto Kamal deshabilita multivehículo explícitamente hasta configurar y verificar su servicio; la opción requiere flag y salud satisfactoria. Desde el detalle de una hoja editable, **Optimizar ruta** solicita una propuesta en Solid Queue. Compara conducción vial, distancia, atención, espera, horarios y restricciones. Confirmar cambia únicamente posiciones mediante `DeliveryRunReorderer`; una propuesta desactualizada no se aplica.
+La planificación manual y la distribución multivehículo con VROOM se conservan. En el piloto Kamal deshabilita multivehículo explícitamente hasta configurar y verificar su servicio; la opción requiere flag y salud satisfactoria. Desde la tarjeta de un borrador en **Planificar rutas**, **Optimizar orden** solicita una propuesta en Solid Queue. Compara conducción vial, distancia, atención, espera, horarios y restricciones. Publicar el orden propuesto cambia posiciones mediante `DeliveryRunReorderer`; una propuesta desactualizada no se aplica.
 
-**Confirmar y optimizar**, disponible en el cierre del asistente y en una hoja editable, prepara y publica el orden definitivo en segundo plano. La PWA espera ese resultado; las modificaciones relevantes solicitan otra preparación antes de la ejecución. Las matrices viales, soluciones y trazados se reutilizan por empresa y versión de mapa. Cambiar nombres, precios o cantidades no obliga a repetir la optimización. También se puede publicar expresamente el orden manual.
+La publicación cotidiana exige una confirmación explícita después de revisar la hoja. Una propuesta o borrador abandonado no aparece en la PWA. Las matrices viales, soluciones y trazados se reutilizan por empresa y versión de mapa; modificar las entradas relevantes invalida la revisión. También se puede publicar expresamente el orden manual, sin mostrar distancias ficticias cuando OSRM no esté disponible. La opción avanzada VROOM conserva un asistente separado para varias hojas.
 
 Preparación explícita del mapa AMBA (primera vez):
 

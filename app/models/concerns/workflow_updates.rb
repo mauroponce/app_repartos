@@ -6,6 +6,7 @@ module WorkflowUpdates
 
   def broadcast_workflow_change
     Turbo::StreamsChannel.broadcast_action_to(company, :workflow_admin, action: "workflow_refresh")
+    Turbo::StreamsChannel.broadcast_action_to(company, :operations, action: "operations_refresh") if is_a?(Incident)
     recipients = case self
     when InternalNotice then [ user_id ]
     when WorkflowTask then [ assignee_id, delivery_run&.driver_id ]

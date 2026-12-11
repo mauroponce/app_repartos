@@ -15,7 +15,7 @@ jobs:
   checks:
     name: Rails, JavaScript and security
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       RAILS_ENV: test
       CI: "true"
@@ -72,7 +72,7 @@ jobs:
         with:
           name: ci-failure-diagnostics
           path: |
-            test-results/
+            test/browser/test-results/
             playwright-report/
             log/test.log
           if-no-files-found: ignore

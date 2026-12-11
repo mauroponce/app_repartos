@@ -1,7 +1,7 @@
 require "test_helper"
 
 class OperationsBenchmarkTest < ActiveSupport::TestCase
-  [ [ 3, 60 ], [ 5, 100 ], [ 10, 300 ], [ 15, 500 ] ].each do |drivers, stops|
+  [ [ 3, 60 ], [ 5, 60 ], [ 5, 100 ], [ 5, 150 ], [ 10, 300 ], [ 15, 500 ] ].each do |drivers, stops|
     test "operations snapshot and map with #{drivers} drivers and #{stops} weekly stops" do
       skip "Set BENCHMARK_OPERATIONS=1 to run" unless ENV["BENCHMARK_OPERATIONS"] == "1"
       company = companies(:one)

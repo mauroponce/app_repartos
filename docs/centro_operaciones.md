@@ -2,7 +2,9 @@
 
 `/admin/operaciones` muestra el centro de trabajo de la distribuidora y también es el destino de `/admin`. La navegación principal presenta Planificar rutas, Clientes, Productos y Flota, con Configuración al pie. Pedidos, Incidencias, Tareas, Reportes y Programaciones conservan sus URL y se abren mediante acciones contextuales cuando corresponde. El HTML de `docs/mockups/` se usa solo como referencia de navegación; no aporta coordenadas, rutas ni cálculos.
 
-«Planificar rutas» abre `/admin/planificar-rutas`, donde se ven varias hojas y los pedidos sin ruta sobre un único mapa. «Cierre de jornada» e «Historial de cambios» abren sus secciones dentro de Operaciones. Las rutas y módulos anteriores siguen accesibles.
+Una cuenta nueva ve una guía corta dentro de Operaciones: depósito, repartidor, clientes y primera ruta. Los vehículos se sugieren como opción; GPS no es requisito. La guía principal desaparece cuando ya existe una hoja o cuando hay entregas y un repartidor activo, incluso si se trabaja sin depósito. Si hay entregas pero todavía no hay hoja, aparece **Planificar primera ruta** con la fecha disponible. La barra superior ofrece **Planificar mañana**.
+
+«Planificar rutas» abre `/admin/planificar-rutas`, donde se ven varias hojas y los pedidos sin ruta sobre un único mapa. «Revisar cierre» abre su sección dentro de Operaciones. Los cambios confirmados se reúnen en Novedades. Las rutas y módulos anteriores siguen accesibles.
 
 ## Flujo existente que se extendió
 
@@ -12,7 +14,11 @@
 
 ## Mapa y datos
 
-`OperationsMapData` sirve JSON por `/admin/operaciones/mapa?date=AAAA-MM-DD`, siempre acotado a `Current.company` y protegido por `ManagementController`. Incluye IDs, estados, timestamps, órdenes, paradas verificadas, geometría y últimas posiciones consentidas. Los nombres se insertan en el DOM con `textContent`; no se interpolan como HTML en tooltips. El mapa de Operaciones y el planificador comparten `app/javascript/route_map.js` para crear una única instancia Leaflet por vista, teselas, validación de GeoJSON y marcadores seguros. La actualización de Operaciones modifica capas y preserva el viewport; no crea un mapa nuevo cada 15 segundos.
+`OperationsMapData` sirve JSON por `/admin/operaciones/mapa?date=AAAA-MM-DD`, siempre acotado a `Current.company` y protegido por `ManagementController`. Incluye IDs, estados, timestamps, resúmenes de pedidos, paradas verificadas, geometría y últimas posiciones consentidas. Productos, cantidades, observaciones y revisión de despacho se consultan al seleccionar una entrega mediante `/admin/operaciones/entregas/:id/detalle`, también acotado a la empresa. Así no se envía toda la mercadería en cada actualización del mapa. Los nombres se insertan en el DOM con `textContent`; no se interpolan como HTML en tooltips. El mapa de Operaciones y el planificador comparten `app/javascript/route_map.js` para crear una única instancia Leaflet por vista, teselas, validación de GeoJSON y marcadores seguros. La actualización de Operaciones modifica capas y preserva el viewport; no crea un mapa nuevo cada 15 segundos.
+
+Los pedidos sin asignar con punto verificado se pueden pulsar directamente en Leaflet. Su ficha contextual muestra cliente, dirección, localidad, tipo, cantidades, fecha, ventana, observaciones y verificación de ubicación. Los pedidos sin punto siguen en la lista y abren la misma ficha. Al transferir a una hoja futura, el selector ajusta la fecha del pedido; al reprogramar, ofrece solo hojas de la fecha elegida o permite dejarlo sin asignar. `OperationsDispatch` vuelve a validar fecha, disponibilidad, versión y permisos bajo el bloqueo de empresa. Ante error o desconexión, el formulario queda abierto sin mostrar éxito.
+
+**Novedades confirmadas** consulta estados de entrega, inicio y fin declarados, incidencias manuales y auditorías de transferencia, chofer y vehículo mediante `OperationsNews`. Usa la hora de confirmación recibida por el servidor, la zona de la empresa y claves estables; cuando la hora declarada por el dispositivo es distinta, se muestra separada. Un resultado parcial se determina por cantidades guardadas. Una incidencia automática creada por ese mismo resultado no aparece como otra novedad; los intentos offline no sincronizados tampoco. Action Cable invalida el panel al registrar cambios y el sondeo periódico sigue como respaldo.
 
 La geometría visible procede de una propuesta OSRM aplicada y se omite cuando la hoja cambió después de aplicarla. Marcadores sin geometría se presentan como puntos, nunca unidos por segmentos rectos. Las direcciones no verificadas permanecen en listas. El depósito solo aparece cuando tiene ambas coordenadas configuradas. Una ubicación GPS caducada muestra hora y precisión, y desaparece al revocar consentimiento. GPS no confirma una visita.
 
@@ -55,10 +61,12 @@ La prueba reproducible `BENCHMARK_OPERATIONS=1 bin/rails test test/performance/o
 
 La medición excluye HTTP, navegador, teselas, llamadas OSRM y jobs GPS; el tiempo y RSS varían con el orden aleatorio, el GC y la carga del host. No equivale a una prueba de carga de producción.
 
+Con el detalle de mercadería cargado bajo demanda, una nueva muestra local de **5 repartidores y 150 paradas** tardó **0,168 s**, utilizó **21 consultas SQL** y devolvió **84 203 bytes** de JSON. Se ejecutó con `BENCHMARK_OPERATIONS=1` y tampoco mide latencia ni usuarios concurrentes.
+
 ## Archivos del rediseño
 
-- Operaciones: `app/controllers/operations_controller.rb`, `app/services/operations_snapshot.rb`, `app/services/operations_eta.rb`, `app/services/operations_map_data.rb`, `app/javascript/controllers/operations_controller.js`, `app/views/operations/{show,_board,_stats}.html.erb`.
-- Planificación, cálculo y publicación: `app/controllers/{delivery_runs,route_optimization_proposals,route_publications}_controller.rb`, `app/models/{company,delivery_run,route_optimization_proposal,route_publication}.rb`, `app/services/route_optimization/{problem,readiness}.rb`, `app/services/route_geometry_fingerprint.rb`, `app/javascript/controllers/{route_workspace,route_preview}_controller.js`, `app/views/delivery_runs/{new,show,_planner,_planner_orders,_publication,multi}.html.erb`, `app/views/route_optimization_proposals/show.html.erb`.
+- Operaciones: `app/controllers/operations_controller.rb`, `app/services/{operations_snapshot,operations_eta,operations_map_data,operations_news}.rb`, `app/javascript/controllers/operations_controller.js`, `app/views/operations/{show,_board,_stats}.html.erb`.
+- Planificación, cálculo y publicación: `app/controllers/daily_planning_controller.rb`, `app/models/{delivery_run,route_optimization_proposal,route_publication}.rb`, `app/services/route_optimization/{problem,readiness}.rb`, `app/services/route_geometry_fingerprint.rb`, `app/javascript/controllers/{daily_planning,route_preview}_controller.js` y `app/views/daily_planning/`. La ficha de `delivery_runs/show.html.erb` conserva el detalle histórico; la distribución multivehículo VROOM permanece como opción avanzada.
 - Mapa compartido y PWA: `app/javascript/route_map.js`, `app/helpers/repartidor_helper.rb`, `app/javascript/controllers/repartidor_controller.js`, `app/views/repartidor/{_next_visit,_visit_dialog}.html.erb`.
 - Reasignación y configuración: `app/services/operations_driver_assignment.rb`, `app/models/delivery_run_driver_change.rb`, `config/{routes,importmap}.rb`, `db/schema.rb`, `db/migrate/20261210010000_add_routing_workday_minutes_to_companies.rb`, `db/migrate/20261210011000_add_planning_departure_to_delivery_runs.rb`, `db/migrate/20261210012000_create_delivery_run_driver_changes.rb`.
 - Estilos y documentación: `app/assets/stylesheets/application.css`, `README.md`, `docs/{centro_operaciones,planificador}.md`.

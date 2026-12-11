@@ -44,6 +44,8 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     assert_response :forbidden
     get operations_map_data_path
     assert_response :forbidden
+    get operations_order_detail_path(order_id: @order.id)
+    assert_response :forbidden
     sign_in_as users(:two)
     post operations_dispatch_path(order_id: @order.id), params: { dispatch: {
       revision: OperationsDispatch.revision(@order.reload), target_run_id: "", date: @company.local_date + 1, reason: "Otro día" } }
@@ -60,12 +62,91 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     assert_empty payload.fetch("locations")
     assert_nil payload.dig("runs", 0, "geometry")
     assert_equal @order.id, payload.dig("runs", 0, "stops", 0, "orders", 0, "id")
-    assert payload.dig("runs", 0, "stops", 0, "orders", 0, "revision")
+    assert_nil payload.dig("runs", 0, "stops", 0, "orders", 0, "items")
     etag = response.headers.fetch("ETag")
     get operations_map_data_path, headers: { "If-None-Match" => etag }
     assert_response :not_modified
     get operations_map_data_path(date: (@company.local_date + 1).iso8601)
     assert_empty response.parsed_body.fetch("runs")
+  end
+
+  test "unassigned map data includes a safe contextual summary and preserves orders without coordinates" do
+    sign_in_as users(:one)
+    located = @company.customers.create!(name: "<img src=x onerror=alert(1)>", address: "Punto 1", city: "Adrogué",
+      latitude: -34.8, longitude: -58.35, location_verification: "manual")
+    missing = @company.customers.create!(name: "Sin mapa", address: "Punto 2", city: "Adrogué")
+    orders = [ located, missing ].map do |customer|
+      @company.delivery_orders.create!(customer: customer, scheduled_date: @company.local_date, notes: "Llamar antes",
+        window_start: "09:00", window_end: "12:00",
+        delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 2 } ])
+    end
+    get operations_map_data_path
+    assert_response :success
+    rows = response.parsed_body.fetch("unassigned").index_by { |row| row.fetch("id") }
+    assert_equal orders.map(&:id).sort, rows.keys.sort
+    assert_equal "<img src=x onerror=alert(1)>", rows.dig(orders.first.id, "name")
+    assert_nil rows.dig(orders.first.id, "items")
+    assert_nil rows.dig(orders.first.id, "notes")
+    assert_nil rows.dig(orders.last.id, "latitude")
+    assert_equal "ubicacion_pendiente", rows.dig(orders.last.id, "location_status")
+    assert_nil rows.dig(orders.first.id, "revision")
+    assert_equal @company.local_date.iso8601, response.parsed_body.fetch("current_date")
+    get operations_order_detail_path(order_id: orders.first.id)
+    assert_response :success
+    assert_equal "Caja", response.parsed_body.dig("items", 0, "description")
+    assert_equal "Llamar antes", response.parsed_body.fetch("notes")
+    assert response.parsed_body.fetch("revision")
+    sign_in_as users(:two)
+    get operations_order_detail_path(order_id: orders.first.id)
+    assert_response :not_found
+  end
+
+  test "map offers a driverless draft as a destination without publishing it" do
+    sign_in_as users(:one)
+    draft = @company.delivery_runs.create!(name: "Refuerzo", scheduled_date: @company.local_date, status: :draft)
+    get operations_map_data_path
+    destination = response.parsed_body.fetch("destinations").find { |row| row.fetch("id") == draft.id }
+    assert_equal "draft", destination.fetch("status")
+    assert_nil destination.fetch("driver")
+    assert_equal @company.local_date.iso8601, destination.fetch("date")
+    post operations_dispatch_path(order_id: @order.id), params: { dispatch: {
+      revision: OperationsDispatch.revision(@order.reload), target_run_id: draft.id,
+      date: @company.local_date, reason: "Preparar refuerzo" } }, as: :json
+    assert_response :success
+    assert_equal "draft", response.parsed_body.fetch("destination_state")
+    assert_equal draft.id, @order.reload.visit.delivery_run_id
+    assert_equal "draft", draft.reload.status
+  end
+
+  test "a new company sees a short setup guide that disappears when ready" do
+    company = Company.create!(name: "Nueva", slug: "operaciones-nueva-#{SecureRandom.hex(4)}")
+    admin = company.users.create!(name: "Administración", email_address: "nueva-#{SecureRandom.hex(4)}@test.local",
+      password: "Password-2026", role: :administrator)
+    company.update!(primary_administrator: admin)
+    sign_in_as admin
+    get operations_path
+    assert_select ".operations-start-guide", text: /Configurar depósito/
+    company.update!(depot_latitude: -34.8, depot_longitude: -58.35)
+    get operations_path
+    assert_select ".operations-start-guide", text: /Crear o importar clientes/
+    company.customers.create!(name: "Cliente", address: "Calle 1", city: "Adrogué")
+    get operations_path
+    assert_select ".operations-start-guide", text: /Agregar repartidor/
+    company.users.create!(name: "Chofer", email_address: "chofer-#{SecureRandom.hex(4)}@test.local",
+      password: "Password-2026", role: :driver)
+    get operations_path
+    assert_select ".operations-start-guide", text: /Prepará tu primera jornada/
+    company.delivery_orders.create!(customer: company.customers.first, scheduled_date: company.local_date + 1,
+      delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 1 } ])
+    company.update!(depot_latitude: nil, depot_longitude: nil)
+    get operations_path
+    assert_select ".operations-start-guide", text: /Planificar primera ruta/
+    assert_select ".operations-start-guide", text: /Configurar depósito/, count: 0
+    run = company.delivery_runs.create!(name: "Recorrido abierto", scheduled_date: company.local_date + 1)
+    assert run.persisted?
+    get operations_path
+    assert_select ".operations-start-guide", count: 0
+    assert_select "a", text: "Planificar mañana"
   end
 
   test "vehicle change is audited without invalidating offline visit proof" do

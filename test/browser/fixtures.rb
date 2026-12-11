@@ -23,6 +23,25 @@ elsif action == "operations"
   target = company.delivery_runs.create!(name: "Ruta de refuerzo", scheduled_date: company.local_date, driver: driver, status: :assigned)
   puts({ manager_email: manager.email_address, replacement_email: driver.email_address, replacement_id: driver.id,
     target_run_id: target.id, vehicle_id: vehicle.id, order_ids: company.delivery_orders.order(:id).pluck(:id), date: company.local_date }.to_json)
+elsif action == "operations_unassigned"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
+  located = company.customers.create!(name: "Almacén de prueba", address: "Punto de prueba", city: "Adrogué",
+    latitude: -34.8, longitude: -58.35, location_verification: "manual")
+  missing = company.customers.create!(name: "Sin ubicación", address: "Calle pendiente", city: "Adrogué")
+  orders = [ located, missing ].map do |customer|
+    company.delivery_orders.create!(customer: customer, scheduled_date: company.local_date,
+      window_start: "09:00", window_end: "12:00", notes: "Llamar antes de llegar",
+      delivery_order_items_attributes: [ { description: "Caja de prueba", unit: "box", quantity: 2 } ])
+  end
+  puts({ order_ids: orders.map(&:id) }.to_json)
+elsif action == "operations_future"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
+  date = company.local_date + 1
+  run = company.delivery_runs.create!(name: "Ruta de mañana", scheduled_date: date,
+    driver: company.users.active.driver.order(:id).last, status: :assigned)
+  puts({ run_id: run.id, date: date.iso8601 }.to_json)
 elsif action == "start"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")

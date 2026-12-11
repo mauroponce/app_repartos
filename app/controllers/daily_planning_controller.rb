@@ -67,6 +67,7 @@ class DailyPlanningController < ManagementController
       run = if params[:run_id].present?
         Current.company.delivery_runs.find(params[:run_id]).tap do |existing|
           raise ArgumentError, "La hoja cambió; actualizá el planificador" unless existing.draft? && existing.scheduled_date == date && existing.updated_at.iso8601(6) == params[:run_revision]
+          cancel_pending_publication(existing)
         end
       else
         cities = Current.company.delivery_orders.where(id: ids).joins(:customer).distinct.pluck("customers.city").sort
@@ -98,6 +99,7 @@ class DailyPlanningController < ManagementController
   def reorder
     Current.company.with_lock do
       run = draft_run
+      cancel_pending_publication(run)
       DeliveryRunReorderer.call(company: Current.company, delivery_run: run, visit_ids: params[:visit_ids])
       run.touch
     end
@@ -112,6 +114,7 @@ class DailyPlanningController < ManagementController
       run = draft_run
       attributes = params.expect(delivery_run: [ :name, :driver_id, :vehicle_id, :planning_departure ])
       raise ArgumentError, "El nombre no puede quedar vacío" if attributes[:name].to_s.strip.blank?
+      cancel_pending_publication(run)
       run.name = attributes[:name].to_s.strip
       run.driver = if attributes[:driver_id].present?
         attributes[:driver_id].to_i == run.driver_id ? run.driver : Current.company.users.active.driver.find(attributes[:driver_id])
@@ -161,6 +164,7 @@ class DailyPlanningController < ManagementController
   def remove
     Current.company.with_lock do
       run = draft_run
+      cancel_pending_publication(run)
       DeliveryRunPlanner.remove(company: Current.company, delivery_run: run, order_id: params[:order_id])
       run.touch
     end
@@ -170,6 +174,11 @@ class DailyPlanningController < ManagementController
   end
 
   private
+
+  def cancel_pending_publication(run)
+    publication = run.route_publication
+    publication.use_manual! if publication&.blocked? || publication&.state == "ready"
+  end
 
   def respond_action(run, message)
     respond_to do |format|
