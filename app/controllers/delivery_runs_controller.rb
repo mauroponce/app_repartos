@@ -128,27 +128,36 @@ class DeliveryRunsController < ManagementController
   end
 
   def add_orders
-    DeliveryRunPlanner.call(company: Current.company, delivery_run: @delivery_run, order_ids: Array(params[:order_ids]))
+    change_draft_run { DeliveryRunPlanner.call(company: Current.company, delivery_run: @delivery_run, order_ids: Array(params[:order_ids])) }
     redirect_to delivery_run_path(@delivery_run), notice: "Entregas agregadas.", status: :see_other
   rescue ActiveRecord::RecordInvalid, ArgumentError => error
     redirect_to delivery_run_path(@delivery_run), alert: error.message, status: :see_other
   end
 
   def remove_order
-    DeliveryRunPlanner.remove(company: Current.company, delivery_run: @delivery_run, order_id: params[:order_id])
+    change_draft_run { DeliveryRunPlanner.remove(company: Current.company, delivery_run: @delivery_run, order_id: params[:order_id]) }
     redirect_to delivery_run_path(@delivery_run), notice: "Entrega pendiente de planificación nuevamente.", status: :see_other
   rescue ActiveRecord::RecordInvalid, ArgumentError => error
     redirect_to delivery_run_path(@delivery_run), alert: error.message, status: :see_other
   end
 
   def reorder
-    DeliveryRunReorderer.call(company: Current.company, delivery_run: @delivery_run, visit_ids: params[:visit_ids])
+    change_draft_run { DeliveryRunReorderer.call(company: Current.company, delivery_run: @delivery_run, visit_ids: params[:visit_ids]) }
     redirect_to delivery_run_path(@delivery_run), notice: "Orden de paradas actualizado.", status: :see_other
   rescue ActiveRecord::RecordInvalid, ArgumentError => error
     redirect_to delivery_run_path(@delivery_run), alert: error.message, status: :see_other
   end
 
   private
+
+  def change_draft_run
+    Current.company.with_lock do
+      @delivery_run.reload.lock!
+      raise ArgumentError, "La hoja publicada se modifica desde Operaciones, no como borrador" unless @delivery_run.draft?
+      raise ArgumentError, "La hoja cambió; revisá su versión" unless params[:run_revision] == @delivery_run.updated_at.iso8601(6)
+      yield
+    end
+  end
 
   def set_run
     @delivery_run = Current.company.delivery_runs.find(params[:id])

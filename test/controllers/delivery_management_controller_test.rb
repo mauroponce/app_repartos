@@ -171,7 +171,7 @@ class DeliveryManagementControllerTest < ActionDispatch::IntegrationTest
     assert_select "[role=alert]"
     assert_nil visit.delivery_items.first.reload.delivered_quantity
     orders = DeliveryOrderGenerator.call(company: companies(:one), date: run.scheduled_date)
-    post add_orders_delivery_run_path(run), params: { order_ids: orders.map(&:id) }
+    post add_orders_delivery_run_path(run), params: { order_ids: orders.map(&:id), run_revision: run.updated_at.iso8601(6) }
     assert_redirected_to delivery_run_path(run)
     assert_equal 2, run.visits.count
   end

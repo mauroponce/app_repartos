@@ -64,13 +64,13 @@ class DeliveryPlanningFlowTest < ActionDispatch::IntegrationTest
   test "route endpoints add remove reorder filter and validate dates and tenants" do
     orders = DeliveryOrderGenerator.call(company: companies(:one), date: "2026-11-17")
     run = companies(:one).delivery_runs.create!(name: "Sur", scheduled_date: "2026-11-17")
-    post add_orders_delivery_run_path(run), params: { order_ids: orders.map(&:id) }
+    post add_orders_delivery_run_path(run), params: { order_ids: orders.map(&:id), run_revision: run.updated_at.iso8601(6) }
     assert_redirected_to delivery_run_path(run)
     visit = run.visits.first
     post delivery_run_visits_path(run), params: { visit: { customer_id: customers(:one).id, position: 2 } }
     assert_redirected_to delivery_run_path(run)
     manual = run.visits.last
-    patch reorder_delivery_run_path(run), params: { visit_ids: [ manual.id, visit.id ] }
+    patch reorder_delivery_run_path(run), params: { visit_ids: [ manual.id, visit.id ], run_revision: run.reload.updated_at.iso8601(6) }
     assert_equal [ manual.id, visit.id ], run.visits.reload.pluck(:id)
     patch delivery_run_path(run), params: { run_revision: run.updated_at.iso8601(6), delivery_run: { driver_id: users(:driver).id } }
     post manual_delivery_run_route_publication_path(run), params: { review_key: RoutePublication.review_key(run.reload) }
@@ -81,12 +81,19 @@ class DeliveryPlanningFlowTest < ActionDispatch::IntegrationTest
     assert_select ".entity-card", count: 0
     patch delivery_run_path(run), params: { run_revision: run.updated_at.iso8601(6), delivery_run: { scheduled_date: "2026-11-18" } }
     assert_response :unprocessable_entity
-    delete remove_order_delivery_run_path(run, order_id: orders.first.id)
+    delete remove_order_delivery_run_path(run, order_id: orders.first.id), params: { run_revision: run.reload.updated_at.iso8601(6) }
     assert_redirected_to delivery_run_path(run)
-    assert_nil orders.first.reload.visit_id
-    assert_equal [ manual.id ], run.visits.reload.pluck(:id)
+    assert_equal visit.id, orders.first.reload.visit_id
+    assert_equal [ manual.id, visit.id ], run.visits.reload.pluck(:id)
+    pending = companies(:one).delivery_orders.create!(customer: customers(:one), scheduled_date: run.scheduled_date,
+      delivery_order_items_attributes: [ { description: "Extra", unit: "box", quantity: 1 } ])
+    post add_orders_delivery_run_path(run), params: { order_ids: [ pending.id ], run_revision: run.reload.updated_at.iso8601(6) }
+    assert_nil pending.reload.visit_id
+    patch reorder_delivery_run_path(run), params: { visit_ids: [ visit.id, manual.id ], run_revision: run.reload.updated_at.iso8601(6) }
+    assert_equal [ manual.id, visit.id ], run.visits.reload.pluck(:id)
     foreign = DeliveryOrderGenerator.call(company: companies(:two), date: "2026-11-16").first
-    post add_orders_delivery_run_path(run), params: { order_ids: [ foreign.id ] }
+    draft = companies(:one).delivery_runs.create!(name: "Otra hoja", scheduled_date: "2026-11-17", status: :draft)
+    post add_orders_delivery_run_path(draft), params: { order_ids: [ foreign.id ], run_revision: draft.updated_at.iso8601(6) }
     assert_response :not_found
   end
 end
