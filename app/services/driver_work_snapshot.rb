@@ -1,5 +1,6 @@
 class DriverWorkSnapshot
   PURPOSE = "driver-offline-work-v1"
+  RUN_PURPOSE = "driver-offline-run-v1"
   LIFETIME = 48.hours
   LEGACY_ITEM_FIELDS = %w[id company_id visit_id product_id description unit planned_quantity delivered_quantity notes created_at updated_at delivery_order_item_id].freeze
 
@@ -35,6 +36,7 @@ class DriverWorkSnapshot
       records(company.delivery_schedules.where(id: visits.select(:delivery_schedule_id))),
       records(company.route_publications.where(delivery_run_id: company.delivery_runs.where(driver_id: user.id, scheduled_date: today).select(:id))),
       records(company.route_optimization_proposals.where(delivery_run_id: runs.select(:id), status: "applied")),
+      records(company.manual_route_calculations.where(delivery_run_id: runs.select(:id))),
       confirmed.order(confirmed_at: :desc, id: :desc).limit(10).pluck(*Visit.column_names),
       confirmed.completed.where(confirmed_at: today.beginning_of_week.beginning_of_day..today.end_of_week.end_of_day).order(:id).pluck(:id, :confirmed_at),
       DriverInbox.new(user).pending_count ]
@@ -77,6 +79,19 @@ class DriverWorkSnapshot
     verifier.generate({ "company_id" => user.company_id, "user_id" => user.id, "visit_id" => visit.id,
       "revision" => revision(visit), "revision_version" => 3, "issued_at" => Time.current.to_i, "expires_at" => LIFETIME.from_now.to_i,
       "snapshot" => snapshot(visit) }, purpose: PURPOSE)
+  end
+
+  def self.issue_run(user:, run:)
+    return unless run && run.driver_id == user.id && run.scheduled_date == user.company.local_date && !run.routing_blocked?
+    Rails.application.message_verifier(RUN_PURPOSE).generate({ "company_id" => user.company_id, "user_id" => user.id,
+      "run_id" => run.id, "scheduled_date" => run.scheduled_date.iso8601,
+      "assignment_version" => run.assignment_version, "expires_at" => LIFETIME.from_now.to_i }, purpose: RUN_PURPOSE)
+  end
+
+  def self.read_run(proof)
+    Rails.application.message_verifier(RUN_PURPOSE).verified(proof.to_s, purpose: RUN_PURPOSE)
+  rescue ArgumentError
+    nil
   end
 
   def self.recording_data(user:, visit:)

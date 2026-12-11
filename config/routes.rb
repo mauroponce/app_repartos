@@ -49,9 +49,14 @@ Rails.application.routes.draw do
     post "repartos/:delivery_run_id/datos/cerrar-costos", to: "delivery_run_data#close_costs", as: :close_costs_delivery_run_data
     post "repartos/:delivery_run_id/datos/movimientos", to: "delivery_run_data#create_stock", as: :create_stock_delivery_run_data
     get "operaciones", to: "operations#show", as: :operations
+    post "operaciones/cierre/reprogramar", to: "operations#reschedule_closure", as: :operations_reschedule_closure
     get "planificar-rutas", to: "daily_planning#show", as: :daily_planning
     post "planificar-rutas/asignar", to: "daily_planning#assign", as: :daily_planning_assign
     post "planificar-rutas/transferir", to: "daily_planning#transfer", as: :daily_planning_transfer
+    patch "planificar-rutas/hojas/:run_id", to: "daily_planning#update_run", as: :daily_planning_update_run
+    post "planificar-rutas/hojas/:run_id/calcular", to: "daily_planning#calculate", as: :daily_planning_calculate
+    post "planificar-rutas/hojas/:run_id/optimizar", to: "daily_planning#optimize", as: :daily_planning_optimize
+    post "planificar-rutas/hojas/:run_id/publicar", to: "daily_planning#publish", as: :daily_planning_publish
     patch "planificar-rutas/hojas/:run_id/ordenar", to: "daily_planning#reorder", as: :daily_planning_reorder
     delete "planificar-rutas/hojas/:run_id/pedidos/:order_id", to: "daily_planning#remove", as: :daily_planning_remove
     get "operaciones/estado", to: "operations#snapshot", as: :operations_snapshot

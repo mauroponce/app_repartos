@@ -76,4 +76,19 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     assert_match "Pedido del cliente", response.body
     assert_equal @company.local_date + 1, @order.reload.scheduled_date
   end
+
+  test "closure reprograms selected pending delivery and rejects stale revision" do
+    sign_in_as users(:supervisor)
+    get operations_path
+    assert_select "#operations-close form[action='#{operations_reschedule_closure_path}']"
+    revision = OperationsDispatch.revision(@order.reload)
+    @order.update!(notes: "Cambio concurrente")
+    post operations_reschedule_closure_path, params: { date: @company.local_date, target_date: @company.local_date + 1,
+      reason: "Reintentar", orders: { @order.id.to_s => { selected: "1", revision: revision } } }
+    assert_equal @company.local_date, @order.reload.scheduled_date
+    post operations_reschedule_closure_path, params: { date: @company.local_date, target_date: @company.local_date + 1,
+      reason: "Reintentar", orders: { @order.id.to_s => { selected: "1", revision: OperationsDispatch.revision(@order) } } }
+    assert_equal @company.local_date + 1, @order.reload.scheduled_date
+    assert_equal 1, @company.delivery_dispatch_changes.where(delivery_order_id: @order.id).count
+  end
 end

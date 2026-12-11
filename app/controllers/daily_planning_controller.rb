@@ -57,6 +57,53 @@ class DailyPlanningController < ManagementController
     render json: { error: error.message }, status: :conflict
   end
 
+  def update_run
+    run = nil
+    Current.company.with_lock do
+      run = draft_run
+      attributes = params.expect(delivery_run: [ :name, :driver_id, :planning_departure ])
+      raise ArgumentError, "El nombre no puede quedar vacío" if attributes[:name].to_s.strip.blank?
+      run.name = attributes[:name].to_s.strip
+      run.driver = attributes[:driver_id].present? ? Current.company.users.active.driver.find(attributes[:driver_id]) : nil
+      run.planning_departure = attributes[:planning_departure].presence
+      run.save!
+    end
+    redirect_to daily_planning_path(date: run.scheduled_date, run_id: run.id), notice: "Borrador actualizado. Revisá las estimaciones antes de publicar.", status: :see_other
+  rescue ArgumentError, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
+    redirect_to daily_planning_path(date: requested_date), alert: error.message, status: :see_other
+  end
+
+  def calculate
+    run = draft_run
+    ManualRouteCalculation.request!(user: Current.user, run: run)
+    redirect_to daily_planning_path(date: run.scheduled_date, run_id: run.id), notice: "Cálculo vial solicitado para el orden actual. Actualizá para ver el resultado; no se publicará automáticamente.", status: :see_other
+  rescue ArgumentError, Osrm::Client::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
+    redirect_to daily_planning_path(date: requested_date), alert: error.message, status: :see_other
+  end
+
+  def optimize
+    run = draft_run
+    RouteOptimizationProposal.request!(user: Current.user, run: run)
+    redirect_to daily_planning_path(date: run.scheduled_date, run_id: run.id), notice: "Propuesta solicitada. Actualizá para revisarla; la hoja sigue en borrador.", status: :see_other
+  rescue ArgumentError, Osrm::Client::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
+    redirect_to daily_planning_path(date: requested_date), alert: error.message, status: :see_other
+  end
+
+  def publish
+    run = Current.company.delivery_runs.find(params[:run_id])
+    raise ArgumentError, "La hoja cambió; revisá la versión actual" unless run.updated_at.iso8601(6) == params[:run_revision]
+    if params[:proposal_id].present?
+      proposal = run.route_optimization_proposals.find(params[:proposal_id])
+      raise ArgumentError, "La propuesta cambió; revisala de nuevo" unless proposal.fingerprint == params[:proposal_fingerprint]
+      proposal.publish!(user: Current.user)
+    else
+      RoutePublication.use_manual!(user: Current.user, run: run, review_key: params[:review_key])
+    end
+    redirect_to daily_planning_path(date: run.scheduled_date, run_id: run.id), notice: "Hoja publicada. El repartidor la recibirá al sincronizar la PWA.", status: :see_other
+  rescue ArgumentError, Osrm::Client::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
+    redirect_to daily_planning_path(date: requested_date), alert: error.message, status: :see_other
+  end
+
   def remove
     Current.company.with_lock do
       run = draft_run

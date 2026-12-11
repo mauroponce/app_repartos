@@ -1,6 +1,7 @@
 <div class="app" data-controller="repartidor driver-workflow"
      data-repartidor-account-value="<%= Current.company.id %>:<%= Current.user.id %>" data-repartidor-run-id-value="<%= @run&.id || 'empty' %>"
      data-repartidor-work-revision-value="<%= DriverWorkSnapshot.package_revision(run: @run, runs: @runs, visits: @visits, date: @today) %>"
+     data-repartidor-run-proof-value="<%= DriverWorkSnapshot.issue_run(user: Current.user, run: @run) %>"
      data-repartidor-tiles-url-value="<%= ENV['OSM_TILES_URL'].presence || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' %>"
      data-repartidor-invalid-visit-value="<%= @invalid_visit_id %>"
      data-action="online@window->repartidor#connection offline@window->repartidor#connection focus@window->repartidor#resume visibilitychange@document->repartidor#resume workflow:changed@document->driver-workflow#schedule online@window->driver-workflow#schedule beforeinstallprompt@window->repartidor#prepareInstall input->repartidor#markDraft change->repartidor#markDraft pointerdown->repartidor#markDraft">
@@ -8,7 +9,7 @@
   <header class="header">
     <div class="header-left"><span class="app-brand-mark"><%= icon("route") %></span><span class="app-logo">reparto<i>.</i></span></div>
     <div class="header-right">
-      <button class="header-status" type="button" data-action="repartidor#pause" data-repartidor-target="pauseStatus" aria-pressed="false">EN RUTA</button>
+      <button class="header-status" type="button" data-action="repartidor#pause" data-repartidor-target="pauseStatus" aria-pressed="false">ACTIVO LOCAL</button>
       <button class="icon-button" type="button" data-action="repartidor#notifications" aria-label="Avisos de la jornada"><%= icon("bell") %><small class="driver-inbox-count" data-driver-workflow-target="count"><%= @driver_inbox.pending_count %></small></button>
     </div>
   </header>
@@ -30,6 +31,7 @@
       <div class="summary-card">
         <div class="summary-top"><span class="eyebrow"><%= @run&.name || "Tu jornada de hoy" %></span><span class="route-code"><%= @run ? "Ruta ##{@run.id}" : "Sin ruta asignada" %></span></div>
         <% if @run %><p class="route-schedule">Salida: <%= @run.planning_departure.presence || Current.company.routing_departure.presence || "No indicada" %> · Fin previsto: <%= @planned_finish ? l(@planned_finish, format: "%H:%M") + " (estimado OSRM)" : "No calculado" %></p><% end %>
+        <% if @run %><div class="run-event-actions" data-run-started="<%= @run.declared_started_at&.iso8601 %>" data-run-finished="<%= @run.declared_finished_at&.iso8601 %>"><p data-repartidor-target="runEventStatus"><%= @run.declared_finished_at ? "Jornada declarada terminada a las #{l(@run.declared_finished_at, format: '%H:%M')}" : @run.declared_started_at ? "Recorrido iniciado a las #{l(@run.declared_started_at, format: '%H:%M')}" : "Inicio del recorrido no declarado" %></p><button type="button" class="btn btn-secondary" data-action="repartidor#startRoute" data-repartidor-target="startRoute" <%= 'disabled' if @run.declared_started_at %>>Iniciar recorrido</button><button type="button" class="btn btn-secondary" data-action="repartidor#finishRoute" data-repartidor-target="finishRoute" <%= 'disabled' if @run.declared_finished_at %>>Finalizar mi jornada</button><small>Estas acciones son declaraciones operativas, no verifican salida física ni requieren GPS.</small></div><% end %>
         <div class="summary-stats">
           <div class="sum-stat"><strong data-count="total"><%= @visits.size %></strong><small>Paradas</small></div>
           <div class="sum-stat"><strong data-count="completed"><%= @completed_count %></strong><small>Visitas realizadas</small></div>

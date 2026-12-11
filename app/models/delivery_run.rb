@@ -1,6 +1,7 @@
 class DeliveryRun < ApplicationRecord
   include RoutingChangeHooks
   has_one :route_publication, dependent: :restrict_with_error
+  has_one :manual_route_calculation, dependent: :restrict_with_error
   has_many :delivery_run_driver_changes, dependent: :restrict_with_error
   scope :published_to_driver, -> { where.not(id: RoutePublication.where(state: %w[pending failed]).select(:delivery_run_id)) }
   has_many :route_optimization_proposals, dependent: :restrict_with_error
@@ -67,7 +68,8 @@ class DeliveryRun < ApplicationRecord
     end
     return unless persisted?
     accounting_only = validation_context == :cost_accounting && (changes_to_save.keys - %w[currency costs_closed_at costs_closed_by_id updated_at]).empty?
-    if %w[completed cancelled].include?(status_in_database) && has_changes_to_save? && !accounting_only
+    activity_only = (changes_to_save.keys - %w[declared_started_at start_received_at declared_finished_at finish_received_at updated_at]).empty? && !cancelled?
+    if %w[completed cancelled].include?(status_in_database) && has_changes_to_save? && !accounting_only && !activity_only
       errors.add(:base, "La hoja finalizada conserva su historial")
     end
     if %w[in_progress completed cancelled].include?(status_in_database) && status.in?(%w[draft assigned])

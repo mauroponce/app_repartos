@@ -18,6 +18,8 @@ Abrir **http://localhost:3006**. El servicio `setup` prepara las bases, carga da
 
 Cuentas de demostración, exclusivas del entorno de desarrollo:
 
+El [escenario de piloto](docs/demo_piloto.md) se carga por separado con `docker compose exec -T web bin/rails demo:pilot`; usa una empresa aislada y puntos sintéticos claramente señalados.
+
 | Empresa | Email | Contraseña |
 | --- | --- | --- |
 | Distribuidora Sur | `admin@repartos.test` | `Repartos-demo-2026` |
@@ -93,6 +95,8 @@ docker compose exec web bin/validate-deploy
 Preparación de Ubuntu, secretos, primer despliegue, migraciones, actualización, rollback y restauración: [Producción con Kamal](docs/produccion_kamal.md). No hay dos procedimientos de producción: se retiraron las dependencias y plantillas anteriores de Capistrano.
 
 ## OSRM y optimización de una hoja existente
+
+En `/admin/planificar-rutas`, cada borrador permite asignar chofer y salida, calcular el recorrido vial del **orden manual** con OSRM, pedir una propuesta de optimización y publicar explícitamente después de revisarla. Un cálculo manual se ejecuta en Solid Queue, no altera el orden ni publica, y solo aparece en Operaciones y PWA mientras su huella de paradas/mapa siga vigente. La PWA permite declarar inicio y fin de actividad sin GPS, incluso offline; administración recibe únicamente eventos sincronizados. El cierre en Operaciones reprograma lotes pendientes con auditoría y conserva intentos parciales/fallidos mediante nuevos pedidos vinculados. Aplicar migraciones y mantener activo el worker Solid Queue.
 
 La planificación manual y la distribución multivehículo con VROOM se conservan. En el piloto Kamal deshabilita multivehículo explícitamente hasta configurar y verificar su servicio; la opción requiere flag y salud satisfactoria. Desde el detalle de una hoja editable, **Optimizar ruta** solicita una propuesta en Solid Queue. Compara conducción vial, distancia, atención, espera, horarios y restricciones. Confirmar cambia únicamente posiciones mediante `DeliveryRunReorderer`; una propuesta desactualizada no se aplica.
 

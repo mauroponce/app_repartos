@@ -4,10 +4,10 @@ class OperationsSnapshot
   def initialize(company:, now: Time.current, date: company.local_date)
     @company, @now, @date = company, now, date
     @runs = company.delivery_runs.where(scheduled_date: date).where.not(status: :cancelled)
-      .includes(:company, :driver, :route_publication, :delivery_run_driver_changes,
+      .includes(:company, :driver, :route_publication, :manual_route_calculation, :route_optimization_proposals, :delivery_run_driver_changes,
         visits: [ :customer, :delivery_schedule, :delivery_items, { delivery_orders: { delivery_order_items: :delivery_item } } ]).order(:id).to_a
     @orders = company.delivery_orders.where(scheduled_date: date).where.not(status: :cancelled)
-      .includes(:customer, { delivery_order_items: :delivery_item }, visit: [ :delivery_run, :delivery_items, :delivery_orders ]).order(:id).to_a
+      .includes(:customer, :rescheduled_order, { delivery_order_items: :delivery_item }, visit: [ :delivery_run, :delivery_items, :delivery_orders ]).order(:id).to_a
     @applied_proposals = company.route_optimization_proposals.where(delivery_run_id: runs.map(&:id), status: "applied")
       .order(applied_at: :desc, id: :desc).to_a.group_by(&:delivery_run_id).transform_values(&:first)
     active_driver_ids = runs.select { |run| run.status.in?(%w[assigned in_progress]) && run.driver&.active? }.map(&:driver_id)

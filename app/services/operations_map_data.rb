@@ -32,11 +32,15 @@ class OperationsMapData
     result = proposal.result if proposal && proposal.result["dataset_identity"] == @dataset_identity &&
       RouteGeometryFingerprint.matches?(run, proposal.result["map_fingerprint"])
     planned = result&.dig("proposed")
+    manual = run.manual_route_calculation
+    planned ||= manual.result if manual&.current_for?(run)
     geometry = valid_geometry(planned&.dig("geometry"))
     planned_stops = geometry && planned["stops"].is_a?(Array) ? planned["stops"].index_by { |stop| stop["id"] } : {}
     {
       id: run.id, name: run.name, driver: run.driver&.name, driver_id: run.driver_id,
       status: run.status, assignment_version: run.assignment_version,
+      declared_started_at: run.declared_started_at&.iso8601, start_received_at: run.start_received_at&.iso8601,
+      declared_finished_at: run.declared_finished_at&.iso8601, finish_received_at: run.finish_received_at&.iso8601,
       color: color, geometry: geometry, geometry_state: geometry ? (run.draft? || run.route_publication&.blocked? ? "provisional" : "publicada") : "no_calculada",
       total_stops: counts[:total], confirmed_stops: counts[:confirmed], pending_stops: counts[:pending], completed_stops: counts[:completed], failed_stops: counts[:failed],
       no_merchandise_stops: counts[:no_merchandise], remaining_seconds: evaluation.remaining_seconds,

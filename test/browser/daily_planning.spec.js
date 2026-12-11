@@ -47,7 +47,7 @@ test("daily planner assigns grouped orders through one Leaflet map and keeps man
     await page.getByRole("button", { name: "Agregar a hoja" }).click()
     await expect(page).toHaveURL(/\/admin\/planificar-rutas\?date=/)
     await expect(page.locator(".daily-planning-run")).toHaveCount(3)
-    await expect(page.locator(".daily-planning-summary")).toContainText("1 pedidos sin ruta")
+    await expect(page.locator(".daily-planning-summary").first()).toContainText("1 pedidos sin ruta")
     await expect(page.locator(".daily-planning-run").last()).toContainText("1 paradas · 2 pedidos")
     await expect(page.locator(".daily-planning-run").last()).toContainText("Sin repartidor")
     await page.locator(".leaflet-tile-loaded").first().waitFor()
@@ -90,5 +90,83 @@ test("daily planner assigns grouped orders through one Leaflet map and keeps man
     page.once("dialog", dialog => dialog.accept())
     await page.locator('.daily-planning-header-actions input[type="date"]').fill(nextDate.toISOString().slice(0, 10))
     await expect(page.locator(".daily-planning-order")).toHaveCount(0)
+  } finally { fixture("cleanup", account.company_id) }
+})
+
+test("tile failures remain visible while the planner list stays usable", async ({ page }) => {
+  const account = fixture("create")
+  const operations = fixture("operations", account.company_id)
+  fixture("daily_planning", account.company_id)
+  try {
+    await page.route("https://tile.openstreetmap.org/**", route => route.abort())
+    await page.goto("/session/new")
+    await page.locator('[name="email_address"]').fill(operations.manager_email)
+    await page.locator('[name="password"]').fill(account.password)
+    await page.getByRole("button", { name: "Ingresar" }).click()
+    await page.waitForURL(url => url.pathname === "/admin")
+    await page.goto("/admin/planificar-rutas")
+    await page.getByRole("button", { name: "Mapa", exact: true }).click()
+    await expect(page.locator(".leaflet-control-attribution")).toBeVisible()
+    await expect(page.locator('[data-daily-planning-target="mapStatus"]')).toContainText("Teselas no disponibles")
+    await page.getByRole("button", { name: "Sin ruta", exact: true }).click()
+    await expect(page.locator(".daily-planning-order").first()).toBeVisible()
+  } finally { fixture("cleanup", account.company_id) }
+})
+
+test("thirty orders become three reviewed manual routes and reach their drivers only after publication", async ({ page, browser, baseURL }) => {
+  test.setTimeout(240000)
+  const account = fixture("create")
+  const operations = fixture("operations", account.company_id)
+  const many = fixture("daily_many", account.company_id)
+  const runIds = []
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.route("**/session", route => route.continue({ headers: { ...route.request().headers(), "X-Forwarded-For": `198.51.100.${account.company_id % 200 + 1}` } }))
+    await page.goto("/session/new")
+    await page.locator('[name="email_address"]').fill(operations.manager_email)
+    await page.locator('[name="password"]').fill(account.password)
+    await page.getByRole("button", { name: "Ingresar" }).click()
+    await page.waitForURL(url => url.pathname.startsWith("/admin"))
+    await page.goto(`/admin/planificar-rutas?date=${many.date}`)
+    await expect(page.locator(".daily-planning-order")).toHaveCount(30)
+    for (let group = 0; group < 3; group++) {
+      const visible = page.locator(".daily-planning-order input[type=checkbox]")
+      for (let index = 0; index < 10; index++) await visible.nth(index).check()
+      await page.getByRole("button", { name: "Agregar a hoja" }).click()
+      await expect(page.locator(".daily-planning-order")).toHaveCount(20 - group * 10, { timeout: 30000 })
+      runIds.push(Number(await page.locator(".daily-planning-run").last().getAttribute("data-run-id")))
+      const article = page.locator(`.daily-planning-run[data-run-id="${runIds.at(-1)}"]`)
+      await expect(article).toContainText("10 paradas · 10 pedidos")
+      await article.locator('select[name="delivery_run[driver_id]"]').selectOption(String([account.user_id, operations.replacement_id, many.third_driver_id][group]))
+      await article.getByRole("button", { name: "Guardar datos" }).click()
+      await expect(page.locator(`.daily-planning-run[data-run-id="${runIds.at(-1)}"]`)).toContainText(["Offline Test Driver", "Second Driver", "Third Driver"][group], { timeout: 30000 })
+    }
+    const calculated = fixture("daily_many_calculate", account.company_id)
+    expect(calculated.routes).toBe(3)
+    await page.reload()
+    for (const runId of runIds) {
+      const article = page.locator(`.daily-planning-run[data-run-id="${runId}"]`)
+      await expect(article).toContainText("estimado OSRM")
+      await expect(article).toContainText("Sin conflicto horario detectado")
+      await article.locator(".daily-planning-publication summary").click()
+      page.once("dialog", dialog => dialog.accept())
+      await article.getByRole("button", { name: "Publicar orden actual" }).click()
+      await expect(page.locator(`.daily-planning-run[data-run-id="${runId}"]`)).toContainText("Asignado")
+    }
+    for (const [index, email] of [account.email, operations.replacement_email, many.third_driver_email].entries()) {
+      const context = await browser.newContext({ baseURL })
+      try {
+        const driver = await context.newPage()
+        await driver.route("**/session", route => route.continue({ headers: { ...route.request().headers(), "X-Forwarded-For": `203.0.113.${(account.company_id + index) % 200 + 1}` } }))
+        await driver.goto("/session/new")
+        await driver.locator('[name="email_address"]').fill(email)
+        await driver.locator('[name="password"]').fill(account.password)
+        await driver.getByRole("button", { name: "Ingresar" }).click()
+        await driver.waitForURL(url => url.pathname.startsWith("/repartidor"))
+        await driver.goto("/repartidor/api/v1/work")
+        const work = JSON.parse(await driver.locator("body").innerText())
+        expect(work.packages.map(row => row.id)).toContain(runIds[index])
+      } finally { await context.close() }
+    }
   } finally { fixture("cleanup", account.company_id) }
 })

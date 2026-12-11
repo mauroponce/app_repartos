@@ -11,6 +11,13 @@ class WorkflowTasksController < WorkflowManagementController
 
   def new
     @task = Current.company.workflow_tasks.new(category: "administrative", priority: "normal")
+    if params[:delivery_order_id].present?
+      order = Current.company.delivery_orders.find(params[:delivery_order_id])
+      @task.assign_attributes(delivery_order: order, customer: order.customer,
+        title: "Seguimiento de entrega ##{order.id}",
+        description: "Confirmar resultado y próximo paso de la entrega del #{order.scheduled_date.strftime('%d/%m/%Y')}.")
+      @customers << order.customer unless @customers.any? { |customer| customer.id == order.customer_id }
+    end
   end
 
   def create

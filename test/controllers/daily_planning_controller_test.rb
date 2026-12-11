@@ -112,6 +112,35 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert target.reload.draft?
   end
 
+  test "daily planner keeps driver calculation and explicit publication in the same workspace" do
+    sign_in_as users(:one)
+    run = @company.delivery_runs.new(name: "Borrador", scheduled_date: @date, status: :draft, routing_origin: "open")
+    DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ @first.id, @second.id ])
+    get daily_planning_path(date: @date)
+    assert_response :success
+    assert_select "form[action='#{daily_planning_update_run_path(run_id: run.id)}']"
+    assert_select "form[action='#{daily_planning_calculate_path(run_id: run.id)}']"
+    assert_select "form[action='#{daily_planning_optimize_path(run_id: run.id)}']"
+    assert_select "form[action='#{daily_planning_publish_path(run_id: run.id)}']"
+
+    patch daily_planning_update_run_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6),
+      delivery_run: { name: "Ruta de mañana", driver_id: users(:driver).id, planning_departure: "09:00" } }
+    assert_redirected_to daily_planning_path(date: @date, run_id: run.id)
+    assert_equal users(:driver).id, run.reload.driver_id
+    assert_equal "09:00", run.planning_departure
+    assert run.draft?
+
+    post daily_planning_calculate_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6) }
+    assert_redirected_to daily_planning_path(date: @date, run_id: run.id)
+    assert_equal "queued", run.reload.manual_route_calculation.state
+    assert run.draft?
+
+    post daily_planning_publish_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), review_key: RoutePublication.review_key(run) }
+    assert_redirected_to daily_planning_path(date: @date, run_id: run.id)
+    assert run.reload.assigned?
+    assert_equal "manual", run.route_publication.state
+  end
+
   private
 
   def create_order

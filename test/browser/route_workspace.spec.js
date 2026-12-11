@@ -2,7 +2,10 @@ import { test, expect } from "@playwright/test"
 import { execFileSync } from "node:child_process"
 
 const fixture = (action, id = "") => {
-  const output = execFileSync("docker", ["compose", "exec", "-T", "web", "bin/rails", "runner", "test/browser/route_workspace_fixtures.rb", action, String(id)], { encoding: "utf8" })
+  const command = process.env.PWA_TEST_SERVER === "1" ? ["bin/rails"] : ["docker", "compose", "exec", "-T", "web", "bin/rails"]
+  const output = execFileSync(command[0], [...command.slice(1), "runner", "test/browser/route_workspace_fixtures.rb", action, String(id)], {
+    encoding: "utf8", env: process.env.PWA_TEST_SERVER === "1" ? { ...process.env, RAILS_ENV: "test" } : process.env
+  })
   return output.trim() ? JSON.parse(output.trim().split("\n").at(-1)) : null
 }
 
@@ -42,7 +45,7 @@ test("twelve orders form eight stops in the desktop and mobile workspace, then s
     const mapCenter = await page.evaluate(() => {
       const element = document.querySelector('[data-controller="route-workspace"]')
       const controller = window.Stimulus.getControllerForElementAndIdentifier(element, "route-workspace")
-      controller.map.setView([-34.82, -58.38], 15)
+      controller.map.setView([-34.82, -58.38], 15, { animate: false })
       return controller.map.getCenter()
     })
     await page.getByRole("button", { name: "Bajar parada 1" }).focus()

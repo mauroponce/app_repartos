@@ -38,7 +38,7 @@ module DriverApi
       end
 
       def create
-        attributes = params.expect(operation: [ :operation_id, :visit_id, :operation_type, :checkpoint, :occurred_at, :status, :notes, :recorded_at, :proof, :receipt_version, :failure_reason, :receiver_name,
+        attributes = params.expect(operation: [ :operation_id, :visit_id, :run_id, :operation_type, :checkpoint, :occurred_at, :status, :notes, :recorded_at, :proof, :receipt_version, :failure_reason, :receiver_name,
           location: [ :latitude, :longitude, :accuracy, :captured_at ], evidence: [ [ :id, :kind, :sha256 ] ], items: [ [ :id, :delivered_quantity ] ] ]).to_h.deep_symbolize_keys
         raise ArgumentError, "Operación demasiado grande" if attributes.to_json.bytesize > 100_000
         operation = DriverOperationSync.call(user: Current.user, attributes: attributes)

@@ -18,6 +18,7 @@ const storeModule = async page => page.evaluate(async () => {
   return store.operations(await store.active())
 })
 async function signIn(page, data, baseURL) {
+  await page.route("**/session", route => route.continue({ headers: { ...route.request().headers(), "X-Forwarded-For": `203.0.113.${data.company_id % 240 + 1}` } }))
   await page.goto(`${baseURL}/session/new`)
   await page.locator('[name="email_address"]').fill(data.email)
   await page.locator('[name="password"]').fill(data.password)
@@ -104,6 +105,27 @@ test("several offline records survive a complete browser restart, worker update 
     fixture("cleanup", data.company_id)
     rmSync(profile, { recursive: true, force: true })
   }
+})
+
+test("driver declares start and finish offline without GPS or resolving remaining visits", async ({ page, context, baseURL }) => {
+  const data = fixture("create")
+  try {
+    await signIn(page, data, baseURL)
+    await context.setOffline(true)
+    await page.getByRole("button", { name: "Iniciar recorrido" }).click()
+    await expect(page.locator('[data-repartidor-target="runEventStatus"]')).toContainText("guardado en dispositivo")
+    await record(page, data.visit_ids[0], data.item_ids[0], { quantity: "20" })
+    page.once("dialog", dialog => dialog.accept())
+    await page.getByRole("button", { name: "Finalizar mi jornada" }).click()
+    expect((await storeModule(page)).map(row => row.operation_type)).toEqual(["run_event", undefined, "run_event"])
+    expect(fixture("inspect", data.company_id).run_events[0][1]).toBeNull()
+    await context.setOffline(false)
+    await page.getByRole("button", { name: "Sincronizar ahora" }).click()
+    await expect.poll(async () => (await storeModule(page)).map(row => row.state), { timeout: 45000 }).toEqual(["synced", "synced", "synced"])
+    const result = fixture("inspect", data.company_id)
+    expect(result.run_events[0].slice(1).every(Boolean)).toBe(true)
+    expect(result.visits.map(([status]) => status)).toEqual(["completed", "pending", "pending"])
+  } finally { await context.setOffline(false); fixture("cleanup", data.company_id) }
 })
 
 test("open forms preserve the displayed plan when a background download changes products or quantities", async ({ page, context, baseURL }) => {

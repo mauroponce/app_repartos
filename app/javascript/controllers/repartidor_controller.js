@@ -4,8 +4,8 @@ import { SyncEngine } from "offline/sync"
 import { DriverRouteMap } from "driver_route_map"
 
 export default class extends Controller {
-  static targets = ["screen", "nav", "content", "delivery", "emptyList", "map", "mapMessage", "routeData", "fullMap", "nextMap", "pendingMap", "allMap", "nextSummary", "nextSummaryTitle", "nextSummaryBody", "pauseStatus", "pauseLabel", "recordButton", "connection", "notice", "noticeTitle", "noticeBody", "toast", "visitDialog", "saveButton", "syncStatus", "queue", "queueRows", "downloadedRoutes", "planUpdate"]
-  static values = { tilesUrl: String, invalidVisit: Number, account: String, runId: String, workRevision: String, paused: Boolean, initialTab: String,
+  static targets = ["screen", "nav", "content", "delivery", "emptyList", "map", "mapMessage", "routeData", "fullMap", "nextMap", "pendingMap", "allMap", "nextSummary", "nextSummaryTitle", "nextSummaryBody", "pauseStatus", "pauseLabel", "recordButton", "connection", "notice", "noticeTitle", "noticeBody", "toast", "visitDialog", "saveButton", "syncStatus", "queue", "queueRows", "downloadedRoutes", "planUpdate", "runEventStatus", "startRoute", "finishRoute"]
+  static values = { tilesUrl: String, invalidVisit: Number, account: String, runId: String, runProof: String, workRevision: String, paused: Boolean, initialTab: String,
     initialFilter: String, initialSearch: String, initialScroll: Number, mapView: Object, selectedStop: String, restored: Boolean }
 
   connect() {
@@ -163,8 +163,34 @@ export default class extends Controller {
     this.toast(this.paused ? "Jornada pausada en este dispositivo" : "Jornada reanudada")
   }
 
+  async startRoute() { await this.recordRunEvent("start") }
+
+  async finishRoute() {
+    const rows = await this.store.operations(this.accountValue)
+    const localVisits = rows.filter(row => !["workflow", "visit_checkpoint", "run_event"].includes(row.operation_type) && ["pending", "syncing", "conflict", "invalid"].includes(row.state)).length
+    const pending = this.deliveryTargets.filter(card => card.dataset.serverStatus === "pending").length
+    if (!window.confirm(`Quedan ${pending} paradas sin resultado confirmado en servidor y ${localVisits} registros locales por revisar. ¿Declarar finalizada tu jornada? No se marcarán como fallidas.`)) return
+    await this.recordRunEvent("finish")
+  }
+
+  async recordRunEvent(checkpoint) {
+    try {
+      await this.ready
+      if (!this.runProofValue || this.runIdValue === "empty") throw new Error("Descargá una hoja vigente antes de registrar el evento.")
+      const operation = { operation_id: crypto.randomUUID(), operation_type: "run_event", run_id: this.runIdValue,
+        checkpoint, occurred_at: new Date().toISOString(), proof: this.runProofValue }
+      const saved = await this.store.enqueue(this.accountValue, operation)
+      if (!saved) throw new Error("Este evento ya está guardado en el dispositivo.")
+      this.runEventStatusTarget.textContent = checkpoint === "start" ? "Inicio guardado en este dispositivo; esperando sincronización." : "Cierre guardado en este dispositivo; esperando sincronización."
+      if (checkpoint === "start") this.startRouteTarget.disabled = true
+      else this.finishRouteTarget.disabled = true
+      await this.updateSyncStatus()
+      this.syncNow()
+    } catch (error) { this.notice("No se guardó el evento", error.message) }
+  }
+
   renderPause() {
-    this.pauseStatusTarget.textContent = this.paused ? "EN PAUSA" : "EN RUTA"
+    this.pauseStatusTarget.textContent = this.paused ? "PAUSA LOCAL" : "ACTIVO LOCAL"
     this.pauseStatusTarget.classList.toggle("paused", this.paused)
     this.pauseStatusTarget.setAttribute("aria-pressed", String(this.paused))
     this.pauseLabelTarget.textContent = this.paused ? "Reanudar jornada" : "Pausar jornada"
@@ -326,12 +352,17 @@ export default class extends Controller {
       delete card.dataset.localState
     })
     for (const row of rows) this.overlayOperation(row)
+    const events = rows.filter(row => row.operation_type === "run_event" && String(row.run_id) === this.runIdValue)
+    if (this.hasRunEventStatusTarget && events.length) {
+      const last = events.at(-1)
+      this.runEventStatusTarget.textContent = `${last.checkpoint === "start" ? "Inicio" : "Cierre"}: ${ { pending: "guardado en dispositivo", syncing: "sincronizando", synced: "confirmado por servidor", conflict: "en conflicto; revisar con administración", invalid: "rechazado; revisar con administración" }[last.state] }.`
+    }
     this.filterDeliveries()
     const states = this.deliveryTargets.map(card => card.dataset.serverStatus)
     const total = states.length, pending = states.filter(status => status === "pending").length
     const counts = { total, pending, completed: states.filter(status => status === "completed").length,
       failed: states.filter(status => status !== "pending" && status !== "completed").length,
-      local: rows.filter(row => row.operation_type !== "visit_checkpoint" && row.operation_type !== "workflow" && ["pending", "syncing"].includes(row.state) && this.deliveryTargets.some(card => card.dataset.visitId === String(row.visit_id))).length,
+      local: rows.filter(row => !["visit_checkpoint", "workflow", "run_event"].includes(row.operation_type) && ["pending", "syncing"].includes(row.state) && this.deliveryTargets.some(card => card.dataset.visitId === String(row.visit_id))).length,
       "full-orders": this.deliveryTargets.reduce((sum, card) => sum + Number(card.dataset.serverFullOrders || 0), 0),
       "partial-orders": this.deliveryTargets.reduce((sum, card) => sum + Number(card.dataset.serverPartialOrders || 0), 0) }
     Object.entries(counts).forEach(([name, value]) => { const target = this.element.querySelector(`[data-count="${name}"]`); if (target) target.textContent = String(value) })
@@ -345,7 +376,7 @@ export default class extends Controller {
   }
 
   overlayOperation(row) {
-    if (["visit_checkpoint", "workflow"].includes(row.operation_type)) return
+    if (["visit_checkpoint", "workflow", "run_event"].includes(row.operation_type)) return
     const statusLabels = { completed: "Visita realizada", not_attended: "No atendido", closed: "Cerrado", rescheduled: "Reprogramar", rejected: "Rechazada" }
     const stateLabels = { pending: "Guardada en el dispositivo", syncing: "Sincronizando", synced: "Sincronizada", conflict: "Conflicto: requiere administración", invalid: "Error de validación: requiere revisión" }
     const card = this.deliveryTargets.find(card => card.dataset.visitId === String(row.visit_id))

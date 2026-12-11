@@ -109,13 +109,18 @@ export class OfflineStore {
         const store = tx.objectStore("operations")
         store.index("account").getAll(account).onsuccess = event => {
           const checkpoint = operation.operation_type === "visit_checkpoint"
+          if (operation.operation_type === "run_event") {
+            const duplicate = event.target.result.some(row => row.operation_id === operation.operation_id ||
+              (row.operation_type === "run_event" && String(row.run_id) === String(operation.run_id) && row.checkpoint === operation.checkpoint && row.state !== "conflict" && row.state !== "invalid"))
+            if (duplicate) { done(false); return }
+          }
           if (operation.operation_type === "workflow") {
             const data = operation.workflow
             const duplicate = event.target.result.some(row => row.operation_id === operation.operation_id || (row.operation_type === "workflow" && ["pending", "syncing"].includes(row.state) && (
               data.command === "incident_report" ? row.workflow.command === data.command && String(row.visit_id) === String(operation.visit_id) && row.workflow.kind === data.kind && row.workflow.description === data.description : (row.workflow.command === data.command || (row.workflow.command.startsWith("task_") && data.command.startsWith("task_"))) && String(row.workflow.id) === String(data.id))))
             if (duplicate) { done(false); return }
           }
-          const duplicate = operation.operation_type !== "workflow" && event.target.result.some(row => row.operation_type !== "workflow" && String(row.visit_id) === String(operation.visit_id) && (
+          const duplicate = !["workflow", "run_event"].includes(operation.operation_type) && event.target.result.some(row => !["workflow", "run_event"].includes(row.operation_type) && String(row.visit_id) === String(operation.visit_id) && (
             checkpoint ? (row.operation_type === "visit_checkpoint" && row.checkpoint === operation.checkpoint) || row.operation_type !== "visit_checkpoint" : row.operation_type !== "visit_checkpoint"))
           if (duplicate) { done(false); return }
           const bytes = [...event.target.result, operation].reduce((total, row) => total + (row.files || []).reduce((sum, file) => sum + (file.blob?.size || 0), 0), 0)

@@ -41,6 +41,18 @@ class OperationsController < ManagementController
     redirect_to operations_path, alert: error.message, status: :see_other
   end
 
+  def reschedule_closure
+    rows = params.fetch(:orders, ActionController::Parameters.new)
+    raise ArgumentError, "Selección inválida" unless rows.is_a?(ActionController::Parameters)
+    items = rows.each_pair.filter_map do |id, row|
+      { id: id, revision: row[:revision] } if row.is_a?(ActionController::Parameters) && row[:selected] == "1"
+    end
+    moved = OperationsClosureRescheduler.call(user: Current.user, items: items, date: params[:target_date], reason: params[:reason])
+    redirect_to operations_path(date: params[:date]), notice: "#{moved.size} entregas reprogramadas. Los intentos confirmados conservan su historial.", status: :see_other
+  rescue ArgumentError, Date::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
+    redirect_to operations_path(date: params[:date]), alert: error.message, status: :see_other
+  end
+
   private
 
   def requested_date

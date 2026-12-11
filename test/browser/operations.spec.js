@@ -135,7 +135,7 @@ test("dispatch changes update the PWA automatically and preserve an open deliver
     await ready(page)
     await forceSync(page)
     await expect(page.locator(`.delivery-item[data-visit-id="${data.visit_ids[2]}"]`)).toHaveCount(0)
-    await expect(page.locator('[data-repartidor-target="pauseStatus"]')).toHaveText("EN PAUSA")
+    await expect(page.locator('[data-repartidor-target="pauseStatus"]')).toHaveText("PAUSA LOCAL")
     expect(fixture("inspect", data.company_id).operations).toEqual([])
     // A downloaded fragment cannot reactivate an old account using the stale
     // authentication metadata of its original document.

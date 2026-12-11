@@ -35,6 +35,38 @@ elsif action == "daily_planning"
     company.delivery_orders.create!(attributes)
   end
   puts({ order_ids: orders.map(&:id), date: company.local_date }.to_json)
+elsif action == "daily_many"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
+  company.update!(routing_workday_minutes: 480)
+  date = company.local_date
+  third = company.users.create!(name: "Third Driver", email_address: "driver3-#{company.slug}@example.test", role: :driver, password: "Offline-test-2026")
+  30.times do |index|
+    row, column = index.divmod(6)
+    customer = company.customers.create!(name: "Comercio #{index + 1}", address: "Punto de prueba #{index + 1}", city: "Adrogué",
+      latitude: -34.79 - row * 0.002, longitude: -58.34 - column * 0.002, location_verification: "manual")
+    company.delivery_orders.create!(customer: customer, scheduled_date: date, window_start: "08:00", window_end: "18:00",
+      delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 2 } ])
+  end
+  puts({ date: date.iso8601, third_driver_id: third.id, third_driver_email: third.email_address }.to_json)
+elsif action == "daily_many_calculate"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
+  company.update!(routing_workday_minutes: 480)
+  date = company.local_date
+  client = Object.new
+  client.define_singleton_method(:route) do |points|
+    legs = (points.size - 1).times.map { { "distance" => 1000, "duration" => 600 } }
+    coordinates = points.each_cons(2).flat_map { |a, b| [ a, [ (a[0] + b[0]) / 2 + 0.0001, (a[1] + b[1]) / 2 + 0.0001 ] ] } + [ points.last ]
+    { "distance" => legs.size * 1000, "duration" => legs.size * 600,
+      "geometry" => { "type" => "LineString", "coordinates" => coordinates }, "legs" => legs }
+  end
+  company.delivery_runs.draft.where(scheduled_date: date).find_each do |run|
+    result = ManualRouteCalculator.call(run: run, client: client)
+    company.manual_route_calculations.find_or_initialize_by(delivery_run: run).update!(fingerprint: RouteGeometryFingerprint.for(run),
+      dataset_identity: RouteOptimization::Dataset.identity, state: "ready", result: result, error_message: nil)
+  end
+  puts({ routes: company.delivery_runs.draft.where(scheduled_date: date).count }.to_json)
 elsif action == "pwa_map"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
@@ -113,6 +145,7 @@ elsif action == "inspect"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
   puts({ operations: company.driver_sync_operations.order(:id).pluck(:status), visits: company.visits.order(:position).pluck(:status, :confirmed_by_id),
+    run_events: company.delivery_runs.order(:id).pluck(:id, :declared_started_at, :start_received_at, :declared_finished_at, :finish_received_at),
     quantities: DeliveryItem.where(company: company).order(:id).pluck(:delivered_quantity), orders: company.delivery_orders.order(:id).pluck(:status),
     evidence: company.delivery_evidences.order(:id).map { |file| { id: file.id, uuid: file.evidence_uuid, kind: file.kind, linked: file.driver_sync_operation_id.present?, attached: file.file.attached? } },
     receipts: company.visits.order(:position).pluck(:receipt_version, :failure_reason, :receiver_name, :recorded_latitude, :recorded_longitude),
@@ -128,7 +161,7 @@ elsif action == "cleanup"
   raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
   company.incident_photos.each { |photo| photo.file.purge }
   company.delivery_evidences.each { |evidence| evidence.file.purge; evidence.destroy! }
-  [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, CommercialOpportunity, Incident, CommercialRuleSetting, NotificationEvent, CustomerNotification, CommunicationConsent, DeliveryStatusEvent, DeliveryRunCost, RunStockMovement, DeliveryDispatchChange, DeliveryRunDriverChange, DriverLocation, DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun ].each { |model| model.where(company: company).delete_all }
+  [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, ManualRouteCalculation, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, CommercialOpportunity, Incident, CommercialRuleSetting, NotificationEvent, CustomerNotification, CommunicationConsent, DeliveryStatusEvent, DeliveryRunCost, RunStockMovement, DeliveryDispatchChange, DeliveryRunDriverChange, DriverLocation, DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun ].each { |model| model.where(company: company).delete_all }
   Session.where(user_id: company.users.select(:id)).delete_all
   company.customers.delete_all(:delete_all)
   User.where(company: company).delete_all

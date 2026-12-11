@@ -149,6 +149,17 @@ class WorkflowModulesControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  test "closure followup prefills only an order from the current company" do
+    sign_in_as @manager
+    get new_workflow_task_path(delivery_order_id: @order.id)
+    assert_response :success
+    assert_select "input[name='task[delivery_order_id]'][value='#{@order.id}']"
+    assert_select "input[name='task[title]'][value='Seguimiento de entrega ##{@order.id}']"
+    other_order = workflow_order(company: companies(:two))
+    get new_workflow_task_path(delivery_order_id: other_order.id)
+    assert_response :not_found
+  end
+
   test "incident photographs are sanitized validated private and replay acknowledgements are idempotent" do
     image = Vips::Image.black(30, 20).write_to_buffer(".png")
     file_uuid = SecureRandom.uuid

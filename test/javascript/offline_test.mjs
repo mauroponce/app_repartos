@@ -23,6 +23,27 @@ test("IndexedDB persists downloaded work and operations across close/reopen with
   assert.ok(!JSON.stringify(await reopened.packages(account)).includes("memory-only"))
 })
 
+test("run start and finish use the existing durable queue without colliding with visit records", async () => {
+  const { store } = await fixture()
+  const start = { operation_id: crypto.randomUUID(), operation_type: "run_event", run_id: 7, checkpoint: "start", occurred_at: new Date().toISOString(), proof: "signed-run" }
+  const finish = { ...start, operation_id: crypto.randomUUID(), checkpoint: "finish" }
+  assert.equal(await store.enqueue(account, start), true)
+  assert.equal(await store.enqueue(account, { ...start, operation_id: crypto.randomUUID() }), false)
+  assert.equal(await store.enqueue(account, operation()), true)
+  assert.equal(await store.enqueue(account, finish), true)
+  const sent = []
+  const engine = new SyncEngine({ store, account, fetcher: async (url, options) => {
+    if (url.endsWith("work")) return json(work())
+    const payload = JSON.parse(options.body).operation
+    sent.push(payload)
+    return json({ operation_id: payload.operation_id, status: "synced", result: payload.operation_type === "run_event" ?
+      { run_id: 7, checkpoint: payload.checkpoint, occurred_at: payload.occurred_at } : { visit_status: "completed" } })
+  } })
+  assert.deepEqual(await engine.run(), { ok: true })
+  assert.deepEqual(sent.map(row => row.operation_type), [ "run_event", undefined, "run_event" ])
+  assert.equal((await store.operations(account)).filter(row => row.state === "synced").length, 3)
+})
+
 test("partition changes and logout lock access without deleting either account's pending operations", async () => {
   const { store } = await fixture()
   await store.enqueue(account, operation())

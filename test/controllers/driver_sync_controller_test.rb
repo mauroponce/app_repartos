@@ -12,6 +12,42 @@ class DriverSyncControllerTest < ActionDispatch::IntegrationTest
     sign_in_as @driver
   end
 
+  test "declared start and finish sync once without GPS or closing pending visits" do
+    proof = DriverWorkSnapshot.issue_run(user: @driver, run: @run)
+    start = { operation_id: SecureRandom.uuid, operation_type: "run_event", run_id: @run.id, checkpoint: "start",
+      occurred_at: Time.current.iso8601(3), proof: proof }
+    submit(start)
+    assert_response :success
+    assert_equal "synced", response.parsed_body["status"]
+    assert_equal start[:occurred_at], response.parsed_body.dig("result", "occurred_at")
+    assert @run.reload.in_progress?
+    assert @run.declared_started_at
+    assert @run.start_received_at
+    submit(start)
+    assert_response :success
+    assert_equal 1, @company.driver_sync_operations.where(delivery_run_id: @run.id).count
+    finish = start.merge(operation_id: SecureRandom.uuid, checkpoint: "finish", occurred_at: 1.second.from_now.iso8601)
+    submit(finish)
+    assert_response :success
+    assert_equal "synced", response.parsed_body["status"]
+    assert @run.reload.declared_finished_at
+    assert @run.finish_received_at
+    assert @visit.reload.pending?
+    assert @order.reload.pending?
+  end
+
+  test "offline run event from previous driver becomes a reviewable conflict" do
+    proof = DriverWorkSnapshot.issue_run(user: @driver, run: @run)
+    replacement = @company.users.create!(name: "Nuevo chofer", email_address: "nuevo-chofer@test.example", role: :driver, password: "Repartos-test-2026")
+    OperationsDriverAssignment.call(user: users(:one), run_id: @run.id, driver_id: replacement.id,
+      assignment_version: @run.assignment_version, reason: "Ausencia")
+    submit(operation_id: SecureRandom.uuid, operation_type: "run_event", run_id: @run.id, checkpoint: "start",
+      occurred_at: Time.current.iso8601, proof: proof)
+    assert_response :success
+    assert_equal "conflict", response.parsed_body["status"]
+    assert_nil @run.reload.declared_started_at
+  end
+
   test "download is versioned private scoped and contains no persisted credentials in its presentation" do
     get "/repartidor/api/v1/work"
     assert_response :success

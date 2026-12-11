@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_10_012000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_11_121000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -462,6 +462,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_012000) do
     t.string "routing_origin", default: "company", null: false
     t.boolean "routing_return_to_depot"
     t.string "planning_departure"
+    t.datetime "declared_started_at"
+    t.datetime "start_received_at"
+    t.datetime "declared_finished_at"
+    t.datetime "finish_received_at"
     t.index ["company_id", "generation_key"], name: "index_delivery_runs_on_company_id_and_generation_key", unique: true, where: "(generation_key IS NOT NULL)"
     t.index ["company_id", "id"], name: "index_delivery_runs_on_company_id_and_id", unique: true
     t.index ["company_id", "optimization_key", "driver_id"], name: "runs_unique_optimization_vehicle", unique: true, where: "(optimization_key IS NOT NULL)"
@@ -582,7 +586,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_012000) do
   create_table "driver_sync_operations", force: :cascade do |t|
     t.bigint "company_id", null: false
     t.bigint "user_id", null: false
-    t.bigint "visit_id", null: false
+    t.bigint "visit_id"
     t.uuid "operation_id", null: false
     t.jsonb "payload", null: false
     t.string "payload_digest", null: false
@@ -591,11 +595,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_012000) do
     t.datetime "recorded_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "delivery_run_id"
     t.index ["company_id", "id"], name: "index_driver_sync_operations_on_company_id_and_id", unique: true
     t.index ["company_id", "status", "created_at"], name: "driver_sync_review_queue"
     t.index ["company_id", "user_id", "operation_id"], name: "driver_sync_unique_operation", unique: true
     t.index ["company_id"], name: "index_driver_sync_operations_on_company_id"
+    t.index ["delivery_run_id"], name: "index_driver_sync_operations_on_delivery_run_id"
     t.index ["user_id"], name: "index_driver_sync_operations_on_user_id"
+    t.check_constraint "(visit_id IS NOT NULL) <> (delivery_run_id IS NOT NULL)", name: "driver_operation_visit_or_run"
     t.check_constraint "status::text = ANY (ARRAY['synced'::character varying, 'conflict'::character varying, 'invalid'::character varying]::text[])", name: "driver_sync_valid_status"
   end
 
@@ -697,6 +704,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_012000) do
     t.index ["user_id"], name: "index_internal_notices_on_user_id"
     t.index ["workflow_task_id"], name: "index_internal_notices_on_workflow_task_id"
     t.check_constraint "acknowledged_at IS NULL OR read_at IS NOT NULL AND acknowledged_at >= read_at", name: "notices_acknowledgement"
+  end
+
+  create_table "manual_route_calculations", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "delivery_run_id", null: false
+    t.string "state", default: "queued", null: false
+    t.string "fingerprint", null: false
+    t.string "dataset_identity"
+    t.jsonb "result", default: {}, null: false
+    t.text "error_message"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id"], name: "index_manual_route_calculations_on_company_id"
+    t.index ["delivery_run_id"], name: "index_manual_route_calculations_on_delivery_run_id", unique: true
+    t.check_constraint "state::text = ANY (ARRAY['queued'::character varying, 'processing'::character varying, 'ready'::character varying, 'failed'::character varying]::text[])", name: "manual_route_calculation_state"
   end
 
   create_table "notification_events", force: :cascade do |t|
@@ -1143,6 +1165,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_012000) do
   add_foreign_key "driver_profiles", "users"
   add_foreign_key "driver_profiles", "users", column: ["company_id", "user_id"], primary_key: ["company_id", "id"], name: "driver_profiles_user_tenant"
   add_foreign_key "driver_sync_operations", "companies"
+  add_foreign_key "driver_sync_operations", "delivery_runs"
   add_foreign_key "driver_sync_operations", "users", column: ["company_id", "user_id"], primary_key: ["company_id", "id"], name: "driver_sync_user_tenant"
   add_foreign_key "geocoding_cache_entries", "companies"
   add_foreign_key "incident_photos", "companies"
@@ -1159,6 +1182,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_012000) do
   add_foreign_key "internal_notices", "users", column: ["company_id", "sender_id"], primary_key: ["company_id", "id"], name: "internal_notices_sender_tenant"
   add_foreign_key "internal_notices", "users", column: ["company_id", "user_id"], primary_key: ["company_id", "id"], name: "internal_notices_user_tenant"
   add_foreign_key "internal_notices", "workflow_tasks", column: ["company_id", "workflow_task_id"], primary_key: ["company_id", "id"], name: "internal_notices_workflow_task_tenant"
+  add_foreign_key "manual_route_calculations", "companies"
+  add_foreign_key "manual_route_calculations", "delivery_runs"
   add_foreign_key "notification_events", "companies"
   add_foreign_key "notification_events", "customer_notifications", column: ["company_id", "customer_notification_id"], primary_key: ["company_id", "id"], name: "notification_event_tenant"
   add_foreign_key "operation_import_groups", "companies"

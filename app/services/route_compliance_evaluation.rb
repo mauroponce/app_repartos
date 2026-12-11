@@ -72,13 +72,16 @@ class RouteComplianceEvaluation
   end
 
   def current_plan?
-    return false unless @proposal&.status == "applied" && @run.route_publication&.state.in?(%w[ready manual])
-    result = @proposal.result
-    return false unless result.is_a?(Hash)
-    return false unless result["dataset_identity"].present? && result["dataset_identity"] == RouteOptimization::Dataset.identity
-    return false unless RouteGeometryFingerprint.matches?(@run, result["map_fingerprint"])
-    @plan = result["proposed"]
-    @plan.is_a?(Hash) && @plan["feasible"] == true && @plan["visit_ids"] == @visits.map(&:id) &&
+    return false unless @run.route_publication&.state.in?(%w[ready manual])
+    result = @proposal&.result
+    if @proposal&.status == "applied" && result.is_a?(Hash) && result["dataset_identity"].present? &&
+        result["dataset_identity"] == RouteOptimization::Dataset.identity && RouteGeometryFingerprint.matches?(@run, result["map_fingerprint"])
+      @plan = result["proposed"]
+    elsif (manual = @run.manual_route_calculation)&.current_for?(@run)
+      @plan = manual.result
+      @manual_plan = true
+    end
+    @plan.is_a?(Hash) && (@plan["feasible"] == true || @manual_plan) && @plan["visit_ids"] == @visits.map(&:id) &&
       @plan["stops"].is_a?(Array) && @plan["stops"].size == @visits.size && @plan["stops"].all? { |stop| stop.is_a?(Hash) }
   end
 

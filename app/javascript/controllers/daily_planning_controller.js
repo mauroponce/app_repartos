@@ -12,6 +12,8 @@ export default class extends Controller {
     this.stopMarkers = new Map()
     this.lines = new Map()
     this.restoreView()
+    const requestedRun = Number(new URLSearchParams(window.location.search).get("run_id"))
+    if (requestedRun && this.runTargets.some(row => Number(row.dataset.runId) === requestedRun)) this.selectedRunId = requestedRun
     this.initMap()
     this.selectionChanged()
   }

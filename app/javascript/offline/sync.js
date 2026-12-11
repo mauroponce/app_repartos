@@ -56,7 +56,7 @@ export class SyncEngine {
         const row = await this.store.claim(this.account, Date.now(), force)
         if (!row) break
         this.changed()
-        const operation = Object.fromEntries(["operation_id", "visit_id", "operation_type", "checkpoint", "occurred_at", "status", "items", "notes", "recorded_at", "proof", "receipt_version", "failure_reason", "receiver_name", "location", "evidence"].filter(key => key in row).map(key => [key, row[key]]))
+        const operation = Object.fromEntries(["operation_id", "visit_id", "run_id", "operation_type", "checkpoint", "occurred_at", "status", "items", "notes", "recorded_at", "proof", "receipt_version", "failure_reason", "receiver_name", "location", "evidence"].filter(key => key in row).map(key => [key, row[key]]))
         try {
           let response
           if (row.operation_type === "workflow") {
@@ -87,6 +87,9 @@ export class SyncEngine {
           }
           if (state === "synced" && row.operation_type === "visit_checkpoint") {
             if (result.result?.checkpoint !== row.checkpoint || Date.parse(result.result?.occurred_at) !== Date.parse(row.occurred_at)) throw new Error("El servidor todavía no confirmó el horario. Se conserva para reintentar.")
+          }
+          if (state === "synced" && row.operation_type === "run_event") {
+            if (String(result.result?.run_id) !== String(row.run_id) || result.result?.checkpoint !== row.checkpoint || Date.parse(result.result?.occurred_at) !== Date.parse(row.occurred_at)) throw new Error("El servidor no confirmó el evento de recorrido. Se conserva para reintentar.")
           }
           if (state === "synced" && row.evidence?.length) {
             const expected = row.evidence.map(file => file.id).sort()

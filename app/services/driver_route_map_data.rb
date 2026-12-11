@@ -26,7 +26,7 @@ class DriverRouteMapData
 
   def planned_finish
     return unless geometry
-    seconds = proposal.result.dig("proposed", "finish")
+    seconds = current_result&.dig("finish")
     return unless seconds.is_a?(Numeric) && seconds.finite? && seconds.between?(0, 604_800)
     day = @run.scheduled_date
     ActiveSupport::TimeZone[@run.company.time_zone].local(day.year, day.month, day.day).advance(seconds: seconds)
@@ -36,16 +36,23 @@ class DriverRouteMapData
 
   def current_geometry
     return unless @run && @run.route_publication&.state.in?(%w[ready manual])
-    return unless proposal && proposal.result["dataset_identity"].present?
-    return unless proposal.result["dataset_identity"] == RouteOptimization::Dataset.identity
-    return unless RouteGeometryFingerprint.matches?(@run, proposal.result["map_fingerprint"])
-    candidate = proposal.result.dig("proposed", "geometry")
+    candidate = current_result&.dig("geometry")
     return unless valid_geometry?(candidate)
     candidate
   end
 
   def proposal
     @proposal ||= @run.route_optimization_proposals.where(status: "applied").order(applied_at: :desc, id: :desc).first
+  end
+
+  def current_result
+    return @current_result if defined?(@current_result)
+    @current_result = if proposal && proposal.result["dataset_identity"] == RouteOptimization::Dataset.identity &&
+        RouteGeometryFingerprint.matches?(@run, proposal.result["map_fingerprint"])
+      proposal.result.dig("proposed")
+    elsif (manual = @run.manual_route_calculation)&.current_for?(@run)
+      manual.result
+    end
   end
 
   def visit_time(visit)
