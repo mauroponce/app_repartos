@@ -37,4 +37,23 @@ class DriverRouteMapDataTest < ActiveSupport::TestCase
     assert_nil stop[:longitude]
     assert_equal "Dirección anterior", stop[:address]
   end
+
+  test "legacy published fingerprint remains valid after an audited driver change" do
+    previous_version = ENV["OSRM_MAP_VERSION"]
+    ENV["OSRM_MAP_VERSION"] = "legacy-map-test"
+    geometry = { "type" => "LineString", "coordinates" => [ [ -58.4, -34.6 ], [ -58.41, -34.61 ] ] }
+    @company.route_publications.create!(delivery_run: @run, requested_by: users(:one), state: "manual")
+    old_fingerprint = RouteGeometryFingerprint.digest(@run, include_driver: true, driver_id: @run.driver_id)
+    @company.route_optimization_proposals.create!(delivery_run: @run, requested_by: users(:one), applied_by: users(:one),
+      status: "applied", fingerprint: "test", request_key: SecureRandom.hex(16), expires_at: 1.hour.from_now, applied_at: Time.current,
+      result: { "dataset_identity" => RouteOptimization::Dataset.identity, "map_fingerprint" => old_fingerprint, "proposed" => { "geometry" => geometry } })
+    replacement = @company.users.create!(name: "Suplente", email_address: "suplente@example.test", role: :driver, password: "Repartos-test-2026")
+    OperationsDriverAssignment.call(user: users(:supervisor), run_id: @run.id, driver_id: replacement.id,
+      assignment_version: @run.assignment_version, reason: "Reemplazo")
+    assert_equal geometry, DriverRouteMapData.new(run: @run.reload, visits: @run.visits.to_a).geometry
+    @visit.update!(customer_address: "Otra dirección")
+    assert_nil DriverRouteMapData.new(run: @run.reload, visits: @run.visits.to_a).geometry
+  ensure
+    ENV["OSRM_MAP_VERSION"] = previous_version
+  end
 end

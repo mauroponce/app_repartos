@@ -50,7 +50,7 @@ class OperationsEta
       raise Unavailable unless duration.finite? && duration.between?(0, 7.days.to_i)
       clock += duration
       orders = stop.delivery_orders.to_a
-      starts = orders.filter_map { |order| local_time(run, order.window_start || order.preferred_time) }
+      starts = orders.filter_map { |order| local_time(run, order.window_start) }
       clock = [ clock, *starts ].max
       arrival = clock
       clock += orders.sum(&:service_minutes).minutes

@@ -13,7 +13,8 @@ class CustomersController < ApplicationController
       "address" => "LOWER(customers.address) COLLATE \"es-x-icu\"", "phone" => "LOWER(customers.phone) COLLATE \"es-x-icu\"", "status" => "customers.status" }
     @sort = params[:sort].presence_in(sort_columns.keys) || "name"
     @direction = params[:direction] == "desc" ? "desc" : "asc"
-    filtered = filtered_customers.reorder(Arel.sql("#{sort_columns.fetch(@sort)} #{@direction.upcase} NULLS LAST"), :id)
+    column = Arel.sql(sort_columns.fetch(@sort))
+    filtered = filtered_customers.reorder((@direction == "desc" ? column.desc : column.asc).nulls_last, :id)
     @filtered_count = filtered.count
     @pages = [ (@filtered_count / 25.0).ceil, 1 ].max
     @page = params[:page].to_i.clamp(1, @pages)

@@ -18,8 +18,8 @@ class OperationsDispatch
       date = Date.iso8601(date.to_s)
       raise ArgumentError, "Elegí hoy o una fecha posterior" if date < company.local_date
       target = company.delivery_runs.find(target_run_id) if target_run_id.present?
-      if target && (!target.status.in?(%w[assigned in_progress]) || !target.driver&.active? || target.scheduled_date != date)
-        raise ArgumentError, "La hoja destino debe estar activa, tener repartidor y coincidir con la fecha"
+      if target && (!target.dispatchable? || (target.assigned? || target.in_progress?) && !target.driver&.active? || target.scheduled_date != date)
+        raise ArgumentError, "La hoja destino debe ser un borrador o estar activa con repartidor, y coincidir con la fecha"
       end
       raise ArgumentError, "Elegí otra hoja o una nueva fecha" if target && source_run&.id == target.id
       raise ArgumentError, "El pedido ya está sin asignar en esa fecha" if source.nil? && target.nil? && order.scheduled_date == date
@@ -36,7 +36,10 @@ class OperationsDispatch
       order.save!
       source.destroy! if source && source.delivery_orders.reload.empty? && source.delivery_items.reload.empty?
       if target
-        stop = target.visits.create!(company: company, customer: order.customer, customer_name: order.customer_name,
+        stop = target.visits.includes(:delivery_items, :delivery_orders).detect do |candidate|
+          candidate.plannable? && candidate.delivery_orders.any? && candidate.delivery_orders.all? { |other| other.planning_key == order.planning_key }
+        end
+        stop ||= target.visits.create!(company: company, customer: order.customer, customer_name: order.customer_name,
           customer_address: order.customer_address, position: target.visits.maximum(:position).to_i + 1)
         order.visit = stop
         order.save!(context: :dispatch)

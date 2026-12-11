@@ -56,4 +56,16 @@ class OperationsMapDataTest < ActiveSupport::TestCase
     assert_nil stop[:longitude]
     assert_equal [ order.id ], stop[:order_ids]
   end
+
+  test "historical pending stop is not labeled as a live overdue window" do
+    past = @date - 1.day
+    order = create_order(date: past)
+    order.update!(window_start: "08:00", window_end: "09:00")
+    run = @company.delivery_runs.new(name: "Histórica", scheduled_date: past, driver: users(:driver), status: :assigned)
+    DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ order.id ])
+    snapshot = OperationsSnapshot.new(company: @company, date: past)
+    stop = OperationsMapData.new(snapshot: snapshot).as_json[:runs].first[:stops].first
+    assert_nil stop[:risk]
+    assert_empty snapshot.overdue
+  end
 end

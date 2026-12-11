@@ -4,6 +4,7 @@ const resultName = stop => {
   if (stop.localState === "conflict" || stop.localState === "invalid") return "Registro en conflicto"
   if (stop.status === "pending") return "Pendiente"
   if (stop.status === "completed") return stop.outcome === "partial" ? "Visita realizada, entrega parcial" :
+    stop.outcome === "no_merchandise" ? "Visita realizada sin mercadería" :
     stop.outcome === "attention" ? "Visita realizada, requiere revisión" : "Visita realizada"
   return "Visita intentada sin entrega"
 }
@@ -53,8 +54,10 @@ export class DriverRouteMap {
         this.markers.set(key, marker)
       }
       marker.setIcon(this.icon(group))
-      marker.bindTooltip(group.length === 1 ? `Parada ${stop.position}: ${stop.name}. ${resultName(stop)}${stop.localState && stop.localState !== "synced" ? ", guardada en este dispositivo" : ""}` :
-        `${group.length} paradas en esta ubicación: ${group.map(row => row.position).join(", ")}`)
+      const tooltip = document.createElement("span")
+      tooltip.textContent = group.length === 1 ? `Parada ${stop.position}: ${stop.name}. ${resultName(stop)}${stop.localState && stop.localState !== "synced" ? ", guardada en este dispositivo" : ""}` :
+        `${group.length} paradas en esta ubicación: ${group.map(row => row.position).join(", ")}`
+      marker.bindTooltip(tooltip)
       this.layer.addLayer(marker)
     }
   }

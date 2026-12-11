@@ -5,7 +5,8 @@ class OperationsSnapshotTest < ActiveSupport::TestCase
     company = companies(:one)
     date = company.local_date
     orders = 4.times.map do |index|
-      company.delivery_orders.create!(customer: customers(:one), scheduled_date: date, preferred_time: "#{8 + index}:00",
+      company.delivery_orders.create!(customer: customers(:one), scheduled_date: date,
+        **(index == 3 ? { window_start: "10:00", window_end: "11:00" } : { preferred_time: "#{8 + index}:00" }),
         delivery_order_items_attributes: [ { description: "Pan", quantity: 10, unit: "pack" } ])
     end
     run = company.delivery_runs.new(name: "Contadores", scheduled_date: date, driver: users(:driver), status: :assigned)
@@ -19,13 +20,13 @@ class OperationsSnapshotTest < ActiveSupport::TestCase
     boundary = zone.local(date.year, date.month, date.day, 11)
     travel_to boundary do
       snapshot = OperationsSnapshot.new(company: company)
-      assert_equal({ pending: 1, completed: 1, partial: 1, failed: 1 }, snapshot.counts)
+      assert_equal({ pending: 1, completed: 1, partial: 1, failed: 1, unknown: 0 }, snapshot.counts)
       assert_empty snapshot.overdue
     end
     travel_to boundary + 1.minute do
       snapshot = OperationsSnapshot.new(company: company)
       assert_equal [ orders.last.id ], snapshot.overdue.map(&:id)
-      assert_includes snapshot.run_risk_explanation(snapshot.runs.find { |row| row.id == run.id }), "ventana vencida desde 11:00"
+      assert_includes snapshot.run_risk_explanation(snapshot.runs.find { |row| row.id == run.id }), "Ventana obligatoria vencida a las 11:00"
     end
   end
 
@@ -37,7 +38,7 @@ class OperationsSnapshotTest < ActiveSupport::TestCase
     location = company.driver_locations.create!(user: driver, latitude: -34, longitude: -58, accuracy: 10, captured_at: Time.current)
     companies(:two).driver_locations.create!(user: users(:other_driver), latitude: -33, longitude: -57, accuracy: 10, captured_at: Time.current)
     assert_equal [ driver.id ], OperationsSnapshot.new(company: company).markers.pluck(:id)
-    assert_includes OperationsSnapshot.new(company: company).run_risk_explanation(run), "GPS reciente"
+    assert_equal "No evaluable", OperationsSnapshot.new(company: company).run_risk(run)
     location.update!(captured_at: 3.minutes.ago)
     assert_not OperationsSnapshot.new(company: company).markers.first[:fresh]
     driver.update!(status: :inactive)

@@ -93,6 +93,7 @@ class WorkflowModulesControllerTest < ActionDispatch::IntegrationTest
     get reports_path
     assert_response :success
     assert_select "[data-report-kpi=programmed] strong", text: "1"
+    assert_select "[data-report-kpi=visits_pending] strong", text: "1"
     assert_match "No hay oportunidades", response.body
     assert_select "a[href=?]", edit_commercial_rule_settings_path
     assert_no_match "Comercio Privado Norte", response.body
@@ -117,6 +118,8 @@ class WorkflowModulesControllerTest < ActionDispatch::IntegrationTest
       assert_not_equal revision, response.parsed_body["revision"]
       get reports_path
       assert_select "[data-report-kpi=complete] strong", text: "1"
+      assert_select "[data-report-kpi=visits_completed] strong", text: "1"
+      assert_select "[data-report-kpi=visits_pending] strong", text: "0"
     end
   end
 

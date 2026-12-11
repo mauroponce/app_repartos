@@ -114,7 +114,7 @@ Los seeds agregan escenarios **Demo OSRM** sin reemplazar datos existentes. OSRM
 
 Documentación de mapas, algoritmo, límites, configuración, tests reales y benchmarks: [OSRM y optimización](docs/osrm.md).
 
-El [Centro de operaciones](docs/centro_operaciones.md) reúne hojas, paradas, riesgo, transferencias y mapa Leaflet en `/admin/operaciones`; documenta el endpoint interno, GPS consentido, cierre y configuración de teselas OSM autohospedadas.
+El [planificador diario](docs/planificador.md) reúne pedidos sin ruta, mapa Leaflet y todas las hojas de la fecha en `/admin/planificar-rutas`. El [Centro de operaciones](docs/centro_operaciones.md) reúne hojas, paradas, riesgo, transferencias y mapa Leaflet en `/admin/operaciones`; documenta el endpoint interno, GPS consentido, cierre y configuración de teselas OSM autohospedadas.
 
 ## Direcciones y coordenadas
 

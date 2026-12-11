@@ -4,6 +4,20 @@ require_relative "../test_helpers/workflow_test_helper"
 class DeliveryReportsTest < ActiveSupport::TestCase
   include WorkflowTestHelper
 
+  test "weekly visit without merchandise counts as performed visit and no failed delivery" do
+    company = companies(:one)
+    run = company.delivery_runs.create!(name: "Visita semanal", scheduled_date: company.local_date, driver: users(:driver), status: :assigned)
+    visit = run.visits.create!(company: company, customer: customers(:one), position: 1)
+    visit.update!(status: :completed, confirmed_by: users(:driver), recorded_at: Time.current, receipt_version: 1)
+    counts = DeliveryReports.new(ReportFilter.new(company, period: "7")).counts
+    assert_equal 1, counts[:visits]
+    assert_equal 1, counts[:visits_completed]
+    assert_equal 0, counts[:visits_failed]
+    assert_equal 0, counts[:visits_pending]
+    assert_equal 1, counts[:visits_no_merchandise]
+    assert_equal 0, counts[:failed]
+  end
+
   test "multiple orders in one visit retain independent outcomes without inflating visits" do
     full = workflow_order
     partial = workflow_order(rows: [ { description: "Harina", quantity: 5, unit: "kg" } ])

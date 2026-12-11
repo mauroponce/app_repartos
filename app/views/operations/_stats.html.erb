@@ -1,9 +1,13 @@
 <div id="operations-stats" class="operations-stats" aria-label="Resumen de la jornada">
   <div class="management-panel"><strong data-count="runs"><%= snapshot.runs.count { |run| run.status.in?(%w[assigned in_progress]) } %></strong><span>Hojas activas</span></div>
-  <div class="management-panel"><strong data-count="visits"><%= snapshot.runs.sum { |run| run.visits.count(&:completed?) } %></strong><span>Paradas realizadas</span></div>
+  <div class="management-panel"><strong data-count="confirmed"><%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:confirmed] } %></strong><span>Paradas con resultado</span></div>
+  <div class="management-panel"><strong data-count="visits"><%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:completed] } %></strong><span>Visitas realizadas</span></div>
+  <div class="management-panel"><strong data-count="attempted"><%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:failed] } %></strong><span>Intentadas sin éxito</span></div>
+  <div class="management-panel"><strong data-count="pending-stops"><%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:pending] } %></strong><span>Paradas sin confirmar</span></div>
   <div class="management-panel"><strong data-count="pending"><%= snapshot.counts[:pending] %></strong><span>Pedidos pendientes</span></div>
   <div class="management-panel"><strong data-count="completed"><%= snapshot.counts[:completed] %></strong><span>Pedidos completos</span></div>
   <div class="management-panel"><strong data-count="partial"><%= snapshot.counts[:partial] %></strong><span>Pedidos parciales</span></div>
   <div class="management-panel"><strong data-count="failed"><%= snapshot.counts[:failed] %></strong><span>Pedidos fallidos</span></div>
+  <div class="management-panel"><strong data-count="unknown"><%= snapshot.counts[:unknown] %></strong><span>Pedidos sin cantidades verificables</span></div>
   <div class="management-panel"><strong data-count="risk"><%= snapshot.runs.count { |run| snapshot.run_risk(run).in?(["En riesgo", "Fuera de horario"]) } %></strong><span>Hojas con riesgo</span></div>
 </div>

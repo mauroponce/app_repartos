@@ -1,0 +1,122 @@
+require "test_helper"
+
+class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
+  setup do
+    @company = companies(:one)
+    @date = @company.local_date
+    @first = create_order
+    @second = create_order
+  end
+
+  test "manager sees one daily map with unassigned orders and route panels" do
+    sign_in_as users(:one)
+    get daily_planning_path(date: @date)
+    assert_response :success
+    assert_select "[data-controller=daily-planning]"
+    assert_select ".daily-planning-map", count: 1
+    assert_select "input[name='order_ids[]']", count: 2
+    assert_select "[data-daily-planning-target=mapStatus]"
+    assert_select "a[href='#{operations_path(date: @date)}']"
+  end
+
+  test "bulk assignment creates one draft and groups compatible orders into one stop" do
+    sign_in_as users(:one)
+    assert_difference -> { @company.delivery_runs.count }, 1 do
+      post daily_planning_assign_path, params: { date: @date, order_ids: [ @first.id, @second.id ] }
+    end
+    assert_redirected_to daily_planning_path(date: @date)
+    run = @company.delivery_runs.order(:id).last
+    assert run.draft?
+    assert_nil run.driver
+    assert_equal 1, run.visits.count
+    assert_equal [ @first.id, @second.id ].sort, run.delivery_orders.pluck(:id).sort
+  end
+
+  test "assignment to an existing draft rejects stale revision and duplicate orders" do
+    sign_in_as users(:one)
+    run = @company.delivery_runs.create!(name: "Borrador", scheduled_date: @date, status: :draft)
+    stale = run.updated_at.iso8601(6)
+    run.update!(name: "Borrador cambiado")
+    post daily_planning_assign_path, params: { date: @date, run_id: run.id, run_revision: stale, order_ids: [ @first.id ] }
+    assert_redirected_to daily_planning_path(date: @date)
+    assert_nil @first.reload.visit_id
+
+    post daily_planning_assign_path, params: { date: @date, run_id: run.id, run_revision: run.reload.updated_at.iso8601(6), order_ids: [ @first.id, @first.id ] }
+    assert_redirected_to daily_planning_path(date: @date)
+    assert_equal run.id, @first.reload.delivery_run.id
+    assert_equal 1, run.reload.delivery_orders.count
+  end
+
+  test "driver cannot read or assign and another company cannot assign orders" do
+    sign_in_as users(:driver)
+    get daily_planning_path
+    assert_response :forbidden
+    post daily_planning_assign_path, params: { date: @date, order_ids: [ @first.id ] }
+    assert_response :forbidden
+    patch daily_planning_reorder_path(run_id: 123), params: { run_revision: "x", visit_ids: [] }, as: :json
+    assert_response :forbidden
+    delete daily_planning_remove_path(run_id: 123, order_id: @first.id), params: { run_revision: "x" }, as: :json
+    assert_response :forbidden
+    sign_in_as users(:two)
+    post daily_planning_assign_path, params: { date: @date, order_ids: [ @first.id ] }
+    assert_redirected_to daily_planning_path(date: @date)
+    assert_nil @first.reload.visit_id
+    foreign_run = @company.delivery_runs.create!(name: "Borrador privado", scheduled_date: @date, status: :draft)
+    patch daily_planning_reorder_path(run_id: foreign_run.id), params: { run_revision: foreign_run.updated_at.iso8601(6), visit_ids: [] }, as: :json
+    assert_response :not_found
+  end
+
+  test "transfer form moves selected pending order and leaves other grouped order in source" do
+    sign_in_as users(:one)
+    source = @company.delivery_runs.new(name: "Origen", scheduled_date: @date, driver: users(:driver), status: :assigned)
+    DeliveryRunPlanner.call(company: @company, delivery_run: source, order_ids: [ @first.id, @second.id ])
+    target = @company.delivery_runs.create!(name: "Destino", scheduled_date: @date, driver: users(:driver), status: :assigned)
+    post daily_planning_transfer_path, params: { date: @date, target_run_id: target.id, target_revision: target.updated_at.iso8601(6), reason: "Rescate",
+      orders: { @first.id.to_s => { selected: "1", revision: OperationsDispatch.revision(@first.reload) },
+        @second.id.to_s => { revision: OperationsDispatch.revision(@second.reload) } } }
+    assert_redirected_to daily_planning_path(date: @date)
+    assert_equal target.id, @first.reload.delivery_run.id
+    assert_equal source.id, @second.reload.delivery_run.id
+  end
+
+  test "draft stops can move by keyboard controls and an order can return to unassigned" do
+    sign_in_as users(:one)
+    @second.update!(window_start: "09:00", window_end: "10:00")
+    run = @company.delivery_runs.new(name: "Borrador", scheduled_date: @date, status: :draft)
+    DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ @first.id, @second.id ])
+    visit_ids = run.visits.pluck(:id)
+    revision = run.reload.updated_at.iso8601(6)
+    patch daily_planning_reorder_path(run_id: run.id), params: { run_revision: revision, visit_ids: visit_ids.reverse }, as: :json
+    assert_response :success
+    assert_equal visit_ids.reverse, run.visits.reload.pluck(:id)
+
+    delete daily_planning_remove_path(run_id: run.id, order_id: @first.id), params: { run_revision: revision }, as: :json
+    assert_response :conflict
+    assert_equal run.id, @first.reload.delivery_run.id
+
+    delete daily_planning_remove_path(run_id: run.id, order_id: @first.id), params: { run_revision: run.reload.updated_at.iso8601(6) }, as: :json
+    assert_response :success
+    assert_nil @first.reload.visit_id
+    assert_equal run.id, @second.reload.delivery_run.id
+  end
+
+  test "pending orders can move into a draft without publishing it" do
+    sign_in_as users(:one)
+    source = @company.delivery_runs.new(name: "Origen", scheduled_date: @date, driver: users(:driver), status: :assigned)
+    DeliveryRunPlanner.call(company: @company, delivery_run: source, order_ids: [ @first.id ])
+    target = @company.delivery_runs.create!(name: "Rescate en borrador", scheduled_date: @date, status: :draft)
+    post daily_planning_transfer_path, params: { date: @date, target_run_id: target.id, target_revision: target.updated_at.iso8601(6), reason: "Revisar antes de publicar",
+      orders: { @first.id.to_s => { selected: "1", revision: OperationsDispatch.revision(@first.reload) } } }
+    assert_redirected_to daily_planning_path(date: @date)
+    assert_equal target.id, @first.reload.delivery_run.id
+    assert target.reload.draft?
+  end
+
+  private
+
+  def create_order
+    @company.delivery_orders.create!(customer: customers(:one), scheduled_date: @date,
+      window_start: "08:00", window_end: "09:00",
+      delivery_order_items_attributes: [ { description: "Pan", unit: "pack", quantity: 10 } ])
+  end
+end

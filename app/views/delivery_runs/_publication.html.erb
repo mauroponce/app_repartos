@@ -1,7 +1,7 @@
 <% publication = @delivery_run.route_publication %>
 <% recent_proposal = @delivery_run.route_optimization_proposals.where(status: "ready").order(id: :desc).first %>
 <% readiness = RouteOptimization::Readiness.new(run: @delivery_run, proposal: recent_proposal) %>
-<section class="management-panel" data-controller="route-publication" data-route-publication-url-value="<%= delivery_run_route_publication_path(@delivery_run) %>" data-route-publication-state-value="<%= publication&.stalled? ? 'failed' : publication&.state || 'manual' %>">
+<section id="route-publication" class="management-panel" data-controller="route-publication" data-route-publication-url-value="<%= delivery_run_route_publication_path(@delivery_run) %>" data-route-publication-state-value="<%= publication&.stalled? ? 'failed' : publication&.state || 'manual' %>">
   <h2>Revisión antes de publicar</h2>
   <p role="status"><strong><%= readiness.state %></strong> · <%= readiness.message %></p>
   <% if readiness.finish %><p>Finalización estimada: <%= route_clock(@delivery_run, readiness.finish) %> (<%= Current.company.time_zone %>).</p><% end %>

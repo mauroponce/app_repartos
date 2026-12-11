@@ -33,7 +33,7 @@ test("operations map shows two 30-stop routes without GPS and keeps one Leaflet 
     expect(tileRequests.length).toBeGreaterThan(0)
     expect(tileRequests.every(request => request.referer?.startsWith("http://127.0.0.1:3006/"))).toBe(true)
     await expect(page.locator('[data-operations-target="mapStatus"]')).toContainText("0 repartidores")
-    await expect(page.locator(`[data-run-id="${map.run_ids[0]}"]`).first()).toContainText("30 pendientes")
+    await expect(page.locator(`[data-run-id="${map.run_ids[0]}"]`).first()).toContainText("30 sin confirmar")
     await page.locator('[data-operations-target="zoneFilter"]').selectOption("Claypole")
     await expect(page.locator(`.operations-run[data-run-id="${map.run_ids[0]}"]`)).toBeHidden()
     await expect(page.locator(`.operations-run[data-run-id="${map.run_ids[1]}"]`)).toBeVisible()

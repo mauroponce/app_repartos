@@ -119,3 +119,78 @@ test("one hundred stops remain in the list and share a readable marker at one ad
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   } finally { fixture("cleanup", data.company_id) }
 })
+
+test("weekly visit without merchandise is a completed visit and no delivered order", async ({ page }) => {
+  test.setTimeout(90000)
+  const data = fixture("create")
+  const weekly = fixture("pwa_weekly_visit", data.company_id)
+  try {
+    await page.goto("/session/new")
+    await page.locator('[name="email_address"]').fill(data.email)
+    await page.locator('[name="password"]').fill(data.password)
+    await page.getByRole("button", { name: "Ingresar" }).click()
+    await page.waitForURL("**/repartidor")
+    await expect(page.locator('[data-repartidor-target="syncStatus"]')).toContainText("Datos descargados", { timeout: 30000 })
+    const card = page.locator(`.delivery-item[data-visit-id="${weekly.visit_id}"]`)
+    await card.click()
+    const dialog = page.locator(`#visit-${weekly.visit_id}`)
+    await dialog.locator('input[type="checkbox"]').check()
+    await dialog.getByRole("button", { name: "Guardar visita" }).click()
+    await expect(card).toHaveAttribute("data-outcome", "no_merchandise")
+    await expect(card).toContainText("Visita realizada · sin mercadería")
+    await page.getByRole("button", { name: "Sincronizar ahora" }).click()
+    await expect(page.locator('[data-count="completed"]')).toHaveText("1", { timeout: 45000 })
+    await expect(page.locator('[data-count="full-orders"]')).toHaveText("0")
+    await expect(card).toHaveAttribute("data-server-outcome", "no_merchandise")
+    const state = fixture("inspect", data.company_id)
+    expect(state.visits.at(-1)[0]).toBe("completed")
+  } finally { fixture("cleanup", data.company_id) }
+})
+
+test("new driver receives reassigned route while the former driver's PWA loses it", async ({ page, browser, baseURL }) => {
+  test.setTimeout(90000)
+  const data = fixture("create")
+  const operations = fixture("operations", data.company_id)
+  let adminContext, replacementContext
+  try {
+    const loginAddress = (page, prefix) => page.route("**/session", route => route.continue({
+      headers: { ...route.request().headers(), "X-Forwarded-For": `${prefix}.${data.company_id % 200 + 1}` }
+    }))
+    await loginAddress(page, "192.0.2")
+    await page.goto("/session/new")
+    await page.locator('[name="email_address"]').fill(data.email)
+    await page.locator('[name="password"]').fill(data.password)
+    await page.getByRole("button", { name: "Ingresar" }).click()
+    await page.waitForURL("**/repartidor")
+    await expect(page.locator(".delivery-item")).toHaveCount(3)
+
+    adminContext = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } })
+    const admin = await adminContext.newPage()
+    await loginAddress(admin, "198.51.100")
+    await admin.goto("/session/new")
+    await admin.locator('[name="email_address"]').fill(operations.manager_email)
+    await admin.locator('[name="password"]').fill(data.password)
+    await admin.getByRole("button", { name: "Ingresar" }).click()
+    await admin.waitForURL("**/admin")
+    await admin.goto("/admin/operaciones")
+    await admin.locator(`.operations-run[data-run-id="${data.run_id}"]`).getByRole("button", { name: "Cambiar repartidor" }).click()
+    const dialog = admin.locator(`#driver-${data.run_id}`)
+    await dialog.getByLabel("Nuevo repartidor").selectOption(String(operations.replacement_id))
+    await dialog.getByLabel("Motivo").fill("Reemplazo de turno")
+    admin.once("dialog", prompt => prompt.accept())
+    await dialog.getByRole("button", { name: "Confirmar cambio" }).click()
+    await expect(admin.locator(`.operations-run[data-run-id="${data.run_id}"]`)).toContainText("Second Driver")
+
+    await page.reload()
+    await expect(page.locator(".delivery-item")).toHaveCount(0, { timeout: 30000 })
+    replacementContext = await browser.newContext({ baseURL })
+    const replacement = await replacementContext.newPage()
+    await loginAddress(replacement, "203.0.113")
+    await replacement.goto("/session/new")
+    await replacement.locator('[name="email_address"]').fill(operations.replacement_email)
+    await replacement.locator('[name="password"]').fill(data.password)
+    await replacement.getByRole("button", { name: "Ingresar" }).click()
+    await replacement.waitForURL("**/repartidor")
+    await expect(replacement.locator(".delivery-item")).toHaveCount(3, { timeout: 30000 })
+  } finally { await replacementContext?.close(); await adminContext?.close(); fixture("cleanup", data.company_id) }
+})

@@ -357,6 +357,7 @@ export default class extends Controller {
         planned: Number(row.snapshot?.items?.find(original => String(original.id) === String(item.id))?.planned_quantity) }))
       const outcome = row.status !== "completed" ? "attention" : orderResults.length ?
         orderResults.some(order => order.fulfillment === "partial") ? "partial" : orderResults.some(order => order.fulfillment !== "full") ? "attention" : "full" :
+        quantities.length === 0 ? "no_merchandise" :
         quantities.length && quantities.every(item => Number.isFinite(item.planned) && item.delivered === item.planned) ? "full" :
           quantities.some(item => item.delivered > 0) && quantities.some(item => item.delivered < item.planned) ? "partial" : "attention"
       card.dataset.outcome = outcome
@@ -367,8 +368,8 @@ export default class extends Controller {
         card.dataset.serverPartialOrders = String(orderResults.filter(order => order.fulfillment === "partial").length)
       }
       const badge = card.querySelector(".delivery-state")
-      badge.textContent = `${statusLabels[row.status]}${outcome === "partial" ? " · entrega parcial" : outcome === "attention" && row.status === "completed" ? " · requiere revisión" : ""} · ${stateLabels[row.state]}`
-      badge.className = `delivery-state ${row.state === "synced" && row.status === "completed" && outcome === "full" ? "state-done" : "state-issue"}`
+      badge.textContent = `${statusLabels[row.status]}${outcome === "partial" ? " · entrega parcial" : outcome === "no_merchandise" ? " · sin mercadería" : outcome === "attention" && row.status === "completed" ? " · requiere revisión" : ""} · ${stateLabels[row.state]}`
+      badge.className = `delivery-state ${row.state === "synced" && row.status === "completed" && ["full", "no_merchandise"].includes(outcome) ? "state-done" : "state-issue"}`
     }
     const dialog = this.visitDialogTargets.find(dialog => dialog.id === `visit-${row.visit_id}`)
     if (dialog) {

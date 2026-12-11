@@ -14,7 +14,9 @@ class OperationsDriverAssignment
       raise ArgumentError, "Escribí un motivo de hasta 500 caracteres" if reason.blank? || reason.length > 500
       previous = run.driver
       run.driver = driver
-      run.optimization_data = {}
+      # VROOM's multivehicle snapshot contains the former driver's vehicle
+      # capacity and name. The single-route OSRM publication is independent.
+      run.optimization_data = {} if run.optimization_data["driver_id"].present?
       run.save!
       company.delivery_run_driver_changes.create!(delivery_run: run, user: user, from_driver: previous,
         to_driver: driver, assignment_version: run.assignment_version, reason: reason)

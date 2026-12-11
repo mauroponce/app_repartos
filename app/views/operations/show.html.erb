@@ -9,7 +9,7 @@
     <div><div class="eyebrow"><%= Current.company.name %></div><h1>Centro de operaciones</h1></div>
     <div class="operations-top-actions">
       <label>Fecha <input type="date" value="<%= @snapshot.date.iso8601 %>" data-operations-target="date" data-action="change->operations#dateChanged"></label>
-      <%= link_to "Planificar", new_delivery_run_path, class: "btn btn-primary" %>
+      <%= link_to "Planificar", daily_planning_path(date: @snapshot.date), class: "btn btn-dark" %>
       <button type="button" class="btn btn-secondary" data-action="operations#refresh">Actualizar</button>
       <button type="button" class="btn btn-secondary" data-action="operations#showPending">Ver pendientes</button>
       <button type="button" class="btn btn-secondary" data-action="operations#showClosure">Revisar cierre</button>

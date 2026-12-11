@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test"
 import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
 
 const fixture = (action, id = "") => {
   const command = process.env.PWA_TEST_SERVER === "1" ? ["bin/rails"] : ["docker", "compose", "exec", "-T", "web", "bin/rails"]
@@ -10,6 +11,10 @@ const fixture = (action, id = "") => {
 }
 
 async function login(page, email, password) {
+  const digest = createHash("sha256").update(email).digest()
+  await page.route("**/session", route => route.continue({ headers: {
+    ...route.request().headers(), "X-Forwarded-For": `198.18.${digest[0]}.${digest[1]}`
+  } }))
   await page.goto("/session/new")
   await page.locator('[name="email_address"]').fill(email)
   await page.locator('[name="password"]').fill(password)

@@ -11,11 +11,18 @@ class DeliveryReports
       grouped = query(facts_scope.reselect("outcome, COUNT(*) AS total").group("outcome")).to_h { |row| [ row["outcome"], row["total"].to_i ] }
       grouped = OUTCOMES.keys.index_with { |key| grouped.fetch(key, 0) }
       resolved = grouped.values_at("full", "partial", "failed").sum
+      visit_results = filter.visits.group(:status).count
+      completed_visits = visit_results.fetch("completed", 0)
+      pending_visits = visit_results.fetch("pending", 0)
+      failed_visits = visit_results.values.sum - completed_visits - pending_visits
+      no_merchandise_visits = filter.visits.completed.where.missing(:delivery_items, :delivery_orders).count
       active_customers = filter.orders.distinct.count(:customer_id)
       customers = filter.company.customers
       customers = customers.where(id: filter.customer_id) if filter.customer_id
       {
-        programmed: grouped.values.sum, visits: filter.visits.where.not(status: :pending).count,
+        programmed: grouped.values.sum, visits: completed_visits + failed_visits,
+        visits_completed: completed_visits, visits_failed: failed_visits, visits_pending: pending_visits,
+        visits_no_merchandise: no_merchandise_visits,
         complete: grouped["full"], partial: grouped["partial"], failed: grouped["failed"], pending: grouped["pending"], unknown: grouped["unknown"], resolved: resolved,
         fulfillment: resolved.zero? ? nil : (grouped["full"] * 100.0 / resolved).round(1),
         active_customers: active_customers, inactive_customers: [ customers.count - active_customers, 0 ].max,

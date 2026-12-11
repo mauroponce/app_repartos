@@ -9,6 +9,7 @@ export default class extends Controller {
     this.groupOrder = []
     this.tab = "available"
     this.dirty = false
+    this.mapFitted = false
     this.nameWasEdited = !!this.nameTarget.value
     this.onBeforeUnload = event => { if (this.dirty) { event.preventDefault(); event.returnValue = "" } }
     window.addEventListener("beforeunload", this.onBeforeUnload)
@@ -243,6 +244,8 @@ export default class extends Controller {
       if (!this.routeMap) return
       this.L = this.routeMap.L
       this.map = this.routeMap.map
+      this.map.on("dragstart", () => { this.mapFitted = true })
+      this.map.on("zoomstart", () => { this.mapFitted = true })
       this.markers = this.L.layerGroup().addTo(this.map)
       this.renderMap()
     } catch {
@@ -283,7 +286,7 @@ export default class extends Controller {
     if (bounds.length || this.routeLine) {
       const mapBounds = bounds.length ? this.L.latLngBounds(bounds) : this.routeLine.getBounds()
       if (this.routeLine) mapBounds.extend(this.routeLine.getBounds())
-      this.map.fitBounds(mapBounds, { padding: [35, 35], maxZoom: 13 })
+      if (!this.mapFitted) { this.map.fitBounds(mapBounds, { padding: [35, 35], maxZoom: 13 }); this.mapFitted = true }
       this.mapMessageTarget.textContent = this.routeLine ? "Recorrido vial OSRM del orden actual. Los horarios y kilómetros son estimaciones." : "Puntos de entregas verificadas. El trazado vial aparece únicamente tras un cálculo OSRM válido."
     }
     else this.mapMessageTarget.textContent = "No hay ubicaciones verificadas para mostrar. Podés guardar la hoja manualmente."
@@ -292,6 +295,12 @@ export default class extends Controller {
   focusMap(order) {
     if (!this.map || order.dataset.located !== "true") return
     this.map.setView([Number(order.dataset.latitude), Number(order.dataset.longitude)], Math.max(this.map.getZoom(), 14))
+  }
+
+  fitVisible() {
+    if (!this.map || !this.markers) return
+    const points = this.markers.getLayers().map(layer => layer.getLatLng()).filter(Boolean)
+    if (points.length) this.map.fitBounds(points, { padding: [35, 35], maxZoom: 13 })
   }
 
   submit(event) {

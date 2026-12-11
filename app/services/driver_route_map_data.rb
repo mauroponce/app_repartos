@@ -11,7 +11,7 @@ class DriverRouteMapData
         id: visit.id, position: visit.position, name: visit.customer_name,
         address: visit.customer_address, window: visit_time(visit), notes: visit.notes,
         latitude: point&.latitude&.to_f, longitude: point&.longitude&.to_f,
-        status: visit.status, outcome: outcome(visit, orders), order_count: orders.size,
+        status: visit.status, outcome: VisitOutcome.call(visit, orders: orders), order_count: orders.size,
         orders: orders.map { |order| { id: order.id, status: order.status, fulfillment: order.fulfillment_result } },
         items: visit.delivery_items.map { |item| { description: item.description, unit: item.unit,
           planned_quantity: item.planned_quantity.to_s, delivered_quantity: item.delivered_quantity&.to_s } }
@@ -38,7 +38,7 @@ class DriverRouteMapData
     return unless @run && @run.route_publication&.state.in?(%w[ready manual])
     return unless proposal && proposal.result["dataset_identity"].present?
     return unless proposal.result["dataset_identity"] == RouteOptimization::Dataset.identity
-    return unless proposal.result["map_fingerprint"] == RouteGeometryFingerprint.for(@run)
+    return unless RouteGeometryFingerprint.matches?(@run, proposal.result["map_fingerprint"])
     candidate = proposal.result.dig("proposed", "geometry")
     return unless valid_geometry?(candidate)
     candidate
@@ -53,19 +53,6 @@ class DriverRouteMapData
     return "Sin horario indicado" unless schedule
     [ schedule.try(:window_start), schedule.try(:window_end) ].compact.map { |time| time.strftime("%H:%M") }.join("–").presence ||
       schedule.try(:preferred_time)&.strftime("%H:%M") || "Sin horario indicado"
-  end
-
-  def outcome(visit, orders)
-    if orders.empty? && visit.completed?
-      items = visit.delivery_items.to_a
-      return "attention" if items.empty? || items.any? { |item| item.delivered_quantity.nil? }
-      return "partial" if items.any? { |item| item.delivered_quantity < item.planned_quantity }
-      return "full"
-    end
-    return "partial" if orders.any? { |order| order.fulfillment_result == "partial" }
-    return "attention" if orders.any? { |order| order.needs_attention? || order.fulfillment_result.in?(%w[none unknown]) }
-    return "full" if orders.any? && orders.all?(&:fully_delivered?)
-    nil
   end
 
   def valid_geometry?(value)

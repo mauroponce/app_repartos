@@ -17,7 +17,7 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
       get operations_path
       assert_response :success
       assert_select "[data-count=pending]", text: "1"
-      assert_select ".operations-alerts", text: /1 entregas fuera de horario/
+      assert_select ".operations-alerts", text: /1 entregas con ventana obligatoria vencida/
       assert_select "turbo-cable-stream-source", count: 1
       assert_select "head meta[name=turbo-cache-control][content=no-cache]", count: 1
       assert_no_match "Comercio Privado Norte", response.body

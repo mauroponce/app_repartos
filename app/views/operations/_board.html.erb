@@ -1,18 +1,19 @@
 <div id="operations-board" data-operations-target="board" data-updated-at="<%= snapshot.now.in_time_zone(snapshot.company.time_zone).strftime('%H:%M:%S') %>">
   <% pending_orders = snapshot.orders.select(&:pending?) %>
-  <div class="operations-alerts" aria-label="Alertas de demora"><strong><%= snapshot.overdue.size %> entregas fuera de horario</strong>
-    <% if snapshot.overdue.any? %><p>La ventana ya venció y la entrega sigue pendiente.</p><% end %>
+  <div class="operations-alerts" aria-label="Alertas de demora"><strong><%= snapshot.overdue.size %> entregas con ventana obligatoria vencida</strong>
+    <% if snapshot.overdue.any? %><p>La ventana ya venció y la entrega sigue sin resultado confirmado.</p><% end %>
+    <% if snapshot.preferred_exceeded.any? %><p><%= snapshot.preferred_exceeded.size %> entregas posiblemente fuera del horario preferido (con la tolerancia configurada). No son ventanas obligatorias.</p><% end %>
   </div>
   <div class="operations-runs">
     <% snapshot.runs.each do |run| %>
-      <% visits = run.visits.to_a; pending = visits.select(&:pending?); location = snapshot.locations[run.driver_id] %>
+      <% visits = run.visits.to_a; counts = snapshot.visit_counts(run); evaluation = snapshot.evaluation(run); location = snapshot.locations[run.driver_id] %>
       <article class="operations-run" data-run-id="<%= run.id %>">
         <button type="button" class="operations-run-select" data-run-id="<%= run.id %>" data-action="operations#selectRun" aria-label="Ver en mapa <%= run.name %>">
           <span class="operations-run-heading"><strong><%= run.name %></strong><span class="status-pill"><%= operation_status(run.status) %></span></span>
-          <span><%= run.driver&.name || "Sin repartidor" %> · <%= visits.count(&:completed?) %>/<%= visits.size %> paradas resueltas</span>
-          <span><%= pending.size %> pendientes · <%= visits.count { |visit| !visit.pending? && !visit.completed? } %> sin éxito</span>
+          <span><%= run.driver&.name || "Sin repartidor" %> · <%= counts[:confirmed] %>/<%= counts[:total] %> paradas con resultado</span>
+          <span><%= counts[:completed] %> realizadas · <%= counts[:failed] %> intentadas sin éxito · <%= counts[:pending] %> sin confirmar</span>
           <span><%= visits.first&.customer_name || "Sin primera parada" %> → <%= visits.last&.customer_name || "Sin última parada" %></span>
-          <span class="operations-risk" title="<%= snapshot.run_risk_explanation(run) %>"><%= snapshot.run_risk(run) %><% if (finish = snapshot.estimate_data(run)["finish_at"]) %> · fin estimado <%= Time.iso8601(finish).in_time_zone(snapshot.company.time_zone).strftime("%H:%M") %><% end %></span>
+          <span class="operations-risk" title="<%= evaluation.detail %>"><%= evaluation.state %><% if (finish = snapshot.estimate_data(run)["finish_at"]) %> · fin estimado con GPS <%= Time.iso8601(finish).in_time_zone(snapshot.company.time_zone).strftime("%H:%M") %><% elsif evaluation.remaining_seconds %> · trabajo restante desde última confirmación: al menos <%= (evaluation.remaining_seconds / 60).ceil %> min<% end %><% if evaluation.available_seconds %> · disponible <%= (evaluation.available_seconds / 60).floor %> min<% end %></span>
         </button>
         <small data-location-fresh-ms="<%= location ? [((location.captured_at + DriverLocation::FRESH_FOR - snapshot.now) * 1000).ceil, 0].max : 0 %>"><%= location ? "Ubicación #{location.fresh? ? 'reciente' : 'sin actualizar'}: #{location.captured_at.in_time_zone(snapshot.company.time_zone).strftime('%H:%M:%S')} · ±#{location.accuracy.round} m#{location.sharing? ? '' : ' · envío detenido'}" : "Sin ubicación compartida" %></small>
         <div class="operations-run-actions"><%= link_to "Abrir hoja", delivery_run_path(run), class: "text-action" %><% if run.driver %><%= link_to "Repartidor", driver_path(run.driver), class: "text-action" %><% end %><% if run.status.in?(%w[assigned in_progress]) %><button type="button" class="text-action" data-action="operations#openDispatch" data-dialog-id="driver-<%= run.id %>">Cambiar repartidor</button><% end %></div>
@@ -40,13 +41,14 @@
     <% if pending_orders.empty? %><p>No hay pedidos pendientes para esta fecha.</p><% end %>
     <% if pending_orders.size > 100 %><p>Mostrando 100 de <%= pending_orders.size %> pedidos pendientes. <%= link_to "Ver todos los pedidos", delivery_orders_path(date: snapshot.date), class: "text-action" %></p><% end %>
   </section>
-  <details class="operations-close"><summary>Revisar cierre de jornada</summary>
-    <p><%= snapshot.runs.sum { |run| run.visits.count(&:completed?) } %> paradas realizadas · <%= snapshot.runs.sum { |run| run.visits.count { |visit| !visit.pending? && !visit.completed? } } %> intentadas sin éxito · <%= snapshot.runs.sum { |run| run.visits.count(&:pending?) } %> no intentadas o sin confirmar.</p>
-    <p><%= snapshot.counts[:partial] %> pedidos parciales · <%= snapshot.counts[:failed] %> fallidos. Una parada pendiente puede seguir sin sincronizar; no se afirma que no haya sido visitada.</p>
+  <details id="operations-close" class="operations-close"><summary>Revisar cierre de jornada</summary>
+    <p><%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:completed] } %> paradas realizadas · <%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:failed] } %> intentadas sin éxito · <%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:pending] } %> sin resultado confirmado.</p>
+    <p><%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:no_merchandise] } %> visitas realizadas sin mercadería; no son entregas fallidas.</p>
+    <p><%= snapshot.counts[:partial] %> pedidos parciales · <%= snapshot.counts[:failed] %> fallidos · <%= snapshot.counts[:unknown] %> sin cantidades verificables. Una parada pendiente puede seguir sin sincronizar; no se afirma que no haya sido visitada.</p>
     <% pending_orders.first(50).each do |order| %><p><%= link_to order.customer_name, delivery_order_path(order) %> · <%= order.visit&.delivery_run&.name || "Sin hoja" %> · <%= order.customer_address %><% if order.visit && order.visit.current_customer_location? %> · <button type="button" class="text-action" data-run-id="<%= order.visit.delivery_run_id %>" data-stop-id="<%= order.visit_id %>" data-action="operations#focusStop">Ver parada en mapa</button><% end %></p><% end %>
     <% if pending_orders.size > 50 %><p>Mostrando 50 de <%= pending_orders.size %> pedidos. <%= link_to "Ver todos", delivery_orders_path(date: snapshot.date), class: "text-action" %>.</p><% end %>
     <%= link_to "Ver incidencias", incidents_path, class: "text-action" %>
   </details>
   <% if snapshot.orders.any?(&:needs_attention?) %><details class="operations-close"><summary>Entregas con incidencias</summary><% snapshot.orders.select(&:needs_attention?).each do |order| %><p><%= link_to "##{order.id} · #{order.customer_name}", delivery_order_path(order) %> · <%= order.visit&.failure_reason && Visit::FAILURE_REASONS[order.visit.failure_reason] || "Revisar cantidades y resultado" %></p><% end %></details><% end %>
-  <details class="operations-close"><summary>Últimos cambios operativos</summary><% snapshot.changes.each do |change| %><p><strong><%= change.created_at.in_time_zone(snapshot.company.time_zone).strftime("%H:%M") %> · <%= change.user.name %> · #<%= change.delivery_order_id %></strong><br><%= change.before_data["date"] %> / hoja <%= change.before_data["run_id"] || "sin asignar" %> → <%= change.after_data["date"] %> / hoja <%= change.after_data["run_id"] || "sin asignar" %> · <%= change.reason %></p><% end %><% if snapshot.changes.empty? %><p>Sin cambios operativos registrados.</p><% end %></details>
+  <details id="operations-history" class="operations-close"><summary>Últimos cambios operativos</summary><% snapshot.changes.each do |change| %><p><strong><%= change.created_at.in_time_zone(snapshot.company.time_zone).strftime("%H:%M") %> · <%= change.user.name %> · #<%= change.delivery_order_id %></strong><br><%= change.before_data["date"] %> / hoja <%= change.before_data["run_id"] || "sin asignar" %> → <%= change.after_data["date"] %> / hoja <%= change.after_data["run_id"] || "sin asignar" %> · <%= change.reason %></p><% end %><% if snapshot.changes.empty? %><p>Sin cambios operativos registrados.</p><% end %></details>
 </div>

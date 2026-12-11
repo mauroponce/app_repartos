@@ -20,12 +20,32 @@ elsif action == "operations"
   manager = company.users.create!(name: "Dispatch Manager", email_address: "manager-#{company.slug}@example.test", role: :administrator, password: "Offline-test-2026")
   driver = company.users.create!(name: "Second Driver", email_address: "driver2-#{company.slug}@example.test", role: :driver, password: "Offline-test-2026")
   target = company.delivery_runs.create!(name: "Ruta de refuerzo", scheduled_date: company.local_date, driver: driver, status: :assigned)
-  puts({ manager_email: manager.email_address, target_run_id: target.id, order_ids: company.delivery_orders.order(:id).pluck(:id), date: company.local_date }.to_json)
+  puts({ manager_email: manager.email_address, replacement_email: driver.email_address, replacement_id: driver.id,
+    target_run_id: target.id, order_ids: company.delivery_orders.order(:id).pluck(:id), date: company.local_date }.to_json)
+elsif action == "daily_planning"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
+  located = company.customers.first
+  located.update_columns(latitude: -34.8, longitude: -58.35, location_verification: "legacy")
+  missing = company.customers.create!(name: "Sin coordenadas", address: "Calle Nueva 123", city: "Adrogué")
+  orders = [ located, located, missing ].map do |customer|
+    attributes = { customer: customer, scheduled_date: company.local_date,
+      delivery_order_items_attributes: [ { description: "Caja", unit: "pack", quantity: 1 } ] }
+    attributes.merge!(window_start: "08:00", window_end: "09:00") if customer == located
+    company.delivery_orders.create!(attributes)
+  end
+  puts({ order_ids: orders.map(&:id), date: company.local_date }.to_json)
 elsif action == "pwa_map"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
   company.customers.first.update_columns(latitude: -34.8, longitude: -58.35, location_verification: "legacy")
   puts({ visit_ids: company.visits.order(:position).pluck(:id) }.to_json)
+elsif action == "pwa_weekly_visit"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
+  run = company.delivery_runs.first
+  visit = run.visits.create!(company: company, customer: company.customers.first, position: run.visits.maximum(:position).to_i + 1)
+  puts({ visit_id: visit.id }.to_json)
 elsif action == "pwa_many_stops"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
