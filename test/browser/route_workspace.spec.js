@@ -72,6 +72,7 @@ test("changing the date clears old selections after confirmation and loads new a
   try {
     await login(page, data)
     await page.goto(`/admin/repartos/new?date=${data.date}`)
+    await page.locator('[data-daily-planning-target="search"]').fill("Cliente 1")
     await page.locator('.daily-planning-order input[type="checkbox"]').first().check()
     await expect(page.locator('[data-daily-planning-target="selectionCount"]')).toContainText("1 pedido seleccionado")
     const nextDate = new Date(`${data.date}T12:00:00Z`)
@@ -79,6 +80,9 @@ test("changing the date clears old selections after confirmation and loads new a
     page.once("dialog", dialog => dialog.accept())
     await page.locator('[data-daily-planning-target="date"]').fill(nextDate.toISOString().slice(0, 10))
     await expect(page.locator(".daily-planning-order")).toHaveCount(0)
+    await expect(page.locator('[data-daily-planning-target="selectionCount"]')).toContainText("0 pedidos seleccionados")
+    await page.locator('[data-daily-planning-target="date"]').fill(data.date)
+    await expect(page.locator('[data-daily-planning-target="search"]')).toHaveValue("Cliente 1")
     await expect(page.locator('[data-daily-planning-target="selectionCount"]')).toContainText("0 pedidos seleccionados")
   } finally { fixture("cleanup", data.company_id) }
 })

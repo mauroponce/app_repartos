@@ -31,26 +31,26 @@ class DeliveryRunsController < ManagementController
   end
 
   def create
-    @delivery_run = Current.company.delivery_runs.new(run_params.except(:driver_id))
+    optimize_requested = params[:planning_action] == "optimize" || params[:confirm_and_optimize] == "1"
+    @delivery_run = Current.company.delivery_runs.new(run_params.except(:driver_id, :status))
+    if run_params[:status].present? && run_params[:status] != "draft" && !optimize_requested
+      raise ArgumentError, "Guardá un borrador y publicalo después de revisar la hoja"
+    end
     @delivery_run.driver = selected_driver
     assign_routing_options
-    automatic = params[:confirm_and_optimize] == "1"
-    @delivery_run.status = :draft if params[:planning_action].present? || automatic || !@delivery_run.status.in?(%w[draft assigned])
+    @delivery_run.status = :draft
     @selected_ids = selected_order_ids
     @delivery_run.name = generated_name if @delivery_run.name.blank?
     proposal = nil
     Current.company.with_lock do
       DeliveryRunPlanner.call(company: Current.company, delivery_run: @delivery_run, order_ids: @selected_ids)
-      if params[:planning_action] == "optimize"
+      if optimize_requested
         proposal = RouteOptimizationProposal.request!(user: Current.user, run: @delivery_run, settings: optimization_settings)
       end
-      RoutePublication.request!(user: Current.user, run: @delivery_run) if automatic
     end
     destination = proposal ? delivery_run_optimization_proposal_path(@delivery_run, proposal) : delivery_run_path(@delivery_run)
     message = if proposal
       "Propuesta solicitada. La hoja sigue en borrador hasta que confirmes la publicación."
-    elsif automatic
-      "Confirmación recibida. Preparando el recorrido en segundo plano antes de publicarlo."
     else
       "Hoja guardada."
     end
@@ -69,8 +69,8 @@ class DeliveryRunsController < ManagementController
   end
 
   def create_optimized
-    runs = OptimizedDeliveryRunPlanner.call(company: Current.company, token: params[:proposal_token], name: run_params[:name].to_s, status: run_params[:status].to_s)
-    redirect_to delivery_runs_path(date: runs.first.scheduled_date), notice: "Se guardaron #{runs.size} hojas de ruta.", status: :see_other
+    runs = OptimizedDeliveryRunPlanner.call(company: Current.company, token: params[:proposal_token], name: run_params[:name].to_s, status: "draft")
+    redirect_to daily_planning_path(date: runs.first.scheduled_date), notice: "Se guardaron #{runs.size} borradores. Revisá cada hoja antes de publicar.", status: :see_other
   rescue Osrm::Client::Error, ActiveRecord::RecordInvalid, ArgumentError => error
     redirect_to daily_planning_path, alert: error.message, status: :see_other
   end
@@ -101,12 +101,28 @@ class DeliveryRunsController < ManagementController
   def update
     Current.company.with_lock do
       @delivery_run.reload
-      @delivery_run.assign_attributes(run_params.except(:driver_id))
-      @delivery_run.driver = selected_driver if run_params.key?(:driver_id)
+      unless params[:run_revision].to_s == @delivery_run.updated_at.iso8601(6)
+        raise ArgumentError, "La hoja cambió en otra sesión; revisá su estado antes de guardar"
+      end
+      candidate_driver = selected_driver if run_params[:driver_id].present?
+      if run_params[:status].present? && run_params[:status] != @delivery_run.status
+        raise ArgumentError, "El estado se cambia al publicar o registrar la ejecución, no desde este formulario"
+      end
+      if !@delivery_run.draft? && ((run_params.key?(:driver_id) && run_params[:driver_id].to_s != @delivery_run.driver_id.to_s) ||
+          (run_params.key?(:vehicle_id) && run_params[:vehicle_id].to_s != @delivery_run.vehicle_id.to_s))
+        raise ArgumentError, "Cambiá repartidor o vehículo desde Operaciones para registrar el motivo y la auditoría"
+      end
+      if !@delivery_run.draft? && ((run_params[:scheduled_date].present? && run_params[:scheduled_date].to_s != @delivery_run.scheduled_date.iso8601) ||
+          (run_params.key?(:vehicle_label) && run_params[:vehicle_label].to_s != @delivery_run.vehicle_label.to_s))
+        raise ArgumentError, "La fecha y el vehículo de una hoja publicada se revisan desde Operaciones"
+      end
+      @delivery_run.assign_attributes(run_params.except(:driver_id, :status))
+      @delivery_run.driver = candidate_driver if run_params.key?(:driver_id)
       @delivery_run.save!
     end
     redirect_to delivery_run_path(@delivery_run), notice: "Hoja de ruta actualizada.", status: :see_other
-  rescue ActiveRecord::RecordInvalid => error
+  rescue ArgumentError, ActiveRecord::RecordInvalid => error
+    @delivery_run.name = run_params[:name] if run_params[:name].present?
     @delivery_run.errors.add(:base, error.message)
     render :edit, status: :unprocessable_entity
   end

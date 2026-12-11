@@ -41,7 +41,7 @@ La optimización con vista previa también sigue disponible para comparar tiempo
 - **Capacidad:** ordenar una hoja no valida por sí mismo que el vehículo soporte el peso, volumen o tipo de mercadería asignada. Esa asignación debe revisarse en la planificación.
 - **Criterio:** se buscan recorridos viables según horarios y luego una mejor combinación de tiempo total y preferencias. El recorrido recomendado puede tener más kilómetros si permite atender en horario o reducir tiempo.
 - **Resultado:** para recorridos grandes se busca una buena solución, sin garantizar que sea la mejor combinación matemáticamente posible. Tampoco se garantiza un porcentaje mínimo de ahorro.
-- **Control administrativo:** la propuesta de una hoja espera una confirmación posterior. El flujo avanzado heredado de varias hojas todavía dispone de una acción explícita **Confirmar y optimizar** que autoriza aplicar y publicar su resultado; no es el botón principal del planificador diario. En ambos casos se conservan pedidos, cantidades, repartidor e información histórica.
+- **Control administrativo:** calcular o proponer un orden conserva la hoja en borrador. La planificación avanzada entre vehículos también crea borradores; cada hoja se revisa y publica por separado. Se conservan pedidos, cantidades, repartidor e información histórica.
 
 Solo se optimizan hojas que todavía admiten edición. Una hoja con ejecución o finalizada conserva su recorrido histórico. Las propuestas de vista previa vencen a los 30 minutos; un recorrido ya confirmado conserva su resultado y consultar la hoja no vuelve a calcularlo.
 

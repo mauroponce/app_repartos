@@ -10,6 +10,8 @@ Para empezar con una flota pequeña, seguí [Cómo organizar mañana los reparto
 
 Alcance del producto, cobertura AMBA, pasos para ofrecerlo en otras provincias y condiciones de uso: [Decisiones y limitaciones funcionales](docs/decisiones_y_limitaciones_funcionales.md).
 
+Las decisiones sobre qué flujos se conservaron, simplificaron o reemplazaron están en [Decisiones de UX y arquitectura para el piloto](docs/decisiones_refactor_ux.md).
+
 Los estados, el cumplimiento por producto, la reprogramación y la autoría de las visitas están documentados en [Entregas y auditoría](docs/entregas_y_auditoria.md).
 
 ## Desarrollo local

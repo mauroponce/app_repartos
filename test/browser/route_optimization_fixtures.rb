@@ -30,7 +30,7 @@ if action == "create"
 elsif action == "inspect"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.slug.start_with?("optimization-browser-")
-  puts({ runs: company.delivery_runs.order(:id).map { |run| { driver_id: run.driver_id, order_ids: run.delivery_orders.order("visits.position").pluck(:id) } } }.to_json)
+  puts({ runs: company.delivery_runs.order(:id).map { |run| { status: run.status, driver_id: run.driver_id, order_ids: run.delivery_orders.order("visits.position").pluck(:id) } } }.to_json)
 elsif action == "cleanup"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.slug.start_with?("optimization-browser-")

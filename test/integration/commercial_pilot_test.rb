@@ -43,7 +43,7 @@ class CommercialPilotTest < ActionDispatch::IntegrationTest
       assert response.redirect?
       @company.delivery_orders.order(:id).last
     end
-    post delivery_runs_path, params: { delivery_run: { name: "Piloto integrado", scheduled_date: @company.local_date, driver_id: @driver.id, status: "assigned" }, order_ids: orders.map(&:id) }
+    post delivery_runs_path, params: { delivery_run: { name: "Piloto integrado", scheduled_date: @company.local_date, driver_id: @driver.id, status: "draft" }, order_ids: orders.map(&:id) }
     assert response.redirect?
     run = @company.delivery_runs.find_by!(name: "Piloto integrado")
     assert_equal 2, run.visits.count
@@ -54,6 +54,8 @@ class CommercialPilotTest < ActionDispatch::IntegrationTest
     post apply_delivery_run_optimization_proposal_path(run, proposal)
     assert_redirected_to delivery_run_path(run)
     assert_equal "applied", proposal.reload.status
+    post manual_delivery_run_route_publication_path(run), params: { review_key: RoutePublication.review_key(run.reload) }
+    assert_equal "assigned", run.reload.status
 
     sign_in_as @driver
     get "/repartidor/api/v1/work"

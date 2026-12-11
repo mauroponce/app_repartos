@@ -58,11 +58,10 @@ test("review several vehicles, reassign a stop, validate and save the proposed r
     await expect(page.locator('[data-route-planner-target="optimizationStatus"]')).toContainText("Propuesta validada")
     await expect(page.locator('[data-route-planner-target="proposal"] .optimized-route')).toHaveCount(1)
     await page.getByRole("button", { name: "Confirmación" }).click()
-    await page.getByLabel("Guardar como", { exact: true }).selectOption("assigned")
     await page.getByRole("button", { name: "Guardar hoja de ruta", exact: true }).click()
-    await expect(page).toHaveURL(/\/admin\/repartos\?date=/)
+    await expect(page).toHaveURL(/\/admin\/planificar-rutas\?date=/)
     const result = fixture("inspect", data.company_id)
-    expect(result.runs).toEqual([{ driver_id: data.driver_ids[1], order_ids: [...data.order_ids].reverse() }])
+    expect(result.runs).toEqual([{ status: "draft", driver_id: data.driver_ids[1], order_ids: [...data.order_ids].reverse() }])
     expect(errors).toEqual([])
   } finally {
     fixture("cleanup", data.company_id)

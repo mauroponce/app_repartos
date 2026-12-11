@@ -47,6 +47,9 @@ test("Turbo Streams update delivery counters and show driver GPS without polling
     await login(admin, setup.manager_email, data.password)
     await admin.goto("/admin/operaciones")
     await expect(admin.locator('[data-count="pending"]')).toHaveText("3")
+    await expect(admin.locator("#operations-stats > .management-panel")).toHaveCount(4)
+    await admin.locator(".operations-more-stats > summary").click()
+    await expect(admin.locator(".operations-more-stats")).toHaveAttribute("open", "")
     await expect(admin.locator("turbo-cable-stream-source")).toHaveAttribute("connected", "", { timeout: 20000 })
     // Disable the fallback to prove the cross-user update arrived via Cable.
     await admin.evaluate(() => {
@@ -61,6 +64,7 @@ test("Turbo Streams update delivery counters and show driver GPS without polling
     await dialog.getByRole("button", { name: "Guardar visita", exact: true }).click()
     await expect(admin.locator('[data-count="completed"]')).toHaveText("1", { timeout: 12000 })
     await expect(admin.locator('[data-count="pending"]')).toHaveText("2")
+    await expect(admin.locator(".operations-more-stats")).toHaveAttribute("open", "")
     await ready(page)
     await page.bringToFront()
     await context.grantPermissions(["geolocation"])
@@ -74,8 +78,12 @@ test("Turbo Streams update delivery counters and show driver GPS without polling
     await expect(page.locator('[data-driver-tracking-target="status"]')).toHaveText("Ubicación desactivada.")
     await expect(admin.locator('[data-run-id]').first()).toContainText("Sin ubicación compartida", { timeout: 12000 })
     await admin.screenshot({ path: "tmp/operations-desktop.png", fullPage: true })
+    await admin.locator(".operations-more-stats > summary").click()
+    await expect(admin.locator(".operations-more-stats")).not.toHaveAttribute("open", "")
     await admin.setViewportSize({ width: 390, height: 844 })
     await expect.poll(async () => { const box = await admin.locator(".sidebar").boundingBox(); return box.x + box.width }).toBeLessThanOrEqual(0)
+    expect((await admin.locator(".operations-stats").boundingBox()).height).toBeLessThan(250)
+    expect((await admin.locator(".operations-map-panel").boundingBox()).y).toBeLessThan(750)
     await admin.screenshot({ path: "tmp/operations-mobile.png", fullPage: true })
     expect(await admin.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   } finally {

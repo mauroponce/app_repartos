@@ -149,7 +149,7 @@ export default class extends Controller {
     if (!this.hasSummaryTarget) return
     this.summaryTarget.replaceChildren()
     const heading = document.createElement("h3")
-    heading.textContent = `${this.nameTarget.value || "Sin nombre"} · ${this.dateTarget.value}`
+    heading.textContent = `${this.nameTarget.value || "Nombre automático"} · ${this.dateTarget.value}`
     const driver = document.createElement("p")
     driver.textContent = `Repartidor: ${this.driverTarget.selectedOptions[0]?.textContent || "Sin repartidor"}`
     const totals = document.createElement("p")
@@ -201,7 +201,7 @@ export default class extends Controller {
       this.errorTarget.textContent = "Esperá a que terminen de cargar las entregas."
       return
     }
-    if ((this.statusTarget.value === "assigned" || event.submitter?.name === "confirm_and_optimize") && !this.driverTarget.value) {
+    if (this.statusTarget.value === "assigned" && event.submitter?.name !== "planning_action" && !this.driverTarget.value) {
       event.preventDefault()
       this.currentStep = 0
       this.showStep()

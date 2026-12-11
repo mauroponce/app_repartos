@@ -13,7 +13,7 @@
   </header>
   <nav class="planning-date-strip" aria-label="Fechas próximas">
     <% @quick_dates.each_with_index do |day, index| %>
-      <%= link_to daily_planning_path(date: day), class: "planning-date #{'selected' if @date == day}", aria: { current: (@date == day ? "date" : nil) } do %>
+      <%= link_to daily_planning_path(date: day), class: "planning-date #{'selected' if @date == day}", aria: { current: (@date == day ? "date" : nil) }, data: { action: "click->daily-planning#selectDate" } do %>
         <strong><%= index.zero? ? "Hoy" : index == 1 ? "Mañana" : l(day, format: "%a %-d") %></strong>
         <span><%= @date_counts[:orders][day].to_i %> pedidos · <%= @date_counts[:unassigned][day].to_i %> sin ruta</span>
         <small><%= @date_counts[:drafts][day].to_i %> borradores · <%= @date_counts[:published][day].to_i %> publicadas</small>

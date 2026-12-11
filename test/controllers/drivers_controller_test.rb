@@ -12,7 +12,7 @@ class DriversControllerTest < ActionDispatch::IntegrationTest
     assert_select ".filters input[type=submit]", count: 0
     assert_select ".customer-name", text: users(:one).name, count: 0
     assert_select ".customer-name", text: users(:other_driver).name, count: 0
-    assert_select ".kpi-value", text: "2", count: 1
+    assert_select ".heading p", text: /1 repartidor activo · 0 con reparto en curso · 1 inactivo/
     assert_select "a[href=?].nav-link.active", drivers_path
     assert_select "a[href=?]", new_driver_path
   end
@@ -147,8 +147,9 @@ class DriversControllerTest < ActionDispatch::IntegrationTest
     get driver_path(driver)
     assert_select "a[href=?]", delivery_run_path(run)
     get edit_delivery_run_path(run)
-    assert_select "select[name='delivery_run[driver_id]'] option[value=?]", driver.id
-    patch delivery_run_path(run), params: { delivery_run: { name: "Histórico editado", driver_id: driver.id } }
+    assert_select "select[name='delivery_run[driver_id]']", count: 0
+    assert_select ".hint", text: /Repartidor: #{Regexp.escape(driver.name)}/
+    patch delivery_run_path(run), params: { run_revision: run.updated_at.iso8601(6), delivery_run: { name: "Histórico editado", driver_id: driver.id } }
     assert_redirected_to delivery_run_path(run)
     post delivery_runs_path, params: { delivery_run: { name: "Nuevo", scheduled_date: "2026-11-18", driver_id: driver.id } }
     assert_response :not_found

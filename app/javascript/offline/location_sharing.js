@@ -113,7 +113,10 @@ export class LocationSharing {
       } else this.render(error.message || "No se pudo enviar ubicación; se reintentará con conexión.")
     } finally {
       this.busy = false
-      if (generation !== this.generation && this.stopping) this.tick()
+      // A Turbo replacement can abort an in-flight sample while consent stays
+      // active. Resume promptly after the new controller attaches; visibility
+      // and account checks inside tick still block background tracking.
+      if (generation !== this.generation && (this.stopping || this.enabled)) this.tick()
     }
   }
 }

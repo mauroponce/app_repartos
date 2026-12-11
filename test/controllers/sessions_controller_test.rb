@@ -36,7 +36,7 @@ class SessionsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "destroy" do
-    user = User.take
+    user = users(:one)
     sign_in_as(user)
     session_id = user.sessions.order(:id).last.id
 

@@ -5,6 +5,14 @@ class RoutePublicationsControllerTest < ActionDispatch::IntegrationTest
   include SingleRouteTestHelper
   setup { @run = single_route(status: :draft); sign_in_as users(:one) }
 
+  test "route detail offers reviewable calculation without automatic publication" do
+    get delivery_run_path(@run)
+    assert_response :success
+    assert_select "a[href='#{new_delivery_run_optimization_proposal_path(@run)}']", text: "Calcular propuesta"
+    assert_select "form[action='#{delivery_run_route_publication_path(@run)}']", count: 0
+    assert_nil @run.reload.route_publication
+  end
+
   test "admin confirms immediately and sees a background publication status" do
     post delivery_run_route_publication_path(@run)
     assert_redirected_to delivery_run_path(@run)
@@ -80,14 +88,15 @@ class RoutePublicationsControllerTest < ActionDispatch::IntegrationTest
     assert_response :forbidden
   end
 
-  test "wizard confirmation saves a draft and schedules publication atomically" do
+  test "advanced wizard saves a draft and proposal without publishing" do
     orders = @run.delivery_orders.to_a
     orders.each { |order| DeliveryRunPlanner.remove(company: @run.company, delivery_run: @run, order_id: order.id) }
-    post delivery_runs_path, params: { delivery_run: { name: "Nueva confirmada", scheduled_date: @run.scheduled_date, driver_id: users(:driver).id, status: "assigned" }, order_ids: orders.map(&:id), confirm_and_optimize: "1" }
+    post delivery_runs_path, params: { delivery_run: { name: "Nueva confirmada", scheduled_date: @run.scheduled_date, driver_id: users(:driver).id, status: "assigned" }, order_ids: orders.map(&:id), planning_action: "optimize" }
     created = @run.company.delivery_runs.find_by!(name: "Nueva confirmada")
-    assert_redirected_to delivery_run_path(created)
     assert_equal "draft", created.status
-    assert_equal "pending", created.route_publication.state
+    assert_nil created.route_publication
+    assert_equal 1, created.route_optimization_proposals.count
+    assert_redirected_to delivery_run_optimization_proposal_path(created, created.route_optimization_proposals.first)
     assert_equal orders.map(&:id).sort, created.delivery_orders.pluck(:id).sort
   end
 
@@ -96,6 +105,6 @@ class RoutePublicationsControllerTest < ActionDispatch::IntegrationTest
       post delivery_runs_path, params: { delivery_run: { name: "Sin conductor", scheduled_date: @run.scheduled_date, status: "draft" }, confirm_and_optimize: "1" }
       assert_response :unprocessable_entity
     end
-    assert_match "repartidor activo", response.body
+    assert_match "entre 1 y", response.body
   end
 end

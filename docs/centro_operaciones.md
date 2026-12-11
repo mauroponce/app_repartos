@@ -2,6 +2,8 @@
 
 `/admin/operaciones` muestra el centro de trabajo de la distribuidora y también es el destino de `/admin`. La navegación principal presenta Planificar rutas, Clientes, Productos y Flota, con Configuración al pie. Pedidos, Incidencias, Tareas, Reportes y Programaciones conservan sus URL y se abren mediante acciones contextuales cuando corresponde. El HTML de `docs/mockups/` se usa solo como referencia de navegación; no aporta coordenadas, rutas ni cálculos.
 
+El resumen visible prioriza hojas activas, paradas sin confirmar, rutas con riesgo y paradas con resultado. El desglose de pedidos y visitas se abre bajo demanda y conserva su estado al llegar actualizaciones Turbo, para dejar más espacio útil al mapa.
+
 Una cuenta nueva ve una guía corta dentro de Operaciones: depósito, repartidor, clientes y primera ruta. Los vehículos se sugieren como opción; GPS no es requisito. La guía principal desaparece cuando ya existe una hoja o cuando hay entregas y un repartidor activo, incluso si se trabaja sin depósito. Si hay entregas pero todavía no hay hoja, aparece **Planificar primera ruta** con la fecha disponible. La barra superior ofrece **Planificar mañana**.
 
 «Planificar rutas» abre `/admin/planificar-rutas`, donde se ven varias hojas y los pedidos sin ruta sobre un único mapa. «Revisar cierre» abre su sección dentro de Operaciones. Los cambios confirmados se reúnen en Novedades. Las rutas y módulos anteriores siguen accesibles.

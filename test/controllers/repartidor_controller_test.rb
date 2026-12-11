@@ -245,8 +245,8 @@ class RepartidorControllerTest < ActionDispatch::IntegrationTest
     assert @run.reload.in_progress?
 
     sign_in_as users(:one)
-    patch delivery_run_path(@run), params: { delivery_run: { driver_id: pedro.id } }
-    assert_redirected_to delivery_run_path(@run)
+    post operations_change_driver_path(run_id: @run.id), params: { driver_change: { driver_id: pedro.id, assignment_version: @run.reload.assignment_version, reason: "Refuerzo de la jornada" } }
+    assert_redirected_to operations_path
     assert_equal pedro, @run.reload.driver
 
     sign_in_as @driver

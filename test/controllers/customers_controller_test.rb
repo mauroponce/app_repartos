@@ -27,7 +27,7 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     assert_select "form[data-turbo-frame=directory]"
     assert_select ".customer-name", text: customers(:one).name
     assert_select ".customer-name", text: customers(:other_company).name, count: 0
-    assert_select ".kpi-value", text: "2", count: 2
+    assert_select ".heading p", text: /2 comercios · 1 activo · 1 inactivo/
   end
 
   test "another company sees only its own directory" do

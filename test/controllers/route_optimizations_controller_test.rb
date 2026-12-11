@@ -17,9 +17,11 @@ class RouteOptimizationsControllerTest < ActionDispatch::IntegrationTest
     token = self.response.parsed_body["token"]
     assert token.present?
     assert_equal "no-store", self.response.headers["Cache-Control"]
-    post create_optimized_delivery_runs_path, params: { proposal_token: token, delivery_run: { name: "Sur", status: "assigned" }, order_ids: [ -1 ], driver_id: users(:other_driver).id }
-    assert_redirected_to delivery_runs_path(date: "2026-11-17")
+    post create_optimized_delivery_runs_path, params: { proposal_token: token, delivery_run: { name: "", status: "assigned" }, order_ids: [ -1 ], driver_id: users(:other_driver).id }
+    assert_redirected_to daily_planning_path(date: "2026-11-17")
     run = companies(:one).delivery_runs.last
+    assert_equal "draft", run.status
+    assert_match "Reparto 17/11/2026", run.name
     assert_equal users(:driver), run.driver
     assert_equal [ order.id ], run.delivery_orders.pluck(:id)
   end

@@ -195,7 +195,10 @@ export default class extends Controller {
 
   openQuickStop() {
     this.application.getControllerForElementAndIdentifier(this.quickPanelTarget, "quick-stop")?.open()
-    if (window.innerWidth <= 768) this.showTab("map")
+    if (window.innerWidth <= 768) {
+      this.showTab("map")
+      this.mapTarget.scrollIntoView({ block: "start", behavior: "auto" })
+    }
     requestAnimationFrame(() => this.map?.invalidateSize({ pan: false }))
   }
 
@@ -365,13 +368,13 @@ export default class extends Controller {
       if (button) button.disabled = false
     }
   }
-  stateKey() { return `daily-planning:${this.element.dataset.companyId}:${this.dateTarget.value}` }
-  saveView() {
+  stateKey(date = this.dateTarget.value) { return `daily-planning:${this.element.dataset.companyId}:${date}` }
+  saveView({ date = this.dateTarget.value, includeSelection = true } = {}) {
     try {
       const center = this.map?.getCenter()
-      sessionStorage.setItem(this.stateKey(), JSON.stringify({
+      sessionStorage.setItem(this.stateKey(date), JSON.stringify({
         search: this.searchTarget.value, zone: this.zoneTarget.value, timeFilter: this.timeFilterTarget.value, unlocated: this.unlocatedTarget.checked,
-        selected: this.orderTargets.filter(row => row.querySelector("input[type=checkbox]").checked).map(row => row.dataset.orderId),
+        selected: includeSelection ? this.orderTargets.filter(row => row.querySelector("input[type=checkbox]").checked).map(row => row.dataset.orderId) : [],
         orderScroll: this.element.querySelector(".daily-planning-orders .daily-planning-scroll")?.scrollTop,
         runScroll: this.element.querySelector(".daily-planning-runs .daily-planning-scroll")?.scrollTop,
         selectedRunId: this.selectedRunId,
@@ -406,10 +409,26 @@ export default class extends Controller {
     else if (selected.some(check => check.closest(".daily-planning-run")?.dataset.runId === target)) { event.preventDefault(); window.alert("Elegí una hoja diferente de las hojas de origen seleccionadas") }
     else if (!window.confirm("¿Confirmás la transferencia de los pedidos pendientes seleccionados?")) event.preventDefault()
   }
-  changeDate() {
-    if ((this.orderCheckTargets.some(check => check.checked) || this.transferCheckTargets.some(check => check.checked)) && !window.confirm("La selección sin guardar se perderá al cambiar de fecha. ¿Continuar?")) { this.dateTarget.value = this.dateTarget.defaultValue; return }
+  confirmDateChange() {
+    return !(this.orderCheckTargets.some(check => check.checked) || this.transferCheckTargets.some(check => check.checked)) || window.confirm("La selección sin guardar se perderá al cambiar de fecha. ¿Continuar?")
+  }
+  navigateDate(nextDate, url) {
+    if (!nextDate) return false
+    if (!this.confirmDateChange()) return false
+    this.saveView({ date: this.dateTarget.defaultValue, includeSelection: false })
     this.skipSave = true
-    window.location.assign(`${window.location.pathname}?date=${encodeURIComponent(this.dateTarget.value)}`)
+    Turbo.visit(url)
+    return true
+  }
+  changeDate() {
+    const date = this.dateTarget.value
+    if (!date || !this.navigateDate(date, `${window.location.pathname}?date=${encodeURIComponent(date)}`)) this.dateTarget.value = this.dateTarget.defaultValue
+  }
+  selectDate(event) {
+    const url = new URL(event.currentTarget.href)
+    if (url.searchParams.get("date") === this.dateTarget.defaultValue) { event.preventDefault(); return }
+    event.preventDefault()
+    this.navigateDate(url.searchParams.get("date"), url.toString())
   }
   tab(event) { this.showTab(event.currentTarget.dataset.tab) }
   showTab(tab) {

@@ -50,19 +50,21 @@ export default class extends Controller {
   guardUpdate(event) {
     if (!["operations-board", "operations-stats"].includes(event.target.getAttribute("target"))) return
     const render = event.detail.render
-    const open = event.target.getAttribute("target") === "operations-board" && this.hasBoardTarget ? [...this.boardTarget.querySelectorAll("details[open]")].map(row => row.id || row.className) : []
+    const targetId = event.target.getAttribute("target")
+    const container = this.element.querySelector(`#${targetId}`)
+    const open = container ? [...container.querySelectorAll("details[open]")].map(row => row.id || row.className) : []
     event.detail.render = async element => {
-      if (this.editing || this.element.querySelector("dialog[open]")) { this.statusTarget.textContent = "Los cambios se aplicarán al cerrar la edición."; return }
+      if (this.editing || this.element.querySelector("dialog[open]")) { if (!this.confirmationMessage) this.statusTarget.textContent = "Los cambios se aplicarán al cerrar la edición."; return }
       await render(element)
       open.forEach(identifier => {
-        const row = [...this.boardTarget.querySelectorAll("details")].find(item => item.id === identifier || item.className === identifier)
+        const row = [...this.element.querySelectorAll(`#${targetId} details`)].find(item => item.id === identifier || item.className === identifier)
         if (row) row.open = true
       })
     }
   }
   async refresh() {
     if (!this.connected || this.loading || document.visibilityState === "hidden") return
-    if (this.editing || this.element.querySelector("dialog[open]")) { this.statusTarget.textContent = "Los cambios se aplicarán al cerrar la edición."; return }
+    if (this.editing || this.element.querySelector("dialog[open]")) { if (!this.confirmationMessage) this.statusTarget.textContent = "Los cambios se aplicarán al cerrar la edición."; return }
     this.loading = true
     const request = new AbortController()
     this.request = request

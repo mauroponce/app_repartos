@@ -137,9 +137,11 @@ class DeliveryManagementControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     get edit_delivery_run_path(run)
     assert_response :success
-    patch delivery_run_path(run), params: { delivery_run: { driver_id: users(:driver).id, status: "assigned" } }
+    patch delivery_run_path(run), params: { run_revision: run.updated_at.iso8601(6), delivery_run: { driver_id: users(:driver).id } }
     assert_redirected_to delivery_run_path(run)
     assert_equal users(:driver), run.reload.driver
+    post manual_delivery_run_route_publication_path(run), params: { review_key: RoutePublication.review_key(run) }
+    assert_equal "assigned", run.reload.status
     visit = run.visits.first
     get edit_delivery_run_visit_path(run, visit)
     assert_response :success

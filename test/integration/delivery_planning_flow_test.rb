@@ -15,10 +15,13 @@ class DeliveryPlanningFlowTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select ".daily-planning-grid"
     assert_select "input[name='order_ids[]'][value=?]", order.id, count: 1
-    post delivery_runs_path, params: { delivery_run: { name: "Zona Sur", scheduled_date: "2026-11-17", driver_id: users(:driver).id, status: "assigned" }, order_ids: [ order.id ], ordered_order_ids: [ order.id ] }
+    post delivery_runs_path, params: { delivery_run: { name: "Zona Sur", scheduled_date: "2026-11-17", driver_id: users(:driver).id, status: "draft" }, order_ids: [ order.id ], ordered_order_ids: [ order.id ] }
     run = companies(:one).delivery_runs.last
     assert_redirected_to delivery_run_path(run)
-    assert run.assigned?
+    assert run.draft?
+    post manual_delivery_run_route_publication_path(run), params: { review_key: RoutePublication.review_key(run) }
+    assert_redirected_to delivery_run_path(run)
+    assert run.reload.assigned?
     assert_equal users(:driver), run.driver
     assert_equal 1, run.delivery_orders.count
     assert_equal 1, run.visits.count
@@ -69,13 +72,14 @@ class DeliveryPlanningFlowTest < ActionDispatch::IntegrationTest
     manual = run.visits.last
     patch reorder_delivery_run_path(run), params: { visit_ids: [ manual.id, visit.id ] }
     assert_equal [ manual.id, visit.id ], run.visits.reload.pluck(:id)
-    patch delivery_run_path(run), params: { delivery_run: { driver_id: users(:driver).id, status: "assigned" } }
+    patch delivery_run_path(run), params: { run_revision: run.updated_at.iso8601(6), delivery_run: { driver_id: users(:driver).id } }
+    post manual_delivery_run_route_publication_path(run), params: { review_key: RoutePublication.review_key(run.reload) }
     assert_equal users(:driver), run.reload.driver
     get delivery_runs_path, params: { date: "2026-11-17", driver_id: users(:driver).id, status: "assigned" }
     assert_select ".entity-card", count: 1
     get delivery_runs_path, params: { status: "completed" }
     assert_select ".entity-card", count: 0
-    patch delivery_run_path(run), params: { delivery_run: { scheduled_date: "2026-11-18" } }
+    patch delivery_run_path(run), params: { run_revision: run.updated_at.iso8601(6), delivery_run: { scheduled_date: "2026-11-18" } }
     assert_response :unprocessable_entity
     delete remove_order_delivery_run_path(run, order_id: orders.first.id)
     assert_redirected_to delivery_run_path(run)

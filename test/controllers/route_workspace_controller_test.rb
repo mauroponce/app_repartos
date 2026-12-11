@@ -104,6 +104,48 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
     assert_equal "manual", run.route_publication.reload.state
   end
 
+  test "legacy create and edit cannot publish a route by changing status" do
+    run = single_route(status: :draft)
+    orders = run.delivery_orders.to_a
+    orders.each { |order| DeliveryRunPlanner.remove(company: run.company, delivery_run: run, order_id: order.id) }
+    assert_no_difference "DeliveryRun.count" do
+      post delivery_runs_path, params: { delivery_run: { name: "Sin revisión", scheduled_date: run.scheduled_date, driver_id: users(:driver).id, status: "assigned" }, order_ids: orders.map(&:id) }
+      assert_response :unprocessable_entity
+    end
+    assert orders.all? { |order| order.reload.visit_id.nil? }
+    post delivery_runs_path, params: { delivery_run: { name: "Revisar", scheduled_date: run.scheduled_date, driver_id: users(:driver).id, status: "draft" }, order_ids: orders.map(&:id) }
+    draft = run.company.delivery_runs.find_by!(name: "Revisar")
+    patch delivery_run_path(draft), params: { run_revision: draft.updated_at.iso8601(6), delivery_run: { status: "assigned" } }
+    assert_response :unprocessable_entity
+    assert draft.reload.draft?
+    post manual_delivery_run_route_publication_path(draft), params: { review_key: RoutePublication.review_key(draft) }
+    assert draft.reload.assigned?
+  end
+
+  test "published driver changes require the audited operations flow" do
+    run = single_route(status: :draft)
+    post manual_delivery_run_route_publication_path(run), params: { review_key: RoutePublication.review_key(run) }
+    replacement = run.company.users.create!(name: "Reemplazo", email_address: "replacement-legacy@example.test", role: :driver, password: "Password-test-2026")
+    assert_no_difference "DeliveryRunDriverChange.count" do
+      patch delivery_run_path(run), params: { run_revision: run.updated_at.iso8601(6), delivery_run: { driver_id: replacement.id } }
+      assert_response :unprocessable_entity
+    end
+    assert_equal users(:driver), run.reload.driver
+    post operations_change_driver_path(run_id: run.id), params: { driver_change: { driver_id: replacement.id, assignment_version: run.assignment_version, reason: "Cambio revisado" } }
+    assert_equal replacement, run.reload.driver
+    assert_equal 1, run.delivery_run_driver_changes.count
+  end
+
+  test "the legacy metadata editor rejects another administrator's stale version" do
+    run = single_route(status: :draft)
+    revision = run.updated_at.iso8601(6)
+    run.update!(name: "Cambio concurrente")
+    patch delivery_run_path(run), params: { run_revision: revision, delivery_run: { name: "Sobrescribir" } }
+    assert_response :unprocessable_entity
+    assert_match "cambió en otra sesión", response.body
+    assert_equal "Cambio concurrente", run.reload.name
+  end
+
   test "draft keeps the departure setting and manual planning works without OSRM" do
     company = companies(:one)
     date = company.local_date + 1.day

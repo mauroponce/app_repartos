@@ -8,7 +8,7 @@
   <section class="management-panel" data-route-planner-target="step">
     <div class="panel-heading"><div><div class="eyebrow">Paso 1</div><h2>Configurá la hoja</h2><p>Una fecha puede tener varias hojas, cada una con su recorrido y repartidor.</p></div></div>
     <div class="field-grid">
-      <div class="field full"><%= form.label :name, "Nombre de la hoja *" %><%= form.text_field :name, required: true, maxlength: 255, placeholder: "Ej. Zona Sur — Mañana", data: { route_planner_target: "name", action: "input->route-planner#summary" } %></div>
+      <div class="field full"><%= form.label :name, "Nombre de la hoja (opcional)" %><%= form.text_field :name, maxlength: 255, placeholder: "Se generará según la fecha y el repartidor", data: { route_planner_target: "name", action: "input->route-planner#summary" } %></div>
       <div class="field"><%= form.label :scheduled_date, "Fecha *" %><%= form.date_field :scheduled_date, required: true, data: { route_planner_target: "date", action: "change->route-planner#dateChanged" } %></div>
       <div class="field"><%= form.label :driver_id, "Repartidor (opcional)" %><%= form.collection_select :driver_id, @drivers, :id, :name, { include_blank: "Sin repartidor", selected: @delivery_run.driver_id }, data: { route_planner_target: "driver", action: "change->route-planner#summary" } %></div>
     </div>
@@ -27,9 +27,10 @@
   <section class="management-panel" data-route-planner-target="step">
     <div class="panel-heading"><div><div class="eyebrow">Paso 4</div><h2>Revisá y confirmá</h2><p>Comprobá el recorrido antes de guardar.</p></div></div>
     <div class="route-summary" data-route-planner-target="summary" aria-live="polite"></div>
-    <div class="field"><%= form.label :status, "Guardar como" %><%= form.select :status, [["Borrador", "draft"], ["Asignada al repartidor", "assigned"]], { selected: @delivery_run.status }, data: { route_planner_target: "status" } %><p class="hint">La propuesta optimizada crea una hoja por vehículo utilizado. En planificación manual, elegí un repartidor para guardar como asignada.</p></div>
-    <p class="hint">Confirmar y optimizar prepara una hoja para el repartidor elegido en segundo plano. Se publicará cuando esté lista. Guardar conserva el flujo manual y el estado seleccionado.</p>
-    <div class="form-actions route-proposal-actions"><%= form.button "Confirmar y optimizar", name: :confirm_and_optimize, value: "1", class: "btn btn-dark", data: { route_planner_target: "confirmButton", turbo_submits_with: "Confirmando…" } %><%= form.submit "Guardar hoja de ruta", class: "btn btn-white", data: { turbo_submits_with: "Guardando..." } %></div>
+    <%= form.hidden_field :status, value: "draft", data: { route_planner_target: "status" } %>
+    <p class="hint">La propuesta entre varios vehículos crea una hoja en borrador por repartidor utilizado. Publicá cada hoja después de revisarla en Planificar rutas.</p>
+    <p class="hint">Proponer un orden guarda un borrador y calcula con OSRM. Revisá el resultado antes de publicar; guardar conserva el flujo manual y el estado seleccionado.</p>
+    <div class="form-actions route-proposal-actions"><%= form.button "Guardar borrador y proponer orden", name: :planning_action, value: "optimize", class: "btn btn-dark", data: { route_planner_target: "confirmButton", turbo_submits_with: "Preparando…" } %><%= form.submit "Guardar hoja de ruta", class: "btn btn-white", data: { turbo_submits_with: "Guardando..." } %></div>
   </section>
   <div class="selection-bar"><span data-route-planner-target="count" role="status">Elegí las entregas del recorrido.</span><div class="heading-actions"><button type="button" class="btn btn-white" data-action="route-planner#previous" data-route-planner-target="previous">Anterior</button><button type="button" class="btn btn-dark" data-action="route-planner#next" data-route-planner-target="next">Continuar →</button></div></div>
   <p role="alert" class="planning-error" data-route-planner-target="error"></p>

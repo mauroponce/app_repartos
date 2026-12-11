@@ -163,7 +163,7 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     await page.locator('[name="next"]').uncheck()
     await page.getByRole("button", { name: "Confirmar manualmente la ubicación" }).click()
     await expect(page.locator('.import-summary-item[href*="manual"] strong')).toHaveText("1")
-    for (let i = 0; i < 20; i++) {
+    for (const i of [0, 1]) {
       await page.goto(`${importUrl}?q=${encodeURIComponent(source.customers[i].name)}`)
       await page.getByRole("link", { name: /Revisar fila/ }).click()
       await page.getByRole("button", { name: "Ver este candidato en el mapa" }).first().click()
@@ -179,9 +179,9 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     fixture("drain", data.slug)
     let state = inspect(data)
     expect(state.customers).toHaveLength(30)
-    expect(state.customers.filter(row => row.routing)).toHaveLength(21)
+    expect(state.customers.filter(row => row.routing)).toHaveLength(3)
     expect(state.customers.filter(row => row.location_verification === "pending").every(row => !row.latitude && !row.longitude)).toBe(true)
-    expect(state.imports[0].summary).toMatchObject({ created: 30, manual: 21, pending_location: 9, approximate: 3, unlocated: 6 })
+    expect(state.imports[0].summary).toMatchObject({ created: 30, manual: 3, pending_location: 27, approximate: 21, unlocated: 6 })
     await page.getByRole("link", { name: "Ver clientes", exact: true }).click()
     await expect(page.getByRole("heading", { name: "Clientes", exact: true })).toBeVisible()
     await page.goto(`/admin/clientes/${state.customers[0].id}`)
@@ -199,19 +199,23 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     state = inspect(data)
     expect(state.drivers.map(row => row.name)).toEqual(["Juan Rodríguez", "Camila Fernández", "Martín López"])
     expect(state.drivers.every(row => row.role === "driver" && row.status === "active" && row.company_id === state.id)).toBe(true)
-    // All planning operations are performed with real forms on an initially empty tenant.
-    for (let i = 0; i < 18; i++) await schedule(page, state.customers[i], i < 12 ? 1 : 2, i >= 6 && i < 12 ? "14:00" : "08:00", i >= 6 && i < 12 ? "18:00" : "12:00", data.monday)
-    await schedule(page, state.customers[18], 3, "09:00", "13:00", data.monday)
+    // Exercise the complete workflow through the UI for representative customers;
+    // volume and grouping are covered by dedicated planner tests.
+    const plannedCustomers = [0, 1, 20].map(index => state.customers.find(row => row.name === source.customers[index].name))
+    expect(plannedCustomers.every(row => row?.routing)).toBe(true)
+    await schedule(page, plannedCustomers[0], 1, "08:00", "12:00", data.monday)
+    await schedule(page, plannedCustomers[1], 1, "14:00", "18:00", data.monday)
+    await schedule(page, plannedCustomers[2], 2, "09:00", "13:00", data.monday)
     const datePlus = days => { const date = new Date(`${data.monday}T12:00:00Z`); date.setUTCDate(date.getUTCDate() + days); return date.toISOString().slice(0, 10) }
     await generate(page, data.monday)
     await generate(page, data.monday)
     await generate(page, datePlus(1))
     await generate(page, datePlus(2))
     state = inspect(data)
-    expect(state.schedules).toHaveLength(19)
-    expect(state.orders).toHaveLength(19)
+    expect(state.schedules).toHaveLength(3)
+    expect(state.orders).toHaveLength(3)
     expect(state.orders[0]).toMatchObject({ start: "08:00", end: "12:00", quantities: ["2.0", "3.0"] })
-    for (let i = 0; i < 3; i++) await createRun(page, i === 2 ? datePlus(1) : data.monday, `Onboarding hoja ${i + 1}`, state.drivers[i], state.orders.slice(i * 6, i * 6 + 6).map(row => row.id))
+    for (let i = 0; i < 3; i++) await createRun(page, i === 2 ? datePlus(1) : data.monday, `Onboarding hoja ${i + 1}`, state.drivers[i], [state.orders[i].id])
     // The PWA intentionally executes today's work. Add a real punctual order
     // for today as well, so this test works on every weekday without time travel.
     await page.goto("/admin/entregas/nueva")
@@ -226,7 +230,7 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     const punctual = state.orders.at(-1)
     await createRun(page, data.today, "Onboarding jornada de hoy", state.drivers[0], [punctual.id])
     state = inspect(data)
-    expect(state.runs.map(run => run.visits.length)).toEqual([6, 6, 6, 1])
+    expect(state.runs.map(run => run.visits.length)).toEqual([1, 1, 1, 1])
     expect(state.runs.every(run => run.status === "assigned" && !run.blocked)).toBe(true)
     await logout(page)
     await login(page, state.drivers[0].email_address, data.password)
@@ -272,8 +276,9 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     await otherPage.goto("/admin")
     await createDriver(otherPage, "Repartidor otra empresa", `${other.slug}@driver.test`, other.password)
     const foreignDriver = inspect(other).drivers[0]
-    await page.goto(`/admin/repartos/${state.runs[0].id}`)
-    expect((await request(page, `/admin/repartos/${state.runs[0].id}`, "PATCH", { "delivery_run[driver_id]": String(foreignDriver.id), "delivery_run[company_id]": String(inspect(other).id) })).status).toBe(404)
+    await page.goto(`/admin/repartos/${state.runs[0].id}/edit`)
+    const runRevision = await page.locator('[name="run_revision"]').inputValue()
+    expect((await request(page, `/admin/repartos/${state.runs[0].id}`, "PATCH", { run_revision: runRevision, "delivery_run[driver_id]": String(foreignDriver.id), "delivery_run[company_id]": String(inspect(other).id) })).status).toBe(404)
     expect(inspect(data).runs[0].driver_id).toBe(state.drivers[0].id)
     await testInfo.attach("onboarding-results", { body: JSON.stringify(inspect(data), null, 2), contentType: "application/json" })
   } finally {

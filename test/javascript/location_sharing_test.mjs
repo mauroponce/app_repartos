@@ -76,6 +76,21 @@ test("hidden disconnected and account-locked contexts send no samples or simulta
   assert.equal(fixture({ storage: f.storage, account: "2:3" }).sharing.stopping, false)
 })
 
+test("an interrupted visible sample resumes after a Turbo controller replacement", async () => {
+  const f = fixture()
+  await f.sharing.enable()
+  await settle()
+  const firstWatch = [...f.watches.keys()][0]
+  f.sharing.suspend()
+  f.sharing.attach({ allowed: f.sharing.allowed, request: f.request, changed: state => f.messages.push(state) })
+  await settle()
+  assert.equal(f.watches.size, 1)
+  assert.equal(f.watches.has(firstWatch), false)
+  f.watches.values().next().value.success({ coords: { latitude: -34, longitude: -58, accuracy: 10 }, timestamp: Date.now() })
+  await settle()
+  assert.match(f.messages.at(-1).message, /Última ubicación enviada/)
+})
+
 test("revoked sessions retain a pending stop without an endless unauthorized retry loop", async () => {
   const f = fixture()
   await f.sharing.enable()

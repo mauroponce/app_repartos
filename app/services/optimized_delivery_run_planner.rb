@@ -3,7 +3,8 @@ class OptimizedDeliveryRunPlanner
     proposal = DeliveryRouteOptimizer.verifier.verified(token.to_s, purpose: :route_proposal)
     raise ArgumentError, "La propuesta venció o no es válida. Volvé a optimizar." unless proposal && proposal["company_id"] == company.id
     raise ArgumentError, "Elegí borrador o asignada" unless status.in?(%w[draft assigned])
-    raise ArgumentError, "Ingresá un nombre de hasta 255 caracteres" unless name.present? && name.length <= 255
+    raise ArgumentError, "El nombre no puede superar 255 caracteres" if name.length > 255
+    name = name.presence || "Reparto #{Date.iso8601(proposal.fetch('date')).strftime('%d/%m/%Y')}"
 
     company.with_lock do
       existing = company.delivery_runs.where(optimization_key: proposal.fetch("key")).order(:id).to_a

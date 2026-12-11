@@ -1,12 +1,16 @@
 <%= form_with model: @delivery_run, class: "field-grid management-form" do |form| %>
+  <%= hidden_field_tag :run_revision, @delivery_run.updated_at.iso8601(6) %>
   <%= render "shared/validation_errors", record: @delivery_run %>
   <div class="field full"><%= form.label :name, "Nombre *" %><%= form.text_field :name, required: true, maxlength: 255 %></div>
   <div class="field"><%= form.label :scheduled_date, "Fecha *" %><%= form.date_field :scheduled_date, required: true, readonly: @delivery_run.generation_key.present? || @delivery_run.visits.any? %></div>
-  <div class="field"><%= form.label :driver_id, "Repartidor" %><%= form.collection_select :driver_id, @drivers, :id, :name, include_blank: "Sin asignar" %></div>
-  <% vehicle_options = Current.company.vehicles.active.order(:name).to_a %>
-  <% vehicle_options << @delivery_run.vehicle if @delivery_run.vehicle && vehicle_options.none? { |vehicle| vehicle.id == @delivery_run.vehicle_id } %>
-  <div class="field"><%= form.label :vehicle_id, "Vehículo" %><%= form.collection_select :vehicle_id, vehicle_options, :id, :label, include_blank: "Sin vehículo" %></div>
-  <div class="field"><%= form.label :status, "Estado" %><%= form.select :status, DeliveryRun.statuses.keys.map { |status| [operation_status(status), status] } %></div>
-  <p class="hint full">Reasignar repartidor conserva paradas, entregas y cantidades. Una hoja finalizada conserva su historial.</p>
+  <% if @delivery_run.draft? %>
+    <div class="field"><%= form.label :driver_id, "Repartidor" %><%= form.collection_select :driver_id, @drivers, :id, :name, include_blank: "Sin asignar" %></div>
+    <% vehicle_options = Current.company.vehicles.active.order(:name).to_a %>
+    <% vehicle_options << @delivery_run.vehicle if @delivery_run.vehicle && vehicle_options.none? { |vehicle| vehicle.id == @delivery_run.vehicle_id } %>
+    <div class="field"><%= form.label :vehicle_id, "Vehículo" %><%= form.collection_select :vehicle_id, vehicle_options, :id, :label, include_blank: "Sin vehículo" %></div>
+    <p class="hint full">Asigná repartidor y vehículo al borrador. Para publicarlo, volvé a Planificar rutas y revisá la hoja.</p>
+  <% else %>
+    <p class="hint full">Repartidor: <%= @delivery_run.driver&.name || "Sin asignar" %> · Vehículo: <%= @delivery_run.vehicle&.label || "Sin asignar" %>. Cambiá asignaciones desde <%= link_to "Operaciones", operations_path(date: @delivery_run.scheduled_date) %> para conservar motivo y auditoría.</p>
+  <% end %>
   <div class="form-actions full"><%= link_to "Cancelar", delivery_run_path(@delivery_run), class: "btn btn-white" %><%= form.submit "Guardar hoja de ruta", class: "btn btn-dark", data: { turbo_submits_with: "Guardando..." } %></div>
 <% end %>

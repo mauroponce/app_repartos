@@ -3,14 +3,14 @@ import { Turbo } from "@hotwired/turbo-rails"
 import { photonPlaces } from "photon_places"
 
 export default class extends Controller {
-  static targets = ["form", "operationId", "error", "stepLabel", "customerQuery", "customerResults", "chosenCustomer", "customerId", "newCustomerFields", "name", "address", "city", "externalCode", "duplicates", "addressQuery", "addressResults", "locationStatus", "latitude", "longitude", "locationConfirmed", "merchandise", "itemRows", "date", "recurring", "recurrenceFields", "weekday", "draftChoices", "runRevision", "review", "back", "next", "save"]
+  static targets = ["form", "operationId", "error", "customerQuery", "customerResults", "chosenCustomer", "customerId", "newCustomerFields", "name", "address", "city", "externalCode", "duplicates", "addressQuery", "addressResults", "locationStatus", "latitude", "longitude", "locationConfirmed", "merchandise", "itemRows", "date", "recurring", "recurrenceFields", "weekday", "draftChoices", "runRevision", "save"]
   static values = { customersUrl: String, productsUrl: String, duplicatesUrl: String, draftsUrl: String, photonUrl: String }
 
   connect() {
-    this.step = 0
+    this.dirty = false
+    this.initialDraftChoices = [...this.draftChoicesTarget.children].map(row => row.cloneNode(true))
     this.itemIndex = 0
     this.addItem()
-    this.showStep()
   }
 
   disconnect() {
@@ -26,46 +26,49 @@ export default class extends Controller {
   }
 
   close() {
+    if (this.dirty && !window.confirm("Hay una parada sin guardar. ¿Descartar estos datos?")) return
     this.element.hidden = true
     this.dispatch("location", { detail: { clear: true } })
+    if (this.dirty) this.resetForm()
   }
 
-  previous() { this.step = Math.max(0, this.step - 1); this.showStep() }
-  next() {
-    if (!this.validateStep()) return
-    this.step = Math.min(3, this.step + 1)
-    this.showStep()
-  }
+  markDirty() { this.dirty = true }
 
-  showStep() {
-    this.element.querySelectorAll(".quick-stop-step").forEach((section, index) => { section.hidden = index !== this.step })
-    this.stepLabelTarget.textContent = `${this.step + 1} de 4 · ${["Cliente", "Tipo de trabajo", "Fecha y recurrencia", "Destino y confirmación"][this.step]}`
-    this.backTarget.hidden = this.step === 0
-    this.nextTarget.hidden = this.step === 3
-    this.saveTarget.hidden = this.step !== 3
+  resetForm() {
+    this.draftsAbort?.abort()
+    this.formTarget.reset()
+    this.operationIdTarget.value = crypto.randomUUID()
+    this.customerIdTarget.value = ""
+    this.chosenCustomerTarget.textContent = "Elegí un cliente o creá uno nuevo."
+    this.customerResultsTarget.replaceChildren()
+    this.addressResultsTarget.replaceChildren()
+    this.duplicatesTarget.replaceChildren()
+    this.newCustomerFieldsTarget.hidden = true
+    this.recurrenceFieldsTarget.hidden = true
+    this.merchandiseTarget.hidden = false
+    this.draftChoicesTarget.replaceChildren(...this.initialDraftChoices.map(row => row.cloneNode(true)))
+    this.itemRowsTarget.replaceChildren()
+    this.itemIndex = 0
+    this.addItem()
     this.errorTarget.hidden = true
-    if (this.step === 3) this.reviewTarget.textContent = `${this.kind() === "visit" ? "Visita sin mercadería" : "Entrega"} · ${this.dateTarget.value}${this.recurringTarget.checked ? " · semanal" : " · puntual"}`
+    this.dirty = false
   }
 
-  validateStep() {
-    if (this.step === 0) {
-      if (this.customerIdTarget.value) return true
-      if (!this.newCustomerFieldsTarget.hidden && [this.nameTarget, this.addressTarget, this.cityTarget].every(input => input.value.trim())) return true
-      return this.fail("Elegí un cliente o completá nombre, calle y localidad.")
+  validateForm() {
+    if (!this.customerIdTarget.value && (this.newCustomerFieldsTarget.hidden || ![this.nameTarget, this.addressTarget, this.cityTarget].every(input => input.value.trim()))) {
+      return this.fail("Elegí un cliente o completá nombre, calle y localidad.", this.newCustomerFieldsTarget.hidden ? this.customerQueryTarget : [this.nameTarget, this.addressTarget, this.cityTarget].find(input => !input.value.trim()))
     }
-    if (this.step === 1 && this.kind() === "delivery") {
+    if (this.kind() === "delivery") {
       const valid = [...this.itemRowsTarget.querySelectorAll(".quick-stop-item")].some(row =>
         (row.querySelector("[name$='[product_id]']")?.value || row.querySelector("[name$='[description]']")?.value.trim()) && row.querySelector("[name$='[quantity]']")?.value)
-      if (!valid) return this.fail("Agregá un producto o ítem manual con cantidad.")
+      if (!valid) return this.fail("Agregá un producto o ítem manual con cantidad.", this.itemRowsTarget.querySelector("input[type=search]"))
     }
-    if (this.step === 2) {
-      if (!this.dateTarget.value) return this.fail("Elegí una fecha.")
-      if (this.recurringTarget.checked && !this.weekdayTargets.some(input => input.checked)) return this.fail("Elegí al menos un día semanal.")
-    }
+    if (!this.dateTarget.value) return this.fail("Elegí una fecha.", this.dateTarget)
+    if (this.recurringTarget.checked && !this.weekdayTargets.some(input => input.checked)) return this.fail("Elegí al menos un día semanal.", this.weekdayTargets[0])
     return true
   }
 
-  fail(message) { this.errorTarget.textContent = message; this.errorTarget.hidden = false; this.errorTarget.scrollIntoView({ block: "nearest" }); return false }
+  fail(message, field = null) { this.errorTarget.textContent = message; this.errorTarget.hidden = false; (field || this.errorTarget).scrollIntoView({ block: "center" }); field?.focus(); return false }
   kind() { return this.formTarget.querySelector("[name='quick_stop[operation_kind]']:checked")?.value }
   kindChanged() { this.merchandiseTarget.hidden = this.kind() === "visit" }
   recurrenceChanged() { this.recurrenceFieldsTarget.hidden = !this.recurringTarget.checked }
@@ -98,6 +101,7 @@ export default class extends Controller {
   destinationChanged(event) { this.runRevisionTarget.value = event.target.dataset.revision || "" }
 
   newCustomer() {
+    this.dirty = true
     this.customerIdTarget.value = ""
     this.chosenCustomerTarget.textContent = "Cliente nuevo · completá los tres campos obligatorios."
     this.newCustomerFieldsTarget.hidden = false
@@ -124,6 +128,7 @@ export default class extends Controller {
 
   chooseCustomer(row) {
     if (!row.active) return this.fail("El cliente está inactivo. Reactivalo desde Clientes antes de agregar una parada.")
+    this.dirty = true
     this.customerIdTarget.value = row.id
     this.chosenCustomerTarget.textContent = `${row.name} · ${row.address}, ${row.city}${row.located ? "" : " · Ubicación pendiente"}`
     this.newCustomerFieldsTarget.hidden = true
@@ -132,7 +137,7 @@ export default class extends Controller {
     if (timing.every(field => !this.formTarget.querySelector(`[name='quick_stop[${field}]']`)?.value)) {
       timing.forEach(field => { const input = this.formTarget.querySelector(`[name='quick_stop[${field}]']`); if (input) input.value = row[`usual_${field}`] || "" })
     }
-    this.step = 1; this.showStep()
+    this.itemRowsTarget.querySelector("input[type=search]")?.focus()
   }
 
   async checkDuplicates() {
@@ -197,8 +202,14 @@ export default class extends Controller {
   addItem() {
     const index = this.itemIndex++
     const row = document.createElement("div"); row.className = "quick-stop-item"
-    row.innerHTML = `<label>Buscar producto<input type="search" autocomplete="off" data-action="input->quick-stop#searchProduct" data-item-index="${index}"></label><div class="quick-stop-results" data-product-results="${index}"></div><input type="hidden" name="quick_stop[items][][product_id]"><label>Descripción manual<input name="quick_stop[items][][description]" maxlength="255"></label><div class="quick-stop-two"><label>Unidad<select name="quick_stop[items][][unit]">${["unit", "pack", "bag", "box", "kg", "g", "l"].map(unit => `<option value="${unit}">${unit}</option>`).join("")}</select></label><label>Cantidad<input type="number" name="quick_stop[items][][quantity]" min="0.001" max="999999999" step="any"></label></div>`
+    row.innerHTML = `<label>Buscar producto<input type="search" autocomplete="off" data-action="input->quick-stop#searchProduct" data-item-index="${index}"></label><div class="quick-stop-results" data-product-results="${index}"></div><input type="hidden" name="quick_stop[items][][product_id]"><label>Descripción manual<input name="quick_stop[items][][description]" maxlength="255"></label><div class="quick-stop-two"><label>Unidad<select name="quick_stop[items][][unit]">${["unit", "pack", "bag", "box", "kg", "g", "l"].map(unit => `<option value="${unit}">${unit}</option>`).join("")}</select></label><label>Cantidad<input type="number" name="quick_stop[items][][quantity]" min="0.001" max="999999999" step="any" data-action="keydown.enter->quick-stop#nextItem"></label></div>`
     this.itemRowsTarget.append(row)
+  }
+
+  nextItem(event) {
+    event.preventDefault()
+    this.addItem()
+    this.itemRowsTarget.lastElementChild.querySelector("input[type=search]")?.focus()
   }
 
   async searchProduct(event) {
@@ -212,6 +223,7 @@ export default class extends Controller {
       row.querySelector("[name$='[description]']").value = product.name
       row.querySelector("[name$='[unit]']").value = product.unit
       results.replaceChildren()
+      row.querySelector("[name$='[quantity]']")?.focus()
     })
   }
 
@@ -225,7 +237,7 @@ export default class extends Controller {
 
   async submit(event) {
     event.preventDefault()
-    if (![0, 1, 2].every(index => { const previous = this.step; this.step = index; const valid = this.validateStep(); this.step = previous; return valid })) return
+    if (!this.validateForm()) return
     this.saveTarget.disabled = true; this.saveTarget.textContent = "Guardando…"; this.errorTarget.hidden = true
     try {
       const data = new FormData(this.formTarget)
@@ -234,7 +246,7 @@ export default class extends Controller {
       const response = await fetch(this.formTarget.action, { method: "POST", credentials: "same-origin", body: data, headers: { Accept: "application/json" } })
       const result = await response.json()
       if (!response.ok) {
-        if (result.duplicate) { this.step = 0; this.showStep(); this.renderChoices(this.duplicatesTarget, [result.duplicate], row => `${row.name} · ${row.address}${row.active ? "" : " · inactivo: reactivá en Clientes"}`, row => this.chooseCustomer(row), true, row => row.active) }
+        if (result.duplicate) this.renderChoices(this.duplicatesTarget, [result.duplicate], row => `${row.name} · ${row.address}${row.active ? "" : " · inactivo: reactivá en Clientes"}`, row => this.chooseCustomer(row), true, row => row.active)
         throw new Error(result.error || "No se pudo guardar")
       }
       Turbo.visit(result.redirect_url)
