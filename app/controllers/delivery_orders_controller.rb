@@ -18,13 +18,20 @@ class DeliveryOrdersController < ManagementController
       orders = orders.where("delivery_orders.customer_name ILIKE :q OR EXISTS (SELECT 1 FROM delivery_order_items WHERE delivery_order_items.delivery_order_id = delivery_orders.id AND delivery_order_items.description ILIKE :q)", q: "%#{DeliveryOrder.sanitize_sql_like(params[:q].strip)}%")
     end
     @delivery_orders = paginate(orders.order(:scheduled_date, :preferred_time, :id))
-    @customers = Current.company.customers.alphabetical
+    @customers = Current.company.customers.alphabetical.limit(100)
     @runs = Current.company.delivery_runs.order(scheduled_date: :desc, id: :desc)
   end
 
   def new
-    @delivery_order = Current.company.delivery_orders.new(scheduled_date: Current.company.local_date)
-    @delivery_order.delivery_order_items.build
+    kind = params[:operation_kind] == "visit" ? "visit" : "delivery"
+    @delivery_order = Current.company.delivery_orders.new(scheduled_date: params[:date].presence || Current.company.local_date,
+      operation_kind: kind, load_units: kind == "visit" ? 0 : 1)
+    if params[:customer_id].present?
+      customer = Current.company.customers.active.find(params[:customer_id])
+      @delivery_order.customer = customer
+      @delivery_order.assign_attributes(preferred_time: customer.usual_preferred_time, window_start: customer.usual_window_start, window_end: customer.usual_window_end)
+    end
+    @delivery_order.delivery_order_items.build if @delivery_order.delivery_kind?
   end
 
   def create
@@ -81,13 +88,19 @@ class DeliveryOrdersController < ManagementController
   end
 
   def load_options
-    @customers = Current.company.customers.alphabetical
-    ids = @delivery_order ? @delivery_order.delivery_order_items.pluck(:product_id) : []
-    @products = Current.company.products.active.or(Current.company.products.where(id: ids)).alphabetical
+    selected = @delivery_order&.customer_id || params[:customer_id] || params.dig(:delivery_order, :customer_id)
+    @customers = Current.company.customers.active.order(:name, :id).limit(8).to_a
+    if selected.present? && @customers.none? { |customer| customer.id.to_s == selected.to_s }
+      customer = Current.company.customers.find_by(id: selected)
+      @customers << customer if customer
+    end
+    ids = @delivery_order ? @delivery_order.delivery_order_items.map(&:product_id) : []
+    @products = Current.company.products.active.order(:name, :id).limit(8).to_a
+    @products += Current.company.products.where(id: ids.compact).where.not(id: @products.map(&:id)).to_a
   end
 
   def order_params
-    params.expect(delivery_order: [ :customer_id, :scheduled_date, :preferred_time, :window_start, :window_end, :notes, :load_units, :service_minutes,
-      delivery_order_items_attributes: [ [ :id, :product_id, :description, :quantity, :unit, :position, :unit_price, :unit_cost, :_destroy ] ] ])
+    params.expect(delivery_order: [ :customer_id, :operation_kind, :scheduled_date, :preferred_time, :window_start, :window_end, :notes, :load_units, :service_minutes,
+      delivery_order_items_attributes: [ [ :id, :product_id, :description, :quantity, :unit, :position, :_destroy ] ] ])
   end
 end

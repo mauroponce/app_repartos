@@ -89,9 +89,14 @@ class SingleRouteOptimizationsControllerTest < ActionDispatch::IntegrationTest
 
   test "settings update only the current company and validate the coordinate pair" do
     get edit_routing_settings_path
+    assert_redirected_to edit_company_settings_path
+    get edit_company_settings_path
     assert_response :success
+    assert_select "[data-controller='location'][data-location-depot-value='true']"
+    assert_select "input[type='search'][data-location-target='query']"
+    assert_select "input[type='hidden'][name='company[depot_latitude]']"
     patch routing_settings_path, params: { company: { depot_latitude: "-34.8", depot_longitude: "-58.39", routing_departure: "07:15", routing_return_to_depot: "1", routing_preferred_tolerance: 20, routing_service_minutes: 10 }, company_id: companies(:two).id }
-    assert_redirected_to edit_routing_settings_path
+    assert_redirected_to edit_company_settings_path
     assert_equal "07:15", @run.company.reload.routing_departure
     assert_nil companies(:two).reload.depot_latitude
     patch routing_settings_path, params: { company: { depot_latitude: "", depot_longitude: "-58.39" } }

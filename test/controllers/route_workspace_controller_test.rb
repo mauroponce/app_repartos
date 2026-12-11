@@ -17,9 +17,11 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
       end
     end
     get new_delivery_run_path, params: { date: date }
+    assert_redirected_to daily_planning_path(date: date, order_ids: [])
+    follow_redirect!
     assert_response :success
-    assert_select ".planner-grid"
-    assert_select ".planner-order", count: 12
+    assert_select ".daily-planning-grid"
+    assert_select ".daily-planning-order", count: 12
     assert_difference "DeliveryRun.count", 1 do
       post delivery_runs_path, params: { delivery_run: { scheduled_date: date, driver_id: "" }, planning_action: "draft", order_ids: orders.map(&:id), ordered_order_ids: orders.map(&:id) }
       assert_response :see_other
@@ -70,9 +72,11 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
     company.delivery_orders.create!(customer: customer, scheduled_date: company.local_date + 1.day,
       delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 1 } ])
     get new_delivery_run_path, params: { date: company.local_date + 1.day }
+    assert_response :see_other
+    follow_redirect!
     assert_response :success
-    assert_select ".planner-order[data-customer=?]", customer.name
-    assert_select ".planner-order img", count: 0
+    assert_select ".daily-planning-order", text: /#{Regexp.escape(customer.name)}/, count: 1
+    assert_select ".daily-planning-order img", count: 0
   end
 
   test "optimize creates a draft and reviewable proposal without publication" do

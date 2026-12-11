@@ -54,7 +54,7 @@ class RecurringQuickStopsTest < ActiveSupport::TestCase
     assert_equal "Nueva indicación", @company.delivery_orders.find_by!(delivery_schedule: first, scheduled_date: next_date).notes
   end
 
-  test "completed visit has no merchandise shortage in operations and reports" do
+  test "completed visit has no merchandise shortage in operations" do
     result = create_group
     order = @company.delivery_orders.find(result.fetch("order_id"))
     run = @company.delivery_runs.create!(name: "Visitas", scheduled_date: @date, status: :draft)
@@ -64,10 +64,6 @@ class RecurringQuickStopsTest < ActiveSupport::TestCase
     snapshot = OperationsSnapshot.new(company: @company, date: @date)
     assert_equal 1, snapshot.counts[:visit_completed]
     assert_equal 0, snapshot.counts[:completed]
-    report = DeliveryReports.new(ReportFilter.new(@company, start_on: @date, end_on: @date))
-    assert_equal 1, report.counts[:visit_work_completed]
-    assert_equal 0, report.counts[:programmed]
-    assert_equal 1, report.counts[:visits_no_merchandise]
   end
 
   test "changing recurring merchandise affects new occurrences but preserves materialized quantities" do

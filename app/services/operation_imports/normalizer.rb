@@ -14,7 +14,7 @@ module OperationImports
       excel_date_1904 = raw.key?("__excel_date_1904") ? raw["__excel_date_1904"] : nil
       data.delete("__excel_date_1904")
       issues = []
-      %w[repartidor cliente localidad calle].each { |field| issues << "Falta #{field}" if data[field].blank? }
+      %w[cliente localidad calle].each { |field| issues << "Falta #{field}" if data[field].blank? }
       %w[repartidor cliente localidad calle nombre_producto codigo_cliente referencia_pedido].each do |field|
         issues << "#{field} supera el límite" if data[field].to_s.length > (field == "cliente" ? 90 : 255)
       end
@@ -37,6 +37,11 @@ module OperationImports
         data["hora_desde"], data["hora_hasta"] = from, to
       else
         data["hora_desde"], data["hora_hasta"] = nil, nil
+      end
+      if data["hora_preferida"].present?
+        data["hora_preferida"] = parse_time(data["hora_preferida"])
+        issues << "Horario preferido inválido" unless data["hora_preferida"]
+        issues << "Elegí preferencia o ventana" if data["hora_desde"].present? || data["hora_hasta"].present?
       end
       if data["tipo_pedido"] == "visita_semanal"
         issues << "Una visita no lleva mercadería" if data["nombre_producto"].present? || data["cantidad_producto"].present?
@@ -104,7 +109,7 @@ module OperationImports
 
     def self.parse_quantity(value)
       quantity = BigDecimal(value.to_s.tr(",", "."))
-      quantity if quantity > 0 && quantity < 1_000_000_000 && quantity.frac.zero?
+      quantity if quantity > 0 && quantity < 1_000_000_000
     rescue ArgumentError
       nil
     end

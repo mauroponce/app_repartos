@@ -81,8 +81,12 @@ test("driver map shows planned stops without GPS and keeps local partial result 
     await expect(admin.locator('[data-count="partial"]')).toHaveText("0")
     await page.evaluate(() => {
       const root = document.querySelector('[data-controller~="repartidor"]')
-      window.Stimulus.getControllerForElementAndIdentifier(root, "repartidor").routeMap.shared.map.setView([-34.81, -58.36], 14)
+      window.Stimulus.getControllerForElementAndIdentifier(root, "repartidor").routeMap.shared.map.setView([-34.81, -58.36], 14, { animate: false })
     })
+    await expect.poll(() => page.evaluate(() => {
+      const root = document.querySelector('[data-controller~="repartidor"]')
+      return window.Stimulus.getControllerForElementAndIdentifier(root, "repartidor")?.routeMap?.shared?.map?.getZoom()
+    })).toBe(14)
     await context.setOffline(false)
     await page.getByRole("button", { name: "Sincronizar ahora" }).click()
     await expect(page.locator('[data-count="completed"]')).toHaveText("1", { timeout: 45000 })

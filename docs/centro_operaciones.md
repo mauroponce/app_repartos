@@ -1,8 +1,8 @@
 # Centro de operaciones
 
-`/admin/operaciones` muestra el centro de trabajo de la distribuidora. `/admin` conserva el acceso anterior a Clientes para no cambiar el destino del inicio de sesión ni los flujos existentes. La pantalla conserva los accesos a Clientes, Pedidos, Repartidores, Incidencias, Tareas, Reportes y Programaciones. El HTML de `docs/mockups/` se usa solo como referencia de navegación; no aporta coordenadas, rutas ni cálculos.
+`/admin/operaciones` muestra el centro de trabajo de la distribuidora y también es el destino de `/admin`. La navegación principal presenta Planificar rutas, Clientes, Productos y Flota, con Configuración al pie. Pedidos, Incidencias, Tareas, Reportes y Programaciones conservan sus URL y se abren mediante acciones contextuales cuando corresponde. El HTML de `docs/mockups/` se usa solo como referencia de navegación; no aporta coordenadas, rutas ni cálculos.
 
-La navegación ahora agrupa **Trabajo diario**, **Preparación**, **Seguimiento** y **Más herramientas**. «Planificar rutas» abre `/admin/planificar-rutas`, donde se ven varias hojas y los pedidos sin ruta sobre un único mapa. «Cierre de jornada» y «Historial de cambios» abren sus secciones dentro de Operaciones. Las rutas y módulos anteriores siguen accesibles.
+«Planificar rutas» abre `/admin/planificar-rutas`, donde se ven varias hojas y los pedidos sin ruta sobre un único mapa. «Cierre de jornada» e «Historial de cambios» abren sus secciones dentro de Operaciones. Las rutas y módulos anteriores siguen accesibles.
 
 ## Flujo existente que se extendió
 

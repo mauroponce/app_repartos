@@ -46,7 +46,6 @@ class OperationsDispatch
         order.delivery_order_items.each do |item|
           execution = stop.delivery_items.build(company: company, delivery_order_item: item,
             product_id: item.product_id, description: item.description, unit: item.unit, planned_quantity: item.quantity)
-          execution.preserve_commercial_snapshot = true
           execution.copying_schedule_snapshot = true
           execution.save!(context: :dispatch)
         end

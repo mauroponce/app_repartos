@@ -7,11 +7,19 @@
     <div class="daily-planning-header-actions">
       <label>Fecha <input type="date" value="<%= @date.iso8601 %>" data-daily-planning-target="date" data-action="change->daily-planning#changeDate"></label>
       <%= link_to "Importar pedidos", new_operation_import_path, class: "btn btn-white" %>
-      <%= link_to "Programaciones", operation_schedules_path, class: "btn btn-white" %>
       <button type="button" class="btn btn-dark" data-action="daily-planning#openQuickStop">+ Agregar parada</button>
       <%= link_to "Centro de operaciones", operations_path(date: @date), class: "btn btn-white" %>
     </div>
   </header>
+  <nav class="planning-date-strip" aria-label="Fechas próximas">
+    <% @quick_dates.each_with_index do |day, index| %>
+      <%= link_to daily_planning_path(date: day), class: "planning-date #{'selected' if @date == day}", aria: { current: (@date == day ? "date" : nil) } do %>
+        <strong><%= index.zero? ? "Hoy" : index == 1 ? "Mañana" : l(day, format: "%a %-d") %></strong>
+        <span><%= @date_counts[:orders][day].to_i %> pedidos · <%= @date_counts[:unassigned][day].to_i %> sin ruta</span>
+        <small><%= @date_counts[:drafts][day].to_i %> borradores · <%= @date_counts[:published][day].to_i %> publicadas</small>
+      <% end %>
+    <% end %>
+  </nav>
   <%= render "summary" %>
   <% drafts = @snapshot.runs.select(&:draft?) %>
   <% ready = drafts.count { |run| run.driver&.active? && run.visits.any? } %>
@@ -36,7 +44,7 @@
       <% end %>
     </section>
     <section class="daily-planning-pane daily-planning-map-panel" data-panel="map" aria-label="Mapa de la planificación"><div class="daily-planning-pane-head daily-planning-map-tools"><h2>Mapa de la jornada</h2><button type="button" class="btn btn-white btn-sm" data-action="daily-planning#fitVisible">Centrar visibles</button><button type="button" class="btn btn-white btn-sm" data-action="daily-planning#refreshMap">Actualizar mapa</button></div><div class="daily-planning-map" data-daily-planning-target="map" role="application" aria-label="Mapa OpenStreetMap de entregas y hojas"></div><p class="daily-planning-map-status" data-daily-planning-target="mapStatus" role="status">Cargando puntos verificados…</p><p class="hint daily-planning-map-caption">Las líneas aparecen solo si existe geometría OSRM vigente. Los puntos sin ubicación siguen en las listas.</p></section>
-    <section class="daily-planning-pane daily-planning-runs" data-panel="runs" aria-label="Hojas de ruta de la fecha"><div class="daily-planning-pane-head"><h2>Hojas de ruta</h2><p>Optimizar, revisar y publicar son acciones separadas.</p><%= link_to "Crear hoja en planificador individual", new_delivery_run_path(date: @date), class: "text-action" %></div>
+    <section class="daily-planning-pane daily-planning-runs" data-panel="runs" aria-label="Hojas de ruta de la fecha"><div class="daily-planning-pane-head"><h2>Hojas de ruta</h2><p>Optimizar, revisar y publicar son acciones separadas.</p></div>
       <div class="daily-planning-transfer">
         <%= render "runs_list" %>
         <% if @destinations.any? %><%= form_with url: daily_planning_transfer_path, id: "daily-planning-transfer-form", class: "daily-planning-footer", data: { action: "submit->daily-planning#submitTransfer" } do %><%= hidden_field_tag :date, @date.iso8601 %><h3>Transferir pendientes de hojas activas</h3><label>Hoja destino <select name="target_run_id" required data-daily-planning-target="targetRun" data-action="change->daily-planning#targetChanged"><option value="">Elegir hoja</option><% @destinations.each do |run| %><option value="<%= run.id %>" data-revision="<%= run.updated_at.iso8601(6) %>"><%= run.name %> · <%= run.driver&.name || 'Sin repartidor' %></option><% end %></select></label><input type="hidden" name="target_revision" data-daily-planning-target="targetRevision"><label>Motivo <textarea name="reason" required maxlength="500"></textarea></label><button type="submit" class="btn btn-soft">Confirmar transferencia</button><p class="hint">Solo se mueven pedidos pendientes. Si cambió una entrega, se rechaza el lote completo. Si el destino es borrador, el nuevo repartidor lo verá recién después de publicarlo y sincronizar.</p><% end %><% end %>

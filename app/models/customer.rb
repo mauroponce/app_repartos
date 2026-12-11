@@ -1,10 +1,7 @@
 class Customer < ApplicationRecord
+  self.skip_time_zone_conversion_for_attributes = %i[usual_preferred_time usual_window_start usual_window_end]
   include RoutingChangeHooks
   belongs_to :company
-  after_create_commit -> { OpportunityRefreshRequest.call(company_id) }
-  after_update_commit -> { OpportunityRefreshRequest.call(company_id) }, if: :saved_change_to_status?
-  has_many :communication_consents, dependent: :restrict_with_error
-  has_many :customer_notifications, dependent: :restrict_with_error
   has_many :delivery_orders, dependent: :restrict_with_error
   has_many :delivery_schedules, dependent: :restrict_with_error
   has_many :visits, dependent: :restrict_with_error
@@ -29,6 +26,7 @@ class Customer < ApplicationRecord
   validates :longitude, numericality: { greater_than_or_equal_to: -180, less_than_or_equal_to: 180 }, allow_nil: true
   validates :latitude, presence: true, if: -> { longitude.present? }
   validates :longitude, presence: true, if: -> { latitude.present? }
+  validate :valid_receiving_hours
 
   def located?
     latitude.present? && longitude.present?
@@ -42,10 +40,19 @@ class Customer < ApplicationRecord
   scope :alphabetical, -> { order(Arel.sql('LOWER(customers.name) COLLATE "es-x-icu"'), :id) }
   scope :search, ->(query) {
     pattern = "%#{sanitize_sql_like(query)}%"
-    where("customers.name ILIKE :q OR contact ILIKE :q OR city ILIKE :q OR phone ILIKE :q", q: pattern)
+    where("customers.name ILIKE :q OR customers.external_code ILIKE :q OR customers.address ILIKE :q OR customers.city ILIKE :q OR customers.phone ILIKE :q OR customers.contact ILIKE :q", q: pattern)
   }
 
   private
+
+  def valid_receiving_hours
+    if usual_preferred_time && (usual_window_start || usual_window_end)
+      errors.add(:usual_preferred_time, "elegí preferencia o ventana obligatoria")
+    end
+    if usual_window_start.present? != usual_window_end.present? || (usual_window_start && usual_window_end && usual_window_end <= usual_window_start)
+      errors.add(:usual_window_end, "requiere una ventana completa con fin posterior al inicio")
+    end
+  end
 
   def refresh_import_identity
     self.import_identity_key = [ name, address, city ].map { |value| Geocoding::Address.fold(value) }.join("|")

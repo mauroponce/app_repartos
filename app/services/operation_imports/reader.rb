@@ -6,7 +6,10 @@ module OperationImports
   class Reader
     InvalidFile = Class.new(StandardError)
     HEADERS = %w[repartidor cliente tipo_pedido fecha_puntual dia_semana hora_desde hora_hasta localidad calle nombre_producto cantidad_producto codigo_cliente referencia_pedido orden_visita].freeze
-    OPTIONAL_HEADERS = %w[codigo_cliente referencia_pedido orden_visita].freeze
+    OPTIONAL_HEADERS = %w[repartidor codigo_cliente referencia_pedido orden_visita].freeze
+    SIMPLE_HEADERS = %w[cliente direccion localidad fecha_entrega producto cantidad horario codigo_cliente referencia_pedido].freeze
+    SIMPLE_REQUIRED = %w[cliente direccion localidad fecha_entrega producto cantidad].freeze
+    NORMALIZED_HEADERS = (HEADERS + %w[hora_preferida]).freeze
     MAX_ROWS = 50_000
     MAX_BYTES = 25.megabytes
     MAX_SHARED_BYTES = 30.megabytes
@@ -34,14 +37,25 @@ module OperationImports
         next if values.all?(&:blank?)
         if headers.nil?
           headers = values.map { |value| value.to_s.strip.downcase }
-          raise InvalidFile, "Encabezados incompletos, duplicados o desconocidos" unless headers.uniq.size == headers.size &&
+          @simple = headers.include?("fecha_entrega")
+          valid = if @simple
+            (SIMPLE_REQUIRED - headers).empty? && (headers - SIMPLE_HEADERS).empty?
+          else
             (HEADERS - OPTIONAL_HEADERS - headers).empty? && (headers - HEADERS).empty?
+          end
+          raise InvalidFile, "Encabezados incompletos, duplicados o desconocidos" unless headers.uniq.size == headers.size && valid
           next
         end
         count += 1
         raise InvalidFile, "Se admiten hasta #{MAX_ROWS} filas" if count > MAX_ROWS
         raise InvalidFile, "Fila #{number} con demasiadas columnas" if values.size > headers.size
         row = headers.zip(values.map { |value| value.to_s }).to_h
+        if @simple
+          row = { "cliente" => row["cliente"], "calle" => row["direccion"], "localidad" => row["localidad"],
+            "fecha_puntual" => row["fecha_entrega"], "nombre_producto" => row["producto"], "cantidad_producto" => row["cantidad"],
+            "hora_preferida" => row["horario"], "codigo_cliente" => row["codigo_cliente"], "referencia_pedido" => row["referencia_pedido"],
+            "tipo_pedido" => "pedido_puntual" }
+        end
         row["__excel_date_1904"] = @excel_date_1904 if @extension == ".xlsx"
         yield row, number
       end

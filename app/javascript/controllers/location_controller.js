@@ -3,7 +3,7 @@ import { photonPlaces } from "photon_places"
 
 export default class extends Controller {
   static targets = ["map", "query", "results", "searchMessage", "positionMessage", "latitude", "longitude", "confirmed", "address", "city", "name"]
-  static values = { customerForm: Boolean, readonly: Boolean, latitude: String, longitude: String, photonUrl: String, tilesUrl: String }
+  static values = { customerForm: Boolean, depot: Boolean, readonly: Boolean, latitude: String, longitude: String, photonUrl: String, tilesUrl: String }
 
   async connect() {
     this.connection = Symbol()
@@ -78,7 +78,7 @@ export default class extends Controller {
       } else {
         this.marker = this.L.marker([latitude, longitude], {
           draggable: !this.readonlyValue,
-          title: this.readonlyValue ? "Ubicación del cliente" : "Punto de entrega: arrastrá para ajustar",
+          title: this.depotValue ? "Depósito: arrastrá para ajustar" : this.readonlyValue ? "Ubicación del cliente" : "Punto de entrega: arrastrá para ajustar",
           icon: this.L.divIcon({ className: "customer-map-pin", html: '<span aria-hidden="true"></span>', iconSize: [28, 28], iconAnchor: [14, 14] })
         }).addTo(this.map)
         if (!this.readonlyValue) this.marker.on("dragend", () => {
@@ -93,7 +93,7 @@ export default class extends Controller {
       this.longitudeTarget.value = longitude.toFixed(7)
     }
     if (confirm && this.hasConfirmedTarget) this.confirmedTarget.value = "true"
-    this.positionMessageTarget.textContent = this.readonlyValue ? "Punto de entrega guardado." : this.customerFormValue ? "" : "Punto de entrega seleccionado."
+    this.positionMessageTarget.textContent = this.depotValue ? "Depósito seleccionado." : this.readonlyValue ? "Punto de entrega guardado." : this.customerFormValue ? "" : "Punto de entrega seleccionado."
   }
 
   coordinatesChanged() {
@@ -106,6 +106,15 @@ export default class extends Controller {
       if (this.hasConfirmedTarget) this.confirmedTarget.value = "false"
       this.positionMessageTarget.textContent = "Completá una latitud entre -90 y 90 y una longitud entre -180 y 180."
     }
+  }
+
+  clearPosition() {
+    if (!this.hasLatitudeTarget || !this.hasLongitudeTarget) return
+    this.latitudeTarget.value = ""
+    this.longitudeTarget.value = ""
+    this.marker?.remove()
+    this.marker = null
+    this.positionMessageTarget.textContent = this.depotValue ? "Depósito quitado. Guardá los cambios para confirmar." : "Ubicación quitada."
   }
 
   cancelSearch() {
@@ -241,9 +250,9 @@ export default class extends Controller {
     this.cancelSearch()
     this.hideResults()
     this.queryTarget.value = place.label
-    this.addressTarget.value = place.address
-    this.cityTarget.value = place.city
-    if (!this.nameTarget.value.trim() && place.name) this.nameTarget.value = place.name
+    if (this.hasAddressTarget) this.addressTarget.value = place.address
+    if (this.hasCityTarget) this.cityTarget.value = place.city
+    if (this.hasNameTarget && !this.nameTarget.value.trim() && place.name) this.nameTarget.value = place.name
     this.setPosition(place.latitude, place.longitude, { confirm: true, pan: true })
     this.searchMessageTarget.textContent = place.completeAddress ?
       "Dirección seleccionada. Revisá los datos y ajustá el punto si hace falta." :

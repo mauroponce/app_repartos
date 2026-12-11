@@ -25,9 +25,6 @@ production:
   incident_photo_retention:
     class: IncidentPhotoRetentionJob
     schedule: every day at 4:20am
-  commercial_opportunities:
-    class: CommercialOpportunitiesJob
-    schedule: every hour at minute 35
   reconcile_delivery_incidents:
     class: ReconcileDeliveryIncidentsJob
     schedule: every 6 hours at minute 45

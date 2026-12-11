@@ -18,6 +18,7 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_select "input[name='order_ids[]']", count: 2
     assert_select "[data-daily-planning-target=mapStatus]"
     assert_select "a[href='#{operations_path(date: @date)}']"
+    assert_select ".planning-date-strip a", count: 8
   end
 
   test "reopening a date with missing recurrences does not enqueue redundant preparation" do
@@ -38,8 +39,8 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_difference -> { @company.delivery_runs.count }, 1 do
       post daily_planning_assign_path, params: { date: @date, order_ids: [ @first.id, @second.id ] }
     end
-    assert_redirected_to daily_planning_path(date: @date)
     run = @company.delivery_runs.order(:id).last
+    assert_redirected_to daily_planning_path(date: @date, run_id: run.id)
     assert run.draft?
     assert_nil run.driver
     assert_equal 1, run.visits.count
@@ -56,7 +57,7 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_nil @first.reload.visit_id
 
     post daily_planning_assign_path, params: { date: @date, run_id: run.id, run_revision: run.reload.updated_at.iso8601(6), order_ids: [ @first.id, @first.id ] }
-    assert_redirected_to daily_planning_path(date: @date)
+    assert_redirected_to daily_planning_path(date: @date, run_id: run.id)
     assert_equal run.id, @first.reload.delivery_run.id
     assert_equal 1, run.reload.delivery_orders.count
   end
@@ -174,6 +175,26 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to daily_planning_path(date: @date, run_id: run.id)
     assert run.reload.assigned?
     assert_equal "manual", run.route_publication.state
+  end
+
+  test "draft accepts a company vehicle and offers an updated load list" do
+    sign_in_as users(:one)
+    vehicle = @company.vehicles.create!(name: "Unidad 1", license_plate: "AB123CD")
+    foreign_vehicle = companies(:two).vehicles.create!(name: "Ajena")
+    run = @company.delivery_runs.new(name: "Borrador", scheduled_date: @date, status: :draft)
+    DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ @first.id, @second.id ])
+    patch daily_planning_update_run_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), delivery_run: { name: run.name, vehicle_id: foreign_vehicle.id } }
+    assert_nil run.reload.vehicle_id
+    patch daily_planning_update_run_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), delivery_run: { name: run.name, vehicle_id: vehicle.id } }
+    assert_equal vehicle.id, run.reload.vehicle_id
+    get daily_planning_path(date: @date)
+    assert_select ".daily-planning-load td", text: "20"
+    get load_plan_delivery_run_path(run)
+    assert_response :success
+    assert_select "td", text: "20"
+    get load_plan_delivery_run_path(run, format: :csv)
+    assert_response :success
+    assert_includes response.body, "Pan,pack,20.0,2"
   end
 
   private

@@ -12,8 +12,6 @@ module OperationImports
             issues << "Producto ambiguo: #{name}"
           elsif !matches.first[1]
             issues << "Producto inactivo: #{name}"
-          elsif matches.first[2] != "unit"
-            issues << "Producto con otra unidad: #{name}"
           end
         end
       end
@@ -56,7 +54,7 @@ module OperationImports
           first = rows.order(:id).first&.data
           next unless first
           issues = []
-          fields = %w[cliente calle localidad codigo_cliente repartidor tipo_pedido fecha_puntual dia_semana hora_desde hora_hasta orden_visita]
+          fields = %w[cliente calle localidad codigo_cliente repartidor tipo_pedido fecha_puntual dia_semana hora_desde hora_hasta hora_preferida orden_visita]
           seen_products = Set.new
           unresolved_products = Set.new
           repeated_product = false
@@ -147,7 +145,7 @@ module OperationImports
       rows = group.rows.order(:id).to_a
       return group.destroy! if rows.empty?
       first = rows.first.data
-      fields = %w[cliente calle localidad codigo_cliente repartidor tipo_pedido fecha_puntual dia_semana hora_desde hora_hasta orden_visita referencia_pedido]
+      fields = %w[cliente calle localidad codigo_cliente repartidor tipo_pedido fecha_puntual dia_semana hora_desde hora_hasta hora_preferida orden_visita referencia_pedido]
       issues = rows.flat_map(&:issues)
       issues << "Las filas del grupo tienen datos incompatibles" if rows.any? { |row| fields.any? { |field| row.data[field] != first[field] } }
       products = rows.filter_map { |row| Normalizer.key(row.data["nombre_producto"]) if row.data["nombre_producto"].present? }
@@ -211,6 +209,7 @@ module OperationImports
     end
 
     def find_driver_uncached(data)
+      return [ nil, nil ] if data["driver_key"].blank?
       profiles = @company.driver_profiles.where(name_key: data["driver_key"]).limit(2).to_a
       return [ nil, "Repartidor ambiguo" ] if profiles.size > 1
       [ profiles.first, nil ]
@@ -259,10 +258,10 @@ module OperationImports
         raise ReviewRequired, issue if issue
         match
       end
-      driver ||= @company.driver_profiles.create!(name: data["repartidor"], name_key: data["driver_key"])
+      driver ||= @company.driver_profiles.create!(name: data["repartidor"], name_key: data["driver_key"]) if data["repartidor"].present?
       if data["tipo_pedido"] == "pedido_puntual"
         order = @company.delivery_orders.new(customer: customer, driver_profile: driver, import_key: key,
-          scheduled_date: Date.iso8601(data["fecha_puntual"]), window_start: data["hora_desde"], window_end: data["hora_hasta"])
+          scheduled_date: Date.iso8601(data["fecha_puntual"]), preferred_time: data["hora_preferida"], window_start: data["hora_desde"], window_end: data["hora_hasta"])
         first_row = group.rows.order(:id).first
         raise ReviewRequired, "El pedido no tiene productos" unless first_row
         first_product = product_for(first_row)
@@ -311,7 +310,7 @@ module OperationImports
       return @company.products.create!(name: name, unit: "unit") if row.data["new_product"]
       if row.data["product_id"].present?
         selected = @company.products.find(row.data["product_id"])
-        unless selected.name_key == Normalizer.key(name) && selected.active? && selected.unit == "unit"
+        unless selected.name_key == Normalizer.key(name) && selected.active?
           raise ReviewRequired, "El producto elegido ya no coincide: #{name}"
         end
         return selected
@@ -324,7 +323,6 @@ module OperationImports
       product = matches.one? && Normalizer.key(matches.first.name) == Normalizer.key(name) ? matches.first : nil
       product ||= @company.products.create!(name: name, unit: "unit")
       raise ReviewRequired, "Producto inactivo: #{name}" unless product.active?
-      raise ReviewRequired, "Producto con otra unidad: #{name}" unless product.unit == "unit"
       @product_cache[normalized_name] = product
     end
 

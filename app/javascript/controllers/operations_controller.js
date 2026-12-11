@@ -3,7 +3,7 @@ import { Turbo } from "@hotwired/turbo-rails"
 import { createRouteMap, numberedIcon, validLineGeometry, validPoint } from "route_map"
 
 export default class extends Controller {
-  static targets = ["board", "status", "map", "mapStatus", "detail", "date", "driverFilter", "statusFilter", "zoneFilter", "riskFilter", "locationFilter", "unassignedToggle"]
+  static targets = ["board", "status", "map", "mapStatus", "detail", "date", "driverFilter", "vehicleFilter", "statusFilter", "zoneFilter", "riskFilter", "locationFilter", "unassignedToggle"]
   static values = { url: String, mapUrl: String, tiles: String }
 
   connect() {
@@ -23,7 +23,11 @@ export default class extends Controller {
     clearInterval(this.timer); clearTimeout(this.debounce); clearTimeout(this.locationExpiry)
     this.request?.abort(); this.mapRequest?.abort(); this.routeMap?.destroy()
   }
-  boardTargetConnected() { this.boardSeenAt = performance.now(); this.expireLocations(); if (this.connected) this.renderStatus() }
+  boardTargetConnected() {
+    this.boardSeenAt = performance.now(); this.expireLocations()
+    this.boardTarget.querySelectorAll(".operations-run[data-run-id]").forEach(card => card.classList.toggle("selected", Number(card.dataset.runId) === this.selectedRunId))
+    if (this.connected) this.renderStatus()
+  }
   renderStatus() { if (this.hasBoardTarget) this.statusTarget.textContent = `Actualizado ${this.boardTarget.dataset.updatedAt}. Consulta de respaldo cada 15 segundos.` }
   schedule() { clearTimeout(this.debounce); this.debounce = setTimeout(() => this.refresh(), 250) }
   dateChanged() {
@@ -40,14 +44,19 @@ export default class extends Controller {
   guardUpdate(event) {
     if (!["operations-board", "operations-stats"].includes(event.target.getAttribute("target"))) return
     const render = event.detail.render
+    const open = event.target.getAttribute("target") === "operations-board" && this.hasBoardTarget ? [...this.boardTarget.querySelectorAll("details[open]")].map(row => row.id || row.className) : []
     event.detail.render = async element => {
-      if (this.element.querySelector("dialog[open]")) { this.statusTarget.textContent = "Los cambios se aplicarán al cerrar la edición."; return }
+      if (this.editing || this.element.querySelector("dialog[open]")) { this.statusTarget.textContent = "Los cambios se aplicarán al cerrar la edición."; return }
       await render(element)
+      open.forEach(identifier => {
+        const row = [...this.boardTarget.querySelectorAll("details")].find(item => item.id === identifier || item.className === identifier)
+        if (row) row.open = true
+      })
     }
   }
   async refresh() {
     if (!this.connected || this.loading || document.visibilityState === "hidden") return
-    if (this.element.querySelector("dialog[open]")) { this.statusTarget.textContent = "Los cambios se aplicarán al cerrar la edición."; return }
+    if (this.editing || this.element.querySelector("dialog[open]")) { this.statusTarget.textContent = "Los cambios se aplicarán al cerrar la edición."; return }
     this.loading = true
     const request = new AbortController()
     this.request = request
@@ -59,7 +68,7 @@ export default class extends Controller {
       if (!response.ok || !response.headers.get("content-type")?.includes("turbo-stream")) throw new Error("No se pudo verificar el estado")
       const html = await response.text()
       if (!this.connected || requestedDate !== this.dateTarget.value) return
-      if (!this.element.querySelector("dialog[open]")) { Turbo.renderStreamMessage(html); await this.fetchMapData() }
+      if (!this.editing && !this.element.querySelector("dialog[open]")) { Turbo.renderStreamMessage(html); await this.fetchMapData() }
     } catch (error) { if (this.connected && error.name !== "AbortError" && requestedDate === this.dateTarget.value) this.statusTarget.textContent = "Sin actualización del servidor. Se conserva el último estado; reintentando…" }
     finally { if (this.request === request) this.loading = false }
   }
@@ -198,6 +207,7 @@ export default class extends Controller {
     if (!this.snapshotData) return
     const visible = new Set(this.snapshotData.runs.filter(run =>
       (!this.driverFilterTarget.value || String(run.driver_id) === this.driverFilterTarget.value) &&
+      (!this.vehicleFilterTarget.value || String(run.vehicle_id) === this.vehicleFilterTarget.value) &&
       (!this.statusFilterTarget.value || run.status === this.statusFilterTarget.value) &&
       (!this.zoneFilterTarget.value || run.zones.includes(this.zoneFilterTarget.value)) &&
       (!this.riskFilterTarget.checked || ["En riesgo", "Fuera de horario"].includes(run.risk)) &&
@@ -277,6 +287,50 @@ export default class extends Controller {
   showTab(tab) { this.element.dataset.mobileTab = tab; this.map?.invalidateSize({ pan: false }) }
   tab(event) { this.showTab(event.currentTarget.dataset.tab) }
   closeDetail() { this.selectedRunId = null; this.selectedStopId = null; this.renderDetail(); this.applyFilters(); if (window.innerWidth <= 820) this.showTab("map") }
+  markEditing() { this.editing = true; this.statusTarget.textContent = "Edición en curso; los cambios nuevos se mostrarán al guardar o cancelar." }
+  cancelEditing() { this.editing = false; this.renderDetail(); this.refresh() }
+  editor(kind, action, fields, submitLabel) {
+    const form = document.createElement("form")
+    form.method = "post"; form.action = action; form.dataset.operationsEdit = kind
+    form.dataset.action = "input->operations#markEditing change->operations#markEditing submit->operations#submitInline"
+    const viewDate = document.createElement("input"); viewDate.type = "hidden"; viewDate.name = "view_date"; viewDate.value = this.dateTarget.value; form.append(viewDate)
+    fields.forEach(({ label, name, value, choices, required = true }) => {
+      const row = document.createElement("label"); row.className = "ops-edit-field"; row.textContent = label
+      let input
+      if (choices) {
+        input = document.createElement("select")
+        choices.forEach(([text, id]) => input.add(new Option(text, String(id))))
+        input.value = value == null ? "" : String(value)
+      } else {
+        input = document.createElement(name.endsWith("[reason]") ? "textarea" : "input")
+        if (input.tagName === "INPUT") { input.type = name.endsWith("[date]") ? "date" : "hidden"; input.value = value == null ? "" : String(value) }
+        else input.maxLength = 500
+      }
+      input.name = name; input.required = required
+      row.append(input); form.append(row)
+    })
+    const actions = document.createElement("div"); actions.className = "heading-actions"
+    const submit = document.createElement("button"); submit.type = "submit"; submit.className = "btn btn-dark btn-sm"; submit.textContent = submitLabel
+    const cancel = document.createElement("button"); cancel.type = "button"; cancel.className = "btn btn-white btn-sm"; cancel.dataset.action = "operations#cancelEditing"; cancel.textContent = "Cancelar"
+    actions.append(submit, cancel); form.append(actions)
+    const message = document.createElement("p"); message.setAttribute("role", "alert"); form.append(message)
+    return form
+  }
+  async submitInline(event) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const message = form.querySelector('[role="alert"]')
+    message.textContent = "Guardando…"
+    try {
+      const response = await fetch(form.action, { method: "POST", body: new FormData(form), credentials: "same-origin", redirect: "error",
+        headers: { Accept: "application/json", "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || "" } })
+      const result = await response.json()
+      if (!response.ok || result.ok !== true) throw new Error(result.error || "No se pudo guardar")
+      this.editing = false
+      this.statusTarget.textContent = "Cambio confirmado por el servidor. La PWA lo verá al sincronizar."
+      await this.refresh()
+    } catch (error) { message.textContent = error instanceof TypeError ? "Sin conexión. El cambio no se confirmó; reintentá." : error.message }
+  }
   renderDetail() {
     if (!this.hasDetailTarget) return
     const run = this.snapshotData?.runs.find(row => row.id === this.selectedRunId)
@@ -284,13 +338,9 @@ export default class extends Controller {
     if (!run) { this.detailTarget.replaceChildren(); this.detailTarget.textContent = "Elegí una hoja o una parada para ver el detalle."; return }
     const close = document.createElement("button"); close.type = "button"; close.className = "text-action ops-detail-close"; close.dataset.action = "operations#closeDetail"; close.textContent = "Cerrar detalle"
     const heading = document.createElement("h2"); heading.textContent = run.name
-    const summary = document.createElement("p"); summary.textContent = `${run.driver || "Sin repartidor"} · ${run.confirmed_stops}/${run.total_stops} con resultado · ${run.completed_stops} realizadas · ${run.failed_stops} intentadas sin éxito · ${run.pending_stops} sin confirmar · ${run.risk}${run.finish_at ? ` · fin estimado con GPS ${this.clock(run.finish_at)}` : run.planned_finish_at ? ` · fin planificado ${this.clock(run.planned_finish_at)} (sin GPS reciente)` : ""}${run.remaining_seconds != null ? ` · trabajo restante mínimo ${Math.ceil(run.remaining_seconds / 60)} min` : ""}`
+    const summary = document.createElement("p"); summary.textContent = `${run.driver || "Sin repartidor"} · ${run.vehicle || "Sin vehículo"} · ${run.confirmed_stops}/${run.total_stops} con resultado · ${run.completed_stops} realizadas · ${run.failed_stops} intentadas sin éxito · ${run.pending_stops} sin confirmar · ${run.risk}${run.finish_at ? ` · fin estimado con GPS ${this.clock(run.finish_at)}` : run.planned_finish_at ? ` · fin planificado ${this.clock(run.planned_finish_at)} (sin GPS reciente)` : ""}${run.remaining_seconds != null ? ` · trabajo restante mínimo ${Math.ceil(run.remaining_seconds / 60)} min` : ""}`
     const riskDetail = document.createElement("p"); riskDetail.textContent = run.risk_detail
     const link = document.createElement("a"); link.href = `/admin/repartos/${run.id}`; link.className = "btn btn-secondary"; link.textContent = "Abrir hoja"
-    const driverButton = document.createElement("button")
-    driverButton.type = "button"; driverButton.className = "btn btn-secondary"
-    driverButton.dataset.action = "operations#openDispatch"; driverButton.dataset.dialogId = `driver-${run.id}`
-    driverButton.textContent = "Cambiar repartidor"
     const list = document.createElement("ol"); list.className = "ops-detail-stops"
     run.stops.forEach(stop => {
       const item = document.createElement("li"); item.dataset.stopId = stop.id
@@ -300,7 +350,21 @@ export default class extends Controller {
       item.append(button); if (stop.id === this.selectedStopId) item.classList.add("selected"); list.append(item)
     })
     const elements = [close, heading, summary, riskDetail, link]
-    if (document.getElementById(`driver-${run.id}`)) elements.push(driverButton)
+    if (["assigned", "in_progress"].includes(run.status)) {
+      const actions = document.createElement("details"); const title = document.createElement("summary"); title.textContent = "Cambiar repartidor o vehículo"; actions.append(title)
+      const warning = document.createElement("p"); warning.textContent = `${run.confirmed_stops} paradas ya tienen resultado; se conservan autoría, cantidades e historial. El dispositivo recibirá los cambios al sincronizar.`; actions.append(warning)
+      actions.append(this.editor("driver", `/admin/operaciones/hojas/${run.id}/repartidor`, [
+        { label: "Repartidor", name: "driver_change[driver_id]", choices: [["Elegir repartidor", ""], ...this.snapshotData.drivers.filter(driver => driver.id !== run.driver_id).map(driver => [driver.name, driver.id])] },
+        { label: "Motivo", name: "driver_change[reason]" },
+        { label: "", name: "driver_change[assignment_version]", value: run.assignment_version, required: false }
+      ], "Confirmar repartidor"))
+      actions.append(this.editor("vehicle", `/admin/operaciones/hojas/${run.id}/vehiculo`, [
+        { label: "Vehículo", name: "vehicle_change[vehicle_id]", choices: [["Sin vehículo", ""], ...this.snapshotData.vehicles.map(vehicle => [vehicle.label, vehicle.id])], value: run.vehicle_id, required: false },
+        { label: "Motivo", name: "vehicle_change[reason]" },
+        { label: "", name: "vehicle_change[vehicle_version]", value: run.vehicle_version, required: false }
+      ], "Confirmar vehículo"))
+      elements.push(actions)
+    }
     const selected = run.stops.find(stop => stop.id === this.selectedStopId)
     if (selected) {
       const card = document.createElement("section"); card.className = "ops-stop-detail"
@@ -309,13 +373,22 @@ export default class extends Controller {
       const state = document.createElement("p")
       state.textContent = `${this.stopLabel(selected)} · ${selected.order_count} ${selected.order_count === 1 ? "pedido" : "pedidos"}${selected.deadline_at ? ` · límite ${this.clock(selected.deadline_at)}` : ""}${selected.arrival_at ? ` · ETA con GPS ${this.clock(selected.arrival_at)}` : selected.planned_arrival_at ? ` · llegada planificada ${this.clock(selected.planned_arrival_at)} (sin GPS reciente)` : " · ETA no disponible"}`
       card.append(name, address, state)
-      selected.order_ids.forEach(id => {
-        const order = document.createElement("a"); order.href = `/admin/entregas/${id}`; order.className = "text-action"; order.textContent = `Pedido #${id}`
+      if (selected.phone) { const phone = document.createElement("p"); phone.textContent = `Teléfono: ${selected.phone}`; card.append(phone) }
+      if (selected.notes) { const notes = document.createElement("p"); notes.textContent = selected.notes; card.append(notes) }
+      if (selected.confirmed_at) { const confirmed = document.createElement("p"); confirmed.textContent = `Confirmada por el servidor: ${this.clock(selected.confirmed_at)}`; card.append(confirmed) }
+      ;(selected.orders || []).forEach(row => {
+        const order = document.createElement("a"); order.href = `/admin/entregas/${row.id}`; order.className = "text-action"; order.textContent = `${row.kind === "visit" ? "Visita" : "Entrega"} #${row.id} · ${row.status}`
         card.append(order)
-        if (document.getElementById(`dispatch-${id}`)) {
-          const transfer = document.createElement("button"); transfer.type = "button"; transfer.className = "text-action"
-          transfer.dataset.action = "operations#openDispatch"; transfer.dataset.dialogId = `dispatch-${id}`
-          transfer.textContent = `Transferir #${id}`; card.append(transfer)
+        row.items.forEach(item => { const line = document.createElement("p"); line.textContent = `${item.description}: ${item.requested} ${item.unit} solicitados · ${item.delivered == null ? "entrega sin confirmar" : `${item.delivered} entregados`}`; card.append(line) })
+        if (row.status === "pending") {
+          const transfer = document.createElement("details"); const title = document.createElement("summary"); title.textContent = `Transferir o reprogramar #${row.id}`; transfer.append(title)
+          transfer.append(this.editor("dispatch", `/admin/operaciones/entregas/${row.id}/despachar`, [
+            { label: "Fecha", name: "dispatch[date]", value: this.snapshotData.date },
+            { label: "Hoja destino", name: "dispatch[target_run_id]", choices: [["Sin asignar", ""], ...this.snapshotData.destinations.filter(destination => destination.id !== run.id).map(destination => [`${destination.date} · ${destination.name}`, destination.id])], required: false },
+            { label: "Motivo", name: "dispatch[reason]" },
+            { label: "", name: "dispatch[revision]", value: row.revision, required: false }
+          ], "Confirmar cambio"))
+          card.append(transfer)
         }
       })
       elements.push(card)

@@ -114,41 +114,10 @@ class WorkflowActions
     end
   end
 
-  def opportunity_action(id:, operation_id:, attributes:)
-    command(operation_id, "opportunity_action", attributes.merge(id: id)) do
-      manager!
-      record = @company.commercial_opportunities.find(id)
-      values = attributes.symbolize_keys
-      check_version!(record, values[:version])
-      if values[:action] == "task"
-        task = record.workflow_tasks.unfinished.order(:id).first
-        source_key = "opportunity:#{record.id}:#{record.generation}"
-        source_key = "#{source_key}:followup:#{operation_id}" if record.workflow_tasks.exists?(source_key: source_key)
-        task ||= build_task({ title: record.title, description: values[:message].presence || record.evidence.to_json.first(4000), category: "commercial", priority: "normal",
-          assignee_id: values[:assignee_id], due_at: values[:due_at], commercial_opportunity_id: record.id }, source_key)
-        event(record, "task_created", "Seguimiento comercial documentado", { task_id: task.id })
-        { opportunity_id: record.id, task_id: task.id }
-      else
-        action = values[:action].to_s
-        raise ArgumentError, "Elegí una acción válida" unless action.in?(%w[managed snoozed dismissed])
-        raise ArgumentError, "Registrá el motivo o resultado" if values[:message].blank?
-        until_time = Time.zone.parse(values[:snoozed_until].to_s) if action == "snoozed"
-        raise ArgumentError, "Elegí una fecha futura para retomar" if action == "snoozed" && (!until_time || until_time <= Time.current)
-        record.assign_attributes(status: action, resolution: values[:message], snoozed_until: until_time, state_changed_at: Time.current, acknowledged_fingerprint: record.fingerprint)
-        changes = record.changes.deep_dup
-        record.save!
-        event(record, action, values[:message], changes)
-        { opportunity_id: record.id }
-      end
-    end
-  end
-
   def build_task(values, source_key, system: false)
     incident = @company.incidents.find(values[:incident_id]) if values[:incident_id].present?
-    opportunity = @company.commercial_opportunities.find(values[:commercial_opportunity_id]) if values[:commercial_opportunity_id].present?
     order = @company.delivery_orders.find(values[:delivery_order_id]) if values[:delivery_order_id].present?
-    order ||= opportunity&.delivery_order
-    customer_id = values[:customer_id].presence || incident&.customer_id || order&.customer_id || opportunity&.customer_id
+    customer_id = values[:customer_id].presence || incident&.customer_id || order&.customer_id
     customer = @company.customers.find(customer_id) if customer_id
     visit = values[:visit_id].present? ? @company.visits.find(values[:visit_id]) : (incident&.visit || order&.visit)
     customer ||= visit&.customer
@@ -157,7 +126,7 @@ class WorkflowActions
     assignee = @company.users.active.find(values[:assignee_id]) if values[:assignee_id].present?
     task = @company.workflow_tasks.create!(values.slice(:title, :description, :category, :priority, :due_at).merge(
       creator: system ? nil : @user, assignee: assignee, customer: customer, visit: visit, delivery_run: run, incident: incident,
-      delivery_order: order, commercial_opportunity: opportunity, source_key: source_key))
+      delivery_order: order, source_key: source_key))
     event(task, "created", "Tarea creada", task.attributes.slice("category", "assignee_id", "due_at"), system: system)
     notify_task(task, "task:#{task.id}:created")
     task

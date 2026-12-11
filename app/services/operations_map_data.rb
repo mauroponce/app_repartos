@@ -16,6 +16,9 @@ class OperationsMapData
       time_zone: company.time_zone,
       generated_at: @snapshot.now.iso8601,
       depot: company.depot_latitude && company.depot_longitude ? { latitude: company.depot_latitude.to_f, longitude: company.depot_longitude.to_f } : nil,
+      vehicles: company.vehicles.active.order(:name).map { |vehicle| { id: vehicle.id, label: vehicle.label } },
+      drivers: company.users.active.driver.order(:name).map { |driver| { id: driver.id, name: driver.name } },
+      destinations: @snapshot.destination_runs.map { |run| { id: run.id, date: run.scheduled_date.iso8601, name: run.name, driver: run.driver&.name } },
       runs: @snapshot.runs.each_with_index.map { |run, index| run_data(run, COLORS[index % COLORS.size], @snapshot.applied_proposal(run)) },
       unassigned: @snapshot.orders.filter_map { |order| unassigned_data(order) if order.pending? && order.visit_id.nil? },
       locations: @snapshot.markers.map { |point| point.slice(:id, :name, :latitude, :longitude, :fresh, :captured_at, :captured_at_iso, :accuracy, :fresh_for_ms) }
@@ -38,6 +41,7 @@ class OperationsMapData
     planned_stops = geometry && planned["stops"].is_a?(Array) ? planned["stops"].index_by { |stop| stop["id"] } : {}
     {
       id: run.id, name: run.name, driver: run.driver&.name, driver_id: run.driver_id,
+      vehicle: run.vehicle&.label, vehicle_id: run.vehicle_id, vehicle_version: run.vehicle_version,
       status: run.status, assignment_version: run.assignment_version,
       declared_started_at: run.declared_started_at&.iso8601, start_received_at: run.start_received_at&.iso8601,
       declared_finished_at: run.declared_finished_at&.iso8601, finish_received_at: run.finish_received_at&.iso8601,
@@ -77,6 +81,10 @@ class OperationsMapData
       id: visit.id, position: visit.position, name: visit.customer_name, address: visit.customer_address,
       status: visit.status, outcome: VisitOutcome.call(visit, orders: orders),
       order_count: orders.size, order_ids: orders.map(&:id),
+      orders: orders.map { |order| { id: order.id, status: order.status, kind: order.operation_kind,
+        revision: order.pending? ? OperationsDispatch.revision(order) : nil,
+        items: order.delivery_order_items.map { |item| { description: item.description, unit: item.unit, requested: item.quantity.to_s("F"), delivered: item.delivery_item&.delivered_quantity&.to_s("F") } } } },
+      phone: visit.customer&.phone, notes: visit.notes,
       latitude: point&.latitude&.to_f, longitude: point&.longitude&.to_f,
       routing_coverage: coverage(point),
       arrival_at: arrival&.iso8601, deadline_at: deadline&.iso8601, preference_limit_at: preference&.iso8601,

@@ -5,7 +5,7 @@
     <div class="modal-title"><div><h1 id="product-detail-title"><%= @product.name %></h1><p><%= Current.company.name %></p></div><%= link_to products_path, class: "icon-btn", aria: { label: "Cerrar detalle" }, data: { action: "modal#close" } do %><%= icon("close") %><% end %></div>
     <span class="chip <%= @product.active? ? 'active' : 'inactive' %>"><%= @product.active? ? "Activo" : "Inactivo" %></span>
     <dl class="drawer-data">
-      <% [["SKU / código", @product.sku.presence || "Sin informar"], ["Unidad de entrega", DeliveryUnits::LABELS[@product.unit].capitalize], ["Precio unitario", historical_money(@product.unit_price)]].each do |label, value| %>
+      <% [["SKU / código", @product.sku.presence || "Sin informar"], ["Unidad de entrega", DeliveryUnits::LABELS[@product.unit].capitalize]].each do |label, value| %>
         <div class="drawer-data-row"><dt><%= label %></dt><dd><%= value %></dd></div>
       <% end %>
     </dl>

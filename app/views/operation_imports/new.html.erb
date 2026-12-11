@@ -1,7 +1,7 @@
-<div class="heading"><div><h1>Importar operación</h1><p>Cargá repartidores, clientes, productos, pedidos y programaciones desde una sola planilla.</p></div><%= link_to "Descargar plantilla Excel", template_operation_imports_path, class: "btn btn-white", data: { turbo: false } %></div>
+<div class="heading"><div><h1>Importar entregas</h1><p>Cargá clientes, productos y pedidos; asigná repartidor y vehículo después desde Planificar rutas.</p></div><div class="heading-actions"><%= link_to "Plantilla simple CSV", simple_template_operation_imports_path, class: "btn btn-dark", data: { turbo: false } %><%= link_to "Plantilla avanzada XLSX", template_operation_imports_path, class: "btn btn-white", data: { turbo: false } %></div></div>
 <section class="management-panel">
   <h2>Subir planilla</h2>
-  <p>CSV UTF-8 o XLSX, hasta 25 MB y 50.000 filas. Analizaremos coincidencias y problemas antes de crear registros. Provincia: <%= Current.company.province %>.</p>
+  <p>CSV UTF-8 o XLSX, hasta 25 MB y 50.000 filas. La plantilla simple requiere cliente, dirección, localidad, fecha, producto y cantidad; horario, código y referencia son opcionales. No exige repartidor ni vehículo. Revisamos coincidencias y problemas antes de crear registros. Provincia: <%= Current.company.province %>.</p>
   <%= form_with url: operation_imports_path, multipart: true, class: "management-form" do |form| %>
     <div class="field"><%= form.label :file, "Archivo" %><%= form.file_field :file, accept: ".csv,.xlsx", required: true %></div>
     <div class="form-actions"><%= form.submit "Analizar operación", class: "btn btn-dark" %></div>

@@ -1,8 +1,4 @@
 module ApplicationHelper
-  def historical_money(value, currency = Current.company.currency)
-    value.nil? ? "Sin informar" : number_to_currency(value, unit: "#{currency} ", precision: 2)
-  end
-
   def quantity_text(quantity)
     quantity.nil? ? "Sin registrar" : number_with_precision(quantity, precision: 3, strip_insignificant_zeros: true, delimiter: ".", separator: ",")
   end
@@ -55,7 +51,7 @@ module ApplicationHelper
   end
 
   def operation_status(status)
-    { "draft" => "Borrador", "assigned" => "Asignado", "in_progress" => "En curso", "completed" => "Completado", "cancelled" => "Cancelado", "pending" => "Pendiente", "not_attended" => "No atendido", "closed" => "Cerrado", "rescheduled" => "Reprogramado", "rejected" => "Rechazada" }.fetch(status)
+    { "draft" => "Borrador", "assigned" => "Asignado", "in_progress" => "En curso", "completed" => "Completado", "needs_attention" => "Requiere atención", "cancelled" => "Cancelado", "pending" => "Pendiente", "not_attended" => "No atendido", "closed" => "Cerrado", "rescheduled" => "Reprogramado", "rejected" => "Rechazada" }.fetch(status)
   end
 
   def customer_location_data(customer, readonly: false)

@@ -1,11 +1,12 @@
 <% content_for :title, "#{@delivery_run.name} · RutaHoy" %>
 <% content_for :head do %><meta name="turbo-cache-control" content="no-cache"><% end %>
 <% editable = @delivery_run.editable? %>
-<div class="breadcrumb"><%= link_to "Hojas de ruta", delivery_runs_path %><%= icon("chevron-right") %><strong><%= l(@delivery_run.scheduled_date) %></strong></div>
-<div class="heading"><div><h1><%= @delivery_run.name %></h1><p><%= l(@delivery_run.scheduled_date) %> · <%= @delivery_run.driver&.name || "Sin repartidor asignado" %> · <%= operation_status(@delivery_run.status) %></p></div><div class="heading-actions"><% if editable %><%= link_to "Volver al planificador", plan_delivery_run_path(@delivery_run), class: "btn btn-white" %><% end %><% unless @delivery_run.completed? || @delivery_run.cancelled? %><%= link_to "Editar hoja", edit_delivery_run_path(@delivery_run), class: "btn btn-white" %><% end %><% if editable %><%= link_to "Agregar parada manual", new_delivery_run_visit_path(@delivery_run), class: "btn btn-dark" %><% end %></div></div>
+<div class="breadcrumb"><%= link_to "Planificar rutas", daily_planning_path(date: @delivery_run.scheduled_date) %><%= icon("chevron-right") %><strong><%= l(@delivery_run.scheduled_date) %></strong></div>
+<div class="heading"><div><h1><%= @delivery_run.name %></h1><p><%= l(@delivery_run.scheduled_date) %> · <%= @delivery_run.driver&.name || "Sin repartidor asignado" %> · <%= operation_status(@delivery_run.status) %></p></div><div class="heading-actions"><%= link_to "Volver al planificador", daily_planning_path(date: @delivery_run.scheduled_date, run_id: @delivery_run.id), class: "btn btn-white" %><% unless @delivery_run.completed? || @delivery_run.cancelled? %><%= link_to "Editar hoja", edit_delivery_run_path(@delivery_run), class: "btn btn-white" %><% end %><% if editable %><%= link_to "Agregar parada manual", new_delivery_run_visit_path(@delivery_run), class: "btn btn-dark" %><% end %></div></div>
+<p><%= @delivery_run.vehicle&.label || "Vehículo sin asignar" %> · <%= link_to "Ver plan de carga", load_plan_delivery_run_path(@delivery_run), class: "text-action" %></p>
 <% if editable %>
   <%= render "publication", editable: editable %>
-  <section class="management-panel"><div class="panel-heading"><div><h2>Optimización de esta hoja</h2><p>Compará el orden actual con una propuesta calculada sobre calles, horarios y tiempos de atención.</p></div><%= link_to "Optimizar ruta", new_delivery_run_optimization_proposal_path(@delivery_run), class: "btn btn-dark" %></div><%= link_to "Configurar depósito y criterios", edit_routing_settings_path, class: "text-action" %></section>
+  <section class="management-panel"><div class="panel-heading"><div><h2>Optimización de esta hoja</h2><p>Compará el orden actual con una propuesta calculada sobre calles, horarios y tiempos de atención.</p></div><%= link_to "Optimizar ruta", new_delivery_run_optimization_proposal_path(@delivery_run), class: "btn btn-dark" %></div><%= link_to "Configurar depósito y criterios", edit_company_settings_path, class: "text-action" %></section>
   <details class="management-panel"><summary>Agregar entregas pendientes de esta fecha</summary><%= form_with url: add_orders_delivery_run_path(@delivery_run) do |form| %><%= render "available_orders" %><div class="form-actions"><%= form.submit "Agregar seleccionadas", class: "btn btn-dark" %></div><% end %></details>
   <% if @visits.size > 1 %>
     <details class="management-panel"><summary>Organizar orden de paradas</summary><%= form_with url: reorder_delivery_run_path(@delivery_run), method: :patch, data: { controller: "stop-order" } do |form| %>
@@ -36,5 +37,3 @@
   <% end %>
   <% if @visits.empty? %><div class="empty"><h2>Esta hoja todavía no tiene paradas</h2><p>Agregá entregas pendientes de la fecha o una parada manual.</p></div><% end %>
 </div>
-
-<p><%= link_to "Datos, costos y liquidación", delivery_run_data_path(@delivery_run), class: "btn btn-white" %></p>

@@ -1,0 +1,30 @@
+<section class="management-panel">
+  <h2>Depósito y planificación</h2>
+  <%= form_with model: @company, url: routing_settings_path, method: :patch, class: "field-grid", data: {
+    controller: "location", location_depot_value: true, location_latitude_value: @company.depot_latitude,
+    location_longitude_value: @company.depot_longitude,
+    location_photon_url_value: ENV["PHOTON_URL"].presence || "https://photon.komoot.io/api/",
+    location_tiles_url_value: ENV["OSM_TILES_URL"].presence || "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+  } do |form| %>
+    <% if @company.errors.any? %><div class="field full validation-errors" role="alert"><%= @company.errors.full_messages.to_sentence %></div><% end %>
+    <div class="location-picker field full">
+      <label for="depot-location-query" class="location-search-label">Buscar dirección del depósito</label>
+      <input id="depot-location-query" type="search" maxlength="255" placeholder="Calle, número y localidad" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="depot-location-results" aria-expanded="false" data-location-target="query" data-action="input->location#scheduleSearch keydown->location#keydown">
+      <ul id="depot-location-results" class="location-results" role="listbox" aria-label="Direcciones sugeridas" data-location-target="results" hidden></ul>
+      <p class="location-message" data-location-target="searchMessage" role="status" aria-live="polite"></p>
+      <div class="customer-map" data-location-target="map" role="region" aria-label="Mapa para ajustar el depósito"></div>
+      <p class="location-message" data-location-target="positionMessage" role="status" aria-live="polite"><%= @company.depot_latitude && @company.depot_longitude ? "Depósito guardado. Arrastrá el marcador para ajustarlo." : "Sin depósito configurado. Podés planificar recorridos abiertos." %></p>
+      <%= form.hidden_field :depot_latitude, data: { location_target: "latitude" } %>
+      <%= form.hidden_field :depot_longitude, data: { location_target: "longitude" } %>
+      <button type="button" class="btn btn-white btn-sm" data-action="location#clearPosition">Quitar depósito</button>
+      <p class="hint">Elegí una dirección o tocá el mapa; el marcador se puede arrastrar. El punto no se confirma hasta guardar.</p>
+    </div>
+    <div class="field"><%= form.label :routing_departure, "Hora de salida predeterminada" %><%= form.time_field :routing_departure, required: true %></div>
+    <div class="field"><%= form.label :routing_workday_minutes, "Jornada máxima (minutos)" %><%= form.number_field :routing_workday_minutes, min: 60, max: 1440, placeholder: "Sin configurar" %></div>
+    <div class="field"><%= form.label :routing_service_minutes, "Atención de paradas sin pedido (minutos)" %><%= form.number_field :routing_service_minutes, min: 0, max: 240, required: true %></div>
+    <div class="field"><%= form.label :routing_preferred_tolerance, "Tolerancia del horario preferido (minutos)" %><%= form.number_field :routing_preferred_tolerance, min: 0, max: 120, required: true %></div>
+    <div class="field full"><label><%= form.check_box :routing_return_to_depot %> Regresar al depósito por defecto</label></div>
+    <p class="hint full">Sin depósito se puede planificar un recorrido abierto. OSRM usa perfil automóvil y solo calcula dentro de su cobertura configurada.</p>
+    <div class="form-actions full"><%= form.submit "Guardar depósito y planificación", class: "btn btn-dark" %></div>
+  <% end %>
+</section>

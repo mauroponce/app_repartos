@@ -1,6 +1,6 @@
 class DeliveryRunsController < ManagementController
-  before_action :set_run, only: [ :show, :edit, :update, :add_orders, :remove_order, :reorder, :plan, :save_plan ]
-  before_action :load_drivers, only: [ :new, :create, :edit, :update, :index, :plan, :save_plan, :multi ]
+  before_action :set_run, only: [ :show, :edit, :update, :add_orders, :remove_order, :reorder, :plan, :save_plan, :load_plan ]
+  before_action :load_drivers, only: [ :create, :edit, :update, :index, :plan, :save_plan, :multi ]
 
   def index
     runs = Current.company.delivery_runs.includes(:driver, :route_publication, visits: [ :delivery_orders, :delivery_items ])
@@ -15,10 +15,8 @@ class DeliveryRunsController < ManagementController
     if selected.distinct.count(:scheduled_date) > 1
       return redirect_to delivery_orders_path, alert: "Seleccioná entregas de una misma fecha para crear una hoja de ruta."
     end
-    date = params[:date].presence || selected.first&.scheduled_date || Current.company.local_date
-    @delivery_run = Current.company.delivery_runs.new(scheduled_date: date, name: "")
-    @selected_ids = selected.pluck(:id).map(&:to_s)
-    load_available_orders
+    date = selected.first&.scheduled_date || params[:date].presence || Current.company.local_date
+    redirect_to daily_planning_path(date: date, order_ids: selected.pluck(:id)), status: :see_other
   end
 
   def multi
@@ -60,7 +58,7 @@ class DeliveryRunsController < ManagementController
   rescue Osrm::Client::Error, ActiveRecord::RecordInvalid, ArgumentError => error
     @delivery_run.errors.add(:base, error.message)
     load_available_orders
-    render :new, status: :unprocessable_entity
+    render :plan, status: :unprocessable_entity
   end
 
   def plan
@@ -70,7 +68,7 @@ class DeliveryRunsController < ManagementController
     readiness = RouteOptimization::Readiness.new(run: @delivery_run, proposal: proposal)
     @workspace_estimate = proposal.result["original"] if readiness.current? && proposal.result.dig("original", "feasible")
     load_available_orders
-    render :new
+    render :plan
   end
 
   def save_plan
@@ -113,12 +111,28 @@ class DeliveryRunsController < ManagementController
     runs = OptimizedDeliveryRunPlanner.call(company: Current.company, token: params[:proposal_token], name: run_params[:name].to_s, status: run_params[:status].to_s)
     redirect_to delivery_runs_path(date: runs.first.scheduled_date), notice: "Se guardaron #{runs.size} hojas de ruta.", status: :see_other
   rescue Osrm::Client::Error, ActiveRecord::RecordInvalid, ArgumentError => error
-    redirect_to new_delivery_run_path, alert: error.message, status: :see_other
+    redirect_to daily_planning_path, alert: error.message, status: :see_other
   end
 
   def show
     @visits = @delivery_run.visits.includes(:delivery_items, :confirmed_by, delivery_orders: [ :delivery_order_items, :rescheduled_order ])
     load_available_orders if @delivery_run.editable?
+  end
+
+  def load_plan
+    @load_rows = DeliveryRunLoadPlan.new(run: @delivery_run).rows
+    respond_to do |format|
+      format.html
+      format.csv do
+        require "csv"
+        safe = ->(text) { text.to_s.match?(/\A[\s]*[=+@-]/) ? "'#{text}" : text.to_s }
+        csv = CSV.generate(headers: true) do |output|
+          output << [ "Producto", "Unidad", "Cantidad para cargar", "Pedidos", "IDs de pedidos" ]
+          @load_rows.each { |row| output << [ safe.call(row.description), safe.call(row.unit), row.quantity.to_s("F"), row.order_count, row.order_ids.join("; ") ] }
+        end
+        send_data csv, type: "text/csv; charset=utf-8", filename: "carga-hoja-#{@delivery_run.id}.csv"
+      end
+    end
   end
 
   def edit
@@ -194,7 +208,7 @@ class DeliveryRunsController < ManagementController
   end
 
   def run_params
-    params.expect(delivery_run: [ :name, :scheduled_date, :driver_id, :status, :vehicle_label ])
+    params.expect(delivery_run: [ :name, :scheduled_date, :driver_id, :vehicle_id, :status, :vehicle_label ])
   end
 
   def generated_name

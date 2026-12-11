@@ -16,25 +16,4 @@ class WorkflowIntegrityTest < ActiveSupport::TestCase
     end
     assert broadcasts(own).all? { |payload| payload.include?("workflow_refresh") && !payload.include?("sensible") && !payload.include?("cliente") }
   end
-
-  test "commercial notices remain inaccessible when a former manager becomes a driver" do
-    result = WorkflowActions.new(users(:one)).create_task(operation_id: SecureRandom.uuid, attributes: { title: "Gestión comercial privada", category: "commercial", assignee_id: users(:supervisor).id })
-    user = users(:supervisor)
-    user.update!(role: :driver)
-    assert_empty DriverInbox.new(user).notices
-    assert_empty DriverInbox.new(user).tasks
-    assert WorkflowTask.find(result.fetch("task_id"))
-  end
-
-  test "one failed visit with several orders is not a repeated failure" do
-    company = companies(:one)
-    company.create_commercial_rule_setting!(failure_min_orders: 2)
-    orders = [ workflow_order, workflow_order ]
-    run = workflow_plan(orders)
-    workflow_finish(run.visits.first, status: "closed")
-    CommercialOpportunityDetector.new(company).call
-    assert_equal 1, company.incidents.count
-    assert_equal 2, DeliveryReports.new(ReportFilter.new(company)).counts[:failed]
-    assert_not company.commercial_opportunities.exists?(rule: "repeated_failure")
-  end
 end

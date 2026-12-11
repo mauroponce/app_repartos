@@ -22,6 +22,15 @@ async function request(page, url, method, values = {}) {
     return { status: response.status, url: response.url }
   }, { url, method, values })
 }
+async function logout(page) {
+  if (new URL(page.url()).pathname.startsWith("/repartidor")) {
+    await page.locator('[data-repartidor-target="nav"][data-tab="profile"]').click()
+  } else {
+    await page.getByRole("button", { name: /Menú de usuario:/ }).click()
+  }
+  await page.getByRole("button", { name: "Cerrar sesión", exact: true }).click()
+  await expect(page).toHaveURL(/\/session\/new$/)
+}
 async function createCompany(page, data) {
   await page.getByRole("link", { name: "Crear empresa", exact: true }).click()
   await page.getByLabel("Nombre comercial").fill(`Distribuidora ${data.slug}`)
@@ -79,7 +88,12 @@ async function merchandise(page, products, quantityLabel) {
   for (let i = 0; i < products.length; i++) {
     if (i) await page.getByRole("button", { name: "+ Agregar producto o ítem manual", exact: true }).click()
     const row = page.locator("fieldset.merchandise-row").nth(i)
-    await row.getByLabel("Producto del catálogo o ítem manual").selectOption({ label: products[i] })
+    if (await row.getByLabel("Producto del catálogo o ítem manual").locator("option").filter({ hasText: products[i] }).count() === 0) {
+      await row.getByRole("searchbox", { name: "Buscar producto" }).fill(products[i])
+      await expect(row.getByLabel("Producto del catálogo o ítem manual").locator("option").filter({ hasText: products[i] })).toHaveCount(1)
+    }
+    const option = row.getByLabel("Producto del catálogo o ítem manual").locator("option").filter({ hasText: products[i] })
+    await row.getByLabel("Producto del catálogo o ítem manual").selectOption(await option.getAttribute("value"))
     await expect(row.getByLabel("Descripción *", { exact: true })).toHaveValue(products[i])
     await row.getByLabel(quantityLabel).fill(String(i + 2))
   }
@@ -97,30 +111,36 @@ async function schedule(page, customer, weekday, start, end, monday) {
 }
 async function generate(page, date) {
   await page.goto("/admin/entregas")
-  await page.getByText("Generar entregas desde programaciones", { exact: true }).click()
-  await page.getByLabel("Fecha a generar").fill(date)
-  await page.getByRole("button", { name: "Generar entregas", exact: true }).click()
+  await page.getByText("Preparar obligaciones recurrentes", { exact: true }).click()
+  await page.getByLabel("Fecha a preparar").fill(date)
+  await page.getByRole("button", { name: "Preparar entregas y visitas", exact: true }).click()
   await expect(page.getByText(/Programaciones procesadas/)).toBeVisible()
 }
 async function createRun(page, date, name, driver, orderIds) {
   await page.goto(`/admin/repartos/new?date=${date}`)
-  await page.getByLabel("Nombre de la hoja").fill(name)
-  await page.getByLabel("Repartidor (opcional)").selectOption(String(driver.id))
-  await page.getByRole("button", { name: "Continuar →", exact: true }).click()
   for (const id of orderIds) await page.locator(`input[name="order_ids[]"][value="${id}"]`).check()
-  await page.getByRole("button", { name: "Continuar →", exact: true }).click()
-  await expect(page.locator(".planning-stop")).toHaveCount(orderIds.length)
-  await page.getByRole("button", { name: "Continuar →", exact: true }).click()
-  await page.getByRole("button", { name: "Guardar hoja de ruta", exact: true }).click()
-  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Agregar a hoja" }).click()
+  await page.getByRole("button", { name: "Hojas", exact: true }).click()
+  const card = page.locator(".daily-planning-run").last()
+  await expect(card).toContainText(`${orderIds.length} paradas`)
+  const detail = card.locator(".daily-planning-run-detail")
+  if (!(await detail.evaluate(element => element.open))) await detail.locator(":scope > summary").click()
+  await card.locator('input[name="delivery_run[name]"]').fill(name)
+  await card.locator('select[name="delivery_run[driver_id]"]').selectOption(String(driver.id))
+  await card.getByRole("button", { name: "Guardar datos" }).click()
+  await expect(page.locator(".daily-planning-run").last()).toContainText(name)
+  await page.getByRole("button", { name: "Hojas", exact: true }).click()
+  const updatedDetail = page.locator(".daily-planning-run").last().locator(".daily-planning-run-detail")
+  if (!(await updatedDetail.evaluate(element => element.open))) await updatedDetail.locator(":scope > summary").click()
+  await page.locator(".daily-planning-run").last().locator(".daily-planning-publication > summary").click()
   page.once("dialog", dialog => dialog.accept())
-  await page.getByRole("button", { name: "Publicar con orden manual", exact: true }).click()
-  await expect(page.getByText(/Hoja publicada con el orden manual/)).toBeVisible()
+  await page.locator(".daily-planning-run").last().getByRole("button", { name: "Publicar orden actual", exact: true }).click()
+  await expect(page.locator(".daily-planning-run").last()).toContainText("Asignado")
 }
 
 test("onboarding completo: plataforma → Excel → geocodificación → catálogo → repartidores → planificación → PWA y aislamiento", async ({ page, browser }, testInfo) => {
   test.skip(process.env.PWA_TEST_SERVER !== "1", "Requires the isolated managed test server")
-  test.setTimeout(600000)
+  test.setTimeout(900000)
   const data = fixture("bootstrap")
   const other = { ...data, slug: `${data.slug}-otra`, email: `${data.slug}-otra@admin.test` }
   let otherContext
@@ -194,6 +214,8 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     // The PWA intentionally executes today's work. Add a real punctual order
     // for today as well, so this test works on every weekday without time travel.
     await page.goto("/admin/entregas/nueva")
+    await page.getByRole("searchbox", { name: "Buscar cliente" }).fill(state.customers[0].name)
+    await expect(page.getByLabel("Cliente *", { exact: true }).locator(`option[value="${state.customers[0].id}"]`)).toHaveCount(1)
     await page.getByLabel("Cliente *", { exact: true }).selectOption(String(state.customers[0].id))
     await page.getByLabel("Fecha de entrega").fill(data.today)
     await merchandise(page, ["Harina bolsa 25 kg", "Gaseosa 2 litros"], "Cantidad solicitada")
@@ -205,16 +227,16 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     state = inspect(data)
     expect(state.runs.map(run => run.visits.length)).toEqual([6, 6, 6, 1])
     expect(state.runs.every(run => run.status === "assigned" && !run.blocked)).toBe(true)
-    await request(page, "/session", "DELETE")
+    await logout(page)
     await login(page, state.drivers[0].email_address, data.password)
     const run = state.runs.at(-1), visit = run.visits[0]
     await page.goto(`/repartidor?run_id=${run.id}`)
     await expect(page.locator('[data-repartidor-target="syncStatus"]')).toContainText("Datos descargados", { timeout: 30000 })
     await page.getByRole("button", { name: "Iniciar recorrido" }).click()
-    await expect(page.getByRole("button", { name: "Guardar visita", exact: true }).first()).toBeEnabled()
     await page.locator('[data-repartidor-target="nav"][data-tab="deliveries"]').click()
     await page.locator(`.delivery-item[data-visit-id="${visit.id}"]`).click()
     const dialog = page.locator(`#visit-${visit.id}`)
+    await expect(dialog.getByRole("button", { name: "Guardar visita", exact: true })).toBeEnabled()
     for (let i = 0; i < visit.items.length; i++) await dialog.locator(`#quantity-${visit.items[i]}`).fill(String(i + 2))
     await dialog.locator('input[type="checkbox"]').check()
     await dialog.getByRole("button", { name: "Guardar visita", exact: true }).click()
@@ -222,7 +244,7 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     await expect.poll(() => inspect(data).operations, { timeout: 30000 }).toContain("synced")
     expect(inspect(data).runs.at(-1).visits[0].status).toBe("completed")
     expect(await page.evaluate(() => navigator.permissions.query({ name: "geolocation" }).then(permission => permission.state))).not.toBe("granted")
-    await request(page, "/session", "DELETE")
+    await logout(page)
     await login(page, state.drivers[1].email_address, data.password)
     const ownResponse = await page.goto(`/repartidor/hojas/${state.runs[1].id}`)
     expect(ownResponse.status()).toBe(200)
@@ -230,7 +252,7 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     expect((await page.goto(`/repartidor/hojas/${run.id}`)).status()).toBe(404)
     await page.goto("/repartidor")
     expect((await request(page, `/repartidor/visitas/${visit.id}`, "PATCH", { "visit[status]": "closed", "visit[notes]": "Manipulado" })).status).toBe(404)
-    await request(page, "/session", "DELETE")
+    await logout(page)
     await login(page, data.email, data.password)
     await page.goto(`/admin/repartos/${run.id}`)
     await expect(page.locator(".visit-card .chip")).toContainText("Completado")

@@ -523,6 +523,7 @@ export default class extends Controller {
     try {
       const response = await fetch("/session", { method: "DELETE", credentials: "same-origin", headers: { "X-CSRF-Token": this.engine?.csrf || document.querySelector('meta[name="csrf-token"]')?.content || "" }, signal: AbortSignal.timeout(12000) })
       if (!response.ok) throw new Error("No se pudo cerrar la sesión. Conservá los registros y reintentá con conexión.")
+      await response.text()
       await this.store.activate(null)
       location.assign("/session/new")
     } catch (error) { this.notice("Sesión todavía activa", error.message) }

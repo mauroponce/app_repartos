@@ -26,6 +26,7 @@
     <aside class="operations-sidebar" aria-label="Hojas de la jornada">
       <div class="operations-filterbar">
         <label>Repartidor <select data-operations-target="driverFilter" data-action="change->operations#filter"><option value="">Todos</option><% Current.company.users.active.driver.order(:name).each do |driver| %><option value="<%= driver.id %>"><%= driver.name %></option><% end %></select></label>
+        <label>Vehículo <select data-operations-target="vehicleFilter" data-action="change->operations#filter"><option value="">Todos</option><% Current.company.vehicles.active.order(:name).each do |vehicle| %><option value="<%= vehicle.id %>"><%= vehicle.label %></option><% end %></select></label>
         <label>Estado <select data-operations-target="statusFilter" data-action="change->operations#filter"><option value="">Todos</option><% DeliveryRun.statuses.each_key do |status| %><option value="<%= status %>"><%= operation_status(status) %></option><% end %></select></label>
         <label>Localidad <select data-operations-target="zoneFilter" data-action="change->operations#filter"><option value="">Todas</option><% @snapshot.runs.flat_map { |run| run.visits.filter_map { |visit| visit.customer&.city.presence } }.uniq.sort.each do |city| %><option value="<%= city %>"><%= city %></option><% end %></select></label>
         <label><input type="checkbox" data-operations-target="riskFilter" data-action="change->operations#filter"> En riesgo</label>

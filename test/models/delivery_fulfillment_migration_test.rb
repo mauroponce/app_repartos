@@ -51,7 +51,7 @@ class DeliveryFulfillmentMigrationTest < ActiveSupport::TestCase
     connection.remove_column :delivery_orders, :rescheduled_from_id
     # This newer ledger also uses the index being reconstructed. The test's
     # rollback restores the foreign key along with the rest of today's schema.
-    connection.remove_foreign_key :customer_notifications, name: "notifications_order_customer_tenant"
+    connection.remove_foreign_key :customer_notifications, name: "notifications_order_customer_tenant" if connection.table_exists?(:customer_notifications)
     connection.remove_foreign_key :workflow_tasks, name: "task_order_customer_tenant"
     connection.remove_index :delivery_orders, name: "orders_tenant_customer_id"
     connection.remove_check_constraint :delivery_orders, name: "orders_valid_status"

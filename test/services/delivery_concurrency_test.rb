@@ -12,8 +12,7 @@ class DeliveryConcurrencyTest < ActiveSupport::TestCase
   teardown do
     # This class commits data so separate connections can exercise real locks.
     # Delete only the tenant created by this test, in foreign-key order.
-    [ OperationImportRow, OperationImportGroup, OperationImport, RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, CommercialOpportunity, Incident, CommercialRuleSetting, NotificationEvent, CustomerNotification, CommunicationConsent, DeliveryStatusEvent, DeliveryRunCost, RunStockMovement,
-      DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun, DeliveryScheduleItem, DeliverySchedule, ProductImport, Product ].each do |model|
+    [ OperationImportRow, OperationImportGroup, OperationImport, RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, Incident, DeliveryStatusEvent, DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun, DeliveryScheduleItem, DeliverySchedule, ProductImport, Product ].each do |model|
       model.where(company_id: @company.id).delete_all
     end
     DriverProfile.where(company_id: @company.id).delete_all

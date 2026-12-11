@@ -36,12 +36,14 @@ class SessionsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "destroy" do
-    sign_in_as(User.take)
+    user = User.take
+    sign_in_as(user)
+    session_id = user.sessions.order(:id).last.id
 
     delete session_path
 
     assert_redirected_to new_session_path
-    assert_empty cookies[:session_id]
+    assert_not Session.exists?(session_id)
     get customers_path
     assert_redirected_to new_session_path
   end

@@ -34,7 +34,7 @@ elsif action == "inspect"
 elsif action == "cleanup"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.slug.start_with?("optimization-browser-")
-  [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, CommercialOpportunity, Incident, CommercialRuleSetting, DeliveryStatusEvent, DeliveryRunCost, RunStockMovement, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun ].each { |model| model.where(company: company).delete_all }
+  [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, Incident, DeliveryStatusEvent, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun ].each { |model| model.where(company: company).delete_all }
   Session.where(user_id: company.users.select(:id)).delete_all
   company.customers.delete_all(:delete_all)
   User.where(company: company).delete_all

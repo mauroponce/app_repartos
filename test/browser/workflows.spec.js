@@ -53,8 +53,8 @@ test("offline incident with photo survives restart then receives an administrati
     await form.locator('[name="photos"]').setInputFiles({ name: "direccion.png", mimeType: "image/png", buffer: Buffer.from(photo, "base64") })
     await form.getByRole("button", { name: "Guardar incidencia" }).click()
     await expect(form.locator('[data-workflow-message]')).toContainText("Pendiente de confirmación del servidor")
+    await expect.poll(async () => (await queue(page))[0]?.state, { timeout: 45000 }).toBe("pending")
     const original = (await queue(page))[0]
-    expect(original.state).toBe("pending")
     expect(original.files).toBe(1)
     await context.close()
 
@@ -105,34 +105,4 @@ test("offline incident with photo survives restart then receives an administrati
     fixture("cleanup", data.company_id)
     rmSync(profile, { recursive: true, force: true })
   }
-})
-
-test("report opportunity evidence creates assigns and closes a commercial task on mobile administration", async ({ page, baseURL }) => {
-  test.setTimeout(120000)
-  const data = fixture("create"), management = fixture("operations", data.company_id)
-  const opportunity = fixture("opportunities", data.company_id)
-  try {
-    await login(page, baseURL, management.manager_email, data.password)
-    await page.goto(`${baseURL}/admin/reportes`)
-    await expect(page.getByRole("heading", { name: "Reportes", exact: true })).toBeVisible()
-    await expect(page.locator('[data-report-kpi="programmed"] strong')).toHaveText("3")
-    await page.screenshot({ path: "tmp/reportes-mobile.png", fullPage: true })
-    await page.setViewportSize({ width: 1280, height: 900 })
-    await page.screenshot({ path: "tmp/reportes-desktop.png", fullPage: true })
-    await page.setViewportSize({ width: 390, height: 844 })
-    await page.goto(`${baseURL}/admin/oportunidades/${opportunity.opportunity_id}`)
-    await expect(page.getByRole("heading", { name: "Evidencia de la detección" })).toBeVisible()
-    await expect(page.locator(".workflow-evidence").first()).toContainText("Pedidos del período anterior")
-    await page.locator('[name="opportunity[assignee_id]"]').selectOption({ label: "Dispatch Manager" })
-    await page.locator('[name="opportunity[message]"]').fill("Contactar al comercio y revisar la frecuencia de reposición")
-    await page.getByRole("button", { name: "Registrar gestión" }).click()
-    await expect(page).toHaveURL(/\/admin\/tareas\/\d+/)
-    await expect(page.getByRole("heading", { name: /Revisar disminución/ })).toBeVisible()
-    await page.locator('[name="task[action]"]').selectOption("complete")
-    await page.locator('[name="task[result]"]').fill("Se registró una nueva frecuencia acordada con el comercio")
-    await page.getByRole("button", { name: "Guardar acción" }).click()
-    await expect(page.locator(".workflow-badge")).toHaveText("Completada")
-    expect(fixture("workflow_inspect", data.company_id).tasks[0][2]).toBe("commercial")
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-  } finally { fixture("cleanup", data.company_id) }
 })

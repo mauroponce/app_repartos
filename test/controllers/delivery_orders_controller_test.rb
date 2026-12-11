@@ -1,6 +1,18 @@
 require "test_helper"
 
 class DeliveryOrdersControllerTest < ActionDispatch::IntegrationTest
+  test "new order proposes customer receiving hours and supports a visit without merchandise" do
+    customer = customers(:one)
+    customer.update!(usual_window_start: "09:00", usual_window_end: "11:00")
+    get new_delivery_order_path(customer_id: customer.id)
+    assert_response :success
+    assert_select "input[name='delivery_order[window_start]'][value^='09:00']"
+    assert_select "input[name='delivery_order[window_end]'][value^='11:00']"
+    get new_delivery_order_path(customer_id: customer.id, operation_kind: "visit")
+    assert_response :success
+    assert_select "input[name='delivery_order[operation_kind]'][value='visit']"
+    assert_select "input[name='delivery_order[load_units]']", count: 0
+  end
   setup { sign_in_as users(:one) }
 
   def attributes

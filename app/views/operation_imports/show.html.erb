@@ -11,6 +11,7 @@
   <p><%= link_to "Todos (#{@counts.values.sum})", operation_import_path(@import) %> · <% %w[conflict review pending ready imported duplicate excluded].each do |state| %><%= link_to "#{state} (#{@counts.fetch(state, 0)})", operation_import_path(@import, state: state) %> · <% end %></p>
   <%= form_with url: operation_import_path(@import), method: :get do |form| %><%= form.search_field :q, value: params[:q], placeholder: "Buscar cliente, calle o repartidor" %><%= form.hidden_field :state, value: @selected_state if @selected_state %><%= form.submit "Buscar", class: "btn btn-white" %><% end %>
   <p><%= link_to "Descargar errores por fila (CSV)", errors_operation_import_path(@import), class: "btn btn-white" %></p>
+  <% if @import.state == "finished" %><p><%= link_to "Volver a Planificar rutas", daily_planning_path(date: @planning_date.presence || Current.company.local_date), class: "btn btn-dark" %></p><% end %>
   <% if @import.state.in?(%w[review finished]) && @counts.fetch("ready", 0).positive? %><%= button_to "Confirmar grupos válidos", confirm_operation_import_path(@import), class: "btn btn-dark" %><% end %>
 </section>
 <section class="management-panel"><h2>Grupos y excepciones</h2>

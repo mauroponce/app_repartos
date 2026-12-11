@@ -7,8 +7,8 @@ class CompanySettingsController < ManagementController
 
   def update
     @company = Current.company
-    @company.with_lock { @company.update!(params.expect(company: [ :province ])) }
-    redirect_to new_customer_import_path, notice: "Provincia de la empresa actualizada.", status: :see_other
+    @company.with_lock { @company.update!(params.expect(company: [ :name, :province, :time_zone ])) }
+    redirect_to edit_company_settings_path, notice: "Datos de empresa actualizados.", status: :see_other
   rescue ActiveRecord::RecordInvalid
     render :edit, status: :unprocessable_entity
   end

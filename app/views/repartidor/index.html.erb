@@ -7,7 +7,7 @@
      data-action="online@window->repartidor#connection offline@window->repartidor#connection focus@window->repartidor#resume visibilitychange@document->repartidor#resume workflow:changed@document->driver-workflow#schedule online@window->driver-workflow#schedule beforeinstallprompt@window->repartidor#prepareInstall input->repartidor#markDraft change->repartidor#markDraft pointerdown->repartidor#markDraft">
   <script type="application/json" data-repartidor-target="routeData"><%= raw json_escape({ stops: @markers, geometry: @route_geometry }.to_json) %></script>
   <header class="header">
-    <div class="header-left"><span class="app-brand-mark"><%= icon("route") %></span><span class="app-logo">reparto<i>.</i></span></div>
+    <div class="header-left"><span class="app-brand-mark"><%= icon("route") %></span><span class="app-logo">RutaHoy</span></div>
     <div class="header-right">
       <button class="header-status" type="button" data-action="repartidor#pause" data-repartidor-target="pauseStatus" aria-pressed="false">ACTIVO LOCAL</button>
       <button class="icon-button" type="button" data-action="repartidor#notifications" aria-label="Avisos de la jornada"><%= icon("bell") %><small class="driver-inbox-count" data-driver-workflow-target="count"><%= @driver_inbox.pending_count %></small></button>
@@ -20,7 +20,7 @@
     <%= render "shared/flash" %>
     <% if @recording_error %><div class="validation-errors" role="alert"><%= @recording_error %></div><% end %>
     <section class="screen" id="screen-route" data-repartidor-target="screen" aria-label="Mi ruta">
-      <div class="greeting"><div class="eyebrow"><%= l(@run&.scheduled_date || @today, format: "%A %-d de %B") %></div><h2>Mi recorrido · <%= Current.user.name.split.first %></h2><p><%= @run&.name || "Sin ruta asignada" %> · <%= @visits.size %> paradas</p></div>
+      <div class="greeting"><div class="eyebrow"><%= l(@run&.scheduled_date || @today, format: "%A %-d de %B") %></div><h2>Mi recorrido · <%= Current.user.name.split.first %></h2><p><%= @run&.name || "Sin ruta asignada" %> · <%= @visits.size %> paradas<%= " · #{@run.vehicle.label}" if @run&.vehicle %></p></div>
       <p><%= link_to "Próximas hojas asignadas", repartidor_runs_path, data: { turbo: false } %></p>
       <% if @runs.size > 1 %>
         <%= form_with url: repartidor_root_path, method: :get, class: "route-picker" do |form| %>
@@ -71,7 +71,7 @@
       <% else %>
         <div class="empty-route"><h3><%= @run ? "Tu ruta todavía no tiene paradas" : "Todavía no tenés una ruta para hoy" %></h3><p>Cuando administración te asigne un reparto con paradas, lo vas a encontrar acá.</p><%= link_to "Actualizar mi ruta", repartidor_root_path, class: "btn btn-secondary" %></div>
       <% end %>
-      <div class="install-tip">Tu ruta, a un toque. <button type="button" data-action="repartidor#install">Instalar Repartos</button></div>
+      <div class="install-tip">Tu ruta, a un toque. <button type="button" data-action="repartidor#install">Instalar RutaHoy</button></div>
     </section>
     <section class="screen" id="screen-activity" data-repartidor-target="screen" aria-label="Actividad" hidden><%= render "repartidor/activity" %></section>
     <section class="screen" id="screen-inbox" data-repartidor-target="screen" aria-label="Avisos y tareas" hidden><div class="screen-head"><div class="eyebrow">Comunicación interna</div><h2>Avisos y tareas</h2><p role="status" data-driver-workflow-target="status">Últimos datos recibidos del servidor.</p></div><%= render "driver_workflows/report_form" %><div data-driver-workflow-target="inbox"><%= render "driver_workflows/inbox", inbox: @driver_inbox, page: 1 %></div></section>

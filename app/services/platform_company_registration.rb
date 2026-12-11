@@ -6,7 +6,6 @@ class PlatformCompanyRegistration
   attribute :slug, :string
   attribute :province, :string, default: "Buenos Aires"
   attribute :time_zone, :string, default: "America/Argentina/Buenos_Aires"
-  attribute :currency, :string, default: "ARS"
   attribute :administrator_name, :string
   attribute :administrator_email, :string
   attribute :password, :string
@@ -17,7 +16,7 @@ class PlatformCompanyRegistration
   def save
     return false unless valid?
     Company.transaction do
-      @company = Company.create!(attributes.slice("name", "slug", "province", "time_zone", "currency"))
+      @company = Company.create!(attributes.slice("name", "slug", "province", "time_zone"))
       administrator = @company.users.create!(name: administrator_name, email_address: administrator_email,
         password: password, role: :administrator, status: :active)
       @company.update!(primary_administrator: administrator)

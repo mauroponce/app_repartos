@@ -144,10 +144,10 @@ class DriverSyncControllerTest < ActionDispatch::IntegrationTest
     assert_no_match @visit.customer_name, response.body
   end
 
-  test "commercial maintenance timestamps do not invalidate unchanged driver work" do
+  test "unrelated company timestamps do not invalidate unchanged driver work" do
     get "/repartidor/api/v1/work"
     etag = response.headers.fetch("ETag")
-    @company.update_columns(opportunities_changed_at: Time.current, opportunities_job_enqueued_at: Time.current)
+    @company.touch
     get "/repartidor/api/v1/work", headers: { "If-None-Match" => etag }
     assert_response :not_modified
   end

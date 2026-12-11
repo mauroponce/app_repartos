@@ -51,6 +51,8 @@ class CustomersController < ApplicationController
 
   def show
     @delivery_schedules = @customer.delivery_schedules.includes(:delivery_schedule_items).order(:weekday, :preferred_time, :id)
+    @upcoming_orders = @customer.delivery_orders.where(scheduled_date: Current.company.local_date..).where.not(status: :cancelled).order(:scheduled_date, :id).limit(5)
+    @recent_orders = @customer.delivery_orders.where(scheduled_date: ...Current.company.local_date).order(scheduled_date: :desc, id: :desc).limit(5)
   end
 
   def edit
@@ -78,8 +80,7 @@ class CustomersController < ApplicationController
   end
 
   def filtered_customers
-    scope = Current.company.customers.alphabetical
-    scope = scope.search(@query) if @query.present?
+    scope = CustomerLookup.scope(company: Current.company, query: @query).alphabetical
     scope = scope.where(status: @status) if @status
     scope
   end
@@ -93,6 +94,7 @@ class CustomersController < ApplicationController
   end
 
   def customer_params
-    params.expect(customer: [ :external_code, :name, :contact, :phone, :email, :address, :city, :notes, :status, :latitude, :longitude, :location_confirmed ])
+    params.expect(customer: [ :external_code, :name, :contact, :phone, :email, :address, :city, :notes, :status, :latitude, :longitude, :location_confirmed,
+      :usual_preferred_time, :usual_window_start, :usual_window_end ])
   end
 end

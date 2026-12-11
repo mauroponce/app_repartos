@@ -122,6 +122,8 @@ class DeliveryManagementControllerTest < ActionDispatch::IntegrationTest
   test "planned run detail edit assignment and partial execution" do
     order = DeliveryOrderGenerator.call(company: companies(:one), date: "2026-11-17").first
     get new_delivery_run_path, params: { order_ids: [ order.id ] }
+    assert_redirected_to daily_planning_path(date: order.scheduled_date, order_ids: [ order.id ])
+    follow_redirect!
     assert_response :success
     assert_difference "DeliveryRun.count" do
       post delivery_runs_path, params: { delivery_run: { name: "Martes", scheduled_date: "2026-11-17" }, order_ids: [ order.id ] }

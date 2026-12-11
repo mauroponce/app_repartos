@@ -13,6 +13,8 @@ export default class extends Controller {
     this.stopMarkers = new Map()
     this.lines = new Map()
     this.restoreView()
+    const requestedOrders = new URLSearchParams(window.location.search).getAll("order_ids[]")
+    this.orderCheckTargets.forEach(check => { if (requestedOrders.includes(check.value)) check.checked = true })
     const requestedRun = Number(new URLSearchParams(window.location.search).get("run_id"))
     if (requestedRun && this.runTargets.some(row => Number(row.dataset.runId) === requestedRun)) this.selectedRunId = requestedRun
     this.initMap()
@@ -141,7 +143,7 @@ export default class extends Controller {
       const selectedOrders = new Set(this.orderCheckTargets.filter(check => check.checked).map(check => check.value))
       const orderScroll = orderList?.scrollTop || 0
       const scroll = list?.scrollTop || 0
-      const open = [...(list?.querySelectorAll(".daily-planning-publication[open]") || [])].map(row => row.closest(".daily-planning-run")?.dataset.runId)
+      const open = [...(list?.querySelectorAll("details[open]") || [])].map(row => [row.closest(".daily-planning-run")?.dataset.runId, row.className])
       const selectedTransfers = new Set([...(list?.querySelectorAll('input[name^="orders["]:checked') || [])].map(check => check.name))
       Turbo.renderStreamMessage(stream)
       await new Promise(resolve => requestAnimationFrame(resolve))
@@ -153,7 +155,7 @@ export default class extends Controller {
       this.orderCheckTargets.forEach(check => { check.checked = selectedOrders.has(check.value) })
       this.filter()
       this.selectionChanged()
-      open.forEach(id => { const detail = [...updated.querySelectorAll(".daily-planning-run")].find(row => row.dataset.runId === id)?.querySelector(".daily-planning-publication"); if (detail) detail.open = true })
+      open.forEach(([id, className]) => { const detail = [...updated.querySelectorAll(".daily-planning-run")].find(row => row.dataset.runId === id)?.querySelector(`details.${className}`); if (detail) detail.open = true })
       updated.querySelectorAll('input[name^="orders["]').forEach(check => { check.checked = selectedTransfers.has(check.name) })
       await this.refreshMapData(date)
       if (updatedOrders.dataset.preparing !== "true") this.preparingUntil = 0
@@ -304,11 +306,18 @@ export default class extends Controller {
     const card = event.currentTarget.closest(".daily-planning-run")
     const stops = [...card.querySelectorAll(".daily-planning-stops > li")]
     const index = stops.indexOf(event.currentTarget.closest("li"))
-    const next = index + (event.currentTarget.dataset.direction === "up" ? -1 : 1)
+    const direction = event.currentTarget.dataset.direction
+    const next = index + (direction === "up" ? -1 : 1)
     if (next < 0 || next >= stops.length) return
+    const visitId = stops[index].dataset.visitId
     const ids = stops.map(stop => stop.dataset.visitId)
     ;[ids[index], ids[next]] = [ids[next], ids[index]]
-    await this.requestChange(card.dataset.reorderUrl, "PATCH", { visit_ids: ids, run_revision: card.dataset.revision })
+    if (await this.requestChange(card.dataset.reorderUrl, "PATCH", { visit_ids: ids, run_revision: card.dataset.revision })) {
+      const row = this.runTargets.find(run => run.dataset.runId === card.dataset.runId)?.querySelector(`li[data-visit-id="${visitId}"]`)
+      const preferred = row?.querySelector(`button[data-direction="${direction}"]`)
+      const nextFocus = preferred && !preferred.disabled ? preferred : row?.querySelector(`button[data-direction="${direction === "up" ? "down" : "up"}"]`)
+      nextFocus?.focus()
+    }
   }
   async removeOrder(event) {
     if (!window.confirm("¿Quitar este pedido del borrador? Volverá a Sin ruta.")) return
@@ -316,6 +325,8 @@ export default class extends Controller {
     await this.requestChange(event.currentTarget.dataset.url, "DELETE", { run_revision: card.dataset.revision })
   }
   async requestChange(url, method, payload) {
+    this.changeSequence = (this.changeSequence || 0) + 1
+    const sequence = this.changeSequence
     this.actionErrorTarget.textContent = "Guardando cambio…"
     try {
       const response = await fetch(url, { method, credentials: "same-origin", headers: {
@@ -324,9 +335,34 @@ export default class extends Controller {
       const result = response.headers.get("content-type")?.includes("application/json") ? await response.json() : {}
       if (!response.ok || result.ok !== true) throw new Error(result.error || "No se pudo confirmar el cambio con el servidor")
       if (!this.connected) return
-      this.saveView()
-      window.location.reload()
-    } catch (error) { if (this.connected) this.actionErrorTarget.textContent = `${error instanceof TypeError ? "Sin conexión con el servidor" : error.message}. Se conserva la vista anterior.` }
+      this.statusEtag = null
+      await this.refreshStatus()
+      if (this.connected && sequence === this.changeSequence) this.actionErrorTarget.textContent = "Cambio guardado en el servidor."
+      return true
+    } catch (error) { if (this.connected && sequence === this.changeSequence) this.actionErrorTarget.textContent = `${error instanceof TypeError ? "Sin conexión con el servidor" : error.message}. Se conserva la vista anterior.` }
+    return false
+  }
+  async submitRunAction(event) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const prompt = event.submitter?.dataset.turboConfirm
+    if (prompt && !window.confirm(prompt)) return
+    const button = event.submitter
+    if (button) button.disabled = true
+    this.actionErrorTarget.textContent = "Guardando en el servidor…"
+    try {
+      const response = await fetch(form.action, { method: "POST", credentials: "same-origin", redirect: "error", body: new FormData(form),
+        headers: { Accept: "application/json", "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || "" } })
+      const result = await response.json()
+      if (!response.ok || result.ok !== true) throw new Error(result.error || "No se pudo confirmar el cambio")
+      button?.blur()
+      this.statusEtag = null
+      this.actionErrorTarget.textContent = result.message
+      await this.refreshStatus()
+    } catch (error) {
+      this.actionErrorTarget.textContent = error instanceof TypeError ? "Sin conexión. El servidor no confirmó el cambio." : error.message
+      if (button) button.disabled = false
+    }
   }
   stateKey() { return `daily-planning:${this.element.dataset.companyId}:${this.dateTarget.value}` }
   saveView() {

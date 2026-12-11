@@ -1,15 +1,16 @@
 <%= form_with model: @delivery_order, class: "management-form", data: { controller: "nested-items" } do |form| %>
+  <%= form.hidden_field :operation_kind %>
   <%= render "shared/validation_errors", record: @delivery_order %>
   <div class="field-grid">
-    <div class="field full"><%= form.label :customer_id, "Cliente *" %><%= form.collection_select :customer_id, @customers, :id, :name, { prompt: "Elegí un cliente" }, required: true, disabled: @delivery_order.visit_id.present? %></div>
+    <div class="field full" data-controller="remote-select" data-remote-select-kind-value="customer" data-remote-select-url-value="<%= quick_stop_customers_path %>"><%= form.label :customer_id, "Cliente *" %><input type="search" placeholder="Buscar comercio, código, dirección, localidad o teléfono" autocomplete="off" aria-label="Buscar cliente" data-remote-select-target="query" data-action="input->remote-select#search keydown->remote-select#keydown"><%= form.select :customer_id, @customers.map { |customer| [customer.name, customer.id, { "data-usual-preferred-time" => customer.usual_preferred_time&.strftime("%H:%M"), "data-usual-window-start" => customer.usual_window_start&.strftime("%H:%M"), "data-usual-window-end" => customer.usual_window_end&.strftime("%H:%M") }] }, { prompt: "Elegí un cliente" }, required: true, disabled: @delivery_order.visit_id.present?, data: { remote_select_target: "select", action: "change->remote-select#choose" } %><small data-remote-select-target="status" role="status">Buscá por dos caracteres para ver más clientes.</small></div>
     <div class="field"><%= form.label :scheduled_date, "Fecha de entrega *" %><%= form.date_field :scheduled_date, required: true, readonly: @delivery_order.visit_id.present? %></div>
     <div class="field"><%= form.label :preferred_time, "Horario puntual" %><%= form.time_field :preferred_time, readonly: @delivery_order.visit_id.present? %></div>
     <div class="field"><%= form.label :window_start, "Franja desde" %><%= form.time_field :window_start, readonly: @delivery_order.visit_id.present? %></div>
     <div class="field"><%= form.label :window_end, "Franja hasta" %><%= form.time_field :window_end, readonly: @delivery_order.visit_id.present? %></div>
     <p class="hint full">Completá un horario puntual o una franja completa. También podés dejar el horario sin definir. Horarios de <%= Current.company.time_zone %>.</p>
-    <div class="field"><%= form.label :load_units, "Unidades de carga" %><%= form.number_field :load_units, required: true, min: 1, max: 1000000, step: 1 %></div>
+    <% if @delivery_order.delivery_kind? %><div class="field"><%= form.label :load_units, "Unidades de carga" %><%= form.number_field :load_units, required: true, min: 1, max: 1000000, step: 1 %></div><% end %>
     <div class="field"><%= form.label :service_minutes, "Tiempo de descarga (minutos)" %><%= form.number_field :service_minutes, required: true, min: 0, max: 1440, step: 1 %></div>
-    <p class="hint full">Para optimizar, expresá la carga y la capacidad de todos los vehículos en la misma unidad (por ejemplo, cajones). La carga se ingresa por pedido y no se calcula sumando productos de distintas unidades. Valor inicial: 1 unidad y 10 minutos por pedido.</p>
+    <p class="hint full">El plan de carga muestra las cantidades de cada producto y unidad por separado. Una unidad de carga del optimizador no representa por sí sola el peso o volumen físico del pedido.</p>
     <% if @delivery_order.visit_id %><p class="drawer-note full">Esta entrega está planificada. Los cambios de mercadería se reflejarán en su parada. Para cambiar fecha, cliente u horario, quitála primero de la hoja.</p><% end %>
     <div class="field full"><%= form.label :notes, "Observaciones" %><%= form.text_area :notes, rows: 3 %></div>
   </div>

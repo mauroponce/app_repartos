@@ -1,8 +1,7 @@
 class WorkflowTask < ApplicationRecord
   include TenantIntegrity
   include WorkflowUpdates
-  after_commit -> { OpportunityRefreshRequest.call(company_id) }, on: %i[create update]
-  CATEGORIES = { "operational" => "Operativa", "commercial" => "Comercial", "administrative" => "Administrativa" }.freeze
+  CATEGORIES = { "operational" => "Operativa", "administrative" => "Administrativa" }.freeze
   STATUSES = { "pending" => "Pendiente", "in_progress" => "En curso", "completed" => "Completada", "cancelled" => "Cancelada" }.freeze
   belongs_to :creator, class_name: "User", optional: true
   belongs_to :assignee, class_name: "User", optional: true
@@ -11,7 +10,6 @@ class WorkflowTask < ApplicationRecord
   belongs_to :delivery_order, optional: true
   belongs_to :visit, optional: true
   belongs_to :incident, optional: true
-  belongs_to :commercial_opportunity, optional: true
   has_many :workflow_events, dependent: :restrict_with_error
   validates :title, :source_key, presence: true
   validates :title, length: { maximum: 255 }
@@ -35,15 +33,13 @@ class WorkflowTask < ApplicationRecord
   private
 
   def valid_task
-    %i[creator assignee customer delivery_run delivery_order incident commercial_opportunity].each { |key| same_company(key) }
+    %i[creator assignee customer delivery_run delivery_order incident].each { |key| same_company(key) }
     same_company(:visit) if new_record? || visit
     errors.add(:assignee, "debe estar activo") if assignee && !assignee.active?
     errors.add(:assignee, "las tareas internas requieren un administrador o supervisor") if assignee&.driver? && category != "operational"
-    errors.add(:category, "una oportunidad genera tareas comerciales internas") if commercial_opportunity && category != "commercial"
     errors.add(:customer, "no coincide con el pedido") if delivery_order && delivery_order.customer_id != customer_id
     errors.add(:customer, "no coincide con la visita") if visit && visit.customer_id != customer_id
     errors.add(:incident, "no coincide con el cliente de la incidencia") if incident && incident.customer_id && incident.customer_id != customer_id
-    errors.add(:commercial_opportunity, "no coincide con el cliente de la oportunidad") if commercial_opportunity&.customer_id && commercial_opportunity.customer_id != customer_id
     errors.add(:visit, "no coincide con la ruta") if visit && visit.delivery_run_id != delivery_run_id
     if terminal?
       errors.add(:result, "registrá el resultado o motivo") if result.blank? || closed_at.nil?
@@ -51,7 +47,7 @@ class WorkflowTask < ApplicationRecord
     if persisted? && status_in_database.in?(%w[completed cancelled]) && has_changes_to_save?
       errors.add(:base, "La tarea cerrada conserva su historial; creá un seguimiento nuevo")
     end
-    if persisted? && (changes_to_save.keys & %w[creator_id source_key incident_id commercial_opportunity_id company_id]).any?
+    if persisted? && (changes_to_save.keys & %w[creator_id source_key incident_id company_id]).any?
       errors.add(:base, "La tarea conserva su origen")
     end
   end

@@ -44,7 +44,6 @@ class VisitCheckpointTest < ActiveSupport::TestCase
     assert_equal @user.id, event.user_id
     assert_equal "offline", event.source
     assert_equal final.operation_id, event.operation_id
-    assert_equal 1, @run.run_stock_movements.count
     assert_not @visit.update(arrived_at: started + 1.second)
   end
 

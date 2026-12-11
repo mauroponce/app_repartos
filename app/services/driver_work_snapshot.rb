@@ -28,7 +28,7 @@ class DriverWorkSnapshot
     visits = company.visits.where(delivery_run_id: runs.select(:id))
     confirmed = company.visits.where(confirmed_by_id: user.id).where.not(confirmed_at: nil)
     content = [ "work-v1", presentation_revision, session_id, today, Time.current.to_i / 1.hour.to_i,
-      company.attributes.slice("id", "name", "slug", "time_zone", "currency"), user.attributes.slice("id", "company_id", "name", "phone", "email_address", "role", "status"),
+      company.attributes.slice("id", "name", "slug", "time_zone"), user.attributes.slice("id", "company_id", "name", "phone", "email_address", "role", "status"),
       records(runs), records(visits),
       records(company.customers.where(id: visits.select(:customer_id))),
       records(company.delivery_items.where(visit_id: visits.select(:id))),
@@ -65,7 +65,7 @@ class DriverWorkSnapshot
     run = visit.delivery_run
     visit_fields = %w[id status customer_name customer_address position notes]
     visit_fields << "updated_at" if version.to_i < 3
-    item_fields = version.to_i < 3 ? LEGACY_ITEM_FIELDS : LEGACY_ITEM_FIELDS + CommercialSnapshot::FIELDS
+    item_fields = LEGACY_ITEM_FIELDS
     content = [ run.id, run.driver_id, run.scheduled_date, run.assignment_version,
       visit.attributes.slice(*visit_fields),
       visit.delivery_items.sort_by(&:id).map { |item| item.attributes.slice(*item_fields) },

@@ -113,21 +113,11 @@ Los reintentos y reprogramaciones conservan la ejecución original. Cuando corre
 
 Este flujo reemplaza comunicaciones internas informales mediante responsables, instrucciones e historial. No incluye chat libre ni mensajes a clientes.
 
-## 7. Reportes y oportunidades comerciales
+## 7. Resultados de la jornada
 
-**Visita terminada y pedido entregado al 100 % son cosas diferentes.** Si se solicitaron 20 cajas y se entregaron 18, la visita puede estar completada, pero el pedido tiene una entrega parcial y 2 cajas pendientes.
+Una visita terminada y un pedido entregado al 100 % son hechos distintos. Varios pedidos compatibles pueden compartir una parada. El Centro de Operaciones muestra completos, parciales, fallidos y pendientes por separado, con autoría y fecha de confirmación cuando existen. No suma kilos con cajas ni presume que una visita pendiente nunca se intentó.
 
-- Varios pedidos en una parada cuentan como una sola visita. El cumplimiento de cada pedido se analiza por separado.
-- No se suman kilos con cajas ni se compensan faltantes de un producto con sobrantes de otro.
-- El cumplimiento compara pedidos completos contra completos, parciales y fallidos. Los pendientes y los registros con datos insuficientes se muestran por separado; no se presume que fueron entregados.
-- Los períodos usan las fechas locales de la empresa. La comparación anterior cubre la misma cantidad de días.
-- El dashboard comercial inicial analiza pedidos, productos, cantidades y frecuencias. Aunque se pueden conservar precios y costos históricos cuando se cargan, no se presenta como un sistema de facturación ni se deducen ganancias o ventas perdidas de datos incompletos.
-
-Las oportunidades se detectan mediante reglas explicables: inactividad, caída de pedidos, faltantes recurrentes, fallas reiteradas y entregas parciales sin seguimiento. Los clientes nuevos que nunca compraron no se consideran inactivos por ese solo motivo.
-
-Los umbrales se configuran por empresa. Las reglas no interpretan automáticamente vacaciones, estacionalidad ni acuerdos particulares con un cliente: la alerta orienta una revisión comercial. El análisis se actualiza periódicamente y ante cambios relevantes; no es instantáneo.
-
-Cada oportunidad permite revisar su evidencia y crear una tarea interna. La creación automática de tareas está desactivada inicialmente y debe habilitarse para las reglas elegidas. Cerrar una tarea y marcar una oportunidad como gestionada son decisiones separadas. Los repartidores no acceden a estas tareas comerciales.
+El MVP no conserva valorización, costos, inventario ni análisis comercial automático. El plan de carga agrupa cantidades solicitadas por producto y unidad; no representa stock físico.
 
 ## 8. Usuarios, archivos y continuidad del servicio
 
@@ -154,7 +144,7 @@ La preparación y las comprobaciones locales realizadas no acreditan un desplieg
 - [Puesta en producción, almacenamiento y copias de seguridad](produccion_kamal.md).
 - [Funcionamiento sin conexión y revisión de conflictos](pwa_offline.md).
 - [Entregas parciales, reprogramaciones e historial](entregas_y_auditoria.md).
-- [Incidencias, tareas, fórmulas y reglas comerciales](incidencias_tareas_reportes.md).
+- [Incidencias y seguimientos operativos](incidencias_y_seguimientos.md).
 
 ## Preparación comercial incorporada
 

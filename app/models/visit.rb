@@ -3,7 +3,6 @@ class Visit < ApplicationRecord
   include TenantIntegrity
   include OperationsUpdates
   include StatusAudited
-  after_commit -> { OpportunityRefreshRequest.call(company_id) }, if: :saved_change_to_status?
   belongs_to :delivery_run, inverse_of: :visits
   belongs_to :customer
   belongs_to :delivery_schedule, optional: true
@@ -44,7 +43,6 @@ class Visit < ApplicationRecord
   validate :valid_confirmation
   validate :valid_incident_reason
   after_save :resolve_orders
-  after_save -> { RunStockRecorder.record_delivery(self) }, if: -> { saved_change_to_status? && !pending? }
   after_save -> { IncidentRecorder.from_visit(self) }, if: -> { saved_change_to_status? && !pending? }
   before_destroy :protect_destruction
 

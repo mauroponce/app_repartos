@@ -9,6 +9,10 @@
         <div class="drawer-data-row"><dt><%= label %></dt><dd><%= value.presence || "Sin informar" %></dd></div>
       <% end %>
     </dl>
+    <p class="hint">Horario habitual: <%= @customer.usual_preferred_time ? "preferido #{@customer.usual_preferred_time.strftime('%H:%M')}" : @customer.usual_window_start && @customer.usual_window_end ? "ventana obligatoria #{@customer.usual_window_start.strftime('%H:%M')}–#{@customer.usual_window_end.strftime('%H:%M')}" : "sin definir" %>.</p>
+    <div class="heading-actions"><%= link_to "Nueva entrega", new_delivery_order_path(customer_id: @customer.id), class: "btn btn-dark", data: { turbo_frame: "_top" } %><%= link_to "Nueva visita", new_delivery_order_path(customer_id: @customer.id, operation_kind: "visit"), class: "btn btn-white", data: { turbo_frame: "_top" } %><%= link_to "Programar recurrencia", new_customer_delivery_schedule_path(@customer), class: "btn btn-white", data: { turbo_frame: "_top" } %></div>
+    <details><summary>Próximos trabajos · <%= @upcoming_orders.size %></summary><% @upcoming_orders.each do |order| %><p><%= link_to "##{order.id} · #{order.scheduled_date}", delivery_order_path(order), data: { turbo_frame: "_top" } %> · <%= delivery_order_status(order) %></p><% end %></details>
+    <details><summary>Últimos resultados</summary><% @recent_orders.each do |order| %><p><%= link_to "##{order.id} · #{order.scheduled_date}", delivery_order_path(order), data: { turbo_frame: "_top" } %> · <%= delivery_order_status(order) %></p><% end %></details>
     <% if @customer.located? && !@customer.routing_location? %><p class="drawer-note">Ubicación pendiente de verificación. Confirmá el punto desde la edición del cliente antes de optimizar rutas.</p><% end %>
     <% if @customer.located? %>
       <section class="customer-location-detail" <%= tag.attributes(data: customer_location_data(@customer, readonly: true)) %> aria-label="Ubicación del cliente">

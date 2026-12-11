@@ -12,6 +12,10 @@ class OperationImportsControllerTest < ActionDispatch::IntegrationTest
     get template_operation_imports_path
     assert_response :success
     assert_equal "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", response.media_type
+    get simple_template_operation_imports_path
+    assert_response :success
+    assert_equal "text/csv", response.media_type
+    assert_includes response.body, "fecha_entrega"
     Tempfile.create([ "operation", ".csv" ]) do |file|
       file.write(OperationImports::Reader::HEADERS.join(",") + "\nAna,Kiosco,visita_semanal,,lunes,,,Burzaco,Uno 123,,,,,\n")
       file.flush

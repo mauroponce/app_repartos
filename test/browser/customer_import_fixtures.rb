@@ -44,6 +44,5 @@ when "cleanup"
   company.users.destroy_all
   company.geocoding_cache_entries.delete_all if company.respond_to?(:geocoding_cache_entries)
   GeocodingCacheEntry.where(company_id: company.id).delete_all
-  CommercialRuleSetting.where(company_id: company.id).delete_all
   company.destroy!
 end

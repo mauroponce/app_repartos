@@ -19,9 +19,10 @@ elsif action == "operations"
   raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
   manager = company.users.create!(name: "Dispatch Manager", email_address: "manager-#{company.slug}@example.test", role: :administrator, password: "Offline-test-2026")
   driver = company.users.create!(name: "Second Driver", email_address: "driver2-#{company.slug}@example.test", role: :driver, password: "Offline-test-2026")
+  vehicle = company.vehicles.create!(name: "Unidad de prueba", license_plate: "TEST#{company.id}", kind: "van", status: "active")
   target = company.delivery_runs.create!(name: "Ruta de refuerzo", scheduled_date: company.local_date, driver: driver, status: :assigned)
   puts({ manager_email: manager.email_address, replacement_email: driver.email_address, replacement_id: driver.id,
-    target_run_id: target.id, order_ids: company.delivery_orders.order(:id).pluck(:id), date: company.local_date }.to_json)
+    target_run_id: target.id, vehicle_id: vehicle.id, order_ids: company.delivery_orders.order(:id).pluck(:id), date: company.local_date }.to_json)
 elsif action == "start"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
@@ -146,17 +147,6 @@ elsif action == "operations_map"
     run.id
   end
   puts({ run_ids: ids, date: company.local_date }.to_json)
-elsif action == "opportunities"
-  company = Company.find(identifier)
-  raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
-  customer = company.customers.first
-  [ 35, 40, 45, 50 ].each do |days|
-    company.delivery_orders.create!(customer: customer, scheduled_date: company.local_date - days,
-      delivery_order_items_attributes: [ { description: "Pedido histórico", unit: "pack", quantity: 10 } ])
-  end
-  company.create_commercial_rule_setting!(decline_min_orders: 3, decline_percent: 20)
-  CommercialOpportunityDetector.new(company).call
-  puts({ opportunity_id: company.commercial_opportunities.find_by!(rule: "decline").id }.to_json)
 elsif action == "workflow_inspect"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
@@ -181,7 +171,6 @@ elsif action == "inspect"
     evidence: company.delivery_evidences.order(:id).map { |file| { id: file.id, uuid: file.evidence_uuid, kind: file.kind, linked: file.driver_sync_operation_id.present?, attached: file.file.attached? } },
     receipts: company.visits.order(:position).pluck(:receipt_version, :failure_reason, :receiver_name, :recorded_latitude, :recorded_longitude),
     timings: company.visits.order(:position).pluck(:arrived_at, :unloading_started_at, :unloading_finished_at),
-    stock_deliveries: company.run_stock_movements.where(kind: "delivery").count,
     final_events: company.delivery_status_events.where(to_status: "completed").where.not(visit_id: nil).count }.to_json)
 elsif action == "revoke"
   company = Company.find(identifier)
@@ -192,7 +181,7 @@ elsif action == "cleanup"
   raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
   company.incident_photos.each { |photo| photo.file.purge }
   company.delivery_evidences.each { |evidence| evidence.file.purge; evidence.destroy! }
-  [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, ManualRouteCalculation, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, CommercialOpportunity, Incident, CommercialRuleSetting, NotificationEvent, CustomerNotification, CommunicationConsent, DeliveryStatusEvent, DeliveryRunCost, RunStockMovement, DeliveryDispatchChange, DeliveryRunDriverChange, DriverLocation, DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun, DeliveryScheduleException, DeliveryScheduleItem, DeliverySchedule ].each { |model| model.where(company: company).delete_all }
+  [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, ManualRouteCalculation, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, Incident, DeliveryStatusEvent, DeliveryDispatchChange, DeliveryRunDriverChange, DeliveryRunVehicleChange, DriverLocation, DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun, Vehicle, DeliveryScheduleException, DeliveryScheduleItem, DeliverySchedule ].each { |model| model.where(company: company).delete_all }
   Session.where(user_id: company.users.select(:id)).delete_all
   company.customers.delete_all(:delete_all)
   User.where(company: company).delete_all

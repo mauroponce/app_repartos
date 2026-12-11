@@ -28,17 +28,43 @@ class OperationsController < ManagementController
   def change_assignment
     attributes = params.expect(dispatch: [ :target_run_id, :date, :revision, :reason ])
     OperationsDispatch.call(user: Current.user, order_id: params[:order_id], **attributes.to_h.symbolize_keys)
-    redirect_to operations_path, notice: "Entrega actualizada. El repartidor recibirá el cambio al conectarse.", status: :see_other
+    respond_to do |format|
+      format.json { render json: { ok: true } }
+      format.html { redirect_to operations_path(date: params[:view_date].presence), notice: "Entrega actualizada. El repartidor recibirá el cambio al conectarse.", status: :see_other }
+    end
   rescue ArgumentError, ActiveRecord::RecordInvalid => error
-    redirect_to operations_path, alert: error.message, status: :see_other
+    respond_to do |format|
+      format.json { render json: { error: error.message }, status: :conflict }
+      format.html { redirect_to operations_path(date: params[:view_date].presence), alert: error.message, status: :see_other }
+    end
   end
 
   def change_driver
     attributes = params.expect(driver_change: [ :driver_id, :assignment_version, :reason ])
     OperationsDriverAssignment.call(user: Current.user, run_id: params[:run_id], **attributes.to_h.symbolize_keys)
-    redirect_to operations_path, notice: "Repartidor actualizado. La PWA mostrará el cambio al sincronizar; los intentos previos siguen intactos.", status: :see_other
+    respond_to do |format|
+      format.json { render json: { ok: true } }
+      format.html { redirect_to operations_path(date: params[:view_date].presence), notice: "Repartidor actualizado. La PWA mostrará el cambio al sincronizar; los intentos previos siguen intactos.", status: :see_other }
+    end
   rescue ArgumentError, ActiveRecord::RecordInvalid => error
-    redirect_to operations_path, alert: error.message, status: :see_other
+    respond_to do |format|
+      format.json { render json: { error: error.message }, status: :conflict }
+      format.html { redirect_to operations_path(date: params[:view_date].presence), alert: error.message, status: :see_other }
+    end
+  end
+
+  def change_vehicle
+    attributes = params.expect(vehicle_change: %i[vehicle_id vehicle_version reason])
+    run = OperationsVehicleAssignment.call(user: Current.user, run_id: params[:run_id], **attributes.to_h.symbolize_keys)
+    respond_to do |format|
+      format.json { render json: { ok: true, vehicle: run.vehicle&.label } }
+      format.html { redirect_to operations_path(date: params[:view_date].presence || run.scheduled_date), notice: "Vehículo actualizado. La PWA mostrará el dato al sincronizar.", status: :see_other }
+    end
+  rescue ArgumentError, ActiveRecord::RecordInvalid => error
+    respond_to do |format|
+      format.json { render json: { error: error.message }, status: :conflict }
+      format.html { redirect_to operations_path(date: params[:view_date].presence), alert: error.message, status: :see_other }
+    end
   end
 
   def reschedule_closure

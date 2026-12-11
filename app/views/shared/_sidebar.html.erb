@@ -1,34 +1,19 @@
 <aside class="sidebar" id="sidebar" aria-label="Navegación principal">
   <div class="brand">
-    <%= link_to daily_planning_path, class: "brand-symbol", aria: { label: "RutaHoy, planificar rutas" } do %><%= icon("package") %><% end %>
-    <div class="brand-words"><strong>RutaHoy</strong><small>Centro de operaciones</small></div>
+    <%= link_to operations_path, class: "brand-symbol", aria: { label: "RutaHoy, centro de operaciones" } do %><%= icon("package") %><% end %>
+    <div class="brand-words"><strong>RutaHoy</strong><small>Repartos de hoy</small></div>
     <button type="button" class="collapse" data-action="shell#toggle" aria-label="Contraer menú"><%= icon("chevron-left", "sm") %></button>
   </div>
-  <%= link_to customers_path(anchor: "customer-search"), class: "side-search" do %><%= icon("search", "sm") %><span>Buscar clientes...</span><% end %>
-  <div class="nav-group"><div class="nav-label">Trabajo diario</div><nav class="side-nav" aria-label="Trabajo diario">
-    <%= link_to daily_planning_path, class: "nav-link #{controller_name == 'daily_planning' ? 'active' : ''}" do %><%= icon("route") %><span class="nav-text">Planificar rutas</span><% end %>
+  <div class="nav-group"><div class="nav-label">Operación</div><nav class="side-nav" aria-label="Operación">
     <%= link_to operations_path, class: "nav-link #{controller_name == 'operations' ? 'active' : ''}" do %><%= icon("chart") %><span class="nav-text">Centro de operaciones</span><% end %>
-    <%= link_to operations_path(anchor: "operations-close"), class: "nav-link" do %><%= icon("check") %><span class="nav-text">Cierre de jornada</span><% end %>
+    <%= link_to daily_planning_path, class: "nav-link #{controller_name.in?(%w[daily_planning delivery_runs route_optimization_proposals route_publications]) ? 'active' : ''}" do %><%= icon("route") %><span class="nav-text">Planificar rutas</span><% end %>
   </nav></div>
-  <div class="nav-group"><div class="nav-label">Preparación</div><nav class="side-nav" aria-label="Preparación">
-    <%= link_to delivery_orders_path, class: "nav-link #{controller_name == 'delivery_orders' ? 'active' : ''}" do %><%= icon("package") %><span class="nav-text">Entregas y pedidos</span><% end %>
-    <%= link_to new_operation_import_path, class: "nav-link #{controller_name == 'operation_imports' ? 'active' : ''}" do %><%= icon("package") %><span class="nav-text">Importar operación</span><% end %>
-    <%= link_to operation_schedules_path, class: "nav-link" do %><%= icon("route") %><span class="nav-text">Programaciones</span><% end %>
-    <%= link_to drivers_path, class: "nav-link #{controller_name == 'drivers' ? 'active' : ''}" do %><%= icon("users") %><span class="nav-text">Repartidores y flota</span><% end %>
-  </nav></div>
-  <div class="nav-group"><div class="nav-label">Seguimiento</div><nav class="side-nav" aria-label="Seguimiento">
-    <%= link_to incidents_path, class: "nav-link #{controller_name == 'incidents' ? 'active' : ''}" do %><%= icon("bell") %><span class="nav-text">Incidencias</span><small data-workflow-count="incidents"><%= workflow_counts[:incidents] %></small><% end %>
-    <%= link_to workflow_tasks_path, class: "nav-link #{controller_name == 'workflow_tasks' ? 'active' : ''}" do %><%= icon("check") %><span class="nav-text">Tareas</span><small data-workflow-count="tasks"><%= workflow_counts[:tasks] %></small><% end %>
-    <%= link_to operations_path(anchor: "operations-history"), class: "nav-link" do %><%= icon("route") %><span class="nav-text">Historial de cambios</span><% end %>
-  </nav></div>
-  <div class="nav-group"><div class="nav-label">Más herramientas</div><nav class="side-nav" aria-label="Más herramientas">
-    <%= link_to delivery_runs_path, class: "nav-link #{controller_name.in?(%w[delivery_runs visits route_publications route_optimization_proposals]) ? 'active' : ''}" do %><%= icon("route") %><span class="nav-text">Hojas de ruta</span><% end %>
+  <div class="nav-group"><div class="nav-label">Datos</div><nav class="side-nav" aria-label="Datos">
     <%= link_to customers_path, class: "nav-link #{controller_name.in?(%w[customers delivery_schedules]) ? 'active' : ''}" do %><%= icon("store") %><span class="nav-text">Clientes</span><% end %>
     <%= link_to products_path, class: "nav-link #{controller_name.in?(%w[products product_imports]) ? 'active' : ''}" do %><%= icon("package") %><span class="nav-text">Productos</span><% end %>
-    <%= link_to reports_path, class: "nav-link #{controller_name.in?(%w[reports commercial_opportunities commercial_rule_settings]) ? 'active' : ''}" do %><%= icon("chart") %><span class="nav-text">Reportes</span><small data-workflow-count="opportunities"><%= workflow_counts[:opportunities] %></small><% end %>
-    <%= link_to operation_drivers_path, class: "nav-link" do %><%= icon("users") %><span class="nav-text">Repartidores operativos</span><% end %>
-    <%= link_to operation_locations_path, class: "nav-link" do %><%= icon("store") %><span class="nav-text">Ubicaciones</span><% end %>
-    <%= link_to driver_sync_operations_path, class: "nav-link" do %><%= icon("route") %><span class="nav-text">Sincronizaciones</span><% end %>
-    <%= link_to edit_company_settings_path, class: "nav-link" do %><%= icon("package") %><span class="nav-text">Configuración</span><% end %>
+    <%= link_to drivers_path, class: "nav-link #{controller_name.in?(%w[drivers vehicles]) ? 'active' : ''}" do %><%= icon("users") %><span class="nav-text">Flota</span><% end %>
+  </nav></div>
+  <div class="nav-group"><div class="nav-label">Cuenta</div><nav class="side-nav" aria-label="Cuenta">
+    <%= link_to edit_company_settings_path, class: "nav-link #{controller_name.in?(%w[company_settings routing_settings]) ? 'active' : ''}" do %><%= icon("package") %><span class="nav-text">Configuración</span><% end %>
   </nav></div>
 </aside>

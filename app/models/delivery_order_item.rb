@@ -1,9 +1,7 @@
 class DeliveryOrderItem < ApplicationRecord
   attr_accessor :copying_schedule_snapshot
   include TenantIntegrity
-  after_commit -> { OpportunityRefreshRequest.call(company_id) }, on: %i[create update destroy]
   include MerchandiseSnapshot
-  include CommercialSnapshot
   belongs_to :delivery_order, inverse_of: :delivery_order_items
   has_one :delivery_item, dependent: :restrict_with_error
   before_validation -> { self.company ||= delivery_order&.company }

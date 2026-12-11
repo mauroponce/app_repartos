@@ -1,6 +1,8 @@
 # Integración continua
 
-El workflow `.github/workflows/ci.yml` responde a `push` y `pull_request` en cualquier rama. El job **Rails, JavaScript and security** usa Ubuntu 24.04, Ruby 3.4.12 desde `.ruby-version`, Rails 8.1 del lockfile, Node 24.19.0, Minitest y PostgreSQL 18. Las dependencias se instalan desde `Gemfile.lock` y `package-lock.json`.
+El 11/12/2026, la ejecución local `docker compose -f compose.ci.yml run --rm ci bin/ci` sobre la imagen CI reconstruida con el árbol final terminó con código 0: **602 pruebas Rails, 4420 aserciones, 0 fallas, 0 errores y 7 omisiones; 42 pruebas JavaScript; 37 escenarios Chromium; 10 pruebas Python**. RuboCop inspeccionó 389 archivos sin infracciones, Brakeman encontró 0 advertencias y pasaron las auditorías de gems, npm e importmap. Duración total: 13 min 58 s. Las 54 migraciones se verificaron también desde una base local de test vacía. El último run remoto de Actions aún corresponde al commit anterior y no valida estos cambios sin commit.
+
+El workflow `.github/workflows/ci.yml` responde a `push` y `pull_request` en cualquier rama. El job **Rails, JavaScript and security** usa Ubuntu 24.04, Ruby 3.4.13 desde `.ruby-version`, Rails 8.1 del lockfile, Node 24.19.0, Minitest y PostgreSQL 18. Las dependencias se instalan desde `Gemfile.lock` y `package-lock.json`. `ruby/setup-ruby` está fijado a [v1.342.0](https://github.com/ruby/setup-ruby/releases/tag/v1.342.0), que incorporó los binarios de Ruby 3.4.13. Esta versión de Ruby corrige [fallos de seguridad publicados por Ruby](https://www.ruby-lang.org/en/news/2026/11/18/multiple-vulnerabilities-in-regexp-and-string/).
 
 El token sólo tiene `contents: read`; checkout no conserva credenciales y todas las actions están fijadas por SHA completo de sus repositorios oficiales. Al actualizar una action, verificar el commit upstream y actualizar su comentario de versión. No se usa `pull_request_target`, secretos, credenciales de producción ni deploy automático. La contraseña PostgreSQL del workflow es pública y exclusiva del servicio efímero de tests.
 
@@ -55,7 +57,7 @@ Actions conserva los diagnósticos disponibles (`test-results`, `playwright-repo
 
 ## Ejecución sin contenedor
 
-Con Ruby 3.4.12, Bundler 2.6.2, Node 24.19.0, las bibliotecas de PostgreSQL/libvips y un PostgreSQL 18 local dedicado a tests:
+Con Ruby 3.4.13, Bundler 2.6.2, Node 24.19.0, las bibliotecas de PostgreSQL/libvips y un PostgreSQL 18 local dedicado a tests:
 
 ```sh
 export DATABASE_HOST=127.0.0.1

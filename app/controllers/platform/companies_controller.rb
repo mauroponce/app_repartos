@@ -14,7 +14,7 @@ module Platform
     end
 
     def create
-      @registration = PlatformCompanyRegistration.new(params.expect(registration: [ :name, :slug, :province, :time_zone, :currency, :administrator_name, :administrator_email, :password ]))
+      @registration = PlatformCompanyRegistration.new(params.expect(registration: [ :name, :slug, :province, :time_zone, :administrator_name, :administrator_email, :password ]))
       if @registration.save
         redirect_to platform_company_path(@registration.company), notice: "Empresa y administrador creados correctamente.", status: :see_other
       else

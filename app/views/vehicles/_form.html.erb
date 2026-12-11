@@ -1,0 +1,12 @@
+<%= form_with model: @vehicle, class: "field-grid management-form" do |form| %>
+  <%= render "shared/validation_errors", record: @vehicle %>
+  <div class="field"><%= form.label :name, "Identificación *" %><%= form.text_field :name, required: true, maxlength: 255 %></div>
+  <div class="field"><%= form.label :license_plate, "Patente" %><%= form.text_field :license_plate, maxlength: 32 %></div>
+  <div class="field"><%= form.label :kind, "Tipo *" %><%= form.select :kind, Vehicle::KINDS.map { |value, label| [label, value] } %></div>
+  <div class="field"><%= form.label :status, "Estado *" %><%= form.select :status, [["Activo", "active"], ["Inactivo", "inactive"]] %></div>
+  <div class="field"><%= form.label :usual_driver_id, "Repartidor habitual" %><%= form.collection_select :usual_driver_id, Current.company.users.active.driver.order(:name), :id, :name, include_blank: "Sin repartidor habitual" %></div>
+  <div class="field"><%= form.label :capacity_quantity, "Capacidad (opcional)" %><%= form.number_field :capacity_quantity, min: 0.001, step: 0.001 %></div>
+  <div class="field"><%= form.label :capacity_unit, "Unidad de capacidad" %><%= form.text_field :capacity_unit, maxlength: 40, placeholder: "kg, m³, pallets…" %></div>
+  <p class="hint full">Indicá cantidad y unidad juntas. El plan de carga se basa en productos y cantidades de pedidos.</p>
+  <div class="form-actions full"><%= link_to "Cancelar", vehicles_path, class: "btn btn-white" %><%= form.submit "Guardar vehículo", class: "btn btn-dark" %></div>
+<% end %>

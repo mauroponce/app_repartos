@@ -36,7 +36,7 @@ Se admiten teléfono y coordenadas ausentes. Nombre, dirección y ciudad son obl
 
 La descarga usa una lectura PostgreSQL REPEATABLE READ sin lock exclusivo de empresa. Revalida cuenta/sesión y conserva los locks críticos de escritura. La revisión refleja filas, bajas, reasignaciones, cantidades, resultados, publicación y presentación. ETag permite **304 sin HTML**, con CSRF fresco solo en memoria. Las pruebas incluyen un escritor que mantiene el lock de empresa mientras el lector completa y otra escritura confirmada entre consultas del snapshot.
 
-La cola, evidencias, firmas, conflictos y grants de 48 horas permanecen compatibles; se renuevan descargas cada hora como máximo. Timestamps internos del mantenimiento comercial no invalidan trabajo sin cambios.
+La cola, evidencias, firmas, conflictos y grants de 48 horas permanecen compatibles; se renuevan descargas cada hora como máximo. Cambios de metadatos de empresa sin efecto operativo no invalidan trabajo sin cambios.
 
 Medición local de 30 paradas por hoja, una ola de 5/20/50 repartidores, Rack dentro del proceso y PostgreSQL real, equipo compartido de 15 GiB:
 
@@ -76,12 +76,14 @@ El comando productivo es independiente, exige mantenimiento y confirmación exac
 
 ## 10. Pruebas y evidencia
 
+Para el rediseño actual de RutaHoy, la [CI local](ci.md) pasó con 602 pruebas Rails, 42 JavaScript y 37 Chromium. Los conteos ligados al commit `69e785b` que siguen a continuación son antecedentes históricos de esa entrega y no describen el árbol de trabajo actual.
+
 - Línea base: 405 tests Rails/3.006 aserciones, 32 JavaScript y 16 Playwright, todos aprobados; RuboCop, Brakeman y auditorías de gems/importmap/npm aprobadas.
 - **CI local final sobre `69e785b`, en checkout aislado: 435 tests Rails/3.248 aserciones, 40 JavaScript, 18 Playwright y 10 Python, todos aprobados.** Sin fallos, errores, omisiones ni reintentos de navegador. RuboCop inspeccionó 273 archivos sin infracciones; ShellCheck/Bash, Brakeman y auditorías de gems/importmap/npm aprobadas. La ejecución completa tomó 14 min 41 s; Chromium, 10 min 34 s.
 - Importación: pruebas de CSV/XLSX, ceros, normalización, validaciones, coordenadas, idempotencia, concurrencia de revisión, errores y tenant.
 - GPS: consentimiento, revocación, sesión/cuenta, muestras demoradas, retención y navegador real Chromium.
 - Offline: tests de lectura/locks/MVCC, 304, caché ausente, sesión y conservación de cola/evidencias. Pruebas existentes de reinicio, fotos/firma, cortes y conflictos preservadas.
-- Circuito comercial: un test integrado con 63 aserciones y dos escenarios adicionales de navegador, aprobados; el payload Rails representa la operación offline y el navegador prueba su persistencia real.
+- Circuito integrado de reparto: la prueba de importación, hoja, publicación, PWA offline, comprobante e incidencia continúa en la suite Rails; los escenarios Chromium verifican la persistencia offline real en navegador.
 - Rutas: 125 tests/515 aserciones y 49 finales/303 aserciones aprobados; native Kamal y Compose válidos; OSRM real aprobado.
 - Backups: diez tests Python, ShellCheck/Bash, validación de unidades y paquete local. La integración ejecuta age/rclone reales, catálogo Disk/R2 simulado, dos PostgreSQL desechables, restauración protegida que revoca sesiones/GPS, compatibilidad v1, errores, retención y webhook local. [Resultado completo aprobado](benchmarks/backup-recovery-local.json). R2 no fue utilizado como backend real.
 

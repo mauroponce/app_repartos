@@ -1,7 +1,7 @@
 <% content_for :title, "Propuesta de ruta · RutaHoy" %>
 <% content_for :head do %><meta name="turbo-cache-control" content="no-cache"><% end %>
 <% status = @expired ? "expired" : @proposal.status %>
-<div class="heading"><div><div class="eyebrow">Vista previa de optimización</div><h1><%= @run.name %></h1><p>Solicitada por <%= @proposal.requested_by.name %> · <%= l(@proposal.created_at, format: :short) %></p></div><%= link_to "Volver al planificador", plan_delivery_run_path(@run), class: "btn btn-white" %></div>
+<div class="heading"><div><div class="eyebrow">Vista previa de optimización</div><h1><%= @run.name %></h1><p>Solicitada por <%= @proposal.requested_by.name %> · <%= l(@proposal.created_at, format: :short) %></p></div><%= link_to "Volver al planificador", daily_planning_path(date: @run.scheduled_date, run_id: @run.id), class: "btn btn-white" %></div>
 <section class="management-panel" data-controller="route-optimization" data-route-optimization-poll-url-value="<%= delivery_run_optimization_proposal_path(@run, @proposal, format: :json) %>" data-route-optimization-pending-value="<%= status.in?(%w[queued processing]) %>">
 <p role="status" data-route-optimization-target="status"><%= {"queued" => "Cálculo en cola. Podés salir y volver a esta pantalla.", "processing" => "Calculando tiempos por calles y evaluando el orden…", "ready" => "Propuesta lista para revisar.", "failed" => "No se pudo calcular la propuesta.", "expired" => "Esta propuesta caducó. Solicitá un cálculo nuevo.", "discarded" => "Propuesta descartada; se conservó el orden anterior.", "applied" => "Propuesta aplicada a la hoja de ruta."}.fetch(status) %></p>
 <p role="status"><strong><%= @readiness.state %></strong> · <%= @readiness.message %></p>

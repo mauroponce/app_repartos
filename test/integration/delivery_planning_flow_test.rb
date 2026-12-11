@@ -9,9 +9,12 @@ class DeliveryPlanningFlowTest < ActionDispatch::IntegrationTest
     assert order.pending?
     assert_nil order.visit
     get new_delivery_run_path, params: { order_ids: [ order.id ] }
+    assert_response :see_other
+    assert_redirected_to daily_planning_path(date: order.scheduled_date, order_ids: [ order.id ])
+    follow_redirect!
     assert_response :success
-    assert_select ".planner-grid"
-    assert_select "input[name='order_ids[]'][checked]", count: 1
+    assert_select ".daily-planning-grid"
+    assert_select "input[name='order_ids[]'][value=?]", order.id, count: 1
     post delivery_runs_path, params: { delivery_run: { name: "Zona Sur", scheduled_date: "2026-11-17", driver_id: users(:driver).id, status: "assigned" }, order_ids: [ order.id ], ordered_order_ids: [ order.id ] }
     run = companies(:one).delivery_runs.last
     assert_redirected_to delivery_run_path(run)

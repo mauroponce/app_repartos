@@ -128,6 +128,10 @@ export default class extends Controller {
     this.chosenCustomerTarget.textContent = `${row.name} · ${row.address}, ${row.city}${row.located ? "" : " · Ubicación pendiente"}`
     this.newCustomerFieldsTarget.hidden = true
     this.customerResultsTarget.replaceChildren()
+    const timing = ["preferred_time", "window_start", "window_end"]
+    if (timing.every(field => !this.formTarget.querySelector(`[name='quick_stop[${field}]']`)?.value)) {
+      timing.forEach(field => { const input = this.formTarget.querySelector(`[name='quick_stop[${field}]']`); if (input) input.value = row[`usual_${field}`] || "" })
+    }
     this.step = 1; this.showStep()
   }
 

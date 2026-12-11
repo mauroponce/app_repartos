@@ -95,8 +95,6 @@ class CommercialPilotTest < ActionDispatch::IntegrationTest
     incident = @company.incidents.find_by!(visit_id: @visit.id)
     get incident_path(incident)
     assert_response :success
-    get reports_path
-    assert_response :success
     assert @company.delivery_status_events.where(user_id: @driver.id).exists?
 
     sign_in_as users(:two)
@@ -104,9 +102,6 @@ class CommercialPilotTest < ActionDispatch::IntegrationTest
       get path
       assert_response :not_found
     end
-    get reports_path
-    assert_response :success
-    assert_no_match(/Piloto integrado|Producto del piloto/, response.body)
     sign_in_as users(:other_driver)
     get "/repartidor/api/v1/operations/#{@operation_id}"
     assert_response :not_found

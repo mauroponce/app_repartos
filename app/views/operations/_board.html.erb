@@ -10,7 +10,7 @@
       <article class="operations-run" data-run-id="<%= run.id %>">
         <button type="button" class="operations-run-select" data-run-id="<%= run.id %>" data-action="operations#selectRun" aria-label="Ver en mapa <%= run.name %>">
           <span class="operations-run-heading"><strong><%= run.name %></strong><span class="status-pill"><%= operation_status(run.status) %></span></span>
-          <span><%= run.driver&.name || "Sin repartidor" %> · <%= counts[:confirmed] %>/<%= counts[:total] %> paradas con resultado</span>
+          <span><%= run.driver&.name || "Sin repartidor" %> · <%= run.vehicle&.label || "Sin vehículo" %> · <%= counts[:confirmed] %>/<%= counts[:total] %> paradas con resultado</span>
           <span><%= run.declared_finished_at ? "Jornada declarada terminada #{run.declared_finished_at.in_time_zone(snapshot.company.time_zone).strftime('%H:%M')} · #{counts[:pending]} sin confirmar" : run.declared_started_at ? "Inicio declarado #{run.declared_started_at.in_time_zone(snapshot.company.time_zone).strftime('%H:%M')}" : "Inicio del recorrido no declarado" %></span>
           <span><%= counts[:completed] %> realizadas · <%= counts[:failed] %> intentadas sin éxito · <%= counts[:pending] %> sin confirmar</span>
           <span><%= visits.first&.customer_name || "Sin primera parada" %> → <%= visits.last&.customer_name || "Sin última parada" %></span>
@@ -21,8 +21,18 @@
       </article>
       <% if run.status.in?(%w[assigned in_progress]) %><dialog id="driver-<%= run.id %>" class="operations-dialog" data-action="close->operations#schedule"><h2>Cambiar repartidor de <%= run.name %></h2><p><%= visits.count { |visit| !visit.pending? } %> visitas ya tienen un resultado y conservarán autoría e historial. Los datos guardados sin conexión por el repartidor anterior se revisan en Sincronizaciones. El cambio llega a la PWA al sincronizar.</p><%= form_with url: operations_change_driver_path(run_id: run.id), scope: :driver_change, data: { turbo: false } do |form| %><%= form.hidden_field :assignment_version, value: run.assignment_version %><div class="form-field"><%= form.label :driver_id, "Nuevo repartidor" %><%= form.select :driver_id, snapshot.company.users.active.driver.where.not(id: run.driver_id).order(:name).map { |driver| [driver.name, driver.id] }, { include_blank: "Elegir repartidor" }, required: true %></div><div class="form-field"><%= form.label :reason, "Motivo" %><%= form.text_area :reason, required: true, maxlength: 500 %></div><div class="heading-actions"><button type="button" class="btn btn-secondary" data-action="operations#closeDispatch">Cancelar</button><%= form.submit "Confirmar cambio", class: "btn btn-primary", data: { turbo_confirm: "¿Confirmás el cambio de repartidor?" } %></div><% end %></dialog><% end %>
     <% end %>
-    <% if snapshot.runs.empty? %><div class="operations-empty"><p>No hay hojas de ruta para esta fecha.</p><%= link_to "Crear hoja de ruta", new_delivery_run_path, class: "btn btn-primary" %></div><% end %>
+    <% if snapshot.runs.empty? %><div class="operations-empty"><p>No hay hojas de ruta para esta fecha.</p><%= link_to "Planificar rutas", daily_planning_path(date: snapshot.date), class: "btn btn-primary" %></div><% end %>
   </div>
+  <details class="operations-news"><summary>Novedades confirmadas · <%= snapshot.news.size %></summary>
+    <% if snapshot.news.empty? %><p>Sin novedades confirmadas para esta fecha.</p><% end %>
+    <% snapshot.news.each do |event| %>
+      <% visit = event.visit || event.delivery_order&.visit %>
+      <% run = event.delivery_run || visit&.delivery_run %>
+      <p><time><%= event.occurred_at.in_time_zone(snapshot.company.time_zone).strftime("%H:%M") %></time> · <%= event.user&.name || "Sistema" %> · <%= run&.name || "Sin hoja" %> · <%= visit&.customer_name || event.delivery_order&.customer_name || "Jornada" %> · <%= operation_status(event.to_status) %>
+        <% if visit %><button type="button" class="text-action" data-run-id="<%= run.id %>" data-stop-id="<%= visit.id %>" data-action="operations#focusStop">Ver parada</button><% end %>
+      </p>
+    <% end %>
+  </details>
   <section id="operations-pending" class="operations-pending"><h2>Entregas y visitas pendientes</h2><p>Transferí una obligación pendiente a otra hoja o reprogramala. Los intentos históricos se conservan.</p>
     <% destinations = snapshot.destination_runs.to_a %>
     <% pending_orders.first(100).each do |order| %>

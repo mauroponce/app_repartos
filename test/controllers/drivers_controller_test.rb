@@ -87,9 +87,8 @@ class DriversControllerTest < ActionDispatch::IntegrationTest
     assert driver.driver?
     assert_equal companies(:one), driver.company
     assert driver.authenticate(valid_attributes[:password])
-    get new_delivery_run_path
-    assert_select "select[name='delivery_run[driver_id]'] option[value=?]", driver.id
-    assert_select "select[name='delivery_run[driver_id]'] option[value=?]", users(:inactive_driver).id, count: 0
+    assert_includes companies(:one).users.active.driver, driver
+    assert_not_includes companies(:one).users.active.driver, users(:inactive_driver)
   end
 
   test "invalid creation returns errors and keeps safe input values" do
@@ -155,8 +154,7 @@ class DriversControllerTest < ActionDispatch::IntegrationTest
     assert_response :not_found
     patch driver_path(driver), params: { driver: { status: "active" } }
     assert driver.reload.active?
-    get new_delivery_run_path
-    assert_select "select[name='delivery_run[driver_id]'] option[value=?]", driver.id
+    assert_includes companies(:one).users.active.driver, driver
   end
 
   test "delete removes unassigned driver and sessions but protects delivery history" do

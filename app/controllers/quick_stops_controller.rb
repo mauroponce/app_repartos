@@ -4,10 +4,7 @@ class QuickStopsController < ManagementController
   def customers
     query = params[:q].to_s.strip.first(120)
     return render json: [] if query.length < 2
-    pattern = "%#{Customer.sanitize_sql_like(query)}%"
-    rows = Current.company.customers.where(
-      "name ILIKE :q OR external_code ILIKE :q OR address ILIKE :q OR city ILIKE :q OR phone ILIKE :q", q: pattern
-    ).order(:name, :id).limit(8)
+    rows = CustomerLookup.results(company: Current.company, query: query)
     render json: rows.map { |row| customer_data(row) }
   end
 
@@ -47,7 +44,9 @@ class QuickStopsController < ManagementController
 
   def customer_data(customer)
     { id: customer.id, name: customer.name, address: customer.address, city: customer.city, external_code: customer.external_code,
-      phone: customer.phone, located: customer.routing_location?, active: customer.active? }
+      phone: customer.phone, located: customer.routing_location?, active: customer.active?,
+      usual_preferred_time: customer.usual_preferred_time&.strftime("%H:%M"),
+      usual_window_start: customer.usual_window_start&.strftime("%H:%M"), usual_window_end: customer.usual_window_end&.strftime("%H:%M") }
   end
 
   def stop_params

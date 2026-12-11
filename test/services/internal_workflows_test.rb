@@ -79,13 +79,13 @@ class InternalWorkflowsTest < ActiveSupport::TestCase
     assert_equal @driver.id, task.workflow_events.order(:id).last.user_id
   end
 
-  test "commercial task access and tenant links are enforced by models services and database" do
-    result = @actions.create_task(operation_id: SecureRandom.uuid, attributes: { title: "Contactar cliente", category: "commercial", assignee_id: @manager.id, customer_id: @order.customer_id })
+  test "administrative task access and tenant links are enforced by models services and database" do
+    result = @actions.create_task(operation_id: SecureRandom.uuid, attributes: { title: "Seguimiento interno", category: "administrative", assignee_id: @manager.id, customer_id: @order.customer_id })
     task = @company.workflow_tasks.find(result.fetch("task_id"))
     assert_empty WorkflowTask.visible_to_driver(@driver).where(id: task.id)
     assert_raises(ActiveRecord::RecordNotFound) { WorkflowActions.new(@driver).update_task(id: task.id, operation_id: SecureRandom.uuid, attributes: { action: "complete", version: 0, result: "No autorizado" }) }
-    assert_raises(ActiveRecord::RecordInvalid) { @actions.create_task(operation_id: SecureRandom.uuid, attributes: { title: "Interna", category: "commercial", assignee_id: @driver.id }) }
-    assert_raises(ActiveRecord::RecordNotFound) { @actions.create_task(operation_id: SecureRandom.uuid, attributes: { title: "Ajena", category: "commercial", customer_id: customers(:other_company).id }) }
+    assert_raises(ActiveRecord::RecordInvalid) { @actions.create_task(operation_id: SecureRandom.uuid, attributes: { title: "Interna", category: "administrative", assignee_id: @driver.id }) }
+    assert_raises(ActiveRecord::RecordNotFound) { @actions.create_task(operation_id: SecureRandom.uuid, attributes: { title: "Ajena", category: "administrative", customer_id: customers(:other_company).id }) }
     assert_raises(ActiveRecord::InvalidForeignKey) { WorkflowTask.transaction(requires_new: true) { task.update_columns(assignee_id: users(:two).id) } }
     assert_not task.workflow_events.first.update(message: "Reescribir auditoría")
     @actions.update_task(id: task.id, operation_id: SecureRandom.uuid, attributes: { action: "complete", version: 0, result: "Contacto documentado" })

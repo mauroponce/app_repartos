@@ -59,11 +59,32 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     assert_equal @order.id, payload.dig("runs", 0, "stops", 0, "order_ids", 0)
     assert_empty payload.fetch("locations")
     assert_nil payload.dig("runs", 0, "geometry")
+    assert_equal @order.id, payload.dig("runs", 0, "stops", 0, "orders", 0, "id")
+    assert payload.dig("runs", 0, "stops", 0, "orders", 0, "revision")
     etag = response.headers.fetch("ETag")
     get operations_map_data_path, headers: { "If-None-Match" => etag }
     assert_response :not_modified
     get operations_map_data_path(date: (@company.local_date + 1).iso8601)
     assert_empty response.parsed_body.fetch("runs")
+  end
+
+  test "vehicle change is audited without invalidating offline visit proof" do
+    sign_in_as users(:one)
+    vehicle = @company.vehicles.create!(name: "Unidad 2")
+    proof_revision = DriverWorkSnapshot.revision(@run.visits.first)
+    post operations_change_vehicle_path(run_id: @run.id), params: { vehicle_change: {
+      vehicle_id: vehicle.id, vehicle_version: @run.vehicle_version, reason: "Cambio de unidad" } }, as: :json
+    assert_response :success
+    assert_equal vehicle.id, @run.reload.vehicle_id
+    assert_equal 1, @run.vehicle_version
+    assert_equal 0, @run.assignment_version
+    assert_equal proof_revision, DriverWorkSnapshot.revision(@run.visits.first.reload)
+    assert_equal "Cambio de unidad", @company.delivery_run_vehicle_changes.last.reason
+
+    post operations_change_vehicle_path(run_id: @run.id), params: { vehicle_change: {
+      vehicle_id: "", vehicle_version: 0, reason: "Otra vez" } }, as: :json
+    assert_response :conflict
+    assert_equal vehicle.id, @run.reload.vehicle_id
   end
 
   test "supervisor reprograms from operations and audit is visible" do

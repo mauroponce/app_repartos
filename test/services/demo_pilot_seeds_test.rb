@@ -10,6 +10,9 @@ class DemoPilotSeedsTest < ActiveSupport::TestCase
     DemoPilotSeeds.new(company).ensure_recurring
 
     assert_equal 3, company.users.driver.count
+    assert_equal 3, company.vehicles.count
+    assert_equal 3, company.products.count
+    assert company.delivery_runs.all? { |run| run.vehicle_id.present? }
     assert_equal 36, company.customers.count
     assert_equal 57, company.delivery_orders.count
     assert_equal 1, company.delivery_orders.where(import_key: "pilot:v1:previous:1").count

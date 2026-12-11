@@ -1,8 +1,10 @@
 # RutaHoy
 
-Monolito Rails **8.1.4.1**, Ruby **3.4.12**, PostgreSQL **18**, Hotwire (Turbo + Stimulus), Tailwind CSS y **Solid Queue**. Desarrollo con Docker Compose; producción preparada para un único VPS Hetzner con Docker, Kamal 2, Puma y Kamal Proxy. Sin Sidekiq, Redis ni servicios de optimización comerciales.
+Monolito Rails **8.1.4.1**, Ruby **3.4.13**, PostgreSQL **18**, Hotwire (Turbo + Stimulus), Tailwind CSS y **Solid Queue**. Desarrollo con Docker Compose; producción preparada para un único VPS Hetzner con Docker, Kamal 2, Puma y Kamal Proxy. Sin Sidekiq, Redis ni servicios de optimización comerciales.
 
 El flujo de [alta rápida de clientes, entregas y visitas recurrentes](docs/alta_rapida_rutahoy.md) está disponible en Planificar rutas.
+
+El administrador se organiza en **Operaciones, Planificar rutas, Clientes, Productos y Flota**, con Configuración aparte. El [plan de carga](docs/administrador_rutahoy.md) suma cantidades solicitadas por producto y unidad para cada hoja. El MVP no incluye contabilidad, stock, costos, oportunidades automáticas ni comunicaciones comerciales. Las incidencias, comprobantes, auditoría y sincronización offline permanecen disponibles.
 
 Alcance del producto, cobertura AMBA, pasos para ofrecerlo en otras provincias y condiciones de uso: [Decisiones y limitaciones funcionales](docs/decisiones_y_limitaciones_funcionales.md).
 
@@ -49,7 +51,7 @@ docker compose down
 
 ## Integración continua
 
-GitHub Actions ejecuta `bin/ci` en cada push y pull request: prepara ambas bases PostgreSQL 18, compila CSS y verifica Minitest, JavaScript, navegación offline con Chromium, RuboCop, Brakeman y las auditorías de gems, importmap y npm. Cualquier fallo deja el pipeline en rojo. Usa Ruby de `.ruby-version` (3.4.12), Node 24.19.0 y los lockfiles; no incluye deploy.
+GitHub Actions ejecuta `bin/ci` en cada push y pull request: prepara ambas bases PostgreSQL 18, compila CSS y verifica Minitest, JavaScript, navegación offline con Chromium, RuboCop, Brakeman y las auditorías de gems, importmap y npm. Cualquier fallo deja el pipeline en rojo. Usa Ruby de `.ruby-version` (3.4.13), Node 24.19.0 y los lockfiles; no incluye deploy.
 
 Para ejecutar las mismas comprobaciones localmente, incluidos el navegador y sus dependencias, sólo se necesita Docker Compose:
 
@@ -120,7 +122,7 @@ Los seeds agregan escenarios **Demo OSRM** sin reemplazar datos existentes. OSRM
 
 Documentación de mapas, algoritmo, límites, configuración, tests reales y benchmarks: [OSRM y optimización](docs/osrm.md).
 
-El [planificador diario](docs/planificador.md) reúne pedidos sin ruta, mapa Leaflet y todas las hojas de la fecha en `/admin/planificar-rutas`. El [Centro de operaciones](docs/centro_operaciones.md) reúne hojas, paradas, riesgo, transferencias y mapa Leaflet en `/admin/operaciones`; documenta el endpoint interno, GPS consentido, cierre y configuración de teselas OSM autohospedadas.
+El [administrador de RutaHoy](docs/administrador_rutahoy.md) resume los flujos y límites actuales. El [planificador diario](docs/planificador.md) reúne pedidos sin ruta, mapa Leaflet y todas las hojas de la fecha en `/admin/planificar-rutas`. El [Centro de operaciones](docs/centro_operaciones.md) reúne hojas, paradas, riesgo, transferencias y mapa Leaflet en `/admin/operaciones`; documenta el endpoint interno, GPS consentido, cierre y configuración de teselas OSM autohospedadas.
 
 ## Direcciones y coordenadas
 

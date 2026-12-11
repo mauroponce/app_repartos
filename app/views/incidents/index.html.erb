@@ -1,5 +1,5 @@
 <% content_for :title, "Incidencias · RutaHoy" %>
-<div class="heading"><div><div class="eyebrow">Comunicación interna</div><h1>Incidencias</h1><p>Problemas de la jornada, decisiones y seguimientos trazables.</p></div><%= link_to "Ver tareas", workflow_tasks_path, class: "btn btn-white" %></div>
+<div class="heading"><div><div class="eyebrow">Comunicación interna</div><h1>Incidencias</h1><p>Problemas de la jornada, decisiones y seguimientos trazables.</p></div></div>
 <%= render "workflows/live" %>
 <%= form_with url: incidents_path, method: :get, class: "workflow-filters" do |f| %>
   <div class="field"><%= f.label :start_on, "Desde" %><%= f.date_field :start_on, value: params[:start_on] %></div><div class="field"><%= f.label :end_on, "Hasta" %><%= f.date_field :end_on, value: params[:end_on] %></div>

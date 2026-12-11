@@ -16,7 +16,7 @@ class DeliveryOrderRescheduler
         remaining = item.remaining_quantity
         next unless remaining.positive?
         replacement.delivery_order_items.build(item.attributes.slice("product_id", "description", "unit", "position").merge(
-          company: company, quantity: remaining, copying_schedule_snapshot: true, preserve_commercial_snapshot: true, **item.attributes.slice(*CommercialSnapshot::FIELDS)))
+          company: company, quantity: remaining, copying_schedule_snapshot: true))
       end
       replacement.save!
       replacement

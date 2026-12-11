@@ -214,7 +214,6 @@ test("arrival and unloading survive an offline restart before the final delivery
     expect(times.every(Number.isFinite)).toBe(true)
     expect(times[0]).toBeLessThanOrEqual(times[1])
     expect(times[1]).toBeLessThanOrEqual(times[2])
-    expect(result.stock_deliveries).toBe(1)
     expect(result.final_events).toBe(1)
     expect(result.orders[0]).toBe("completed")
   } finally {

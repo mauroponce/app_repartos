@@ -10,7 +10,7 @@ class DemoOnboardingSeeds
 
     Company.transaction do
       company = Company.find_or_create_by!(slug: SLUG) do |record|
-        record.assign_attributes(name: "Distribuidora Piloto AMBA", province: "Buenos Aires", time_zone: "America/Argentina/Buenos_Aires", currency: "ARS")
+        record.assign_attributes(name: "Distribuidora Piloto AMBA", province: "Buenos Aires", time_zone: "America/Argentina/Buenos_Aires")
       end
       created = company.previously_new_record?
       company.with_lock do

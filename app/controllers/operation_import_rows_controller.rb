@@ -11,14 +11,14 @@ class OperationImportRowsController < ManagementController
     unless @row.operation_import_group&.state.in?(%w[review ready pending conflict])
       return redirect_to operation_import_path(@import), alert: "Esta fila ya no se puede corregir."
     end
-    submitted = params.expect(row: OperationImports::Reader::HEADERS.map(&:to_sym) + %i[product_id new_product]).to_h
-    raw = @row.data.slice(*OperationImports::Reader::HEADERS).merge(submitted.slice(*OperationImports::Reader::HEADERS))
+    submitted = params.expect(row: OperationImports::Reader::NORMALIZED_HEADERS.map(&:to_sym) + %i[product_id new_product]).to_h
+    raw = @row.data.slice(*OperationImports::Reader::NORMALIZED_HEADERS).merge(submitted.slice(*OperationImports::Reader::NORMALIZED_HEADERS))
     data, issues = OperationImports::Normalizer.call(raw)
     if submitted["new_product"] == "1"
       data["new_product"] = true
     elsif submitted["product_id"].present?
       product = Current.company.products.find(submitted["product_id"])
-      unless product.name_key == OperationImports::Normalizer.key(data["nombre_producto"]) && product.active? && product.unit == "unit"
+      unless product.name_key == OperationImports::Normalizer.key(data["nombre_producto"]) && product.active?
         return redirect_to edit_operation_import_row_path(@import, @row), alert: "El producto elegido no coincide con la fila."
       end
       data["product_id"] = product.id
@@ -32,7 +32,7 @@ class OperationImportRowsController < ManagementController
       end
       target = @import.groups.find_by(group_key: data["group_key"])
       if target && target != old_group
-        fields = %w[cliente calle localidad codigo_cliente repartidor tipo_pedido fecha_puntual dia_semana hora_desde hora_hasta orden_visita referencia_pedido]
+        fields = %w[cliente calle localidad codigo_cliente repartidor tipo_pedido fecha_puntual dia_semana hora_desde hora_hasta hora_preferida orden_visita referencia_pedido]
         unless target.state.in?(%w[review ready pending]) && fields.all? { |field| target.data[field] == data[field] }
           return redirect_to edit_operation_import_row_path(@import, @row), alert: "El grupo de destino tiene otros datos o ya fue guardado."
         end

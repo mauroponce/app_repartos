@@ -3,7 +3,7 @@
 <div class="heading"><div><div class="eyebrow"><%= @delivery_order.visit_kind? ? 'Visita' : 'Entrega' %> #<%= @delivery_order.id %></div><h1><%= @delivery_order.customer_name %></h1><p><%= @delivery_order.customer_address %></p></div><div class="heading-actions"><% if @delivery_order.editable? %><%= link_to "Editar", edit_delivery_order_path(@delivery_order), class: "btn btn-white" %><%= button_to "Cancelar", cancel_delivery_order_path(@delivery_order), method: :post, class: "btn btn-white", data: { turbo_confirm: "¿Cancelar esta obligación? Se quitará de su hoja y se conservará el historial." } %><% end %></div></div>
 <section class="management-panel">
   <div class="panel-heading"><div><h2><%= l(@delivery_order.scheduled_date) %> · <%= schedule_time(@delivery_order) %></h2><p><%= @delivery_order.delivery_schedule_id ? "Generada desde programación recurrente" : (@delivery_order.visit_kind? ? "Visita puntual sin mercadería" : "Entrega puntual") %></p></div><span class="chip <%= @delivery_order.display_status %>"><%= delivery_order_status(@delivery_order) %></span></div>
-  <% if @delivery_order.visit %><p class="drawer-note">Hoja de ruta: <%= link_to @delivery_order.visit.delivery_run.name, delivery_run_path(@delivery_order.visit.delivery_run), class: "text-action" %> · Parada <%= @delivery_order.visit.position %> · <%= operation_status(@delivery_order.visit.status) %></p><% elsif @delivery_order.pending? %><p class="drawer-note">Pendiente de planificación. <%= link_to "Crear hoja con esta entrega", new_delivery_run_path(order_ids: [@delivery_order.id]), class: "text-action" %></p><% end %>
+  <% if @delivery_order.visit %><p class="drawer-note">Hoja de ruta: <%= link_to @delivery_order.visit.delivery_run.name, delivery_run_path(@delivery_order.visit.delivery_run), class: "text-action" %> · Parada <%= @delivery_order.visit.position %> · <%= operation_status(@delivery_order.visit.status) %></p><% elsif @delivery_order.pending? %><p class="drawer-note">Pendiente de planificación. <%= link_to "Planificar esta entrega", daily_planning_path(date: @delivery_order.scheduled_date, order_ids: [@delivery_order.id]), class: "text-action" %></p><% end %>
   <% if @delivery_order.notes.present? %><p class="drawer-note"><%= @delivery_order.notes %></p><% end %>
   <p class="drawer-note"><strong><%= fulfillment_label(@delivery_order) %></strong></p>
   <% if @delivery_order.visit && !@delivery_order.visit.pending? %>
@@ -24,10 +24,4 @@
   </tbody></table></div><% end %>
 </section>
 
-<% unless @delivery_order.visit_kind? %><section class="management-panel"><h2>Valores comerciales históricos</h2>
-  <% valuation = DeliveryValuation.new(@items) %>
-  <p>Pedido cerrado: <%= @delivery_order.closed? ? "Sí" : "No" %> · Entregado al 100%: <%= @delivery_order.fully_delivered? ? "Sí" : "No" %></p>
-  <p>Solicitado: <%= historical_money(valuation.requested_value, valuation.currency) %> · Entregado: <%= historical_money(valuation.delivered_value, valuation.currency) %> · Costo estimado entregado: <%= historical_money(valuation.delivered_cost, valuation.currency) %> · Margen estimado: <%= historical_money(valuation.estimated_margin, valuation.currency) %></p>
-  <% @items.each do |item| %><p><strong><%= item.description %></strong> · Precio unitario: <%= historical_money(item.unit_price, item.currency) %> · Costo unitario: <%= historical_money(item.unit_cost, item.currency) %> · <%= item.commercial_captured_at ? "Capturado #{l(item.commercial_captured_at, format: :short)}" : "Valores históricos desconocidos" %></p><% end %>
-</section><% end %>
 <section class="management-panel"><h2>Historial de estados</h2><%= render "delivery_status_events/history", events: Current.company.delivery_status_events.where(delivery_order: @delivery_order).includes(:user).order(:id) %></section>

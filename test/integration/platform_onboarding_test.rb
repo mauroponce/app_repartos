@@ -16,7 +16,6 @@ class PlatformOnboardingTest < ActionDispatch::IntegrationTest
     end
     company = Company.find_by!(slug: "onboarding-test")
     assert_equal "America/Argentina/Buenos_Aires", company.time_zone
-    assert_equal "ARS", company.currency
     assert_equal "Buenos Aires", company.province
     assert_equal company, company.primary_administrator.company
     assert company.primary_administrator.administrator?

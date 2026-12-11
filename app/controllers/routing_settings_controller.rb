@@ -1,7 +1,7 @@
 class RoutingSettingsController < ManagementController
   before_action -> { response.headers["Cache-Control"] = "no-store" }
   def edit
-    @company = Current.company
+    redirect_to edit_company_settings_path
   end
 
   def update
@@ -9,8 +9,8 @@ class RoutingSettingsController < ManagementController
     @company.with_lock do
       @company.update!(params.expect(company: [ :depot_latitude, :depot_longitude, :routing_departure, :routing_return_to_depot, :routing_preferred_tolerance, :routing_service_minutes, :routing_workday_minutes ]))
     end
-    redirect_to edit_routing_settings_path, notice: "Configuración de rutas actualizada.", status: :see_other
+    redirect_to edit_company_settings_path, notice: "Configuración de rutas actualizada.", status: :see_other
   rescue ActiveRecord::RecordInvalid
-    render :edit, status: :unprocessable_entity
+    render "company_settings/edit", status: :unprocessable_entity
   end
 end

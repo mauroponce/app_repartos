@@ -16,6 +16,24 @@ class OperationImportsTest < ActiveSupport::TestCase
     assert batch.groups.where("data->>'tipo_pedido' = ?", "visita_semanal").exists?
   end
 
+  test "simple delivery sheet needs no driver and reuses catalog product unit" do
+    date = @company.local_date + 1
+    product = @company.products.create!(name: "Agua importada", unit: "pack")
+    csv = CSV.generate do |rows|
+      rows << OperationImports::Reader::SIMPLE_HEADERS
+      rows << [ "Kiosco nuevo", "Calle 123", "Adrogué", date.iso8601, product.name, "3", "09:30", "EXT-42", "PED-42" ]
+    end
+    batch = process_csv(csv)
+    assert_equal 1, batch.groups.where(state: "ready").count
+    batch.update!(state: "importing")
+    OperationImports::Processor.new(batch).commit_batch
+    order = @company.delivery_orders.find_by!(import_key: batch.groups.first.group_key)
+    assert_nil order.driver_profile_id
+    assert_equal "09:30", order.preferred_time.strftime("%H:%M")
+    assert_equal "pack", order.delivery_order_items.first.unit
+    assert_equal 3.to_d, order.delivery_order_items.first.quantity
+  end
+
   test "same source is not duplicated and weekly visits have no merchandise" do
     csv = csv_rows([
       [ "Juan Pérez", "Cliente A", "visita_semanal", "", "lunes", "", "", "Burzaco", "San Martin 123", "", "", "", "", "1" ],
@@ -134,8 +152,8 @@ class OperationImportsTest < ActiveSupport::TestCase
     assert_equal product, @company.delivery_orders.find_by!(import_key: batch.groups.first.group_key).delivery_order_items.first.product
   end
 
-  test "a large punctual order saves its lines in batches with catalog snapshots" do
-    catalog_product = @company.products.create!(name: "Producto 0", unit: "unit", unit_price: 125.50, unit_cost: 80)
+  test "a large punctual order saves its lines in batches with catalog products" do
+    catalog_product = @company.products.create!(name: "Producto 0", unit: "unit")
     rows = 205.times.map do |index|
       [ "Ana", "Cliente", "pedido_puntual", "2026-11-25", "", "09:00", "10:00", "Burzaco", "Uno 123",
         "Producto #{index}", "2", "", "", "" ]
@@ -150,9 +168,6 @@ class OperationImportsTest < ActiveSupport::TestCase
     assert_equal (0...205).to_a, order.delivery_order_items.order(:position).pluck(:position)
     first_item = order.delivery_order_items.order(:position).first
     assert_equal catalog_product, first_item.product
-    assert_equal catalog_product.unit_price, first_item.unit_price
-    assert_equal catalog_product.unit_cost, first_item.unit_cost
-    assert_equal @company.currency, first_item.currency
   end
 
   test "inactive matching product moves the group to review" do
@@ -165,14 +180,14 @@ class OperationImportsTest < ActiveSupport::TestCase
     assert_equal 0, @company.delivery_orders.where.not(import_key: nil).count
   end
 
-  test "existing product with a different unit needs review" do
+  test "existing catalog product keeps its configured unit" do
     @company.products.create!(name: "Harina", unit: "kg")
     row = [ "Ana", "Cliente", "pedido_puntual", "2026-11-25", "", "", "", "Burzaco", "Uno 123", "Harina", "2", "", "", "" ]
     batch = process_csv(csv_rows([ row ]))
     batch.update!(state: "importing")
     OperationImports::Processor.new(batch).commit_batch
-    assert_equal "review", batch.groups.first.reload.state
-    assert_equal 0, @company.delivery_orders.where.not(import_key: nil).count
+    assert_equal "imported", batch.groups.first.reload.state
+    assert_equal "kg", @company.delivery_orders.find_by!(import_key: batch.groups.first.group_key).delivery_order_items.first.unit
   end
 
   test "references separate otherwise identical punctual orders" do

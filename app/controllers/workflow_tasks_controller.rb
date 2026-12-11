@@ -26,7 +26,7 @@ class WorkflowTasksController < WorkflowManagementController
   end
 
   def show
-    @task = Current.company.workflow_tasks.includes(:assignee, :creator, :customer, :delivery_order, :incident, :commercial_opportunity).find(params[:id])
+    @task = Current.company.workflow_tasks.includes(:assignee, :creator, :customer, :delivery_order, :incident).find(params[:id])
     @events = @task.workflow_events.includes(:user).order(:id)
   end
 

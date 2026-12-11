@@ -1,0 +1,11 @@
+<% content_for :title, "Flota · Vehículos · RutaHoy" %>
+<div class="heading"><div><div class="eyebrow">Equipo y recursos</div><h1>Flota</h1><p>Repartidores y vehículos disponibles para planificar.</p></div><%= link_to "+ Agregar vehículo", new_vehicle_path, class: "btn btn-dark" %></div>
+<nav class="flota-tabs" aria-label="Secciones de flota"><%= link_to "Repartidores", drivers_path, class: "btn btn-white" %><%= link_to "Vehículos", vehicles_path, class: "btn btn-dark", aria: { current: "page" } %></nav>
+<section class="management-panel"><h2>Vehículos</h2>
+  <% if @vehicles.empty? %><p>La flota todavía no tiene vehículos. Podés planificar hojas sin vehículo y asignarlo antes de salir.</p><% else %>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Vehículos de la empresa"><table class="data-table"><thead><tr><th>Vehículo</th><th>Tipo</th><th>Estado</th><th>Repartidor habitual</th><th>Capacidad declarada</th><th></th></tr></thead><tbody>
+      <% @vehicles.each do |vehicle| %><tr><td><strong><%= vehicle.label %></strong></td><td><%= Vehicle::KINDS.fetch(vehicle.kind) %></td><td><%= vehicle.active? ? "Activo" : "Inactivo" %></td><td><%= vehicle.usual_driver&.name || "Sin asignar" %></td><td><%= vehicle.capacity_quantity ? "#{quantity_text(vehicle.capacity_quantity)} #{vehicle.capacity_unit}" : "Sin informar" %></td><td><%= link_to "Editar", edit_vehicle_path(vehicle), class: "text-action" %></td></tr><% end %>
+    </tbody></table></div>
+  <% end %>
+  <p class="hint">La capacidad es informativa. No se calcula ocupación a partir del número de pedidos.</p>
+</section>

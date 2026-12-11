@@ -20,6 +20,7 @@ class DemoPilotSeeds
         end
         new(company).ensure_previous
         new(company).ensure_recurring
+        new(company).ensure_fleet
       end
       company
     end
@@ -36,6 +37,10 @@ class DemoPilotSeeds
     drivers = DRIVERS.map do |name, email|
       @company.users.create!(name: name, email_address: email, password: PASSWORD, role: :driver, status: :active)
     end
+    vehicles = ensure_fleet(drivers: drivers)
+    products = [ [ "Gaseosa 2 L", "unit" ], [ "Agua 500 ml", "pack" ], [ "Harina 1 kg", "bag" ] ].each_with_index.map do |(name, unit), index|
+      @company.products.create!(name: name, sku: "DEMO-#{index + 1}", unit: unit)
+    end
     customers = 36.times.map do |index|
       row, column = index.divmod(6)
       @company.customers.create!(external_code: "PILOTO-#{(index + 1).to_s.rjust(2, '0')}",
@@ -47,20 +52,22 @@ class DemoPilotSeeds
     today = @company.local_date
     orders = customers.each_with_index.map do |customer, index|
       start_hour = index.even? ? 8 : 13
+      product = products[index % products.size]
       @company.delivery_orders.create!(customer: customer, scheduled_date: today,
         window_start: "#{start_hour}:00", window_end: "#{start_hour + 4}:00", service_minutes: 7,
-        delivery_order_items_attributes: [ { description: "Caja de alimentos de demostración", unit: "box", quantity: 5 } ])
+        delivery_order_items_attributes: [ { product: product, description: product.name, unit: product.unit, quantity: 5 } ])
     end
-    first = publish(admin, drivers.first, today, orders.first(10), "Centro y sur", 1)
-    second = publish(admin, drivers.second, today, orders.slice(10, 10), "Centro y oeste", 2)
+    first = publish(admin, drivers.first, vehicles.first, today, orders.first(10), "Centro y sur", 1)
+    second = publish(admin, drivers.second, vehicles.second, today, orders.slice(10, 10), "Centro y oeste", 2)
     draft = @company.delivery_runs.new(generation_key: "pilot:v1:draft", name: "Borrador · pendientes del día",
-      scheduled_date: today, status: :draft, routing_origin: "company")
+      scheduled_date: today, status: :draft, routing_origin: "company", vehicle: vehicles.third)
     DeliveryRunPlanner.call(company: @company, delivery_run: draft, order_ids: orders.slice(20, 8).map(&:id))
     # Eight orders remain unassigned. Twenty more are ready for a planning demo tomorrow.
     customers.first(20).each do |customer|
+      product = products[1]
       @company.delivery_orders.create!(customer: customer, scheduled_date: today + 1,
         window_start: "09:00", window_end: "17:00", service_minutes: 7,
-        delivery_order_items_attributes: [ { description: "Bebidas de demostración", unit: "box", quantity: 4 } ])
+        delivery_order_items_attributes: [ { product: product, description: product.name, unit: product.unit, quantity: 4 } ])
     end
     first.visits.first(4).each { |visit| record_visit(visit, drivers.first, :completed, delivered: 5) }
     record_visit(first.visits[4], drivers.first, :completed, delivered: 2)
@@ -99,11 +106,19 @@ class DemoPilotSeeds
     end
   end
 
+  def ensure_fleet(drivers: @company.users.driver.order(:id).to_a)
+    drivers.each_with_index.map do |driver, index|
+      @company.vehicles.find_or_create_by!(license_plate: "DEMO#{index + 1}AA") do |vehicle|
+        vehicle.assign_attributes(name: "Unidad #{index + 1}", kind: index == 2 ? "car" : "van", usual_driver: driver)
+      end
+    end
+  end
+
   private
 
-  def publish(admin, driver, date, orders, name, number)
+  def publish(admin, driver, vehicle, date, orders, name, number)
     run = @company.delivery_runs.new(generation_key: "pilot:v1:published:#{number}", name: name, scheduled_date: date,
-      driver: driver, status: :draft, routing_origin: "company")
+      driver: driver, vehicle: vehicle, status: :draft, routing_origin: "company")
     DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: orders.map(&:id))
     RoutePublication.use_manual!(user: admin, run: run)
     run

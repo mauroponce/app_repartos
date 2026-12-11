@@ -18,7 +18,7 @@ class OperationImportGroupsController < ManagementController
         end
         corrections = params.permit(:cliente, :calle, :localidad, :repartidor).to_h
         updates = group.rows.order(:id).map do |row|
-          input = row.data.slice(*OperationImports::Reader::HEADERS).merge(corrections)
+          input = row.data.slice(*OperationImports::Reader::NORMALIZED_HEADERS).merge(corrections)
           data, issues = OperationImports::Normalizer.call(input)
           data["product_id"] = row.data["product_id"] if row.data["product_id"].present?
           data["new_product"] = true if row.data["new_product"]
@@ -28,7 +28,7 @@ class OperationImportGroupsController < ManagementController
         destination = batch.groups.find_by(group_key: updates.first[1]["group_key"])
         destination = nil if destination == group
         if destination
-          fields = %w[cliente calle localidad codigo_cliente repartidor tipo_pedido fecha_puntual dia_semana hora_desde hora_hasta orden_visita referencia_pedido]
+          fields = %w[cliente calle localidad codigo_cliente repartidor tipo_pedido fecha_puntual dia_semana hora_desde hora_hasta hora_preferida orden_visita referencia_pedido]
           compatible = destination.state.in?(%w[review ready pending]) &&
             fields.all? { |field| destination.data[field] == updates.first[1][field] } &&
             (destination.decisions.blank? || group.decisions.blank? || destination.decisions == group.decisions)

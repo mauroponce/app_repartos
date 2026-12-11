@@ -1,0 +1,5 @@
+<% content_for :title, "Editar hoja de ruta · RutaHoy" %>
+<% content_for :head do %><meta name="turbo-cache-control" content="no-cache"><% end %>
+<div class="breadcrumb"><%= link_to "Planificar rutas", daily_planning_path(date: @delivery_run.scheduled_date) %><%= icon("chevron-right") %><strong>Editar hoja</strong></div>
+<div class="heading planner-heading"><div><div class="eyebrow">Hoja existente</div><h1>Editar hoja de ruta</h1><p>Revisá las paradas de esta hoja y guardá los cambios antes de publicarla.</p></div></div>
+<%= render "planner" %>

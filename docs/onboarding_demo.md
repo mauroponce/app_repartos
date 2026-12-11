@@ -59,7 +59,7 @@ Ingresar por separado con cada repartidor. La PWA muestra la jornada de hoy y, b
 ## Modalidad 2: onboarding desde cero
 
 1. Ingresar en `/plataforma` con la cuenta de propietario y elegir **Crear empresa**.
-2. Completar nombre, un slug nuevo, provincia Buenos Aires, zona horaria, moneda y datos del administrador. La contraseña inicial requiere al menos 12 caracteres con letras y números. Provincia y coordenadas se validan conjuntamente en la importación. Un slug o email repetido impide toda la operación; no queda una empresa parcial.
+2. Completar nombre, un slug nuevo, provincia Buenos Aires, zona horaria y datos del administrador. La contraseña inicial requiere al menos 12 caracteres con letras y números. Provincia y coordenadas se validan conjuntamente en la importación. Un slug o email repetido impide toda la operación; no queda una empresa parcial.
 3. Al crear, el detalle muestra el administrador principal y el enlace al login. No se vuelve a mostrar la contraseña. Cerrar la sesión de plataforma e ingresar con la cuenta de la nueva empresa. Su listado de clientes estará vacío.
 4. En **Clientes → Importar clientes**, subir `docs/ejemplos/onboarding/clientes_demo.xlsx`. Esperar la lectura y revisar los mapeos Nombre, Teléfono, Dirección, Localidad y Código. No hay columnas de coordenadas. Confirmar Buenos Aires como provincia de la empresa y elegir **Procesar direcciones**.
 5. Esperar el avance y revisar los cinco totales: confiables, manuales, aproximados, ambiguos y sin ubicación. Los resultados reales dependen de la cobertura de los proveedores. Una altura interpolada de Georef no se confirma automáticamente. Gemini es opcional y solo interpreta componentes; no aporta coordenadas cartográficas.

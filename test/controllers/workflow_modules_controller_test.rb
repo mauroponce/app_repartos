@@ -51,7 +51,7 @@ class WorkflowModulesControllerTest < ActionDispatch::IntegrationTest
     assert @visit.reload.pending?
   end
 
-  test "other drivers tenants and commercial access are isolated" do
+  test "other drivers and tenants are isolated" do
     incident = @company.incidents.find(workflow_report(@visit).fetch("incident_id"))
     colleague = @company.users.create!(name: "Otro repartidor", role: :driver, email_address: "colleague-workflow@example.test", password: "Password-test-2026")
     sign_in_as colleague
@@ -59,8 +59,6 @@ class WorkflowModulesControllerTest < ActionDispatch::IntegrationTest
     assert_response :not_found
     get driver_workflow_inbox_path
     assert_no_match "El local está cerrado", response.parsed_body["html"]
-    get reports_path
-    assert_response :forbidden
     get workflow_tasks_path
     assert_response :forbidden
     post "/repartidor/api/v1/workflow-operations", params: { operation: { operation_id: SecureRandom.uuid, command: "incident_report", visit_id: @visit.id, kind: "other", description: "Ajena", occurred_at: Time.current.iso8601 }.to_json }
@@ -69,8 +67,6 @@ class WorkflowModulesControllerTest < ActionDispatch::IntegrationTest
     get incident_path(incident)
     assert_response :not_found
     patch workflow_task_path(123), params: { operation_id: SecureRandom.uuid, task: { action: "complete", version: 0, result: "Ajena" } }
-    assert_response :not_found
-    get reports_path(customer_id: @order.customer_id)
     assert_response :not_found
   end
 
@@ -88,47 +84,12 @@ class WorkflowModulesControllerTest < ActionDispatch::IntegrationTest
     assert_response :forbidden
   end
 
-  test "reports empty and populated views links filters and configuration render without invented monetary values" do
-    sign_in_as @manager
-    get reports_path
-    assert_response :success
-    assert_select "[data-report-kpi=programmed] strong", text: "1"
-    assert_select "[data-report-kpi=visits_pending] strong", text: "1"
-    assert_match "No hay oportunidades", response.body
-    assert_select "a[href=?]", edit_commercial_rule_settings_path
-    assert_no_match "Comercio Privado Norte", response.body
-    get reports_path(customer_id: customers(:inactive).id)
-    assert_response :success
-    assert_select "[data-report-kpi=programmed] strong", text: "0"
-    get edit_commercial_rule_settings_path
-    assert_response :success
-    patch commercial_rule_settings_path, params: { setting: { inactivity_min_days: 18, automatic_rules: [ "inactive" ], auto_assignee_id: users(:supervisor).id } }
-    assert_redirected_to reports_path
-    assert_equal 18, @company.reload.commercial_rule_setting.inactivity_min_days
-    assert_equal [ "inactive" ], @company.commercial_rule_setting.automatic_rules
-    post refresh_reports_path
-    assert_redirected_to reports_path
-    get workflow_counts_path
-    assert_response :success
-    assert response.parsed_body["counts"].key?("incidents")
-    revision = response.parsed_body["revision"]
-    travel 1.second do
-      workflow_finish(@visit, quantities: [ 10 ])
-      get workflow_counts_path
-      assert_not_equal revision, response.parsed_body["revision"]
-      get reports_path
-      assert_select "[data-report-kpi=complete] strong", text: "1"
-      assert_select "[data-report-kpi=visits_completed] strong", text: "1"
-      assert_select "[data-report-kpi=visits_pending] strong", text: "0"
-    end
-  end
-
-  test "administrator creates assigns starts and closes a commercial task" do
+  test "administrator creates assigns starts and closes an operational task" do
     sign_in_as users(:supervisor)
     get new_workflow_task_path
     assert_response :success
     id = SecureRandom.uuid
-    values = { operation_id: id, task: { title: "Revisar caída de pedidos", category: "commercial", assignee_id: @manager.id, customer_id: @order.customer_id, description: "Llamar y registrar resultado" } }
+    values = { operation_id: id, task: { title: "Revisar entrega pendiente", category: "operational", assignee_id: @manager.id, customer_id: @order.customer_id, description: "Llamar y registrar resultado" } }
     assert_difference "WorkflowTask.count", 1 do
       post workflow_tasks_path, params: values
       assert_response :see_other

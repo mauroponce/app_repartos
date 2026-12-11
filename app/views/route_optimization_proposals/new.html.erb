@@ -10,6 +10,6 @@
 </div>
 <p>Las franjas horarias son obligatorias: una llegada anticipada espera hasta su inicio. El horario puntual es una preferencia, con <%= Current.company.routing_preferred_tolerance %> minutos de tolerancia y penalización fuera de ella.</p>
 <p class="hint">Sin depósito, el cálculo comienza en el primer cliente a la hora indicada y no estima el traslado hasta allí. La heurística compara duración total y preferencias; no garantiza un óptimo global para hojas grandes. Se conserva el orden actual si no encuentra una mejora válida.</p>
-<div class="form-actions"><%= f.submit "Calcular propuesta", class: "btn btn-dark", data: { turbo_submits_with: "Solicitando cálculo…" } %><%= link_to "Configurar depósito y criterios", edit_routing_settings_path, class: "text-action" %></div>
+<div class="form-actions"><%= f.submit "Calcular propuesta", class: "btn btn-dark", data: { turbo_submits_with: "Solicitando cálculo…" } %><%= link_to "Configurar depósito y criterios", edit_company_settings_path, class: "text-action" %></div>
 <% end %>
 </section>

@@ -41,6 +41,11 @@ test("operations map shows two 30-stop routes without GPS and keeps one Leaflet 
     await page.locator(`.operations-run-select[data-run-id="${map.run_ids[0]}"]`).click()
     await expect(page.locator('[data-operations-target="detail"]')).toContainText("Mapa 1")
     await expect(page.locator(".ops-detail-stops li")).toHaveCount(30)
+    await page.getByText("Cambiar repartidor o vehículo", { exact: true }).click()
+    await page.locator('[data-operations-edit="vehicle"] select').selectOption(String(operations.vehicle_id))
+    await page.locator('[data-operations-edit="vehicle"] textarea').fill("Asignación desde el mapa")
+    await page.locator('[data-operations-edit="vehicle"]').getByRole("button", { name: "Confirmar vehículo" }).click()
+    await expect(page.locator('[data-operations-target="detail"]')).toContainText("Unidad de prueba")
     await page.evaluate(id => {
       const element = document.querySelector('[data-controller="operations"]')
       const controller = window.Stimulus.getControllerForElementAndIdentifier(element, "operations")
@@ -49,16 +54,20 @@ test("operations map shows two 30-stop routes without GPS and keeps one Leaflet 
     await expect(page.locator('.ops-stop-pin[title^="1. Parada 0-0"]')).toBeVisible()
     await page.locator('.ops-stop-pin[title^="1. Parada 0-0"]').click()
     await expect(page.locator(".ops-detail-stops li.selected")).toHaveCount(1)
+    await page.getByRole("button", { name: "Actualizar" }).click()
+    await expect(page.locator(".leaflet-container")).toHaveCount(1)
     const layerCount = await page.evaluate(() => {
       const element = document.querySelector('[data-controller="operations"]')
       return window.Stimulus.getControllerForElementAndIdentifier(element, "operations").stopsLayer.getLayers().length
     })
+    expect(layerCount).toBeGreaterThan(0)
+    expect(layerCount).toBeLessThanOrEqual(60)
     await page.getByRole("button", { name: "Actualizar" }).click()
-    await expect(page.locator(".leaflet-container")).toHaveCount(1)
     expect(await page.evaluate(() => {
       const element = document.querySelector('[data-controller="operations"]')
-      return window.Stimulus.getControllerForElementAndIdentifier(element, "operations").stopsLayer.getLayers().length
-    })).toBe(layerCount)
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(element, "operations")
+      return controller.stopsLayer.getLayers().length <= 60 && [...controller.runLayers.values()].reduce((sum, row) => sum + row.markers.length, 0) === 60
+    })).toBe(true)
     await page.getByRole("button", { name: "Centrar visibles" }).click()
     for (const width of [1440, 1024, 768, 390]) {
       await page.setViewportSize({ width, height: 900 })

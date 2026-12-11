@@ -30,6 +30,7 @@ class OperationImportsController < ManagementController
   end
 
   def show
+    @planning_date = @import.groups.where("data->>'fecha_puntual' IS NOT NULL").order(:id).limit(1).pick(Arel.sql("data->>'fecha_puntual'"))
     @counts = @import.groups.group(:state).count
     @customer_matches = @import.groups.joins(:customer).where("customers.created_at < operation_import_groups.created_at").distinct.count(:customer_id)
     @driver_matches = @import.groups.joins(:driver_profile).where("driver_profiles.created_at < operation_import_groups.created_at").distinct.count(:driver_profile_id)
@@ -77,6 +78,11 @@ class OperationImportsController < ManagementController
   def template
     send_file Rails.root.join("docs/ejemplos/operacion/plantilla_importacion_operacion.xlsx"), filename: "plantilla_importacion_operacion.xlsx",
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", disposition: "attachment"
+  end
+
+  def simple_template
+    data = "\uFEFF" + CSV.generate { |csv| csv << OperationImports::Reader::SIMPLE_HEADERS }
+    send_data data, filename: "plantilla_entregas.csv", type: "text/csv; charset=utf-8"
   end
 
   def errors

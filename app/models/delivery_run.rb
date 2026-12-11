@@ -3,20 +3,17 @@ class DeliveryRun < ApplicationRecord
   has_one :route_publication, dependent: :restrict_with_error
   has_one :manual_route_calculation, dependent: :restrict_with_error
   has_many :delivery_run_driver_changes, dependent: :restrict_with_error
+  has_many :delivery_run_vehicle_changes, dependent: :restrict_with_error
+  belongs_to :vehicle, optional: true
   scope :published_to_driver, -> { where.not(id: RoutePublication.where(state: %w[pending failed]).select(:delivery_run_id)) }
   has_many :route_optimization_proposals, dependent: :restrict_with_error
   validates :routing_origin, inclusion: { in: %w[company open] }
   include TenantIntegrity
   include OperationsUpdates
   include StatusAudited
-  belongs_to :costs_closed_by, class_name: "User", optional: true
-  has_many :delivery_run_costs, dependent: :restrict_with_error
-  has_many :run_stock_movements, dependent: :restrict_with_error
-  before_validation -> { self.currency ||= company&.currency }, on: :create
-  validates :currency, inclusion: { in: %w[ARS USD EUR] }, allow_nil: true
   validates :vehicle_label, length: { maximum: 255 }
   validates :planning_departure, format: { with: /\A(?:[01]\d|2[0-3]):[0-5]\d\z/ }, allow_nil: true
-  validate :protect_accounting
+  validate :protect_vehicle_label
   belongs_to :driver, class_name: "User", optional: true
   has_many :visits, -> { order(:position, :id) }, inverse_of: :delivery_run, dependent: :restrict_with_error
   has_many :delivery_orders, through: :visits
@@ -25,9 +22,11 @@ class DeliveryRun < ApplicationRecord
   validates :name, length: { maximum: 255 }
   validates :generation_key, uniqueness: { scope: :company_id }, allow_nil: true
   validate :valid_driver
+  validate :valid_vehicle
   validate :generated_date_is_immutable
   validate :protect_history
   before_update :advance_assignment_version
+  before_update :advance_vehicle_version
 
   def dispatchable?
     status.in?(%w[draft assigned in_progress])
@@ -43,14 +42,7 @@ class DeliveryRun < ApplicationRecord
 
   private
 
-  def protect_accounting
-    same_company(:costs_closed_by)
-    if persisted? && currency_in_database && will_save_change_to_currency?
-      errors.add(:currency, "la moneda histórica no se puede cambiar")
-    end
-    if persisted? && costs_closed_at_in_database && (changes_to_save.keys & %w[costs_closed_at costs_closed_by_id]).any?
-      errors.add(:base, "El cierre de costos conserva su historial")
-    end
+  def protect_vehicle_label
     if persisted? && will_save_change_to_vehicle_label? && !editable?
       errors.add(:vehicle_label, "no se puede cambiar una vez iniciada la hoja")
     end
@@ -62,14 +54,17 @@ class DeliveryRun < ApplicationRecord
     end
   end
 
+  def advance_vehicle_version
+    self.vehicle_version = vehicle_version_in_database + 1 if will_save_change_to_vehicle_id?
+  end
+
   def protect_history
     if routing_blocked? && status.in?(%w[in_progress completed]) && will_save_change_to_status?
       errors.add(:status, "esperá el recorrido definitivo o publicá el orden manual")
     end
     return unless persisted?
-    accounting_only = validation_context == :cost_accounting && (changes_to_save.keys - %w[currency costs_closed_at costs_closed_by_id updated_at]).empty?
     activity_only = (changes_to_save.keys - %w[declared_started_at start_received_at declared_finished_at finish_received_at updated_at]).empty? && !cancelled?
-    if %w[completed cancelled].include?(status_in_database) && has_changes_to_save? && !accounting_only && !activity_only
+    if %w[completed cancelled].include?(status_in_database) && has_changes_to_save? && !activity_only
       errors.add(:base, "La hoja finalizada conserva su historial")
     end
     if %w[in_progress completed cancelled].include?(status_in_database) && status.in?(%w[draft assigned])
@@ -85,6 +80,16 @@ class DeliveryRun < ApplicationRecord
     errors.add(:driver, "debe tener rol repartidor") if driver && !driver.driver?
     if driver&.inactive? && (new_record? || will_save_change_to_driver_id?)
       errors.add(:driver, "debe estar activo para asignarle un reparto")
+    end
+  end
+
+  def valid_vehicle
+    same_company(:vehicle)
+    if vehicle&.inactive? && (new_record? || will_save_change_to_vehicle_id?)
+      errors.add(:vehicle, "debe estar activo para asignarlo")
+    end
+    if persisted? && will_save_change_to_vehicle_id? && !dispatchable?
+      errors.add(:vehicle, "no puede cambiarse en una hoja finalizada")
     end
   end
 

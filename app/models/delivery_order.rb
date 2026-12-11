@@ -1,7 +1,6 @@
 class DeliveryOrder < ApplicationRecord
   include RoutingChangeHooks
   include TenantIntegrity
-  after_commit -> { OpportunityRefreshRequest.call(company_id) }, on: %i[create update destroy]
   include OperationsUpdates
   include StatusAudited
   self.skip_time_zone_conversion_for_attributes = %i[preferred_time window_start window_end]

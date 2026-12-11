@@ -27,6 +27,7 @@ test("Excel onboarding is asynchronous and repeated external codes never overwri
   try {
     await login(page, data.email, data.password)
     await page.waitForURL(/\/admin\/?$/)
+    await page.goto("/admin/clientes")
     await page.getByRole("link", { name: "Importar clientes", exact: true }).click()
     await page.locator('input[type="file"]').setInputFiles(fileURLToPath(new URL("../fixtures/files/customers.xlsx", import.meta.url)))
     await page.getByRole("button", { name: "Cargar y leer planilla", exact: true }).click()

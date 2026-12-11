@@ -4,7 +4,7 @@ class OperationsSnapshot
   def initialize(company:, now: Time.current, date: company.local_date)
     @company, @now, @date = company, now, date
     @runs = company.delivery_runs.where(scheduled_date: date).where.not(status: :cancelled)
-      .includes(:company, :driver, :route_publication, :manual_route_calculation, :route_optimization_proposals, :delivery_run_driver_changes,
+      .includes(:company, :driver, :vehicle, :route_publication, :manual_route_calculation, :route_optimization_proposals, :delivery_run_driver_changes,
         visits: [ :customer, :delivery_schedule, :delivery_items, { delivery_orders: { delivery_order_items: :delivery_item } } ]).order(:id).to_a
     @orders = company.delivery_orders.where(scheduled_date: date).where.not(status: :cancelled)
       .includes(:customer, :rescheduled_order, { delivery_order_items: :delivery_item }, visit: [ :delivery_items, :delivery_orders, { delivery_run: :driver } ]).order(:id).to_a
@@ -103,6 +103,12 @@ class OperationsSnapshot
         captured_at: location.captured_at.in_time_zone(company.time_zone).strftime("%H:%M:%S"), captured_at_iso: location.captured_at.iso8601,
         accuracy: location.accuracy.to_f }
     end
+  end
+
+  def news
+    @news ||= company.delivery_status_events.where(occurred_at: date.in_time_zone(company.time_zone).beginning_of_day..date.in_time_zone(company.time_zone).end_of_day)
+      .where.not(source: "baseline").includes(:user, :delivery_run, visit: :delivery_run, delivery_order: { visit: :delivery_run })
+      .order(id: :desc).limit(30).to_a
   end
 
   def destination_runs

@@ -35,19 +35,6 @@ Rails.application.routes.draw do
     post "avisos/:id/leido", to: "workflow_tasks#read_notice", as: :read_internal_notice
     get "trabajo/buscar", to: "workflow_lookups#show", as: :workflow_lookup
     get "trabajo/contadores", to: "workflow_counts#show", as: :workflow_counts
-    get "reportes", to: "reports#show", as: :reports
-    post "reportes/recalcular", to: "reports#refresh", as: :refresh_reports
-    resource :commercial_rule_settings, path: "reportes/configuracion", only: [ :edit, :update ]
-    resources :commercial_opportunities, path: "oportunidades", only: [ :index, :show ] do
-      post :act, on: :member, path: "acciones"
-    end
-    get "clientes/:customer_id/comunicaciones", to: "customer_communications#show", as: :customer_communications
-    post "clientes/:customer_id/comunicaciones", to: "customer_communications#create"
-    get "repartos/:delivery_run_id/datos", to: "delivery_run_data#show", as: :delivery_run_data
-    post "repartos/:delivery_run_id/datos/costos", to: "delivery_run_data#create_cost", as: :create_cost_delivery_run_data
-    post "repartos/:delivery_run_id/datos/costos/:cost_id/anular", to: "delivery_run_data#reverse_cost", as: :reverse_cost_delivery_run_data
-    post "repartos/:delivery_run_id/datos/cerrar-costos", to: "delivery_run_data#close_costs", as: :close_costs_delivery_run_data
-    post "repartos/:delivery_run_id/datos/movimientos", to: "delivery_run_data#create_stock", as: :create_stock_delivery_run_data
     get "operaciones", to: "operations#show", as: :operations
     post "operaciones/cierre/reprogramar", to: "operations#reschedule_closure", as: :operations_reschedule_closure
     get "planificar-rutas", to: "daily_planning#show", as: :daily_planning
@@ -70,25 +57,25 @@ Rails.application.routes.draw do
     get "operaciones/mapa", to: "operations#map_data", as: :operations_map_data
     post "operaciones/entregas/:order_id/despachar", to: "operations#change_assignment", as: :operations_dispatch
     post "operaciones/hojas/:run_id/repartidor", to: "operations#change_driver", as: :operations_change_driver
+    post "operaciones/hojas/:run_id/vehiculo", to: "operations#change_vehicle", as: :operations_change_vehicle
     resources :driver_sync_operations, path: "sincronizaciones", only: [ :index, :show ]
-    get "/", to: "customers#index", as: :admin_root
+    get "/", to: "operations#show", as: :admin_root
     resources :drivers, path: "repartidores", path_names: { new: "nuevo", edit: "editar" } do
       get :autocomplete, on: :collection, path: "sugerencias"
     end
+    resources :vehicles, path: "vehiculos", only: %i[index new create edit update], path_names: { new: "nuevo", edit: "editar" }
     resources :customers, path: "clientes", only: [ :index, :new, :create, :show, :edit, :update ], path_names: { new: "nuevo", edit: "editar" } do
       get :autocomplete, on: :collection, path: "sugerencias"
     end
     resources :products, path: "productos", except: [ :destroy ], path_names: { new: "nuevo", edit: "editar" }
     resources :operation_imports, path: "importar-operacion", only: %i[index new create show] do
       get :template, on: :collection
+      get :simple_template, on: :collection, path: "plantilla-entregas"
       get :errors, on: :member
       post :confirm, on: :member
       resources :groups, controller: "operation_import_groups", only: :update
       resources :rows, controller: "operation_import_rows", only: %i[edit update]
     end
-    get "repartidores-operativos", to: "operation_directories#drivers", as: :operation_drivers
-    get "programaciones-semanales", to: "operation_directories#schedules", as: :operation_schedules
-    get "ubicaciones-clientes", to: "operation_directories#locations", as: :operation_locations
     resources :product_imports, path: "importaciones-productos", only: [ :new, :create, :show, :update ] do
       get :template, on: :collection
       post :confirm, on: :member
@@ -116,6 +103,7 @@ Rails.application.routes.draw do
       post :reschedule, on: :member, path: "reprogramar"
     end
     resources :delivery_runs, path: "repartos", except: :destroy do
+      get :load_plan, on: :member, path: "plan-carga"
       get :multi, on: :collection, path: "varios-repartidores"
       get :plan, on: :member, path: "planificar"
       patch :save_plan, on: :member, path: "planificar"
