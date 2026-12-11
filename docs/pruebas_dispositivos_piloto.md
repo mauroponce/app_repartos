@@ -13,6 +13,8 @@ Usar staging con HTTPS y datos ficticios: dos empresas, dos cuentas de repartido
 | Escenario | Comprobación observable |
 | --- | --- |
 | Instalar y descargar | Acceso offline preparado, hojas correctas y sin datos de otra cuenta; primera descarga y actualización sin cambios. |
+| Inicio y cierre sin GPS | Antes de iniciar, cierre y guardado de visitas deshabilitados. Iniciar offline, guardar una visita y cerrar con pendientes; reabrir offline y comprobar que inicio y cierre siguen como locales. Sincronizar en orden y comprobar una sola declaración de cada tipo, sin convertir pendientes en fallidas. |
+| Inicio rechazado | Reasignar la hoja mientras el inicio está offline. Al sincronizar, inicio en conflicto y visitas/cierre posteriores todavía locales para revisión; ningún cierre confirmado. |
 | Modo avión | Registrar visita completa/parcial/fallida, cantidades, incidencia, llegada/descarga, dos fotos y firma; ver pendientes locales sin simular confirmación de servidor. |
 | Cerrar/reabrir offline | Forzar cierre, volver desde icono, recuperar hojas, operaciones y evidencias con los mismos UUID. No borrar datos del navegador. |
 | Corte durante subida | Desconectar entre foto, firma y confirmación. Reconectar y comprobar una sola visita, todas las evidencias y un recibo que confirma exactamente sus identificadores. |

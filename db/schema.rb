@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_11_121000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_11_133000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -250,6 +250,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_121000) do
     t.string "import_identity_key"
     t.jsonb "geocoding_review", default: {}, null: false
     t.datetime "geocoding_requested_at"
+    t.text "notes"
     t.index ["company_id", "external_code"], name: "index_customers_on_company_id_and_external_code", unique: true, where: "(external_code IS NOT NULL)"
     t.index ["company_id", "id"], name: "index_customers_on_company_id_and_id", unique: true
     t.index ["company_id", "import_identity_key"], name: "index_customers_on_company_id_and_import_identity_key"
@@ -383,6 +384,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_121000) do
     t.integer "service_minutes", default: 10, null: false
     t.bigint "driver_profile_id"
     t.string "import_key"
+    t.string "operation_kind", default: "delivery", null: false
     t.index ["company_id", "customer_id", "id"], name: "orders_tenant_customer_id", unique: true
     t.index ["company_id", "delivery_schedule_id", "scheduled_date"], name: "orders_unique_schedule_date", unique: true, where: "(delivery_schedule_id IS NOT NULL)"
     t.index ["company_id", "id"], name: "index_delivery_orders_on_company_id_and_id", unique: true
@@ -396,7 +398,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_121000) do
     t.index ["rescheduled_from_id"], name: "index_delivery_orders_on_rescheduled_from_id", unique: true
     t.index ["visit_id"], name: "index_delivery_orders_on_visit_id"
     t.check_constraint "btrim(customer_name::text) <> ''::text AND btrim(customer_address::text) <> ''::text", name: "orders_customer_snapshot"
-    t.check_constraint "load_units >= 1 AND load_units <= 1000000", name: "orders_load_units"
+    t.check_constraint "operation_kind::text = 'visit'::text AND load_units = 0 OR operation_kind::text = 'delivery'::text AND load_units >= 1 AND load_units <= 1000000", name: "orders_load_units"
+    t.check_constraint "operation_kind::text = ANY (ARRAY['delivery'::character varying, 'visit'::character varying]::text[])", name: "orders_operation_kind"
     t.check_constraint "rescheduled_from_id IS NULL OR rescheduled_from_id <> id", name: "orders_no_self_reschedule"
     t.check_constraint "service_minutes >= 0 AND service_minutes <= 1440", name: "orders_service_minutes"
     t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'completed'::character varying, 'needs_attention'::character varying, 'cancelled'::character varying]::text[])", name: "orders_valid_status"
@@ -481,6 +484,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_121000) do
     t.check_constraint "status::text = ANY (ARRAY['draft'::character varying, 'assigned'::character varying, 'in_progress'::character varying, 'completed'::character varying, 'cancelled'::character varying]::text[])", name: "runs_valid_status"
   end
 
+  create_table "delivery_schedule_exceptions", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "delivery_schedule_id", null: false
+    t.date "scheduled_date", null: false
+    t.string "reason", default: "omitted", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "delivery_schedule_id", "scheduled_date"], name: "schedule_exceptions_unique_date", unique: true
+    t.index ["company_id"], name: "index_delivery_schedule_exceptions_on_company_id"
+    t.index ["delivery_schedule_id"], name: "index_delivery_schedule_exceptions_on_delivery_schedule_id"
+    t.check_constraint "reason::text = 'omitted'::text", name: "schedule_exceptions_reason"
+  end
+
   create_table "delivery_schedule_items", force: :cascade do |t|
     t.bigint "company_id", null: false
     t.bigint "delivery_schedule_id", null: false
@@ -516,8 +532,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_121000) do
     t.string "operation_kind", default: "pedido_semanal", null: false
     t.integer "visit_order"
     t.string "import_key"
+    t.uuid "group_key"
+    t.boolean "retired", default: false, null: false
+    t.datetime "finished_at"
     t.index ["company_id", "active", "weekday"], name: "index_delivery_schedules_on_company_id_and_active_and_weekday"
     t.index ["company_id", "customer_id", "id"], name: "index_schedules_tenant_customer_id", unique: true
+    t.index ["company_id", "group_key"], name: "schedules_group_key", where: "(group_key IS NOT NULL)"
     t.index ["company_id", "id"], name: "index_delivery_schedules_on_company_id_and_id", unique: true
     t.index ["company_id", "import_key"], name: "index_delivery_schedules_on_company_id_and_import_key", unique: true, where: "(import_key IS NOT NULL)"
     t.index ["company_id"], name: "index_delivery_schedules_on_company_id"
@@ -1145,6 +1165,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_121000) do
   add_foreign_key "delivery_runs", "users", column: "driver_id"
   add_foreign_key "delivery_runs", "users", column: ["company_id", "costs_closed_by_id"], primary_key: ["company_id", "id"], name: "runs_cost_closer_tenant"
   add_foreign_key "delivery_runs", "users", column: ["company_id", "driver_id"], primary_key: ["company_id", "id"], name: "fk_delivery_runs_driver_id_tenant"
+  add_foreign_key "delivery_schedule_exceptions", "companies"
+  add_foreign_key "delivery_schedule_exceptions", "delivery_schedules"
+  add_foreign_key "delivery_schedule_exceptions", "delivery_schedules", column: ["company_id", "delivery_schedule_id"], primary_key: ["company_id", "id"], name: "schedule_exceptions_tenant_schedule"
   add_foreign_key "delivery_schedule_items", "companies"
   add_foreign_key "delivery_schedule_items", "delivery_schedules"
   add_foreign_key "delivery_schedule_items", "delivery_schedules", column: ["company_id", "delivery_schedule_id"], primary_key: ["company_id", "id"], name: "fk_delivery_schedule_items_delivery_schedule_id_tenant"

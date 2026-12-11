@@ -1,4 +1,4 @@
-<% content_for :title, "#{@product.name} · App Repartos" %>
+<% content_for :title, "#{@product.name} · RutaHoy" %>
 <% content_for :modal_page, "true" %>
 <%= turbo_frame_tag "modal", target: "_top" do %>
   <dialog class="customer-dialog customer-dialog-location" data-controller="modal" data-modal-return-url-value="<%= products_path %>" data-action="click->modal#backdrop close->modal#closed" aria-labelledby="product-detail-title">

@@ -1,3 +1,9 @@
-<div class="heading"><div><h1>Programaciones semanales</h1></div></div>
-<section class="management-panel"><ul><% @schedules.each do |schedule| %><li><%= DeliverySchedule::WEEKDAYS[schedule.weekday] %> · <%= schedule.customer.name %> · <%= schedule.driver_profile&.name || "Sin repartidor" %> · <%= schedule.operation_kind %> · <%= @item_counts.fetch(schedule.id, 0) %> productos</li><% end %></ul></section>
-<%= link_to "Siguiente", operation_schedules_path(page: @page + 1) if @page < @pages %>
+<div class="heading"><div><h1>Programaciones semanales</h1><p>Entregas y visitas habituales. Los cambios de plantilla no alteran ocurrencias ya generadas.</p></div><%= link_to "Volver a Planificar rutas", daily_planning_path, class: "btn btn-white" %></div>
+<%= form_with url: operation_schedules_path, method: :get, class: "filters management-panel" do |form| %>
+  <%= form.search_field :q, value: params[:q], placeholder: "Cliente o localidad", aria: { label: "Buscar cliente o localidad" } %>
+  <%= form.select :weekday, DeliverySchedule::WEEKDAYS.map { |number, label| [ label, number ] }, { include_blank: "Todos los días", selected: params[:weekday] } %>
+  <%= form.select :status, [ [ "Todos los estados", "" ], [ "Activas", "active" ], [ "Pausadas", "paused" ], [ "Finalizadas", "finished" ] ], { selected: params[:status] } %>
+  <%= form.submit "Filtrar", class: "btn btn-white" %>
+<% end %>
+<section class="management-panel"><ul><% @schedules.each do |schedule| %><li><%= DeliverySchedule::WEEKDAYS[schedule.weekday] %> · <%= link_to schedule.customer.name, customer_path(schedule.customer) %> · <%= schedule.customer.city %> · <%= schedule.operation_kind == "visita_semanal" ? "Visita sin mercadería" : "Entrega" %> · <%= schedule.finished_at? ? "Finalizada" : schedule.active? ? "Activa" : "Pausada" %> · <%= @item_counts.fetch(schedule.id, 0) %> productos</li><% end %></ul><% if @schedules.empty? %><p>No hay programaciones con estos filtros.</p><% end %></section>
+<%= link_to "Siguiente", operation_schedules_path(request.query_parameters.merge(page: @page + 1)) if @page < @pages %>

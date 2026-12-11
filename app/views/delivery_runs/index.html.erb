@@ -1,4 +1,4 @@
-<% content_for :title, "Hojas de ruta · App Repartos" %>
+<% content_for :title, "Hojas de ruta · RutaHoy" %>
 <div class="heading"><div><div class="eyebrow">Operación diaria</div><h1>Hojas de ruta</h1><p>Cada recorrido con sus entregas, paradas y repartidor.</p></div><%= link_to "Nueva hoja de ruta", new_delivery_run_path, class: "btn btn-dark" %></div>
 <%= turbo_frame_tag "delivery_runs", data: { turbo_action: "advance" } do %>
   <%= form_with url: delivery_runs_path, method: :get, class: "toolbar filters" do |form| %>

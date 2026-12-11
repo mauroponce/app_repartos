@@ -12,6 +12,7 @@ const fixture = (action, id = "") => {
 test("driver map shows planned stops without GPS and keeps local partial result separate from server progress", async ({ page, context, browser, baseURL }) => {
   test.setTimeout(120000)
   const data = fixture("create")
+  fixture("start", data.company_id)
   fixture("pwa_map", data.company_id)
   const manager = fixture("operations", data.company_id)
   let adminContext
@@ -123,6 +124,7 @@ test("one hundred stops remain in the list and share a readable marker at one ad
 test("weekly visit without merchandise is a completed visit and no delivered order", async ({ page }) => {
   test.setTimeout(90000)
   const data = fixture("create")
+  fixture("start", data.company_id)
   const weekly = fixture("pwa_weekly_visit", data.company_id)
   try {
     await page.goto("/session/new")

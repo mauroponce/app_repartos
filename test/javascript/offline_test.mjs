@@ -190,10 +190,31 @@ test("the queue preserves insertion order and manual retry bypasses backoff with
   const claimed = await store.claim(account)
   assert.equal(claimed.operation_id, first.operation_id)
   const another = await store.claim(account, Date.now(), true)
-  assert.equal(another.operation_id, second.operation_id)
+  assert.equal(another, null)
   await store.finish(claimed, { state: "pending", next_attempt: Date.now() + 60000 })
   assert.equal(await store.claim(account), null)
-  assert.equal((await store.claim(account, Date.now(), true)).operation_id, first.operation_id)
+  const retried = await store.claim(account, Date.now(), true)
+  assert.equal(retried.operation_id, first.operation_id)
+  await store.finish(retried, { state: "synced" })
+  assert.equal((await store.claim(account)).operation_id, second.operation_id)
+})
+
+test("a rejected start blocks later visits and finish, including after reopening IndexedDB", async () => {
+  const { factory, store } = await fixture()
+  const start = { operation_id: crypto.randomUUID(), operation_type: "run_event", run_id: 7, checkpoint: "start", occurred_at: new Date().toISOString(), proof: "signed-run" }
+  await store.enqueue(account, start)
+  await store.enqueue(account, operation())
+  await store.enqueue(account, { ...start, operation_id: crypto.randomUUID(), checkpoint: "finish" })
+  const engine = new SyncEngine({ store, account, fetcher: async (url, options) => {
+    if (url.endsWith("work")) return json(work())
+    const payload = JSON.parse(options.body).operation
+    return json({ operation_id: payload.operation_id, status: "conflict", result: { message: "Asignación cambiada" } }, 409)
+  } })
+  assert.deepEqual(await engine.run(), { ok: true })
+  store.db.close()
+  const reopened = new OfflineStore(factory)
+  assert.deepEqual((await reopened.operations(account)).map(row => row.state), [ "conflict", "pending", "pending" ])
+  assert.equal(await reopened.claim(account), null)
 })
 
 test("new authenticated work removes revoked packages while preserving unsynchronized operations and other accounts", async () => {

@@ -51,6 +51,13 @@ Rails.application.routes.draw do
     get "operaciones", to: "operations#show", as: :operations
     post "operaciones/cierre/reprogramar", to: "operations#reschedule_closure", as: :operations_reschedule_closure
     get "planificar-rutas", to: "daily_planning#show", as: :daily_planning
+    get "planificar-rutas/clientes", to: "quick_stops#customers", as: :quick_stop_customers
+    get "planificar-rutas/productos", to: "quick_stops#products", as: :quick_stop_products
+    get "planificar-rutas/clientes-parecidos", to: "quick_stops#duplicates", as: :quick_stop_duplicates
+    get "planificar-rutas/borradores", to: "quick_stops#drafts", as: :quick_stop_drafts
+    post "planificar-rutas/agregar-parada", to: "quick_stops#create", as: :quick_stops
+    post "planificar-rutas/preparar", to: "daily_planning#prepare", as: :daily_planning_prepare
+    get "planificar-rutas/estado", to: "daily_planning#status", as: :daily_planning_status
     post "planificar-rutas/asignar", to: "daily_planning#assign", as: :daily_planning_assign
     post "planificar-rutas/transferir", to: "daily_planning#transfer", as: :daily_planning_transfer
     patch "planificar-rutas/hojas/:run_id", to: "daily_planning#update_run", as: :daily_planning_update_run
@@ -96,7 +103,10 @@ Rails.application.routes.draw do
       resources :rows, controller: "customer_import_rows", only: [ :edit, :update ]
     end
     resources :customers, path: "clientes", only: [] do
-      resources :delivery_schedules, path: "programaciones", only: [ :new, :create, :edit, :update ]
+      resources :delivery_schedules, path: "programaciones", only: [ :new, :create, :edit, :update ] do
+        post :manage, on: :member, path: "estado"
+        post :omit, on: :member, path: "omitir"
+      end
     end
     resources :delivery_orders, path: "entregas", except: :destroy, path_names: { new: "nueva", edit: "editar" } do
       post :generate, on: :collection, path: "generar"

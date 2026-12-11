@@ -1,0 +1,59 @@
+class QuickStopsController < ManagementController
+  before_action -> { response.headers["Cache-Control"] = "private, no-store" }
+
+  def customers
+    query = params[:q].to_s.strip.first(120)
+    return render json: [] if query.length < 2
+    pattern = "%#{Customer.sanitize_sql_like(query)}%"
+    rows = Current.company.customers.where(
+      "name ILIKE :q OR external_code ILIKE :q OR address ILIKE :q OR city ILIKE :q OR phone ILIKE :q", q: pattern
+    ).order(:name, :id).limit(8)
+    render json: rows.map { |row| customer_data(row) }
+  end
+
+  def products
+    query = params[:q].to_s.strip.first(120)
+    return render json: [] if query.length < 2
+    render json: Current.company.products.active.search(query).order(:name, :id).limit(8).map { |row| { id: row.id, name: row.name, sku: row.sku, unit: row.unit } }
+  end
+
+  def duplicates
+    values = params.permit(:name, :address, :city, :phone, :external_code).to_h
+    matches = QuickStopCreator.duplicate_candidates(company: Current.company, attributes: values)
+    if matches.empty? && values["phone"].present?
+      matches = Current.company.customers.where(phone: values["phone"].strip).order(:id).limit(5)
+    end
+    render json: matches.map { |row| customer_data(row) }
+  end
+
+  def drafts
+    date = Date.iso8601(params[:date].to_s)
+    rows = Current.company.delivery_runs.draft.where(scheduled_date: date).order(:id).limit(100)
+    render json: rows.map { |run| { id: run.id, name: run.name, revision: run.updated_at.iso8601(6) } }
+  rescue Date::Error
+    render json: [], status: :unprocessable_entity
+  end
+
+  def create
+    result = QuickStopCreator.call(user: Current.user, operation_id: params[:operation_id], attributes: stop_params.to_h)
+    render json: { ok: true, result: result, redirect_url: daily_planning_path(date: stop_params[:scheduled_date], run_id: result["run_id"]) }
+  rescue QuickStopCreator::DuplicateCustomer => error
+    render json: { error: error.message, duplicate: customer_data(error.customer) }, status: :conflict
+  rescue WorkflowCommands::Conflict, WorkflowCommands::Forbidden, ArgumentError, Date::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
+    render json: { error: error.message }, status: :unprocessable_entity
+  end
+
+  private
+
+  def customer_data(customer)
+    { id: customer.id, name: customer.name, address: customer.address, city: customer.city, external_code: customer.external_code,
+      phone: customer.phone, located: customer.routing_location?, active: customer.active? }
+  end
+
+  def stop_params
+    params.expect(quick_stop: [ :customer_id, :scheduled_date, :operation_kind, :recurring, :starts_on, :ends_on,
+      :preferred_time, :window_start, :window_end, :notes, :destination, :run_revision,
+      { weekdays: [], customer: [ :name, :address, :city, :phone, :contact, :external_code, :notes, :latitude, :longitude, :location_confirmed ],
+        items: [ [ :product_id, :description, :unit, :quantity ] ] } ])
+  end
+end

@@ -1,9 +1,10 @@
 import { Controller } from "@hotwired/stimulus"
+import { Turbo } from "@hotwired/turbo-rails"
 import { createRouteMap, numberedIcon, validLineGeometry, validPoint } from "route_map"
 
 export default class extends Controller {
-  static targets = ["date", "search", "zone", "timeFilter", "unlocated", "order", "orderCheck", "selectionCount", "draft", "revision", "targetRun", "targetRevision", "map", "mapStatus", "run", "transferCheck", "actionError"]
-  static values = { mapUrl: String, tiles: String }
+  static targets = ["date", "search", "zone", "timeFilter", "unlocated", "order", "orderCheck", "selectionCount", "draft", "revision", "targetRun", "targetRevision", "map", "mapStatus", "run", "transferCheck", "actionError", "liveStatus", "quickPanel"]
+  static values = { mapUrl: String, statusUrl: String, tiles: String }
 
   connect() {
     this.connected = true
@@ -16,12 +17,15 @@ export default class extends Controller {
     if (requestedRun && this.runTargets.some(row => Number(row.dataset.runId) === requestedRun)) this.selectedRunId = requestedRun
     this.initMap()
     this.selectionChanged()
+    this.pollTimer = setInterval(() => { if (this.element.querySelector("#daily-planning-runs-list")?.dataset.pending === "true" || this.element.querySelector("#daily-planning-orders-list")?.dataset.preparing === "true" || Date.now() < (this.preparingUntil || 0)) this.refreshStatus() }, 3000)
   }
 
   disconnect() {
     if (!this.skipSave) this.saveView()
     this.connected = false
+    clearInterval(this.pollTimer); clearTimeout(this.refreshTimer)
     this.request?.abort()
+    this.statusRequest?.abort()
     this.routeMap?.destroy()
   }
 
@@ -38,6 +42,7 @@ export default class extends Controller {
       this.stopsLayer = this.L.layerGroup().addTo(this.map)
       this.ordersLayer = this.L.layerGroup().addTo(this.map)
       this.depotLayer = this.L.layerGroup().addTo(this.map)
+      if (this.previewPoint) this.showQuickMarker(this.previewPoint)
       this.request = new AbortController()
       const url = new URL(this.mapUrlValue, window.location.origin)
       url.searchParams.set("date", this.dateTarget.value)
@@ -46,12 +51,15 @@ export default class extends Controller {
       const data = await response.json()
       if (!this.connected || data.date !== this.dateTarget.value) return
       this.renderMap(data)
+      if (this.mapRefreshNeeded) { this.mapRefreshNeeded = false; this.refreshMapData() }
     } catch (error) {
       if (this.connected && error.name !== "AbortError") this.mapStatusTarget.textContent = "Mapa sin actualizar. Podés continuar con las listas y reintentar cargando la página."
     }
   }
 
-  renderMap(data) {
+  renderMap(data, preserveView = false) {
+    this.linesLayer.clearLayers(); this.stopsLayer.clearLayers(); this.ordersLayer.clearLayers(); this.depotLayer.clearLayers()
+    this.lines.clear(); this.stopMarkers.clear(); this.orderMarkers.clear()
     const bounds = []
     if (data.depot && validPoint(data.depot.latitude, data.depot.longitude)) {
       this.L.marker([data.depot.latitude, data.depot.longitude], { icon: numberedIcon(this.L, "D", "depot"), title: "Depósito" }).addTo(this.depotLayer)
@@ -91,8 +99,8 @@ export default class extends Controller {
       marker.orderIds.forEach(id => this.orderMarkers.set(id, marker))
       bounds.push(marker.getLatLng())
     })
-    if (bounds.length) this.map.fitBounds(bounds, { padding: [35, 35], maxZoom: 13 })
-    if (this.savedMapView && validPoint(this.savedMapView.latitude, this.savedMapView.longitude) && Number.isFinite(this.savedMapView.zoom)) {
+    if (!preserveView && bounds.length) this.map.fitBounds(bounds, { padding: [35, 35], maxZoom: 13 })
+    if (!preserveView && this.savedMapView && validPoint(this.savedMapView.latitude, this.savedMapView.longitude) && Number.isFinite(this.savedMapView.zoom)) {
       this.map.setView([this.savedMapView.latitude, this.savedMapView.longitude], this.savedMapView.zoom)
     }
     this.mapStatusTarget.textContent = `${data.unassigned.length} pedidos sin ruta con ubicación · ${data.runs.reduce((total, run) => total + run.stops.length, 0)} paradas en hojas.${data.depot ? "" : " Depósito sin configurar."}${this.tileFailed ? " Teselas no disponibles." : ""}`
@@ -102,6 +110,118 @@ export default class extends Controller {
     }
     this.filter()
     this.selectionChanged()
+  }
+
+  scheduleRefresh() {
+    if (!this.connected || document.visibilityState === "hidden") return
+    if (this.element.querySelector("#daily-planning-runs-list")?.dataset.pending !== "true" && this.element.querySelector("#daily-planning-orders-list")?.dataset.preparing !== "true") return
+    clearTimeout(this.refreshTimer)
+    this.refreshTimer = setTimeout(() => this.refreshStatus(), 250)
+  }
+
+  async refreshStatus() {
+    if (!this.connected || this.refreshing || document.visibilityState === "hidden") return
+    if (document.activeElement?.closest(".daily-planning-run-form")) return
+    this.refreshing = true
+    const request = new AbortController()
+    this.statusRequest = request
+    const date = this.dateTarget.value
+    try {
+      const url = new URL(this.statusUrlValue, window.location.origin)
+      url.searchParams.set("date", date)
+      const response = await fetch(url, { credentials: "same-origin", cache: "no-store", redirect: "error",
+        headers: { Accept: "text/vnd.turbo-stream.html", ...(this.statusEtag ? { "If-None-Match": this.statusEtag } : {}) }, signal: AbortSignal.any([request.signal, AbortSignal.timeout(12000)]) })
+      if (response.status === 304) return
+      if (!response.ok || !response.headers.get("content-type")?.includes("turbo-stream")) throw new Error("Estado no disponible")
+      const stream = await response.text()
+      if (!this.connected || this.dateTarget.value !== date) return
+      this.statusEtag = response.headers.get("ETag")
+      const list = this.element.querySelector("#daily-planning-runs-list")
+      const orderList = this.element.querySelector("#daily-planning-orders-list")
+      const selectedOrders = new Set(this.orderCheckTargets.filter(check => check.checked).map(check => check.value))
+      const orderScroll = orderList?.scrollTop || 0
+      const scroll = list?.scrollTop || 0
+      const open = [...(list?.querySelectorAll(".daily-planning-publication[open]") || [])].map(row => row.closest(".daily-planning-run")?.dataset.runId)
+      const selectedTransfers = new Set([...(list?.querySelectorAll('input[name^="orders["]:checked') || [])].map(check => check.name))
+      Turbo.renderStreamMessage(stream)
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      if (!this.connected || this.dateTarget.value !== date) return
+      const updated = this.element.querySelector("#daily-planning-runs-list")
+      updated.scrollTop = scroll
+      const updatedOrders = this.element.querySelector("#daily-planning-orders-list")
+      updatedOrders.scrollTop = orderScroll
+      this.orderCheckTargets.forEach(check => { check.checked = selectedOrders.has(check.value) })
+      this.filter()
+      this.selectionChanged()
+      open.forEach(id => { const detail = [...updated.querySelectorAll(".daily-planning-run")].find(row => row.dataset.runId === id)?.querySelector(".daily-planning-publication"); if (detail) detail.open = true })
+      updated.querySelectorAll('input[name^="orders["]').forEach(check => { check.checked = selectedTransfers.has(check.name) })
+      await this.refreshMapData(date)
+      if (updatedOrders.dataset.preparing !== "true") this.preparingUntil = 0
+      this.liveStatusTarget.textContent = "Resultados actualizados. Revisá la hoja antes de publicar."
+    } catch (error) {
+      if (this.connected && error.name !== "AbortError") this.liveStatusTarget.textContent = "Sin actualización del cálculo. Se conserva el borrador y se reintentará con conexión."
+    } finally { this.refreshing = false }
+  }
+
+  async refreshMapData(date = this.dateTarget.value) {
+    if (!this.map) { this.mapRefreshNeeded = true; return }
+    const url = new URL(this.mapUrlValue, window.location.origin)
+    url.searchParams.set("date", date)
+    try {
+      const response = await fetch(url, { credentials: "same-origin", cache: "no-store", redirect: "error", headers: { Accept: "application/json" } })
+      if (!response.ok) throw new Error("Mapa no disponible")
+      const data = await response.json()
+      if (this.connected && this.dateTarget.value === date) this.renderMap(data, true)
+    } catch { if (this.connected) this.mapStatusTarget.textContent = "Mapa sin sincronizar. La lista sigue disponible; reintentá Actualizar mapa." }
+  }
+
+  refreshMap() { this.refreshMapData() }
+
+  async prepareRecurring(event) {
+    event.preventDefault()
+    const form = event.currentTarget.closest("form")
+    if (!form) return
+    this.liveStatusTarget.textContent = "Preparando obligaciones recurrentes…"
+    try {
+      const response = await fetch(form.action, { method: "POST", credentials: "same-origin", body: new FormData(form), headers: { Accept: "application/json" } })
+      if (!response.ok) throw new Error("No se pudo solicitar la preparación")
+      this.preparingUntil = Date.now() + 30000
+      await this.refreshStatus()
+    } catch { this.liveStatusTarget.textContent = "No se pudo preparar la fecha. Reintentá con conexión." }
+  }
+
+  openQuickStop() {
+    this.application.getControllerForElementAndIdentifier(this.quickPanelTarget, "quick-stop")?.open()
+    if (window.innerWidth <= 768) this.showTab("map")
+    requestAnimationFrame(() => this.map?.invalidateSize({ pan: false }))
+  }
+
+  quickLocation(event) {
+    if (event.detail.clear) {
+      this.previewPoint = null
+      this.quickMarker?.remove()
+      this.quickMarker = null
+      return
+    }
+    const { latitude, longitude } = event.detail
+    if (!validPoint(latitude, longitude)) return
+    this.previewPoint = { latitude: Number(latitude), longitude: Number(longitude) }
+    this.showQuickMarker(this.previewPoint)
+  }
+
+  showQuickMarker(point) {
+    if (!this.map) return
+    if (this.quickMarker) this.quickMarker.setLatLng([point.latitude, point.longitude])
+    else {
+      this.quickMarker = this.L.marker([point.latitude, point.longitude], { draggable: true,
+        icon: numberedIcon(this.L, "+", "daily-unassigned-pin chosen"), title: "Ubicación propuesta; arrastrá para ajustar" }).addTo(this.map)
+      this.quickMarker.on("dragend", () => {
+        const position = this.quickMarker.getLatLng().wrap()
+        this.previewPoint = { latitude: position.lat, longitude: position.lng }
+        this.quickPanelTarget.dispatchEvent(new CustomEvent("quick-stop:location-adjusted", { detail: this.previewPoint }))
+      })
+    }
+    this.map.setView([point.latitude, point.longitude], Math.max(this.map.getZoom(), 15), { animate: false })
   }
 
   chooseOrders(ids) {

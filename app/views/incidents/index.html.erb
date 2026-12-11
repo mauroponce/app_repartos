@@ -1,4 +1,4 @@
-<% content_for :title, "Incidencias · App Repartos" %>
+<% content_for :title, "Incidencias · RutaHoy" %>
 <div class="heading"><div><div class="eyebrow">Comunicación interna</div><h1>Incidencias</h1><p>Problemas de la jornada, decisiones y seguimientos trazables.</p></div><%= link_to "Ver tareas", workflow_tasks_path, class: "btn btn-white" %></div>
 <%= render "workflows/live" %>
 <%= form_with url: incidents_path, method: :get, class: "workflow-filters" do |f| %>

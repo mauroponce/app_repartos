@@ -5,10 +5,17 @@ class DemoPilotSeedsTest < ActiveSupport::TestCase
     company = Company.create!(name: "Escenario de prueba", slug: "escenario-demo-piloto-test", province: "Buenos Aires",
       routing_workday_minutes: 480, depot_latitude: -34.797, depot_longitude: -58.34, routing_return_to_depot: true)
     DemoPilotSeeds.new(company).populate
+    DemoPilotSeeds.new(company).ensure_previous
+    DemoPilotSeeds.new(company).ensure_recurring
+    DemoPilotSeeds.new(company).ensure_recurring
 
     assert_equal 3, company.users.driver.count
     assert_equal 36, company.customers.count
-    assert_equal 56, company.delivery_orders.count
+    assert_equal 57, company.delivery_orders.count
+    assert_equal 1, company.delivery_orders.where(import_key: "pilot:v1:previous:1").count
+    assert_equal 3, company.delivery_schedules.count
+    assert_equal 1, company.delivery_schedules.where(operation_kind: "visita_semanal").count
+    assert_equal [ 2, 4 ], company.delivery_schedules.where(operation_kind: "pedido_semanal").order(:weekday).pluck(:weekday)
     assert_equal 3, company.delivery_runs.count
     assert_equal 20, company.delivery_orders.where(scheduled_date: company.local_date + 1).count
     assert_equal 8, company.delivery_orders.unplanned.where(scheduled_date: company.local_date).count
@@ -17,5 +24,25 @@ class DemoPilotSeedsTest < ActiveSupport::TestCase
     assert_equal 2, company.delivery_orders.needs_attention.count
     assert company.customers.all? { |customer| customer.contact.include?("coordenada sintética") }
     assert_equal 1, company.delivery_runs.where.not(declared_finished_at: nil).count
+  end
+
+  test "demo route preparation keeps execution and becomes idempotent after two verified road results" do
+    company = Company.create!(name: "Distribuidora Demo Piloto", slug: DemoPilotSeeds::SLUG, province: "Buenos Aires",
+      depot_latitude: -34.797, depot_longitude: -58.34, routing_return_to_depot: true)
+    DemoPilotSeeds.new(company).populate
+    DemoPilotSeeds.new(company).ensure_previous
+    statuses = company.visits.order(:id).pluck(:id, :status, :confirmed_by_id)
+    client = Object.new
+    client.define_singleton_method(:route) do |points|
+      legs = (points.size - 1).times.map { { "distance" => 1000, "duration" => 600 } }
+      geometry = points.each_cons(2).flat_map { |a, b| [ a, [ (a[0] + b[0]) / 2 + 0.0001, (a[1] + b[1]) / 2 + 0.0001 ] ] } + [ points.last ]
+      { "distance" => legs.size * 1000, "duration" => legs.size * 600,
+        "geometry" => { "type" => "LineString", "coordinates" => geometry }, "legs" => legs }
+    end
+    assert_equal 2, DemoPilotRoutes.call(company: company, client: client)
+    assert_equal 0, DemoPilotRoutes.call(company: company, client: client)
+    assert_equal statuses, company.visits.order(:id).pluck(:id, :status, :confirmed_by_id)
+    assert company.manual_route_calculations.all? { |calculation| calculation.current_for?(calculation.delivery_run) }
+    assert_equal 2, company.manual_route_calculations.count
   end
 end

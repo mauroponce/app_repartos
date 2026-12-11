@@ -10,7 +10,8 @@ class DeliveryOrderRescheduler
       raise ArgumentError, "La entrega no tiene faltantes conocidos para reprogramar" unless original.reschedulable?
 
       replacement = company.delivery_orders.new(original.attributes.slice("customer_id", "customer_name", "customer_address", "preferred_time", "window_start", "window_end", "notes"))
-      replacement.assign_attributes(scheduled_date: date, rescheduled_from: original)
+      replacement.assign_attributes(scheduled_date: date, rescheduled_from: original, operation_kind: original.operation_kind,
+        load_units: original.visit_kind? ? 0 : original.load_units)
       original.delivery_order_items.includes(:delivery_item).each do |item|
         remaining = item.remaining_quantity
         next unless remaining.positive?

@@ -35,6 +35,7 @@
 /config/*.key
 /node_modules/
 /test-results/
+/test/browser/test-results/
 /playwright-report/
 
 

@@ -3,10 +3,45 @@ class DailyPlanningController < ManagementController
 
   def show
     @date = requested_date
+    @preparing = pending_recurrences?(@date)
+    PrepareRecurringWorkJob.perform_later(Current.company.id, @date.iso8601, 1) if @preparing
     @snapshot = OperationsSnapshot.new(company: Current.company, date: @date)
     @unassigned = @snapshot.orders.select { |order| order.pending? && order.visit_id.nil? }
     @drafts = @snapshot.runs.select(&:draft?)
     @destinations = (@snapshot.destination_runs.to_a + @drafts).uniq(&:id).select { |run| run.scheduled_date == @date }
+  end
+
+  def status
+    @date = requested_date
+    @preparing = pending_recurrences?(@date)
+    @snapshot = OperationsSnapshot.new(company: Current.company, date: @date)
+    @unassigned = @snapshot.orders.select { |order| order.pending? && order.visit_id.nil? }
+    versions = @snapshot.runs.map do |run|
+      [ run.id, run.updated_at, run.status, run.manual_route_calculation&.updated_at,
+        run.route_optimization_proposals.map { |proposal| [ proposal.id, proposal.updated_at, proposal.status ] },
+        run.visits.map { |visit| [ visit.id, visit.updated_at, visit.status, visit.delivery_orders.map { |order| [ order.id, order.updated_at ] } ] } ]
+    end
+    etag = %("#{Digest::SHA256.hexdigest([ @date, Current.company.updated_at, RouteOptimization::Dataset.identity, versions,
+      @snapshot.orders.map { |order| [ order.id, order.updated_at, order.status, order.visit_id ] }, @preparing ].to_json)}")
+    response.headers["ETag"] = etag
+    if request.headers["If-None-Match"] == etag
+      head :not_modified
+    else
+      render turbo_stream: [ turbo_stream.replace("daily-planning-runs-list", partial: "daily_planning/runs_list"),
+        turbo_stream.replace("daily-planning-orders-list", partial: "daily_planning/orders_list"),
+        turbo_stream.replace("daily-planning-summary", partial: "daily_planning/summary") ]
+    end
+  end
+
+  def prepare
+    date = planning_date
+    PrepareRecurringWorkJob.perform_later(Current.company.id, date.iso8601, 1)
+    respond_to do |format|
+      format.json { render json: { ok: true } }
+      format.html { redirect_to daily_planning_path(date: date), notice: "Preparación de recurrentes solicitada.", status: :see_other }
+    end
+  rescue ArgumentError, Date::Error => error
+    redirect_to daily_planning_path(date: requested_date), alert: error.message, status: :see_other
   end
 
   def assign
@@ -76,7 +111,7 @@ class DailyPlanningController < ManagementController
   def calculate
     run = draft_run
     ManualRouteCalculation.request!(user: Current.user, run: run)
-    redirect_to daily_planning_path(date: run.scheduled_date, run_id: run.id), notice: "Cálculo vial solicitado para el orden actual. Actualizá para ver el resultado; no se publicará automáticamente.", status: :see_other
+    redirect_to daily_planning_path(date: run.scheduled_date, run_id: run.id), notice: "Cálculo vial solicitado. El resultado se actualizará automáticamente; la hoja sigue en borrador.", status: :see_other
   rescue ArgumentError, Osrm::Client::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
     redirect_to daily_planning_path(date: requested_date), alert: error.message, status: :see_other
   end
@@ -84,7 +119,7 @@ class DailyPlanningController < ManagementController
   def optimize
     run = draft_run
     RouteOptimizationProposal.request!(user: Current.user, run: run)
-    redirect_to daily_planning_path(date: run.scheduled_date, run_id: run.id), notice: "Propuesta solicitada. Actualizá para revisarla; la hoja sigue en borrador.", status: :see_other
+    redirect_to daily_planning_path(date: run.scheduled_date, run_id: run.id), notice: "Propuesta solicitada. El resultado se actualizará automáticamente para revisar; la hoja sigue en borrador.", status: :see_other
   rescue ArgumentError, Osrm::Client::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
     redirect_to daily_planning_path(date: requested_date), alert: error.message, status: :see_other
   end
@@ -116,6 +151,15 @@ class DailyPlanningController < ManagementController
   end
 
   private
+
+  def pending_recurrences?(date)
+    return false if date < Current.company.local_date
+    schedules = Current.company.delivery_schedules.applicable_on(date)
+    orders = Current.company.delivery_orders.where(scheduled_date: date).where.not(delivery_schedule_id: nil).select(:delivery_schedule_id)
+    omissions = Current.company.delivery_schedule_exceptions.where(scheduled_date: date).select(:delivery_schedule_id)
+    historical = Current.company.visits.joins(:delivery_run).where(delivery_runs: { scheduled_date: date }).where.not(delivery_schedule_id: nil).select(:delivery_schedule_id)
+    schedules.where.not(id: orders).where.not(id: omissions).where.not(id: historical).exists?
+  end
 
   def draft_run
     run = Current.company.delivery_runs.find(params[:run_id])

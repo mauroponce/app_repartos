@@ -1,4 +1,4 @@
-# App Repartos: preparación del piloto comercial
+# RutaHoy: preparación del piloto comercial
 
 Informe del **15 de noviembre de 2026**. Alcance: estabilización del monolito existente, importación de clientes, GPS voluntario, sincronización, rutas y recuperación. No se ejecutaron despliegues ni cambios productivos.
 

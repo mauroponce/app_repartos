@@ -45,10 +45,12 @@ module ApplicationHelper
   end
 
   def fulfillment_label(order)
+    return order.fulfillment_result == "full" ? "Visita realizada sin mercadería" : order.fulfillment_result == "none" ? "Visita sin realizar" : "Visita sin confirmar" if order.visit_kind?
     { "unrecorded" => "Sin confirmar", "unknown" => "Cantidades históricas incompletas", "full" => "Entrega completa", "partial" => "Entrega parcial", "none" => "Mercadería no entregada" }.fetch(order.fulfillment_result)
   end
 
   def merchandise_summary(order)
+    return "Visita sin mercadería" if order.visit_kind?
     order.delivery_order_items.map { |item| "#{quantity_text(item.quantity)} #{quantity_unit(item.unit, item.quantity)} · #{item.description}" }.join("; ")
   end
 

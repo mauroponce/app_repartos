@@ -23,6 +23,7 @@ class Customer < ApplicationRecord
   validates :external_code, length: { maximum: 255 }, uniqueness: { scope: :company_id }, allow_nil: true
   validates :name, length: { maximum: 90 }
   validates :contact, :phone, :email, :address, :city, length: { maximum: 255 }
+  validates :notes, length: { maximum: 4000 }
   validates :email, format: { with: URI::MailTo::EMAIL_REGEXP }, allow_blank: true
   validates :latitude, numericality: { greater_than_or_equal_to: -90, less_than_or_equal_to: 90 }, allow_nil: true
   validates :longitude, numericality: { greater_than_or_equal_to: -180, less_than_or_equal_to: 180 }, allow_nil: true

@@ -1,10 +1,24 @@
 class OperationsClosureRescheduler
+  MAX_SELECTION = 100
+
+  def self.eligible?(order)
+    return false if order.rescheduled_order
+    return true if order.reschedulable?
+    order.pending? && (!order.visit || (order.visit.plannable? && order.visit.delivery_run.dispatchable?))
+  end
+
+  def self.previous_candidates(company:, before:, limit: MAX_SELECTION + 1)
+    company.delivery_orders.where("delivery_orders.scheduled_date < ?", before).where(status: %w[pending needs_attention]).where.missing(:rescheduled_order)
+      .includes(:customer, :rescheduled_order, { delivery_order_items: :delivery_item }, visit: [ :delivery_items, :delivery_orders, { delivery_run: :driver } ])
+      .order(scheduled_date: :desc, id: :desc).limit(limit).select { |order| eligible?(order) }
+  end
+
   def self.call(user:, items:, date:, reason:)
     user.company.with_lock do
       user.reload
       raise ArgumentError, "No tenés permiso para reprogramar" unless user.active? && user.manages_customers?
       raise ArgumentError, "Seleccioná al menos una entrega" if items.empty?
-      raise ArgumentError, "Seleccioná hasta 100 entregas" if items.size > 100
+      raise ArgumentError, "Seleccioná hasta 100 entregas" if items.size > MAX_SELECTION
       date = Date.iso8601(date.to_s)
       raise ArgumentError, "Elegí una fecha futura" unless date > user.company.local_date
       reason = reason.to_s.strip
@@ -16,8 +30,7 @@ class OperationsClosureRescheduler
       items.each do |row|
         order = orders.fetch(row.fetch(:id).to_s)
         raise ArgumentError, "Una entrega cambió; actualizá el cierre" unless row[:revision] == OperationsDispatch.revision(order)
-        next if order.reschedulable? && order.rescheduled_order.nil? && date > order.scheduled_date
-        next if order.pending? && date > order.scheduled_date && (!order.visit || (order.visit.plannable? && order.visit.delivery_run.dispatchable?))
+        next if eligible?(order) && date > order.scheduled_date
         raise ArgumentError, "La entrega ##{order.id} no admite reprogramación sin revisar su resultado"
       end
       items.map do |row|

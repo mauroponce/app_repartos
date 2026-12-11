@@ -143,7 +143,13 @@ export class OfflineStore {
         if (event.target.result?.value !== account) { done(null); return }
         const store = tx.objectStore("operations")
         store.index("account").getAll(account).onsuccess = event => {
-          const row = event.target.result.sort((a, b) => (a.sequence || 0) - (b.sequence || 0)).find(row => (row.state === "pending" || (row.state === "syncing" && row.lease_until <= now)) && (force || row.next_attempt <= now))
+          const rows = event.target.result.sort((a, b) => (a.sequence || 0) - (b.sequence || 0))
+          const blockedStart = rows.find(row => row.operation_type === "run_event" && row.checkpoint === "start" && ["conflict", "invalid"].includes(row.state))
+          // A delayed retry must not let later visits or a finish overtake the
+          // start. A rejected start blocks subsequent writes for review.
+          const row = rows.find(row => ["pending", "syncing"].includes(row.state))
+          if (blockedStart && row && row.sequence > blockedStart.sequence) { done(null); return }
+          if (row && (row.state === "syncing" && row.lease_until > now || !force && row.next_attempt > now)) { done(null); return }
           if (!row) { done(null); return }
           row.state = "syncing"
           row.lease_until = now + 30000

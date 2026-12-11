@@ -1,7 +1,7 @@
-<% content_for :title, "Entregas · App Repartos" %>
+<% content_for :title, "Entregas · RutaHoy" %>
 <div class="breadcrumb"><span>Operación</span><%= icon("chevron-right") %><strong>Entregas</strong></div>
-<div class="heading"><div><div class="eyebrow">De la solicitud a la calle</div><h1>Entregas</h1><p>Registrá qué recibe cada cliente y organizá los pedidos del día.</p></div><%= link_to "Nueva entrega", new_delivery_order_path, class: "btn btn-dark" %></div>
-<details class="management-panel recurrence-generator"><summary>Generar entregas desde programaciones</summary><p class="panel-sub">Crea pedidos para la fecha elegida. Conserva los ya generados y sus cambios puntuales.</p><%= form_with url: generate_delivery_orders_path, class: "filters" do |form| %><div class="field"><%= form.label :date, "Fecha a generar" %><%= form.date_field :date, value: params[:date].presence || Current.company.local_date, required: true %></div><%= form.submit "Generar entregas", class: "btn btn-white" %><% end %></details>
+<div class="heading"><div><div class="eyebrow">De la solicitud a la calle</div><h1>Entregas y visitas</h1><p>Registrá entregas con productos y visitas sin mercadería.</p></div><%= link_to "Nueva entrega", new_delivery_order_path, class: "btn btn-dark" %></div>
+<details class="management-panel recurrence-generator"><summary>Preparar obligaciones recurrentes</summary><p class="panel-sub">Crea entregas y visitas para la fecha elegida. Conserva las ya generadas y sus cambios puntuales.</p><%= form_with url: generate_delivery_orders_path, class: "filters" do |form| %><div class="field"><%= form.label :date, "Fecha a preparar" %><%= form.date_field :date, value: params[:date].presence || Current.company.local_date, required: true %></div><%= form.submit "Preparar entregas y visitas", class: "btn btn-white" %><% end %></details>
 <%= turbo_frame_tag "delivery_orders", data: { turbo_action: "advance" } do %>
 <section class="panel table-panel">
   <%= form_with url: delivery_orders_path, method: :get, class: "toolbar filters delivery-filters" do |form| %>

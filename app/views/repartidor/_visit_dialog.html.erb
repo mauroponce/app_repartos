@@ -9,15 +9,15 @@
       <% if @invalid_visit_id == visit.id %><p class="validation-errors" role="alert"><%= @recording_error %></p><% end %>
       <section class="visit-timing"><h3>Horarios reales de la visita</h3>
         <% { "arrived_at" => "Registrar llegada", "unloading_started_at" => "Iniciar descarga", "unloading_finished_at" => "Finalizar descarga" }.each do |stage, label| %>
-          <button type="button" class="btn btn-secondary" data-visit-timing-target="step" data-checkpoint="<%= stage %>" data-label="<%= label %>" data-action="visit-timing#record"><%= label %></button>
+          <button type="button" class="btn btn-secondary" data-visit-timing-target="step" data-checkpoint="<%= stage %>" data-label="<%= label %>" data-action="visit-timing#record" <%= 'disabled' unless @run&.declared_started_at && !@run.declared_finished_at %>><%= label %></button>
         <% end %>
         <p role="status" data-visit-timing-target="status">Registrá cada etapa cuando ocurra; funciona sin conexión. Los horarios son opcionales y no se deducen del cierre.</p>
       </section>
       <div class="record-fields">
-        <label>Resultado de la visita<%= form.select :status, [["Entrega realizada", "completed"], ["Cliente ausente", "not_attended"], ["Comercio cerrado", "closed"], ["Reprogramar", "rescheduled"], ["Entrega rechazada", "rejected"]], { selected: @invalid_visit_id == visit.id ? @submitted&.dig(:status) : "completed" }, data: { action: "change->repartidor#resultChanged" } %></label>
+        <label>Resultado de la visita<%= form.select :status, [[visit.delivery_items.empty? ? "Visita realizada" : "Entrega realizada", "completed"], ["Cliente ausente", "not_attended"], ["Comercio cerrado", "closed"], ["Reprogramar", "rescheduled"], ["Entrega rechazada", "rejected"]], { selected: @invalid_visit_id == visit.id ? @submitted&.dig(:status) : "completed" }, data: { action: "change->repartidor#resultChanged" } %></label>
         <label>Motivo (obligatorio si la entrega es parcial o fallida)<select data-delivery-proof-target="reason" data-action="change->delivery-proof#reasonChanged"><option value="">Sin incidencia</option><% Visit::FAILURE_REASONS.each do |value, label| %><option value="<%= value %>"><%= label %></option><% end %></select></label>
         <div data-quantities>
-          <p>Registrá lo que entregaste de cada producto. Si no entregaste un producto, ingresá 0.</p>
+          <% if visit.delivery_items.any? %><p>Registrá lo que entregaste de cada producto. Si no entregaste un producto, ingresá 0.</p><% else %><p>Esta visita no lleva mercadería. Confirmá el resultado sin ingresar cantidades.</p><% end %>
           <% visit.delivery_items.each do |item| %>
             <label class="record-item" for="quantity-<%= item.id %>"><span><strong><%= item.description %></strong><small>Previsto: <%= quantity_text(item.planned_quantity) %> <%= quantity_unit(item.unit, item.planned_quantity) %></small></span>
               <%= hidden_field_tag "visit[items][][id]", item.id %>
@@ -42,7 +42,7 @@
         <label class="choice"><input type="checkbox" required> Confirmo que los datos de esta visita son correctos.</label>
       </div>
       <p class="modal-note">Primero se guarda en este dispositivo; el servidor confirma la sincronización cuando hay conexión.</p>
-      <div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="repartidor#closeDialog">Cancelar</button><%= form.submit "Guardar visita", class: "btn btn-primary", data: { repartidor_target: "saveButton" } %></div>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="repartidor#closeDialog">Cancelar</button><%= form.submit "Guardar visita", class: "btn btn-primary", disabled: !(@run&.declared_started_at && !@run.declared_finished_at), data: { repartidor_target: "saveButton" } %></div>
     <% end %>
   <% else %>
     <p><b><%= operation_status(visit.status) %></b> · Visita finalizada</p>

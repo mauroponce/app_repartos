@@ -33,7 +33,10 @@ class OperationImportsTest < ActiveSupport::TestCase
     assert_equal 2, schedules.last.delivery_schedule_items.count
     monday = @company.local_date.next_occurring(:monday)
     monday_orders = DeliveryOrderGenerator.call(company: @company, date: monday)
-    assert_empty monday_orders.select { |order| order.delivery_schedule_id.in?(schedules.pluck(:id)) }
+    imported_visit = monday_orders.select { |order| order.delivery_schedule_id.in?(schedules.pluck(:id)) }
+    assert_equal 1, imported_visit.size
+    assert imported_visit.first.visit_kind?
+    assert_empty imported_visit.first.delivery_order_items
     tuesday_orders = DeliveryOrderGenerator.call(company: @company, date: monday + 1.day)
     imported_orders = tuesday_orders.select { |order| order.delivery_schedule_id.in?(schedules.pluck(:id)) }
     assert_equal 1, imported_orders.size

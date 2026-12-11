@@ -1,4 +1,4 @@
-# Onboarding de App Repartos
+# Onboarding de RutaHoy
 
 ## Iniciar y actualizar el entorno local
 

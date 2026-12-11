@@ -1,4 +1,4 @@
-# Decisiones y limitaciones funcionales de App Repartos
+# Decisiones y limitaciones funcionales de RutaHoy
 
 Referencia funcional al **15 de noviembre de 2026**. Esta guía explica qué se puede ofrecer actualmente, qué condiciones necesita cada función y qué hay que preparar para ampliar el servicio. Los instructivos técnicos están enlazados al final.
 

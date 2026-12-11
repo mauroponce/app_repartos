@@ -1,6 +1,6 @@
 class ManualRouteCalculator
-  def self.call(run:, client: Osrm::Client.new)
-    problem = RouteOptimization::Problem.new(run)
+  def self.call(run:, client: Osrm::Client.new, allow_executed: false)
+    problem = RouteOptimization::Problem.new(run, allow_executed: allow_executed)
     stops = problem.stops
     points = problem.coordinates.dup
     points << points.first if problem.settings["return_to_depot"]

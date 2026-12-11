@@ -14,6 +14,7 @@ class VisitOutcome
     end
 
     results = orders.map(&:fulfillment_result)
+    return "no_merchandise" if orders.all?(&:visit_kind?) && visit.completed?
     return "partial" if results.include?("partial")
     return "attention" if results.any? { |result| result.in?(%w[none unknown unrecorded]) }
     return "full" if orders.all?(&:fully_delivered?)

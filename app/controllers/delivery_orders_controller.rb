@@ -62,7 +62,7 @@ class DeliveryOrdersController < ManagementController
   def generate
     date = Date.iso8601(params[:date].to_s)
     orders = DeliveryOrderGenerator.call(company: Current.company, date: date)
-    redirect_to delivery_orders_path(date: date), notice: "Programaciones procesadas: #{orders.size} entregas recurrentes para la fecha. Los reintentos conservan las existentes.", status: :see_other
+    redirect_to delivery_orders_path(date: date), notice: "Programaciones procesadas: #{orders.count(&:delivery_kind?)} entregas y #{orders.count(&:visit_kind?)} visitas recurrentes para la fecha. Los reintentos conservan las existentes.", status: :see_other
   rescue Date::Error, ActiveRecord::RecordInvalid => error
     redirect_to delivery_orders_path, alert: "No se pudieron generar las entregas: #{error.message}", status: :see_other
   end

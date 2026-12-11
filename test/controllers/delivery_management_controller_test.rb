@@ -80,7 +80,7 @@ class DeliveryManagementControllerTest < ActionDispatch::IntegrationTest
 
   test "customer detail and nested schedules support catalog manual items and updates" do
     get customer_path(customers(:one))
-    assert_select "h2", text: "Entregas programadas"
+    assert_select "h2", text: "Programaciones habituales"
     assert_select ".schedule-card", count: 2
     get new_customer_delivery_schedule_path(customers(:one))
     assert_response :success

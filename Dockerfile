@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM ruby:3.4.12-slim-bookworm AS base
+FROM ruby:3.4.13-slim-bookworm AS base
 WORKDIR /rails
 ENV BUNDLE_PATH=/usr/local/bundle
 RUN apt-get update -qq && apt-get install --no-install-recommends -y libpq5 libvips curl ca-certificates && rm -rf /var/lib/apt/lists/*

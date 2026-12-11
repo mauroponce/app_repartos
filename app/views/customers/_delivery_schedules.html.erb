@@ -1,13 +1,17 @@
 <section class="scheduled-deliveries" aria-labelledby="scheduled-deliveries-title">
-  <div class="panel-heading"><h2 id="scheduled-deliveries-title">Entregas programadas</h2><%= link_to "Nueva programación", new_customer_delivery_schedule_path(@customer), class: "text-action", data: { turbo_frame: "_top" } %></div>
-  <p class="hint">Horarios de <%= Current.company.time_zone %></p>
-  <% @delivery_schedules.each do |schedule| %>
+  <div class="panel-heading"><h2 id="scheduled-deliveries-title">Programaciones habituales</h2><%= link_to "Nueva programación", new_customer_delivery_schedule_path(@customer), class: "text-action", data: { turbo_frame: "_top" } %></div>
+  <p class="hint">Horarios de <%= Current.company.time_zone %>. Cada fecha genera una obligación independiente; editar la regla no modifica las ya creadas.</p>
+  <% @delivery_schedules.group_by { |schedule| schedule.group_key || "individual-#{schedule.id}" }.each_value do |members| %>
+    <% schedule = members.find { |row| !row.retired? } || members.first %><% visible_members = members.reject(&:retired?) %><% active = visible_members.any?(&:active?) %>
     <article class="schedule-card">
-      <div class="panel-heading"><strong><%= DeliverySchedule::WEEKDAYS[schedule.weekday] %> · <%= schedule_time(schedule) %></strong><span class="chip <%= schedule.active? ? 'active' : 'inactive' %>"><%= schedule.active? ? "Activa" : "Inactiva" %></span></div>
+      <div class="panel-heading"><strong><%= schedule.operation_kind == "visita_semanal" ? "Visita sin mercadería" : "Entrega" %> · <%= visible_members.sort_by(&:weekday).map { |row| DeliverySchedule::WEEKDAYS[row.weekday] }.join(", ") %> · <%= schedule_time(schedule) %></strong><span class="chip <%= active ? 'active' : 'inactive' %>"><%= schedule.finished_at? ? "Finalizada" : active ? "Activa" : "Pausada" %></span></div>
       <p class="hint">Desde <%= l(schedule.starts_on) %><%= " hasta #{l(schedule.ends_on)}" if schedule.ends_on %></p>
-      <ul class="merchandise-summary"><% schedule.delivery_schedule_items.each do |item| %><li><%= quantity_text(item.quantity) %> <%= quantity_unit(item.unit, item.quantity) %> · <%= item.description %></li><% end %></ul>
+      <% if schedule.delivery_schedule_items.any? %><ul class="merchandise-summary"><% schedule.delivery_schedule_items.each do |item| %><li><%= quantity_text(item.quantity) %> <%= quantity_unit(item.unit, item.quantity) %> · <%= item.description %></li><% end %></ul><% end %>
       <p><%= schedule.notes %></p>
-      <div class="drawer-actions"><%= link_to "Editar", edit_customer_delivery_schedule_path(@customer, schedule), class: "text-action", data: { turbo_frame: "_top" } %><%= button_to(schedule.active? ? "Desactivar" : "Activar", customer_delivery_schedule_path(@customer, schedule), method: :patch, params: { delivery_schedule: { active: !schedule.active? } }, class: "text-action", form: { data: { turbo_frame: "_top" } }) %></div>
+      <% upcoming = ((Current.company.local_date + 1)..(Current.company.local_date + 21)).select { |date| visible_members.any? { |row| row.weekday == date.cwday && row.starts_on <= date && (!row.ends_on || row.ends_on >= date) } }.first(3) %>
+      <% if upcoming.any? %><p class="hint">Próximas fechas previstas: <% upcoming.each do |date| %><%= link_to l(date), daily_planning_path(date: date), class: "text-action" %> <% end %></p><% end %>
+      <div class="drawer-actions"><% unless schedule.finished_at? %><%= link_to "Editar", edit_customer_delivery_schedule_path(@customer, schedule), class: "text-action", data: { turbo_frame: "_top" } %><%= button_to(active ? "Pausar" : "Reactivar", manage_customer_delivery_schedule_path(@customer, schedule), params: { schedule_action: active ? "pause" : "resume" }, class: "text-action", form: { data: { turbo_frame: "_top" } }) %><%= button_to "Finalizar", manage_customer_delivery_schedule_path(@customer, schedule), params: { schedule_action: "finish" }, class: "text-action", form: { data: { turbo_frame: "_top", turbo_confirm: "¿Finalizar esta programación? Las ocurrencias ya creadas permanecerán." } } %><% end %></div>
+      <details><summary>Omitir una fecha</summary><%= form_with url: omit_customer_delivery_schedule_path(@customer, schedule), class: "filters", data: { turbo_frame: "_top" } do |form| %><%= form.date_field :date, min: (Current.company.local_date + 1).iso8601, required: true %><%= form.submit "Omitir fecha", class: "btn btn-white" %><% end %><p class="hint">Si ya se asignó a una hoja publicada, hacé el cambio desde despacho.</p></details>
     </article>
   <% end %>
 </section>

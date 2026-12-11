@@ -10,6 +10,7 @@ class DeliverySchedule < ApplicationRecord
   has_many :delivery_schedule_items, -> { order(:position, :id) }, inverse_of: :delivery_schedule, dependent: :destroy
   has_many :delivery_orders, dependent: :restrict_with_error
   has_many :visits, dependent: :restrict_with_error
+  has_many :delivery_schedule_exceptions, dependent: :restrict_with_error
   accepts_nested_attributes_for :delivery_schedule_items, allow_destroy: true
 
   validates :weekday, numericality: { only_integer: true }
@@ -22,13 +23,19 @@ class DeliverySchedule < ApplicationRecord
   validates :operation_kind, inclusion: { in: %w[visita_semanal pedido_semanal] }
   validates :visit_order, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
   validate :visit_has_no_merchandise
+  validate :protect_finished, on: :update
 
-  scope :active, -> { where(active: true) }
+  scope :active, -> { where(active: true, retired: false, finished_at: nil) }
+  scope :current_weekdays, -> { where(retired: false) }
   scope :applicable_on, ->(date) {
     active.where(weekday: date.cwday).where("starts_on <= ? AND (ends_on IS NULL OR ends_on >= ?)", date, date)
   }
 
   private
+
+  def protect_finished
+    errors.add(:base, "La programación finalizada conserva su estado") if finished_at_in_database && (has_changes_to_save? || delivery_schedule_items.any?(&:changed_for_autosave?))
+  end
 
   def visit_has_no_merchandise
     if operation_kind == "visita_semanal" && delivery_schedule_items.any? { |item| !item.marked_for_destruction? }

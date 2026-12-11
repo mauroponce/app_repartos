@@ -18,6 +18,8 @@ class DemoPilotSeeds
           raise "La empresa demo ya tiene datos; elegí otra base aislada" if company.users.exists? || company.customers.exists? || company.delivery_orders.exists?
           new(company).populate
         end
+        new(company).ensure_previous
+        new(company).ensure_recurring
       end
       company
     end
@@ -69,6 +71,32 @@ class DemoPilotSeeds
       declared_finished_at: Time.current, finish_received_at: Time.current)
     OperationsDriverAssignment.call(user: admin, run_id: first.id, driver_id: drivers.third.id,
       assignment_version: first.assignment_version, reason: "Demo: ausencia del chofer, se transfieren las paradas pendientes")
+  end
+
+  def ensure_previous
+    return if @company.delivery_orders.exists?(import_key: "pilot:v1:previous:1")
+    customer = @company.customers.find_by!(external_code: "PILOTO-36")
+    @company.delivery_orders.create!(customer: customer, scheduled_date: @company.local_date - 1,
+      import_key: "pilot:v1:previous:1", notes: "DEMO: pendiente de fecha anterior, sin resultado confirmado",
+      delivery_order_items_attributes: [ { description: "Caja pendiente de demostración", unit: "box", quantity: 3 } ])
+  end
+
+  def ensure_recurring
+    customer = @company.customers.find_by!(external_code: "PILOTO-01")
+    group_key = @company.delivery_schedules.find_by(import_key: "pilot:v1:weekly:tu")&.group_key || SecureRandom.uuid
+    { 2 => "tu", 4 => "th" }.each do |weekday, suffix|
+      @company.delivery_schedules.find_or_create_by!(import_key: "pilot:v1:weekly:#{suffix}") do |schedule|
+        schedule.assign_attributes(customer: customer, group_key: group_key, weekday: weekday,
+          starts_on: @company.local_date, operation_kind: "pedido_semanal",
+          notes: "DEMO: regla sintética de martes y jueves")
+        schedule.delivery_schedule_items.build(description: "Caja habitual ficticia", unit: "box", quantity: 2)
+      end
+    end
+    @company.delivery_schedules.find_or_create_by!(import_key: "pilot:v1:visit:we") do |schedule|
+      schedule.assign_attributes(customer: @company.customers.find_by!(external_code: "PILOTO-02"), weekday: 3,
+        starts_on: @company.local_date, operation_kind: "visita_semanal",
+        notes: "DEMO: visita semanal sin mercadería")
+    end
   end
 
   private

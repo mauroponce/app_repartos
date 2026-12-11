@@ -21,6 +21,7 @@ const rows = page => page.evaluate(async () => {
 
 test("saving waits for two photo selections that are still being prepared", async ({ page, context }) => {
   const data = fixture("create")
+  fixture("start", data.company_id)
   try {
     await page.goto("/session/new")
     await page.locator('[name="email_address"]').fill(data.email)
@@ -59,6 +60,7 @@ test("saving waits for two photo selections that are still being prepared", asyn
 test("photos signature GPS and partial delivery survive offline browser restart and idempotent retry", async ({ baseURL, launchOptions }) => {
   test.setTimeout(180000)
   const data = fixture("create")
+  fixture("start", data.company_id)
   const profile = mkdtempSync(path.join(tmpdir(), "repartos-proof-"))
   const launch = { ...launchOptions, headless: true, viewport: { width: 390, height: 844 }, permissions: ["geolocation"], geolocation: { latitude: -34.8, longitude: -58.34 } }
   let context
@@ -159,6 +161,7 @@ test("photos signature GPS and partial delivery survive offline browser restart 
 test("arrival and unloading survive an offline restart before the final delivery is recorded", async ({ baseURL, launchOptions }) => {
   test.setTimeout(180000)
   const data = fixture("create")
+  fixture("start", data.company_id)
   const profile = mkdtempSync(path.join(tmpdir(), "repartos-timing-"))
   const launch = { ...launchOptions, headless: true, viewport: { width: 390, height: 844 } }
   let context

@@ -15,14 +15,17 @@ class DeliveryReports
       completed_visits = visit_results.fetch("completed", 0)
       pending_visits = visit_results.fetch("pending", 0)
       failed_visits = visit_results.values.sum - completed_visits - pending_visits
-      no_merchandise_visits = filter.visits.completed.where.missing(:delivery_items, :delivery_orders).count
-      active_customers = filter.orders.distinct.count(:customer_id)
+      visit_orders = filter.orders.where(operation_kind: "visit")
+      no_merchandise_visits = filter.visits.completed.where.missing(:delivery_items).count
+      active_customers = filter.orders.where(operation_kind: "delivery").distinct.count(:customer_id)
       customers = filter.company.customers
       customers = customers.where(id: filter.customer_id) if filter.customer_id
       {
         programmed: grouped.values.sum, visits: completed_visits + failed_visits,
         visits_completed: completed_visits, visits_failed: failed_visits, visits_pending: pending_visits,
         visits_no_merchandise: no_merchandise_visits,
+        visit_work_pending: visit_orders.pending.count, visit_work_completed: visit_orders.completed.count,
+        visit_work_failed: visit_orders.needs_attention.count,
         complete: grouped["full"], partial: grouped["partial"], failed: grouped["failed"], pending: grouped["pending"], unknown: grouped["unknown"], resolved: resolved,
         fulfillment: resolved.zero? ? nil : (grouped["full"] * 100.0 / resolved).round(1),
         active_customers: active_customers, inactive_customers: [ customers.count - active_customers, 0 ].max,
@@ -91,7 +94,7 @@ class DeliveryReports
           WHEN COALESCE(ls.lines, 0) = 0 OR ls.known < ls.lines THEN 'unknown'
           WHEN ls.shortages = 0 THEN 'full' WHEN ls.positive > 0 THEN 'partial' ELSE 'failed' END AS outcome
       SQL
-    DeliveryOrder.unscoped.with(eligible: filter.orders, line_stats: lines, facts: facts).from("facts").select("facts.*")
+    DeliveryOrder.unscoped.with(eligible: filter.orders.where(operation_kind: "delivery"), line_stats: lines, facts: facts).from("facts").select("facts.*")
   end
 
   private

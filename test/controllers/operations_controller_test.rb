@@ -17,7 +17,7 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
       get operations_path
       assert_response :success
       assert_select "[data-count=pending]", text: "1"
-      assert_select ".operations-alerts", text: /1 entregas con ventana obligatoria vencida/
+      assert_select ".operations-alerts", text: /1 obligaciones con ventana obligatoria vencida/
       assert_select "turbo-cable-stream-source", count: 1
       assert_select "head meta[name=turbo-cache-control][content=no-cache]", count: 1
       assert_no_match "Comercio Privado Norte", response.body
@@ -74,7 +74,7 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     follow_redirect!
     assert_select "[data-count=pending]", text: "0"
     assert_match "Pedido del cliente", response.body
-    assert_equal @company.local_date + 1, @order.reload.scheduled_date
+    assert_equal @company.local_date + 1, @order.reload.scheduled_date, response.headers["Location"].to_s
   end
 
   test "closure reprograms selected pending delivery and rejects stale revision" do
@@ -90,5 +90,26 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
       reason: "Reintentar", orders: { @order.id.to_s => { selected: "1", revision: OperationsDispatch.revision(@order) } } }
     assert_equal @company.local_date + 1, @order.reload.scheduled_date
     assert_equal 1, @company.delivery_dispatch_changes.where(delivery_order_id: @order.id).count
+  end
+
+  test "closure selects compatible orders from the selected and earlier dates in one atomic batch" do
+    yesterday = @company.delivery_orders.create!(customer: customers(:one), scheduled_date: @company.local_date - 1,
+      delivery_order_items_attributes: [ { description: "Ayer", unit: "pack", quantity: 3 } ])
+    sign_in_as users(:supervisor)
+    get operations_path
+    assert_select "#operations-close fieldset", text: /Pendientes de fechas anteriores/ do
+      assert_select "input[name='orders[#{yesterday.id}][selected]']"
+    end
+    assert_match "fecha original #{yesterday.scheduled_date.strftime('%d/%m/%Y')}", response.body
+    post operations_reschedule_closure_path, params: { date: @company.local_date, target_date: @company.local_date + 1,
+      reason: "Revisado con encargado", orders: {
+        @order.id.to_s => { selected: "1", revision: OperationsDispatch.revision(@order.reload) },
+        yesterday.id.to_s => { selected: "1", revision: OperationsDispatch.revision(yesterday) }
+      } }
+    follow_redirect!
+    assert_nil flash[:alert], flash[:alert]
+    assert_equal @company.local_date + 1, @order.reload.scheduled_date
+    assert_equal @company.local_date + 1, yesterday.reload.scheduled_date
+    assert_equal 2, @company.delivery_dispatch_changes.where(delivery_order_id: [ @order.id, yesterday.id ]).count
   end
 end

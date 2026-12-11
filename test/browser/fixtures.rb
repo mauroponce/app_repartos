@@ -22,6 +22,12 @@ elsif action == "operations"
   target = company.delivery_runs.create!(name: "Ruta de refuerzo", scheduled_date: company.local_date, driver: driver, status: :assigned)
   puts({ manager_email: manager.email_address, replacement_email: driver.email_address, replacement_id: driver.id,
     target_run_id: target.id, order_ids: company.delivery_orders.order(:id).pluck(:id), date: company.local_date }.to_json)
+elsif action == "start"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
+  run = company.delivery_runs.order(:id).first
+  run.update!(status: :in_progress, declared_started_at: Time.current, start_received_at: Time.current)
+  puts({ run_id: run.id, started_at: run.declared_started_at.iso8601 }.to_json)
 elsif action == "daily_planning"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
@@ -35,6 +41,31 @@ elsif action == "daily_planning"
     company.delivery_orders.create!(attributes)
   end
   puts({ order_ids: orders.map(&:id), date: company.local_date }.to_json)
+elsif action == "quick_visit_setup"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
+  driver = company.users.driver.first
+  result = QuickStopCreator.call(user: company.users.administrator.first, operation_id: SecureRandom.uuid,
+    attributes: { customer_id: company.customers.first.id, operation_kind: "visit", scheduled_date: company.local_date.iso8601,
+      destination: "new" })
+  run = company.delivery_runs.find(result.fetch("run_id"))
+  run.update!(driver: driver)
+  RoutePublication.use_manual!(user: company.users.administrator.first, run: run,
+    review_key: RoutePublication.review_key(run.reload))
+  puts({ run_id: run.id, visit_id: company.delivery_orders.find(result.fetch("order_id")).visit_id,
+    driver_email: driver.email_address }.to_json)
+elsif action == "quick_future_draft"
+  company_id, date_text = identifier.split(":", 2)
+  company = Company.find(company_id)
+  raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
+  run = company.delivery_runs.create!(name: "Borrador futuro", scheduled_date: Date.iso8601(date_text), status: :draft)
+  puts({ run_id: run.id, name: run.name }.to_json)
+elsif action == "quick_visit_inspect"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
+  order = company.delivery_orders.where(operation_kind: "visit").order(:id).last
+  puts({ order_status: order.status, fulfillment: VisitOutcome.call(order.visit), visit_status: order.visit.status,
+    sync_statuses: company.driver_sync_operations.where(visit_id: order.visit_id).order(:id).pluck(:status) }.to_json)
 elsif action == "daily_many"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
@@ -161,7 +192,7 @@ elsif action == "cleanup"
   raise "Unexpected fixture tenant" unless company.slug.start_with?("pwa-test-")
   company.incident_photos.each { |photo| photo.file.purge }
   company.delivery_evidences.each { |evidence| evidence.file.purge; evidence.destroy! }
-  [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, ManualRouteCalculation, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, CommercialOpportunity, Incident, CommercialRuleSetting, NotificationEvent, CustomerNotification, CommunicationConsent, DeliveryStatusEvent, DeliveryRunCost, RunStockMovement, DeliveryDispatchChange, DeliveryRunDriverChange, DriverLocation, DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun ].each { |model| model.where(company: company).delete_all }
+  [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, ManualRouteCalculation, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, CommercialOpportunity, Incident, CommercialRuleSetting, NotificationEvent, CustomerNotification, CommunicationConsent, DeliveryStatusEvent, DeliveryRunCost, RunStockMovement, DeliveryDispatchChange, DeliveryRunDriverChange, DriverLocation, DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun, DeliveryScheduleException, DeliveryScheduleItem, DeliverySchedule ].each { |model| model.where(company: company).delete_all }
   Session.where(user_id: company.users.select(:id)).delete_all
   company.customers.delete_all(:delete_all)
   User.where(company: company).delete_all

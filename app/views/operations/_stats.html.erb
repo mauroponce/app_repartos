@@ -5,6 +5,8 @@
   <div class="management-panel"><strong data-count="attempted"><%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:failed] } %></strong><span>Intentadas sin éxito</span></div>
   <div class="management-panel"><strong data-count="pending-stops"><%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:pending] } %></strong><span>Paradas sin confirmar</span></div>
   <div class="management-panel"><strong data-count="pending"><%= snapshot.counts[:pending] %></strong><span>Pedidos pendientes</span></div>
+  <div class="management-panel"><strong data-count="visit-pending"><%= snapshot.counts[:visit_pending] %></strong><span>Visitas sin mercadería pendientes</span></div>
+  <div class="management-panel"><strong data-count="visit-completed"><%= snapshot.counts[:visit_completed] %></strong><span>Visitas sin mercadería realizadas</span></div>
   <div class="management-panel"><strong data-count="completed"><%= snapshot.counts[:completed] %></strong><span>Pedidos completos</span></div>
   <div class="management-panel"><strong data-count="partial"><%= snapshot.counts[:partial] %></strong><span>Pedidos parciales</span></div>
   <div class="management-panel"><strong data-count="failed"><%= snapshot.counts[:failed] %></strong><span>Pedidos fallidos</span></div>

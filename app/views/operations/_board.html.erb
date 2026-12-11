@@ -1,6 +1,6 @@
 <div id="operations-board" data-operations-target="board" data-updated-at="<%= snapshot.now.in_time_zone(snapshot.company.time_zone).strftime('%H:%M:%S') %>">
   <% pending_orders = snapshot.orders.select(&:pending?) %>
-  <div class="operations-alerts" aria-label="Alertas de demora"><strong><%= snapshot.overdue.size %> entregas con ventana obligatoria vencida</strong>
+  <div class="operations-alerts" aria-label="Alertas de demora"><strong><%= snapshot.overdue.size %> obligaciones con ventana obligatoria vencida</strong>
     <% if snapshot.overdue.any? %><p>La ventana ya venció y la entrega sigue sin resultado confirmado.</p><% end %>
     <% if snapshot.preferred_exceeded.any? %><p><%= snapshot.preferred_exceeded.size %> entregas posiblemente fuera del horario preferido (con la tolerancia configurada). No son ventanas obligatorias.</p><% end %>
   </div>
@@ -23,12 +23,12 @@
     <% end %>
     <% if snapshot.runs.empty? %><div class="operations-empty"><p>No hay hojas de ruta para esta fecha.</p><%= link_to "Crear hoja de ruta", new_delivery_run_path, class: "btn btn-primary" %></div><% end %>
   </div>
-  <section id="operations-pending" class="operations-pending"><h2>Pedidos pendientes</h2><p>Transferí una entrega pendiente a otra hoja o reprogramala. Los intentos históricos se conservan.</p>
+  <section id="operations-pending" class="operations-pending"><h2>Entregas y visitas pendientes</h2><p>Transferí una obligación pendiente a otra hoja o reprogramala. Los intentos históricos se conservan.</p>
     <% destinations = snapshot.destination_runs.to_a %>
     <% pending_orders.first(100).each do |order| %>
       <div class="operations-order" data-order-id="<%= order.id %>"><div><strong><%= link_to "##{order.id} · #{order.customer_name}", delivery_order_path(order) %></strong><p><%= order.visit&.delivery_run&.name || "Sin asignar" %> · <%= order.customer_address %><%= " · ubicación pendiente" unless order.customer.routing_location? %></p></div><button class="btn btn-secondary btn-sm" data-action="operations#openDispatch" data-dialog-id="dispatch-<%= order.id %>">Transferir / reprogramar</button></div>
       <dialog id="dispatch-<%= order.id %>" class="operations-dialog" data-action="close->operations#schedule">
-        <h2>Gestionar entrega #<%= order.id %></h2><p><%= order.customer_name %> · <%= order.customer_address %></p>
+        <h2>Gestionar <%= order.visit_kind? ? 'visita' : 'entrega' %> #<%= order.id %></h2><p><%= order.customer_name %> · <%= order.customer_address %></p>
         <%= form_with url: operations_dispatch_path(order_id: order.id), scope: :dispatch, data: { turbo: false } do |form| %>
           <%= form.hidden_field :revision, value: OperationsDispatch.revision(order) %>
           <div class="form-field"><%= form.label :date, "Fecha" %><%= form.date_field :date, value: order.scheduled_date, min: snapshot.company.local_date, required: true %></div>
@@ -39,27 +39,35 @@
         <% end %>
       </dialog>
     <% end %>
-    <% if pending_orders.empty? %><p>No hay pedidos pendientes para esta fecha.</p><% end %>
+    <% if pending_orders.empty? %><p>No hay entregas ni visitas pendientes para esta fecha.</p><% end %>
     <% if pending_orders.size > 100 %><p>Mostrando 100 de <%= pending_orders.size %> pedidos pendientes. <%= link_to "Ver todos los pedidos", delivery_orders_path(date: snapshot.date), class: "text-action" %></p><% end %>
   </section>
   <details id="operations-close" class="operations-close"><summary>Revisar cierre de jornada</summary>
-    <% closure_orders = snapshot.orders.select { |order| order.reschedulable? && !order.rescheduled_order || order.pending? && (!order.visit || order.visit.plannable?) } %>
+    <% closure_orders = snapshot.closure_orders %>
+    <% previous_orders = snapshot.previous_closure_orders %>
+    <% current_limit = previous_orders.any? ? [closure_orders.size, 50].min : 100 %>
+    <% previous_limit = [previous_orders.size, 100 - current_limit].min %>
+    <% current_limit = [closure_orders.size, 100 - previous_limit].min %>
     <% conflicts = snapshot.company.driver_sync_operations.where(status: %w[conflict invalid]).count %>
     <% open_incidents = snapshot.company.incidents.unresolved.count %>
-    <p><strong><%= closure_orders.size %> entregas que requieren decisión</strong> · <%= conflicts %> sincronizaciones para revisar · <%= open_incidents %> incidencias abiertas.</p>
+    <p><strong><%= closure_orders.size %> entregas de esta fecha y <%= previous_orders.size %> de fechas anteriores requieren decisión</strong> · <%= conflicts %> sincronizaciones para revisar · <%= open_incidents %> incidencias abiertas.</p>
     <p><%= link_to "Revisar sincronizaciones", driver_sync_operations_path %> · <%= link_to "Ver incidencias", incidents_path %>. Revisá estos registros antes de mover pedidos que podrían tener resultados aún guardados en un dispositivo.</p>
-    <% previous = snapshot.company.delivery_orders.pending.where("scheduled_date < ?", snapshot.date).where.not(status: :cancelled).limit(10) %>
-    <% if previous.any? %><p><strong>Pendientes de fechas anteriores:</strong> <%= previous.map { |order| "##{order.id} (#{order.scheduled_date})" }.join(", ") %>. <%= link_to "Ver pedidos", delivery_orders_path %></p><% end %>
+    <% if previous_orders.any? %><p>Los pedidos de fechas anteriores pueden seleccionarse junto con los de esta fecha. Cada entrega conserva su fecha e historial originales hasta confirmar la reprogramación.</p><% end %>
     <p><%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:completed] } %> paradas realizadas · <%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:failed] } %> intentadas sin éxito · <%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:pending] } %> sin resultado confirmado.</p>
     <p><%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:no_merchandise] } %> visitas realizadas sin mercadería; no son entregas fallidas.</p>
-    <p><%= snapshot.counts[:partial] %> pedidos parciales · <%= snapshot.counts[:failed] %> fallidos · <%= snapshot.counts[:unknown] %> sin cantidades verificables. Una parada pendiente puede seguir sin sincronizar; no se afirma que no haya sido visitada.</p>
+    <p><%= snapshot.counts[:partial] %> pedidos parciales · <%= snapshot.counts[:failed] %> fallidos · <%= snapshot.counts[:unknown] %> sin cantidades verificables. <%= snapshot.counts[:visit_pending] %> visitas sin mercadería pendientes · <%= snapshot.counts[:visit_needs_attention] %> visitas sin mercadería sin completar. Una parada pendiente puede seguir sin sincronizar; no se afirma que no haya sido visitada.</p>
     <% pending_orders.first(50).each do |order| %><p><%= link_to order.customer_name, delivery_order_path(order) %> · <%= order.visit&.delivery_run&.name || "Sin hoja" %> · <%= order.customer_address %><% if order.visit && order.visit.current_customer_location? %> · <button type="button" class="text-action" data-run-id="<%= order.visit.delivery_run_id %>" data-stop-id="<%= order.visit_id %>" data-action="operations#focusStop">Ver parada en mapa</button><% end %></p><% end %>
     <% if pending_orders.size > 50 %><p>Mostrando 50 de <%= pending_orders.size %> pedidos. <%= link_to "Ver todos", delivery_orders_path(date: snapshot.date), class: "text-action" %>.</p><% end %>
-    <% if closure_orders.any? %><%= form_with url: operations_reschedule_closure_path, class: "operations-closure-form" do %>
+    <% if closure_orders.any? || previous_orders.any? %><%= form_with url: operations_reschedule_closure_path, class: "operations-closure-form" do %>
       <%= hidden_field_tag :date, snapshot.date.iso8601 %>
-      <fieldset><legend>Reprogramar entregas pendientes o con faltantes confirmados</legend>
-        <% closure_orders.first(100).each do |order| %><label class="operations-closure-order"><%= check_box_tag "orders[#{order.id}][selected]", "1", false %><%= hidden_field_tag "orders[#{order.id}][revision]", OperationsDispatch.revision(order) %><span>##<%= order.id %> · <%= order.customer_name %> · <%= order.pending? ? 'Sin resultado confirmado' : 'Faltantes confirmados' %> · <%= link_to "Consultar resultado", delivery_order_path(order) %> · <%= link_to "Crear seguimiento", new_workflow_task_path(delivery_order_id: order.id) %></span></label><% end %>
+      <fieldset><legend>Pendientes de la fecha seleccionada · <%= snapshot.date %></legend>
+        <% closure_orders.first(current_limit).each do |order| %><%= render "operations/closure_order", order: order %><% end %>
       </fieldset>
+      <fieldset><legend>Pendientes de fechas anteriores</legend>
+        <% previous_orders.first(previous_limit).each do |order| %><%= render "operations/closure_order", order: order %><% end %>
+        <% if previous_orders.empty? %><p>No hay pedidos anteriores compatibles con reprogramación.</p><% end %>
+      </fieldset>
+      <% if closure_orders.size + previous_orders.size > 100 %><p>Mostrando hasta 100 entregas seleccionables. <%= link_to "Ver todos los pedidos", delivery_orders_path, class: "text-action" %>.</p><% end %>
       <label>Nueva fecha <%= date_field_tag :target_date, nil, min: [snapshot.company.local_date + 1, snapshot.date + 1].max.iso8601, required: true %></label>
       <label>Motivo <%= text_area_tag :reason, nil, required: true, maxlength: 500 %></label>
       <p>Los pedidos sin resultado cambian de fecha con auditoría; los parciales o fallidos generan un nuevo intento vinculado y conservan sus cantidades originales. El lote se rechaza entero si cambió alguna entrega.</p>

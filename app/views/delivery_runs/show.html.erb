@@ -1,4 +1,4 @@
-<% content_for :title, "#{@delivery_run.name} · App Repartos" %>
+<% content_for :title, "#{@delivery_run.name} · RutaHoy" %>
 <% content_for :head do %><meta name="turbo-cache-control" content="no-cache"><% end %>
 <% editable = @delivery_run.editable? %>
 <div class="breadcrumb"><%= link_to "Hojas de ruta", delivery_runs_path %><%= icon("chevron-right") %><strong><%= l(@delivery_run.scheduled_date) %></strong></div>

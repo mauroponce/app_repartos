@@ -15,10 +15,11 @@ class DeliveryOrder < ApplicationRecord
   has_many :delivery_order_items, -> { order(:position, :id) }, inverse_of: :delivery_order, dependent: :restrict_with_error
   accepts_nested_attributes_for :delivery_order_items, allow_destroy: true
   enum :status, { pending: "pending", completed: "completed", needs_attention: "needs_attention", cancelled: "cancelled" }, validate: true
+  validates :operation_kind, inclusion: { in: %w[delivery visit] }
 
   before_validation :snapshot_customer
   validates :scheduled_date, :customer_name, :customer_address, presence: true
-  validates :load_units, numericality: { only_integer: true, in: 1..1_000_000 }
+  validates :load_units, numericality: { only_integer: true, in: 0..1_000_000 }
   validates :service_minutes, numericality: { only_integer: true, in: 0..1440 }
   validates :delivery_schedule_id, uniqueness: { scope: [ :company_id, :scheduled_date ] }, allow_nil: true
   validates :rescheduled_from_id, uniqueness: true, allow_nil: true
@@ -36,6 +37,7 @@ class DeliveryOrder < ApplicationRecord
   # never offsets a shortage on another. NULL means unknown, never zero.
   def fulfillment_result
     return "unrecorded" if (pending? || cancelled?) && (visit.nil? || visit.pending?)
+    return visit&.completed? ? "full" : "none" if visit_kind?
     items = delivery_order_items.loaded? ? delivery_order_items.to_a : delivery_order_items.includes(:delivery_item).to_a
     return "unknown" if items.empty? || items.any? { |item| item.remaining_quantity.nil? || item.delivery_item.visit_id != visit_id }
     return "full" if items.all? { |item| item.remaining_quantity.zero? }
@@ -47,7 +49,15 @@ class DeliveryOrder < ApplicationRecord
   end
 
   def fully_delivered?
-    completed? && fulfillment_result == "full"
+    delivery_kind? && completed? && fulfillment_result == "full"
+  end
+
+  def visit_kind?
+    operation_kind == "visit"
+  end
+
+  def delivery_kind?
+    operation_kind == "delivery"
   end
 
   def resolved_status
@@ -98,7 +108,11 @@ class DeliveryOrder < ApplicationRecord
   end
 
   def has_merchandise
-    errors.add(:delivery_order_items, "debe incluir al menos un producto") unless delivery_order_items.any? { |item| !item.marked_for_destruction? }
+    items = delivery_order_items.any? { |item| !item.marked_for_destruction? }
+    errors.add(:delivery_order_items, "debe incluir al menos un producto") if delivery_kind? && !items
+    errors.add(:delivery_order_items, "una visita no lleva mercadería") if visit_kind? && items
+    errors.add(:load_units, "debe ser cero para una visita") if visit_kind? && load_units != 0
+    errors.add(:load_units, "debe ser al menos uno para una entrega") if delivery_kind? && load_units.to_i < 1
   end
 
   def valid_associations_and_times

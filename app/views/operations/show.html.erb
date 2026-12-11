@@ -1,4 +1,4 @@
-<% content_for :title, "Centro de operaciones · Reparto360" %>
+<% content_for :title, "Centro de operaciones · RutaHoy" %>
 <% content_for :head do %><meta name="turbo-cache-control" content="no-cache"><% end %>
 <%= turbo_stream_from Current.company, :operations, channel: OperationsChannel %>
 <div class="operations-center" data-controller="operations" data-mobile-tab="map"

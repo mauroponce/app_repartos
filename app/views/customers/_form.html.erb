@@ -7,6 +7,7 @@
   <div class="field"><%= form.label :phone, "Teléfono" %><%= form.telephone_field :phone, maxlength: 255, placeholder: "+54 11...", autocomplete: "tel" %></div>
   <div class="field"><%= form.label :email, "Email" %><%= form.email_field :email, maxlength: 255, placeholder: "pedidos@comercio.com", autocomplete: "email" %></div>
   <div class="field"><%= form.label :external_code, "Código externo" %><%= form.text_field :external_code, maxlength: 255 %></div>
+  <div class="field full"><%= form.label :notes, "Observaciones" %><%= form.text_area :notes, maxlength: 4000, rows: 2 %></div>
 
   <div class="location-picker field full">
     <div class="location-search">

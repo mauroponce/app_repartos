@@ -28,6 +28,8 @@ async function signIn(page, data, baseURL) {
   await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 15000 })
 }
 async function record(page, visitId, itemId, { status = "completed", quantity = "18", notes = "Registro sin conexión" } = {}) {
+  const start = page.getByRole("button", { name: "Iniciar recorrido" })
+  if (await start.isEnabled()) await start.click()
   await page.locator(`[data-repartidor-target="nav"][data-tab="deliveries"]`).click()
   await page.locator(`.delivery-item[data-visit-id="${visitId}"]`).click()
   const dialog = page.locator(`#visit-${visitId}`)
@@ -56,8 +58,8 @@ test("several offline records survive a complete browser restart, worker update 
     await context.setOffline(true)
     await record(page, data.visit_ids[0], data.item_ids[0], { quantity: "20" })
     await record(page, data.visit_ids[1], data.item_ids[1], { quantity: "18" })
-    await expect(page.locator('[data-repartidor-target="syncStatus"]')).toContainText("2 pendientes")
-    expect((await storeModule(page)).map(row => row.state)).toEqual(["pending", "pending"])
+    await expect(page.locator('[data-repartidor-target="syncStatus"]')).toContainText("3 pendientes")
+    expect((await storeModule(page)).map(row => row.state)).toEqual(["pending", "pending", "pending"])
     await context.close()
 
     context = await chromium.launchPersistentContext(profile, launch)
@@ -65,10 +67,10 @@ test("several offline records survive a complete browser restart, worker update 
     page = await context.newPage()
     page.on("pageerror", error => errors.push(error.message))
     await page.goto(`${baseURL}/repartidor`)
-    await expect(page.locator('[data-repartidor-target="syncStatus"]')).toContainText("2 pendientes")
+    await expect(page.locator('[data-repartidor-target="syncStatus"]')).toContainText("3 pendientes")
     await expect(page.locator(".delivery-info strong").first()).toHaveText("Offline Test Customer")
     await record(page, data.visit_ids[2], data.item_ids[2], { status: "closed", notes: "Local cerrado" })
-    await expect(page.locator('[data-repartidor-target="syncStatus"]')).toContainText("3 pendientes")
+    await expect(page.locator('[data-repartidor-target="syncStatus"]')).toContainText("4 pendientes")
     // Upgrade path: replace the old worker/cache without touching IndexedDB.
     await page.route("**/repartidor/api/v1/operations", route => route.abort("failed"))
     await context.setOffline(false)
@@ -82,15 +84,15 @@ test("several offline records survive a complete browser restart, worker update 
       await controlled
     })
     await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes("repartidor-offline-obsolete")), { timeout: 15000 }).toBe(false)
-    expect((await storeModule(page)).filter(row => row.state !== "synced")).toHaveLength(3)
+    expect((await storeModule(page)).filter(row => row.state !== "synced")).toHaveLength(4)
     await page.unroute("**/repartidor/api/v1/operations")
     // Let the durable queue's backoff expire; manual sync never fabricates an acknowledgement.
     await page.getByRole("button", { name: "Sincronizar ahora" }).click()
-    await expect.poll(async () => (await storeModule(page)).map(row => row.state), { timeout: 45000 }).toEqual(["synced", "synced", "synced"])
+    await expect.poll(async () => (await storeModule(page)).map(row => row.state), { timeout: 45000 }).toEqual(["synced", "synced", "synced", "synced"])
     await page.reload()
     await expect(page.locator('[data-repartidor-target="syncStatus"]')).toContainText("Sincronizado")
     const result = fixture("inspect", data.company_id)
-    expect(result.operations).toEqual(["synced", "synced", "synced"])
+    expect(result.operations).toEqual(["synced", "synced", "synced", "synced"])
     expect(result.quantities).toEqual(["20.0", "18.0", "0.0"])
     expect(result.orders).toEqual(["completed", "needs_attention", "needs_attention"])
     const keys = await page.evaluate(async () => {
@@ -111,12 +113,18 @@ test("driver declares start and finish offline without GPS or resolving remainin
   const data = fixture("create")
   try {
     await signIn(page, data, baseURL)
+    await expect(page.getByRole("button", { name: "Finalizar mi jornada" })).toBeDisabled()
     await context.setOffline(true)
     await page.getByRole("button", { name: "Iniciar recorrido" }).click()
     await expect(page.locator('[data-repartidor-target="runEventStatus"]')).toContainText("guardado en dispositivo")
+    await expect(page.getByRole("button", { name: "Finalizar mi jornada" })).toBeEnabled()
     await record(page, data.visit_ids[0], data.item_ids[0], { quantity: "20" })
     page.once("dialog", dialog => dialog.accept())
     await page.getByRole("button", { name: "Finalizar mi jornada" }).click()
+    await expect(page.getByRole("button", { name: "Finalizar mi jornada" })).toBeDisabled()
+    await page.reload()
+    await expect(page.getByRole("button", { name: "Finalizar mi jornada" })).toBeDisabled()
+    await expect(page.locator('[data-repartidor-target="runEventStatus"]')).toContainText("guardado en dispositivo")
     expect((await storeModule(page)).map(row => row.operation_type)).toEqual(["run_event", undefined, "run_event"])
     expect(fixture("inspect", data.company_id).run_events[0][1]).toBeNull()
     await context.setOffline(false)
@@ -153,19 +161,21 @@ test("open forms preserve the displayed plan when a background download changes 
     await expect(dialog.locator(".record-item")).toHaveCount(1)
     await expect(dialog.locator("[data-quantities]")).toContainText("Previsto: 20")
     await expect(dialog.locator(`#quantity-${data.item_ids[0]}`)).toHaveValue("20")
+    await page.evaluate(() => document.querySelector('[data-repartidor-target="startRoute"]').click())
+    await expect.poll(async () => (await storeModule(page)).find(row => row.operation_type === "run_event")?.state).toBe("synced")
     await context.setOffline(true)
     await dialog.getByRole("button", { name: "Cerrar", exact: true }).click()
     for (let index = 0; index < data.visit_ids.length; index++) {
       await record(page, data.visit_ids[index], data.item_ids[index], { quantity: "20" })
     }
-    const rows = await storeModule(page)
+    const rows = (await storeModule(page)).filter(row => row.operation_type !== "run_event")
     expect(rows.map(row => row.items)).toEqual(data.item_ids.map(id => [{ id, delivered_quantity: "20" }]))
     expect(rows.map(row => row.snapshot.items.map(item => item.planned_quantity))).toEqual([["20.0"], ["20.0"], ["20.0"]])
     await context.setOffline(false)
     await page.getByRole("button", { name: "Sincronizar ahora" }).click()
-    await expect.poll(async () => (await storeModule(page)).map(row => row.state), { timeout: 45000 }).toEqual(["conflict", "conflict", "conflict"])
+    await expect.poll(async () => (await storeModule(page)).filter(row => row.operation_type !== "run_event").map(row => row.state), { timeout: 45000 }).toEqual(["conflict", "conflict", "conflict"])
     const result = fixture("inspect", data.company_id)
-    expect(result.operations).toEqual(["conflict", "conflict", "conflict"])
+    expect(result.operations).toEqual(["synced", "conflict", "conflict", "conflict"])
     expect(result.quantities).toEqual([null, null, null, null])
     expect(result.visits.map(([status]) => status)).toEqual(["pending", "pending", "pending"])
     expect(result.orders).toEqual(["pending", "pending", "pending"])
@@ -174,6 +184,7 @@ test("open forms preserve the displayed plan when a background download changes 
 
 test("a missing quantity input is rejected instead of silently recording zero", async ({ page, baseURL }) => {
   const data = fixture("create")
+  fixture("start", data.company_id)
   try {
     await signIn(page, data, baseURL)
     await page.locator('[data-repartidor-target="nav"][data-tab="deliveries"]').click()
@@ -190,6 +201,7 @@ test("a missing quantity input is rejected instead of silently recording zero", 
 
 test("account changes hide the previous queue without deleting unsent operations", async ({ page, context, baseURL }) => {
   const first = fixture("create"), second = fixture("create")
+  fixture("start", first.company_id)
   try {
     await signIn(page, first, baseURL)
     await context.setOffline(true)
@@ -224,6 +236,7 @@ test("account changes hide the previous queue without deleting unsent operations
 
 test("temporary server failure retains a record and retries after connectivity recovers", async ({ page, context, baseURL }) => {
   const data = fixture("create")
+  fixture("start", data.company_id)
   try {
     await signIn(page, data, baseURL)
     await context.setOffline(true)
@@ -246,6 +259,7 @@ test("temporary server failure retains a record and retries after connectivity r
 
 test("a revoked session locks private data and the same user recovers the durable queue after login", async ({ page, context, baseURL }) => {
   const data = fixture("create")
+  fixture("start", data.company_id)
   try {
     await signIn(page, data, baseURL)
     await context.setOffline(true)

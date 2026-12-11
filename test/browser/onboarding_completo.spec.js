@@ -210,6 +210,8 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     const run = state.runs.at(-1), visit = run.visits[0]
     await page.goto(`/repartidor?run_id=${run.id}`)
     await expect(page.locator('[data-repartidor-target="syncStatus"]')).toContainText("Datos descargados", { timeout: 30000 })
+    await page.getByRole("button", { name: "Iniciar recorrido" }).click()
+    await expect(page.getByRole("button", { name: "Guardar visita", exact: true }).first()).toBeEnabled()
     await page.locator('[data-repartidor-target="nav"][data-tab="deliveries"]').click()
     await page.locator(`.delivery-item[data-visit-id="${visit.id}"]`).click()
     const dialog = page.locator(`#visit-${visit.id}`)

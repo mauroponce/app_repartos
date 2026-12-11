@@ -20,7 +20,8 @@ class OperationsSnapshotTest < ActiveSupport::TestCase
     boundary = zone.local(date.year, date.month, date.day, 11)
     travel_to boundary do
       snapshot = OperationsSnapshot.new(company: company)
-      assert_equal({ pending: 1, completed: 1, partial: 1, failed: 1, unknown: 0 }, snapshot.counts)
+      assert_equal({ pending: 1, completed: 1, partial: 1, failed: 1, unknown: 0 }, snapshot.counts.slice(:pending, :completed, :partial, :failed, :unknown))
+      assert_equal 0, snapshot.counts[:visit_completed]
       assert_empty snapshot.overdue
     end
     travel_to boundary + 1.minute do

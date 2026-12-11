@@ -1,4 +1,4 @@
-<% content_for :title, "Configuración de rutas · App Repartos" %>
+<% content_for :title, "Configuración de rutas · RutaHoy" %>
 <% content_for :head do %><meta name="turbo-cache-control" content="no-cache"><% end %>
 <div class="heading"><div><h1>Configuración de rutas</h1><p>Depósito y criterios de planificación de <%= @company.name %>.</p></div><%= link_to "Hojas de ruta", delivery_runs_path, class: "btn btn-white" %></div>
 <section class="management-panel"><%= form_with model: @company, url: routing_settings_path do |f| %>

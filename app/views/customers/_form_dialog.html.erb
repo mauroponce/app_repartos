@@ -1,5 +1,5 @@
 <% title = customer.persisted? ? "Editar cliente" : "Nuevo cliente" %>
-<% content_for :title, "#{title} · App Repartos" %>
+<% content_for :title, "#{title} · RutaHoy" %>
 <% content_for :modal_page, "true" %>
 <%= turbo_frame_tag "modal", target: "_top" do %>
   <dialog class="customer-dialog customer-dialog-location" data-controller="modal" data-modal-return-url-value="<%= customers_path %>" data-action="click->modal#backdrop close->modal#closed" aria-labelledby="customer-form-title">

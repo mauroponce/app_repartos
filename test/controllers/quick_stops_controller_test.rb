@@ -1,0 +1,72 @@
+require "test_helper"
+
+class QuickStopsControllerTest < ActionDispatch::IntegrationTest
+  setup do
+    @company = companies(:one)
+    @date = @company.local_date + 1
+    sign_in_as users(:one)
+  end
+
+  test "quick form stays in planner and creates a no merchandise visit in a draft" do
+    get daily_planning_path(date: @date)
+    assert_response :success
+    assert_select "button", text: /Agregar parada/
+    assert_select ".quick-stop-panel[role=dialog]"
+    assert_difference [ "Customer.count", "DeliveryOrder.count", "DeliveryRun.count", "Visit.count" ], 1 do
+      post quick_stops_path, params: { operation_id: SecureRandom.uuid, quick_stop: {
+        customer: { name: "Kiosco Rápido", address: "Calle 321", city: "Adrogué" },
+        operation_kind: "visit", scheduled_date: @date.iso8601, destination: "new" } }, as: :json
+      assert_response :success
+    end
+    order = @company.delivery_orders.order(:id).last
+    assert order.visit_kind?
+    assert_empty order.delivery_order_items
+    assert_equal order.visit.delivery_run.id, response.parsed_body.dig("result", "run_id")
+  end
+
+  test "search and create are tenant scoped and driver is forbidden" do
+    get quick_stop_customers_path(q: customers(:other_company).name), as: :json
+    assert_response :success
+    assert_equal [], response.parsed_body
+    get quick_stop_products_path(q: "Pan"), as: :json
+    assert_response :success
+    sign_in_as users(:driver)
+    get quick_stop_customers_path(q: "Almacén"), as: :json
+    assert_response :forbidden
+    post quick_stops_path, params: { operation_id: SecureRandom.uuid, quick_stop: { operation_kind: "visit", scheduled_date: @date.iso8601, customer_id: customers(:one).id } }, as: :json
+    assert_response :forbidden
+  end
+
+  test "a stale draft cannot receive a newly created obligation" do
+    run = @company.delivery_runs.create!(name: "Borrador", scheduled_date: @date, status: :draft)
+    initial = run.updated_at.iso8601(6)
+    run.touch
+    assert_no_difference [ "DeliveryOrder.count", "Visit.count" ] do
+      post quick_stops_path, params: { operation_id: SecureRandom.uuid, quick_stop: { customer_id: customers(:one).id,
+        operation_kind: "visit", scheduled_date: @date.iso8601, destination: run.id.to_s, run_revision: initial } }, as: :json
+      assert_response :unprocessable_entity
+    end
+  end
+
+  test "duplicate suggestions use normalized identity and never reveal another company" do
+    customer = customers(:one)
+    get quick_stop_duplicates_path, params: { name: customer.name.upcase, address: " #{customer.address} ", city: customer.city }, as: :json
+    assert_response :success
+    assert_equal [ customer.id ], response.parsed_body.map { |row| row.fetch("id") }
+    get quick_stop_duplicates_path, params: { name: customers(:other_company).name, address: customers(:other_company).address,
+      city: customers(:other_company).city }, as: :json
+    assert_response :success
+    assert_empty response.parsed_body
+  end
+
+  test "draft choices follow the selected date and stay inside the company" do
+    today = @company.delivery_runs.create!(name: "Hoy", scheduled_date: @company.local_date, status: :draft)
+    tomorrow = @company.delivery_runs.create!(name: "Mañana", scheduled_date: @date, status: :draft)
+    companies(:two).delivery_runs.create!(name: "Privada", scheduled_date: @date, status: :draft)
+    get quick_stop_drafts_path(date: @date.iso8601), as: :json
+    assert_response :success
+    assert_includes response.parsed_body.map { |row| row.fetch("id") }, tomorrow.id
+    assert_not_includes response.parsed_body.map { |row| row.fetch("id") }, today.id
+    assert_not_includes response.parsed_body.map { |row| row.fetch("name") }, "Privada"
+  end
+end

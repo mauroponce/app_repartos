@@ -17,7 +17,7 @@ class DeliveryConcurrencyTest < ActiveSupport::TestCase
       model.where(company_id: @company.id).delete_all
     end
     DriverProfile.where(company_id: @company.id).delete_all
-    @customer.destroy!
+    Customer.where(company_id: @company.id).delete_all
     User.where(company_id: @company.id).delete_all
     @company.reload.destroy!
   end
@@ -34,6 +34,24 @@ class DeliveryConcurrencyTest < ActiveSupport::TestCase
     assert_equal 0, DeliveryItem.where(company: @company).count
     assert_equal 1, @company.delivery_orders.count
     assert_equal 1, @company.delivery_order_items.count
+  end
+
+  test "concurrent quick stops create one normalized customer and one obligation" do
+    manager = @company.users.create!(name: "Manager", email_address: "quick-#{SecureRandom.hex(8)}@example.test",
+      role: :administrator, password: "Concurrent-test-2026")
+    payload = { customer: { name: "Almacén simultáneo", address: "Calle 100", city: "Adrogué" },
+      operation_kind: "visit", scheduled_date: @company.local_date.iso8601, destination: "unassigned" }
+    outcomes = concurrently do
+      begin
+        QuickStopCreator.call(user: User.find(manager.id), operation_id: SecureRandom.uuid, attributes: payload)
+        :created
+      rescue QuickStopCreator::DuplicateCustomer
+        :duplicate
+      end
+    end
+    assert_equal [ :created, :duplicate ], outcomes.sort
+    assert_equal 1, @company.customers.where(name: "Almacén simultáneo").count
+    assert_equal 1, @company.delivery_orders.where(operation_kind: "visit").count
   end
 
   test "concurrent planners cannot assign an order to two routes" do

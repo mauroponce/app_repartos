@@ -124,6 +124,8 @@ export default class extends Controller {
 
   async submitVisit(event) {
     event.preventDefault()
+    if (!this.routeStarted) { this.notice("Iniciá el recorrido", "Registrá el inicio antes de guardar visitas. No se requiere GPS."); return }
+    if (this.routeFinished) { this.notice("Jornada cerrada", "El cierre ya está guardado. Revisá los registros del dispositivo antes de continuar."); return }
     if (this.paused) { this.notice("Jornada en pausa", "Reanudá la jornada para registrar una visita."); return }
     const form = event.target
     const button = form.querySelector("[type=submit]")
@@ -154,7 +156,7 @@ export default class extends Controller {
       this.toast("Visita guardada en este dispositivo. Se sincronizará cuando haya conexión")
       this.syncNow()
     } catch (error) { this.notice("No se guardó la visita", error.message) }
-    finally { button.disabled = this.paused }
+    finally { button.disabled = this.paused || !this.routeStarted || this.routeFinished || this.routeEventConflict }
   }
 
   pause() {
@@ -166,17 +168,23 @@ export default class extends Controller {
   async startRoute() { await this.recordRunEvent("start") }
 
   async finishRoute() {
-    const rows = await this.store.operations(this.accountValue)
-    const localVisits = rows.filter(row => !["workflow", "visit_checkpoint", "run_event"].includes(row.operation_type) && ["pending", "syncing", "conflict", "invalid"].includes(row.state)).length
-    const pending = this.deliveryTargets.filter(card => card.dataset.serverStatus === "pending").length
-    if (!window.confirm(`Quedan ${pending} paradas sin resultado confirmado en servidor y ${localVisits} registros locales por revisar. ¿Declarar finalizada tu jornada? No se marcarán como fallidas.`)) return
-    await this.recordRunEvent("finish")
+    try {
+      await this.ready
+      if (!this.routeStarted || this.routeFinished) { this.notice("No se guardó el cierre", "Iniciá el recorrido primero o revisá el cierre ya guardado."); return }
+      const rows = await this.store.operations(this.accountValue)
+      const localVisits = rows.filter(row => !["workflow", "visit_checkpoint", "run_event"].includes(row.operation_type) && ["pending", "syncing", "conflict", "invalid"].includes(row.state)).length
+      const pending = this.deliveryTargets.filter(card => card.dataset.serverStatus === "pending").length
+      if (!window.confirm(`Quedan ${pending} paradas sin resultado confirmado en servidor y ${localVisits} registros locales por revisar. ¿Declarar finalizada tu jornada? No se marcarán como fallidas.`)) return
+      await this.recordRunEvent("finish")
+    } catch (error) { this.notice("No se guardó el cierre", error.message) }
   }
 
   async recordRunEvent(checkpoint) {
     try {
       await this.ready
       if (!this.runProofValue || this.runIdValue === "empty") throw new Error("Descargá una hoja vigente antes de registrar el evento.")
+      if (checkpoint === "start" && (this.routeStarted || this.routeFinished || this.routeEventConflict)) throw new Error("El inicio ya está registrado o requiere revisión.")
+      if (checkpoint === "finish" && (!this.routeStarted || this.routeFinished || this.routeEventConflict)) throw new Error("El recorrido debe estar iniciado y sin conflictos para cerrar.")
       const operation = { operation_id: crypto.randomUUID(), operation_type: "run_event", run_id: this.runIdValue,
         checkpoint, occurred_at: new Date().toISOString(), proof: this.runProofValue }
       const saved = await this.store.enqueue(this.accountValue, operation)
@@ -194,13 +202,13 @@ export default class extends Controller {
     this.pauseStatusTarget.classList.toggle("paused", this.paused)
     this.pauseStatusTarget.setAttribute("aria-pressed", String(this.paused))
     this.pauseLabelTarget.textContent = this.paused ? "Reanudar jornada" : "Pausar jornada"
-    this.recordButtonTargets.forEach(button => { button.disabled = this.paused })
-    this.saveButtonTargets.forEach(button => { button.disabled = this.paused })
+    this.recordButtonTargets.forEach(button => { button.disabled = this.paused || !this.routeStarted || this.routeFinished || this.routeEventConflict })
+    this.saveButtonTargets.forEach(button => { button.disabled = this.paused || !this.routeStarted || this.routeFinished || this.routeEventConflict })
   }
 
   connection() {
     this.connectionTarget.classList.toggle("visible", !navigator.onLine)
-    this.saveButtonTargets.forEach(button => { button.disabled = this.paused })
+    this.saveButtonTargets.forEach(button => { button.disabled = this.paused || !this.routeStarted || this.routeFinished || this.routeEventConflict })
     if (this.engine && navigator.onLine) this.syncNow()
   }
 
@@ -352,11 +360,7 @@ export default class extends Controller {
       delete card.dataset.localState
     })
     for (const row of rows) this.overlayOperation(row)
-    const events = rows.filter(row => row.operation_type === "run_event" && String(row.run_id) === this.runIdValue)
-    if (this.hasRunEventStatusTarget && events.length) {
-      const last = events.at(-1)
-      this.runEventStatusTarget.textContent = `${last.checkpoint === "start" ? "Inicio" : "Cierre"}: ${ { pending: "guardado en dispositivo", syncing: "sincronizando", synced: "confirmado por servidor", conflict: "en conflicto; revisar con administración", invalid: "rechazado; revisar con administración" }[last.state] }.`
-    }
+    this.updateRunEventState(rows)
     this.filterDeliveries()
     const states = this.deliveryTargets.map(card => card.dataset.serverStatus)
     const total = states.length, pending = states.filter(status => status === "pending").length
@@ -373,6 +377,27 @@ export default class extends Controller {
     if (label) label.textContent = `${total - pending} de ${total} confirmadas · ${counts.local} locales sin enviar`
     this.updateMapStops()
     this.updateNextSummary()
+  }
+
+  updateRunEventState(rows) {
+    if (!this.hasRunEventStatusTarget) return
+    const server = this.runEventStatusTarget.closest(".run-event-actions")
+    const events = rows.filter(row => row.operation_type === "run_event" && String(row.run_id) === this.runIdValue)
+    const start = events.find(row => row.checkpoint === "start" && !["conflict", "invalid"].includes(row.state))
+    const finish = events.find(row => row.checkpoint === "finish")
+    this.routeEventConflict = events.some(row => ["conflict", "invalid"].includes(row.state))
+    this.routeStarted = !!server?.dataset.runStarted || !!start
+    this.routeFinished = !!server?.dataset.runFinished || !!finish
+    this.startRouteTarget.disabled = this.routeStarted || this.routeFinished || this.routeEventConflict
+    this.finishRouteTarget.disabled = !this.routeStarted || this.routeFinished || this.routeEventConflict
+    this.saveButtonTargets.forEach(button => { button.disabled = this.paused || !this.routeStarted || this.routeFinished || this.routeEventConflict })
+    this.recordButtonTargets.forEach(button => { button.disabled = this.paused || !this.routeStarted || this.routeFinished || this.routeEventConflict })
+    this.visitDialogTargets.forEach(dialog => dialog.querySelectorAll('[data-controller~="visit-timing"]').forEach(form =>
+      this.application.getControllerForElementAndIdentifier(form, "visit-timing")?.render()))
+    if (events.length) {
+      const last = events.at(-1)
+      this.runEventStatusTarget.textContent = `${last.checkpoint === "start" ? "Inicio" : "Cierre"}: ${ { pending: "guardado en dispositivo", syncing: "sincronizando", synced: "confirmado por servidor", conflict: "en conflicto; revisar con administración", invalid: "rechazado; revisar con administración" }[last.state] }.`
+    }
   }
 
   overlayOperation(row) {

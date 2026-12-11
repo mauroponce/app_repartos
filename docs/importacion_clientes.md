@@ -42,7 +42,7 @@ Las coordenadas del archivo fuera de la provincia son un error. Las coordenadas 
 
 ## Configuración, cuotas y costos
 
-Configuración equivalente en `.env.example`, `compose.yml` y Kamal. Reiniciar web y worker tras modificar variables. `GEMINI_API_KEY` es una única clave del operador de App Repartos, compartida por el backend para todas las empresas y cargada desde `.env`; ninguna empresa debe proporcionar una clave. Es un secreto exclusivo del servidor; copiar la entrada a `.kamal/secrets`, dejándola vacía si no se usa IA. Kamal solo requiere ese secreto al activar `GEMINI_ENABLED`; no se exige una clave para desplegar el importador sin IA. No poner claves en URLs, frontend, fixtures ni logs.
+Configuración equivalente en `.env.example`, `compose.yml` y Kamal. Reiniciar web y worker tras modificar variables. `GEMINI_API_KEY` es una única clave del operador de RutaHoy, compartida por el backend para todas las empresas y cargada desde `.env`; ninguna empresa debe proporcionar una clave. Es un secreto exclusivo del servidor; copiar la entrada a `.kamal/secrets`, dejándola vacía si no se usa IA. Kamal solo requiere ese secreto al activar `GEMINI_ENABLED`; no se exige una clave para desplegar el importador sin IA. No poner claves en URLs, frontend, fixtures ni logs.
 
 | Variable | Predeterminado | Función |
 | --- | --- | --- |

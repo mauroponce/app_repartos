@@ -51,6 +51,8 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     sign_in_as users(:driver)
     get daily_planning_path
     assert_response :forbidden
+    get daily_planning_status_path, headers: { "Accept" => "text/vnd.turbo-stream.html" }
+    assert_response :forbidden
     post daily_planning_assign_path, params: { date: @date, order_ids: [ @first.id ] }
     assert_response :forbidden
     patch daily_planning_reorder_path(run_id: 123), params: { run_revision: "x", visit_ids: [] }, as: :json
@@ -134,6 +136,25 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to daily_planning_path(date: @date, run_id: run.id)
     assert_equal "queued", run.reload.manual_route_calculation.state
     assert run.draft?
+
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html" }
+    assert_response :success
+    assert_select "turbo-stream[action=replace][target=daily-planning-runs-list]"
+    assert_select "#daily-planning-runs-list[data-pending=true]"
+    assert_match "Calculando orden actual", response.body
+    version = response.headers.fetch("ETag")
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => version }
+    assert_response :not_modified
+    run.manual_route_calculation.update!(state: "failed", error_message: "OSRM sin conexión")
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => version }
+    assert_response :success
+    assert_select "#daily-planning-runs-list[data-pending=false]"
+    assert_match "No calculado: OSRM sin conexión", response.body
+    assert_no_match(/\d+\.\d+ km/, response.body)
+    changed_version = response.headers.fetch("ETag")
+    @company.update!(routing_workday_minutes: 420)
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => changed_version }
+    assert_response :success
 
     post daily_planning_publish_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), review_key: RoutePublication.review_key(run) }
     assert_redirected_to daily_planning_path(date: @date, run_id: run.id)

@@ -1,4 +1,4 @@
-<% content_for :title, "Tareas · App Repartos" %>
+<% content_for :title, "Tareas · RutaHoy" %>
 <div class="heading"><div><div class="eyebrow">Trabajo compartido</div><h1>Tareas</h1><p>Seguimientos operativos, comerciales y administrativos.</p></div><%= link_to "Nueva tarea", new_workflow_task_path, class: "btn btn-dark" %></div><%= render "workflows/live" %>
 <%= form_with url: workflow_tasks_path, method: :get, class: "workflow-filters" do |f| %>
 <% { category: ["Categoría", WorkflowTask::CATEGORIES], status: ["Estado", WorkflowTask::STATUSES], priority: ["Prioridad", Incident::PRIORITIES] }.each do |key, (label, options)| %><div class="field"><%= f.label key, label %><%= f.select key, options.map { |value, text| [text, value] }, include_blank: "Todas", selected: params[key] %></div><% end %>

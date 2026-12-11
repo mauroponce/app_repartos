@@ -3,9 +3,9 @@ module RouteOptimization
     MAX_STOPS = 100
     attr_reader :run, :company, :settings, :visits, :coordinates, :stops, :depot_index
 
-    def initialize(run, settings: {})
+    def initialize(run, settings: {}, allow_executed: false)
       @run, @company = run, run.company
-      raise ArgumentError, "La hoja ya no admite optimización porque tiene ejecución o está finalizada" unless run.editable?
+      raise ArgumentError, "La hoja ya no admite optimización porque tiene ejecución o está finalizada" unless allow_executed || run.editable?
       @visits = run.visits.includes(:customer, :delivery_schedule, :delivery_items, delivery_orders: :delivery_order_items).to_a
       raise ArgumentError, "La optimización admite entre 1 y #{MAX_STOPS} paradas" unless visits.size.in?(1..MAX_STOPS)
       @settings = normalize_settings(settings.stringify_keys)

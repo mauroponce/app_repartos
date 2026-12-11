@@ -1,0 +1,57 @@
+<aside class="quick-stop-panel" hidden data-controller="quick-stop" data-action="quick-stop:location-adjusted->quick-stop#locationAdjusted" data-quick-stop-customers-url-value="<%= quick_stop_customers_path %>" data-quick-stop-products-url-value="<%= quick_stop_products_path %>" data-quick-stop-duplicates-url-value="<%= quick_stop_duplicates_path %>" data-quick-stop-drafts-url-value="<%= quick_stop_drafts_path %>" data-quick-stop-photon-url-value="<%= ENV['PHOTON_URL'].presence || 'https://photon.komoot.io/api/' %>" aria-labelledby="quick-stop-title" role="dialog" aria-modal="false" data-daily-planning-target="quickPanel">
+  <div class="quick-stop-head"><div><span class="eyebrow">Planificar rutas</span><h2 id="quick-stop-title">Agregar parada</h2><p data-quick-stop-target="stepLabel">1 de 4 · Cliente</p></div><button type="button" class="icon-btn" aria-label="Cerrar alta rápida" data-action="quick-stop#close">×</button></div>
+  <form action="<%= quick_stops_path %>" method="post" data-action="submit->quick-stop#submit" data-quick-stop-target="form">
+    <%= hidden_field_tag :authenticity_token, form_authenticity_token %>
+    <%= hidden_field_tag :operation_id, SecureRandom.uuid, data: { quick_stop_target: "operationId" } %>
+    <p class="validation-errors" role="alert" hidden data-quick-stop-target="error"></p>
+    <section class="quick-stop-step" data-step="0">
+      <h3>¿A quién visitás?</h3><label>Buscar cliente existente<input type="search" autocomplete="off" placeholder="Comercio, código, dirección, localidad o teléfono" data-quick-stop-target="customerQuery" data-action="input->quick-stop#searchCustomers"></label>
+      <div class="quick-stop-results" role="listbox" aria-label="Clientes encontrados" data-quick-stop-target="customerResults"></div>
+      <p class="hint" data-quick-stop-target="chosenCustomer">Elegí un cliente o creá uno nuevo.</p>
+      <input type="hidden" name="quick_stop[customer_id]" data-quick-stop-target="customerId">
+      <button type="button" class="text-action" data-action="quick-stop#newCustomer">+ Crear cliente nuevo</button>
+      <div class="quick-stop-new-customer" hidden data-quick-stop-target="newCustomerFields">
+        <label>Nombre del comercio *<input name="quick_stop[customer][name]" maxlength="90" data-quick-stop-target="name"></label>
+        <label>Calle y altura *<input name="quick_stop[customer][address]" maxlength="255" data-quick-stop-target="address" data-action="input->quick-stop#addressChanged"></label>
+        <label>Localidad *<input name="quick_stop[customer][city]" maxlength="255" data-quick-stop-target="city" data-action="input->quick-stop#addressChanged"></label>
+        <div class="quick-stop-two"><label>Teléfono<input name="quick_stop[customer][phone]" maxlength="255"></label><label>Contacto<input name="quick_stop[customer][contact]" maxlength="255"></label></div>
+        <label>Código externo<input name="quick_stop[customer][external_code]" maxlength="255" data-quick-stop-target="externalCode"></label>
+        <label>Observaciones del cliente<textarea name="quick_stop[customer][notes]" maxlength="4000" rows="2"></textarea></label>
+        <button type="button" class="text-action" data-action="quick-stop#checkDuplicates">Buscar parecidos</button>
+        <div class="quick-stop-results" role="status" data-quick-stop-target="duplicates"></div>
+        <label>Buscar dirección verificada<input type="search" placeholder="Calle y número, localidad" data-quick-stop-target="addressQuery" data-action="input->quick-stop#searchAddress"></label>
+        <div class="quick-stop-results" role="listbox" aria-label="Direcciones sugeridas" data-quick-stop-target="addressResults"></div>
+        <p class="hint" data-quick-stop-target="locationStatus">Podés guardar sin coordenadas. La visita quedará con ubicación pendiente y no podrá optimizarse hasta verificarla. Elegí una sugerencia y ajustá el marcador en el mapa si hace falta.</p>
+        <input type="hidden" name="quick_stop[customer][latitude]" data-quick-stop-target="latitude"><input type="hidden" name="quick_stop[customer][longitude]" data-quick-stop-target="longitude"><input type="hidden" name="quick_stop[customer][location_confirmed]" value="false" data-quick-stop-target="locationConfirmed">
+      </div>
+    </section>
+    <section class="quick-stop-step" data-step="1" hidden>
+      <h3>¿Qué trabajo hay que hacer?</h3>
+      <label><input type="radio" name="quick_stop[operation_kind]" value="delivery" checked data-action="change->quick-stop#kindChanged"> Entrega con mercadería</label>
+      <label><input type="radio" name="quick_stop[operation_kind]" value="visit" data-action="change->quick-stop#kindChanged"> Visita sin mercadería</label>
+      <div data-quick-stop-target="merchandise"><h4>Productos</h4><p class="hint">Buscá un producto o agregá un ítem manual. No se requieren precios.</p>
+        <div data-quick-stop-target="itemRows"></div><button type="button" class="text-action" data-action="quick-stop#addItem">+ Agregar otro ítem</button>
+      </div>
+      <label>Indicaciones<textarea name="quick_stop[notes]" maxlength="4000" rows="2"></textarea></label>
+    </section>
+    <section class="quick-stop-step" data-step="2" hidden>
+      <h3>¿Cuándo corresponde?</h3>
+      <label>Fecha de la primera ocurrencia *<input type="date" name="quick_stop[scheduled_date]" value="<%= @date.iso8601 %>" min="<%= Current.company.local_date.iso8601 %>" required data-quick-stop-target="date" data-action="change->quick-stop#dateChanged"></label>
+      <label><input type="checkbox" name="quick_stop[recurring]" value="1" data-action="change->quick-stop#recurrenceChanged" data-quick-stop-target="recurring"> Todas las semanas</label>
+      <div hidden data-quick-stop-target="recurrenceFields"><fieldset><legend>Días habituales</legend><% DeliverySchedule::WEEKDAYS.each do |day, label| %><label><input type="checkbox" name="quick_stop[weekdays][]" value="<%= day %>" data-quick-stop-target="weekday"> <%= label %></label><% end %></fieldset>
+        <div class="quick-stop-two"><label>Desde<input type="date" name="quick_stop[starts_on]" value="<%= @date.iso8601 %>"></label><label>Hasta (opcional)<input type="date" name="quick_stop[ends_on]"></label></div>
+        <p class="hint">La fecha de la primera ocurrencia debe coincidir con uno de los días elegidos. La regla crea obligaciones independientes; editarla no cambia las ya generadas.</p></div>
+      <label>Horario preferido<input type="time" name="quick_stop[preferred_time]"></label><div class="quick-stop-two"><label>Ventana desde<input type="time" name="quick_stop[window_start]"></label><label>Ventana hasta<input type="time" name="quick_stop[window_end]"></label></div><p class="hint">Elegí horario preferido o una ventana completa.</p>
+    </section>
+    <section class="quick-stop-step" data-step="3" hidden>
+      <h3>¿Dónde querés agregarlo?</h3>
+      <label><input type="radio" name="quick_stop[destination]" value="unassigned" checked> Dejar sin ruta</label>
+      <label><input type="radio" name="quick_stop[destination]" value="new"> Crear una hoja nueva en borrador</label>
+      <div data-quick-stop-target="draftChoices"><% @drafts.each do |run| %><label><input type="radio" name="quick_stop[destination]" value="<%= run.id %>" data-revision="<%= run.updated_at.iso8601(6) %>" data-action="change->quick-stop#destinationChanged"> Agregar a <%= run.name %></label><% end %></div>
+      <input type="hidden" name="quick_stop[run_revision]" data-quick-stop-target="runRevision">
+      <p class="hint">La hoja queda en borrador. Solo esta ocurrencia se agrega ahora; las próximas aparecerán al preparar sus fechas.</p>
+      <p class="hint" data-quick-stop-target="review"></p>
+    </section>
+    <div class="quick-stop-actions"><button type="button" class="btn btn-white" data-action="quick-stop#previous" data-quick-stop-target="back" hidden>Volver</button><button type="button" class="btn btn-dark" data-action="quick-stop#next" data-quick-stop-target="next">Continuar</button><button type="submit" class="btn btn-dark" data-quick-stop-target="save" hidden>Guardar parada</button></div>
+  </form>
+</aside>

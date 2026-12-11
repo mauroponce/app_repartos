@@ -1,11 +1,11 @@
-<% content_for :title, "#{@customer.name} · App Repartos" %>
+<% content_for :title, "#{@customer.name} · RutaHoy" %>
 <% content_for :modal_page, "true" %>
 <%= turbo_frame_tag "modal", target: "_top" do %>
   <dialog class="customer-dialog customer-dialog-location" data-controller="modal" data-modal-return-url-value="<%= customers_path %>" data-action="click->modal#backdrop close->modal#closed" aria-labelledby="customer-detail-title">
     <div class="modal-title"><div><h1 id="customer-detail-title"><%= @customer.name %></h1><p><%= Current.company.name %></p></div><%= link_to customers_path, class: "icon-btn", aria: { label: "Cerrar detalle" }, data: { action: "modal#close" } do %><%= icon("close") %><% end %></div>
     <span class="chip <%= @customer.status %>"><%= customer_status(@customer) %></span>
     <dl class="drawer-data">
-      <% [["Código externo", @customer.external_code], ["Persona de contacto", @customer.contact], ["Teléfono", @customer.phone], ["Email", @customer.email], ["Dirección de entrega", @customer.address], ["Ciudad / zona", @customer.city]].each do |label, value| %>
+      <% [["Código externo", @customer.external_code], ["Persona de contacto", @customer.contact], ["Teléfono", @customer.phone], ["Email", @customer.email], ["Dirección de entrega", @customer.address], ["Ciudad / zona", @customer.city], ["Observaciones", @customer.notes]].each do |label, value| %>
         <div class="drawer-data-row"><dt><%= label %></dt><dd><%= value.presence || "Sin informar" %></dd></div>
       <% end %>
     </dl>

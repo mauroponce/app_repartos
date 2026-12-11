@@ -1,0 +1,11 @@
+<div id="daily-planning-orders-list" class="daily-planning-scroll" data-preparing="<%= @preparing == true %>">
+  <% @unassigned.each do |order| %>
+    <% located = order.customer.routing_location? && order.customer_address == [order.customer.address, order.customer.city].compact.join(", ") %>
+    <% time = order.preferred_time || order.window_start %>
+    <label class="daily-planning-order" data-daily-planning-target="order" data-order-id="<%= order.id %>" data-zone="<%= order.customer.city %>" data-time="<%= time ? (time.hour < 12 ? 'morning' : 'afternoon') : 'unknown' %>" data-search="<%= [order.customer_name, order.customer_address, order.customer.city].join(' ').downcase %>">
+      <%= check_box_tag "order_ids[]", order.id, false, data: { daily_planning_target: "orderCheck", action: "change->daily-planning#selectionChanged" } %>
+      <span><strong>#<%= order.id %> · <%= order.customer_name %></strong><small><%= order.customer_address %></small><small><%= order.window_start && order.window_end ? "Ventana #{order.window_start.strftime('%H:%M')}–#{order.window_end.strftime('%H:%M')}" : (order.preferred_time ? "Preferencia #{order.preferred_time.strftime('%H:%M')}" : "Sin horario definido") %> · <%= order.visit_kind? ? "Visita sin mercadería" : "#{order.delivery_order_items.size} productos" %></small><% unless located %><small class="planner-warning">Ubicación pendiente · <%= link_to "Verificar dirección", edit_customer_path(order.customer) %></small><% end %></span>
+    </label>
+  <% end %>
+  <% if @unassigned.empty? %><p class="daily-planning-empty">No hay entregas ni visitas sin ruta para esta fecha.</p><% end %>
+</div>

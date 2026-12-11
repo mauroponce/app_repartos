@@ -32,6 +32,7 @@ export default class extends Controller {
     try {
       const driver = this.application.getControllerForElementAndIdentifier(this.parent, "repartidor")
       await driver.ready
+      if (!driver.routeStarted || driver.routeFinished || driver.routeEventConflict) throw new Error("Iniciá el recorrido antes de registrar horarios de visitas.")
       const checkpoint = button.dataset.checkpoint
       const time = new Date().toISOString()
       const saved = await this.store.enqueue(this.account, { operation_id: crypto.randomUUID(), operation_type: "visit_checkpoint", visit_id: this.visit.id,
@@ -45,11 +46,14 @@ export default class extends Controller {
   }
 
   render() {
+    if (!this.times) return
     const fields = ["arrived_at", "unloading_started_at", "unloading_finished_at"]
+    const driver = this.application.getControllerForElementAndIdentifier(this.parent, "repartidor")
+    const permitted = driver?.routeStarted && !driver.routeFinished && !driver.routeEventConflict
     this.stepTargets.forEach(button => {
       const stage = button.dataset.checkpoint, index = fields.indexOf(stage)
       const time = this.times[stage]
-      button.disabled = Boolean(time) || (index > 0 && !this.times[fields[index - 1]])
+      button.disabled = !permitted || Boolean(time) || (index > 0 && !this.times[fields[index - 1]])
       button.textContent = time ? `${button.dataset.label}: ${new Date(time).toLocaleTimeString("es-AR")}` : button.dataset.label
     })
   }

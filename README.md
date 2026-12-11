@@ -1,6 +1,8 @@
-# App Repartos
+# RutaHoy
 
-Monolito Rails **8.1.4.1**, Ruby **3.4.12**, PostgreSQL **18**, Hotwire (Turbo + Stimulus), Tailwind CSS y **Solid Queue**. Desarrollo con Docker Compose; producción preparada para un único VPS Hetzner con Docker, Kamal 2, Puma y Kamal Proxy. Sin Sidekiq, Redis ni servicios de optimización comerciales.
+Monolito Rails **8.1.4.1**, Ruby **3.4.13**, PostgreSQL **18**, Hotwire (Turbo + Stimulus), Tailwind CSS y **Solid Queue**. Desarrollo con Docker Compose; producción preparada para un único VPS Hetzner con Docker, Kamal 2, Puma y Kamal Proxy. Sin Sidekiq, Redis ni servicios de optimización comerciales.
+
+El flujo de [alta rápida de clientes, entregas y visitas recurrentes](docs/alta_rapida_rutahoy.md) está disponible en Planificar rutas.
 
 Alcance del producto, cobertura AMBA, pasos para ofrecerlo en otras provincias y condiciones de uso: [Decisiones y limitaciones funcionales](docs/decisiones_y_limitaciones_funcionales.md).
 

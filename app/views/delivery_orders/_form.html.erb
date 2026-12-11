@@ -13,9 +13,9 @@
     <% if @delivery_order.visit_id %><p class="drawer-note full">Esta entrega está planificada. Los cambios de mercadería se reflejarán en su parada. Para cambiar fecha, cliente u horario, quitála primero de la hoja.</p><% end %>
     <div class="field full"><%= form.label :notes, "Observaciones" %><%= form.text_area :notes, rows: 3 %></div>
   </div>
-  <h2 class="section-title">Mercadería</h2><p class="panel-sub">Agregá uno o varios productos. Para productos manuales, completá descripción y unidad.</p>
+  <% unless @delivery_order.visit_kind? %><h2 class="section-title">Mercadería</h2><p class="panel-sub">Agregá uno o varios productos. Para productos manuales, completá descripción y unidad.</p>
   <div data-nested-items-target="list"><%= form.fields_for :delivery_order_items do |fields| %><%= render "shared/merchandise_row", fields: fields, delivery: false, order: true %><% end %></div>
   <template data-nested-items-target="template"><%= form.fields_for :delivery_order_items, DeliveryOrderItem.new, child_index: "NEW_RECORD" do |fields| %><%= render "shared/merchandise_row", fields: fields, delivery: false, order: true %><% end %></template>
-  <button type="button" class="btn btn-white" data-action="nested-items#add">+ Agregar producto o ítem manual</button>
+  <button type="button" class="btn btn-white" data-action="nested-items#add">+ Agregar producto o ítem manual</button><% end %>
   <div class="form-actions"><%= link_to "Cancelar", delivery_orders_path, class: "btn btn-white" %><%= form.submit "Guardar entrega", class: "btn btn-dark", data: { turbo_submits_with: "Guardando..." } %></div>
 <% end %>

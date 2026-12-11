@@ -10,6 +10,9 @@
 #     schedule: at 5am every day
 
 production:
+  prepare_recurring_work:
+    class: PrepareRecurringCompaniesJob
+    schedule: every day at 3:10am
   customer_import_maintenance:
     class: CustomerImportMaintenanceJob
     schedule: every 5 minutes

@@ -7,18 +7,22 @@ class OperationsSnapshot
       .includes(:company, :driver, :route_publication, :manual_route_calculation, :route_optimization_proposals, :delivery_run_driver_changes,
         visits: [ :customer, :delivery_schedule, :delivery_items, { delivery_orders: { delivery_order_items: :delivery_item } } ]).order(:id).to_a
     @orders = company.delivery_orders.where(scheduled_date: date).where.not(status: :cancelled)
-      .includes(:customer, :rescheduled_order, { delivery_order_items: :delivery_item }, visit: [ :delivery_run, :delivery_items, :delivery_orders ]).order(:id).to_a
+      .includes(:customer, :rescheduled_order, { delivery_order_items: :delivery_item }, visit: [ :delivery_items, :delivery_orders, { delivery_run: :driver } ]).order(:id).to_a
     @applied_proposals = company.route_optimization_proposals.where(delivery_run_id: runs.map(&:id), status: "applied")
       .order(applied_at: :desc, id: :desc).to_a.group_by(&:delivery_run_id).transform_values(&:first)
     active_driver_ids = runs.select { |run| run.status.in?(%w[assigned in_progress]) && run.driver&.active? }.map(&:driver_id)
     @locations = company.driver_locations.joins(:user).includes(:user).where(users: { location_sharing_enabled: true })
       .where(sharing: true, user_id: active_driver_ids, captured_at: DriverLocation.retention.ago..).index_by(&:user_id)
     @locations = {} unless date == company.local_date
-    attention = orders.select(&:needs_attention?)
+    delivery_orders = orders.select(&:delivery_kind?)
+    visit_orders = orders.select(&:visit_kind?)
+    attention = delivery_orders.select(&:needs_attention?)
     partial = attention.count { |order| order.fulfillment_result == "partial" }
     unknown = attention.count { |order| order.fulfillment_result == "unknown" }
-    @counts = { pending: orders.count(&:pending?), completed: orders.count(&:completed?),
-      partial: partial, failed: attention.size - partial - unknown, unknown: unknown }
+    @counts = { pending: delivery_orders.count(&:pending?), completed: delivery_orders.count(&:completed?),
+      partial: partial, failed: attention.size - partial - unknown, unknown: unknown,
+      visit_pending: visit_orders.count(&:pending?), visit_completed: visit_orders.count(&:completed?),
+      visit_needs_attention: visit_orders.count(&:needs_attention?) }
     @overdue = date == company.local_date ? orders.select { |order| order.pending? && deadline(order)&.<(now) } : []
     @changes = company.delivery_dispatch_changes.includes(:user, :delivery_order).order(id: :desc).limit(10)
   end
@@ -104,6 +108,14 @@ class OperationsSnapshot
   def destination_runs
     company.delivery_runs.where(scheduled_date: [ date, company.local_date ].max.., status: %w[assigned in_progress])
       .joins(:driver).merge(User.active).includes(:driver).order(:scheduled_date, :id)
+  end
+
+  def closure_orders
+    @closure_orders ||= orders.select { |order| OperationsClosureRescheduler.eligible?(order) }
+  end
+
+  def previous_closure_orders
+    @previous_closure_orders ||= OperationsClosureRescheduler.previous_candidates(company: company, before: date)
   end
 
   private

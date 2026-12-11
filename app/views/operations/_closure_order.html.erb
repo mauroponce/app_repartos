@@ -1,0 +1,13 @@
+<label class="operations-closure-order">
+  <%= check_box_tag "orders[#{order.id}][selected]", "1", false %>
+  <%= hidden_field_tag "orders[#{order.id}][revision]", OperationsDispatch.revision(order) %>
+  <span>
+    <strong>#<%= order.id %> · <%= order.visit_kind? ? 'Visita' : 'Entrega' %> · <%= order.customer_name %></strong>
+    · fecha original <%= order.scheduled_date.strftime("%d/%m/%Y") %>
+    · <%= order.visit&.delivery_run&.name || "Sin hoja" %>
+    · <%= order.visit&.delivery_run&.driver&.name || "Sin repartidor" %>
+    · <%= order.pending? ? "Sin resultado confirmado" : "Resultado #{order.fulfillment_result == 'partial' ? 'parcial' : order.fulfillment_result == 'none' ? 'sin entrega' : 'desconocido'}" %>
+    · <%= link_to "Consultar resultado", delivery_order_path(order) %>
+    · <%= link_to "Crear seguimiento", new_workflow_task_path(delivery_order_id: order.id) %>
+  </span>
+</label>

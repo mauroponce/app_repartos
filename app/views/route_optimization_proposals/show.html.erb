@@ -1,4 +1,4 @@
-<% content_for :title, "Propuesta de ruta · App Repartos" %>
+<% content_for :title, "Propuesta de ruta · RutaHoy" %>
 <% content_for :head do %><meta name="turbo-cache-control" content="no-cache"><% end %>
 <% status = @expired ? "expired" : @proposal.status %>
 <div class="heading"><div><div class="eyebrow">Vista previa de optimización</div><h1><%= @run.name %></h1><p>Solicitada por <%= @proposal.requested_by.name %> · <%= l(@proposal.created_at, format: :short) %></p></div><%= link_to "Volver al planificador", plan_delivery_run_path(@run), class: "btn btn-white" %></div>

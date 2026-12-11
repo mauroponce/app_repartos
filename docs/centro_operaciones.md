@@ -38,11 +38,22 @@ La PWA ya no abre Google Maps desde sus acciones de visita: «Ver en OSM» abre 
 
 El planificador diario permite asignar repartidor, guardar salida, calcular OSRM para el orden manual, solicitar una propuesta optimizada y publicar solo tras revisión humana. `ManualRouteCalculation` conserva geometría y métricas únicamente si la huella de paradas y la identidad del dataset siguen vigentes. Operaciones y PWA reutilizan ese recorrido; una hoja sin cálculo o con OSRM inactivo conserva la lista sin líneas ni kilómetros ficticios. El inicio y fin de recorrido son declaraciones del chofer recibidas mediante la cola offline, con hora declarada y hora de recepción. El cierre de jornada ofrece reprogramación por lote con comprobación de versiones y acceso directo a crear una tarea de seguimiento vinculada al pedido; requiere revisión humana de conflictos offline antes de mover pendientes.
 
+En Planificar rutas, el resultado del cálculo manual o de la propuesta aparece mediante un Turbo Stream que reemplaza únicamente la lista de hojas. Un evento del job dispara la consulta y un sondeo de respaldo cada tres segundos funciona solo mientras haya cálculos pendientes y la pestaña esté visible. Leaflet conserva la misma instancia y el viewport; se actualizan sus capas desde el endpoint interno. Un error de OSRM deja el borrador y la publicación manual disponibles. El cierre incluye dos grupos seleccionables: pedidos compatibles de la fecha elegida y de fechas anteriores, hasta 100 en el formulario. La reprogramación valida todas las versiones dentro del mismo bloqueo y conserva intentos previos y cantidades ya entregadas.
+
 Para las teselas, verificar desde el dominio real que el navegador envía `Referer`, respeta caché HTTP y recibe respuesta 200 de `OSM_TILES_URL`. El test Chromium simula una falla de teselas y comprueba aviso y lista operativa; no valida disponibilidad ni autorización del proveedor en producción. La fuente pública OSM solo sirve para uso permitido y de baja carga; para un piloto comercial sostenido configurar teselas OSM autohospedadas por HTTPS con atribución visible, sin precarga ni cache offline de teselas públicas. Véase la [política oficial de teselas](https://operations.osmfoundation.org/policies/tiles/).
 
 Chromium comprueba interfaz responsive y flujo básico. Siguen siendo necesarias pruebas físicas en Android y iPhone, validación de carga con flotas reales, operación de teselas autohospedadas y verificación de cobertura OSRM con direcciones de cada distribuidora. Una última posición GPS se comparte solo con consentimiento y mientras la PWA visible puede enviarla; el bloqueo del teléfono puede interrumpirla.
 
-La prueba reproducible `BENCHMARK_OPERATIONS=1 bin/rails test test/performance/operations_benchmark_test.rb` genera en la base de test repartidores, paradas y un pedido con un producto por parada. En la última ejecución local del 10/12/2026 dentro de Docker Compose, `OperationsSnapshot` más `OperationsMapData` midieron: 5 repartidores/100 paradas, **0,222 s y 15 consultas**; 10/300, **0,377 s y 15 consultas**; 15/500, **0,362 s y 15 consultas**. El RSS antes/después fue 136972/137772, 138064/140644 y 148084/150360 KiB, respectivamente. El RSS y tiempo varían con el orden aleatorio y el GC; la ejecución anterior del mismo caso midió 0,061/0,204/0,343 s antes de precargar el historial de cambios de conductor. La medición excluye serialización HTTP, navegador, teselas, propuestas OSRM aplicadas y jobs GPS; no equivale al tiempo de respuesta de producción.
+La prueba reproducible `BENCHMARK_OPERATIONS=1 bin/rails test test/performance/operations_benchmark_test.rb` genera en la base de test repartidores, paradas y un pedido con un producto por parada. El 11/12/2026, dentro de Docker Compose, `OperationsSnapshot` más `OperationsMapData` dieron:
+
+| Repartidores | Paradas | Segundos | Consultas SQL | JSON |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 60 | 0,058 | 18 | 24 352 bytes |
+| 5 | 100 | 0,076 | 18 | 40 496 bytes |
+| 10 | 300 | 0,349 | 19 | 117 217 bytes |
+| 15 | 500 | 0,283 | 18 | 194 398 bytes |
+
+La medición excluye HTTP, navegador, teselas, llamadas OSRM y jobs GPS; el tiempo y RSS varían con el orden aleatorio, el GC y la carga del host. No equivale a una prueba de carga de producción.
 
 ## Archivos del rediseño
 
@@ -52,5 +63,3 @@ La prueba reproducible `BENCHMARK_OPERATIONS=1 bin/rails test test/performance/o
 - Reasignación y configuración: `app/services/operations_driver_assignment.rb`, `app/models/delivery_run_driver_change.rb`, `config/{routes,importmap}.rb`, `db/schema.rb`, `db/migrate/20261210010000_add_routing_workday_minutes_to_companies.rb`, `db/migrate/20261210011000_add_planning_departure_to_delivery_runs.rb`, `db/migrate/20261210012000_create_delivery_run_driver_changes.rb`.
 - Estilos y documentación: `app/assets/stylesheets/application.css`, `README.md`, `docs/{centro_operaciones,planificador}.md`.
 - Pruebas del rediseño: `test/browser/{operations,operations_map,route_workspace,single_route_optimization}.spec.js`, `test/browser/{fixtures,route_workspace_fixtures}.rb`, `test/controllers/{operations,route_workspace,route_publications}_controller_test.rb`, `test/services/{operations_snapshot,operations_eta,operations_map_data,operations_driver_assignment}_test.rb`, `test/services/route_optimization/{proposals,publication}_test.rb`.
-
-Medición local de esta iteración (11/12/2026, Docker, `BENCHMARK_OPERATIONS=1`): 5 repartidores/100 paradas, 0,179 s y 18 consultas; 10/300, 0,271 s y 18; 15/500, 0,460 s y 18. La precarga de cálculos manuales y propuestas agrega consultas frente a la medición anterior. No incluye HTTP OSRM, navegador ni teselas.

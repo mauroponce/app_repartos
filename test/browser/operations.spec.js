@@ -37,6 +37,7 @@ async function forceSync(page) {
 test("Turbo Streams update delivery counters and show driver GPS without polling", async ({ page, context, browser, baseURL }) => {
   test.setTimeout(150000)
   const data = fixture("create")
+  fixture("start", data.company_id)
   const setup = fixture("operations", data.company_id)
   const adminContext = await browser.newContext({ baseURL, viewport: { width: 1365, height: 1000 } })
   try {
