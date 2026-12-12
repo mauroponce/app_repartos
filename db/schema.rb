@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_12_012000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_12_013000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -809,6 +809,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_12_012000) do
     t.datetime "updated_at", null: false
     t.decimal "contracted_monthly_price", precision: 12, scale: 2
     t.string "contracted_currency"
+    t.date "contracted_on"
+    t.date "cancelled_on"
+    t.text "cancellation_reason"
     t.index ["archived", "score"], name: "index_platform_prospects_on_archived_and_score"
     t.index ["company_id"], name: "index_platform_prospects_on_company_id", unique: true
     t.index ["corporate_domain"], name: "index_platform_prospects_on_corporate_domain"

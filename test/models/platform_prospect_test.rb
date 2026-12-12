@@ -30,8 +30,70 @@ class PlatformProspectTest < ActiveSupport::TestCase
     prospect.activities.create!(platform_admin: @admin, kind: "call", description: "Llamada", occurred_at: Time.current)
     assert prospect.reload.last_contact_at
     prospect.update!(status: "lost")
+    assert_not prospect.update(status: "interested")
+    prospect.commercial_change = :reopen
     prospect.update!(status: "interested")
     assert_equal 3, prospect.activities.where(kind: "status_change").count
+  end
+
+  test "CUIT is optional, normalized and unique on create and update" do
+    first = PlatformProspect.create!(name: "Primera", cuit: "20-12345678-9")
+    assert_equal "20123456789", first.cuit
+    assert PlatformProspect.new(name: "Sin CUIT", cuit: " ").valid?
+    assert_not PlatformProspect.new(name: "Inválido", cuit: "12-3").valid?
+    assert_not PlatformProspect.new(name: "Con letra", cuit: "20x123456789").valid?
+    second = PlatformProspect.new(name: "Segunda", cuit: "20 12345678 9")
+    assert_not second.valid?
+    assert_includes second.errors[:cuit].join, "otro prospecto"
+    other = PlatformProspect.create!(name: "Otra")
+    assert_not other.update(cuit: first.cuit)
+    assert first.update(cuit: "20-12345678-9")
+  end
+
+  test "activity transition advances only open current opportunities" do
+    prospect = PlatformProspect.create!(name: "Ejemplo")
+    assert_equal "replied", prospect.status_after_activity("email_received", Time.current)
+    prospect.actor = @admin
+    prospect.update!(status: "proposal")
+    assert_nil prospect.status_after_activity("email_received", Time.current)
+    prospect.update!(status: "lost")
+    assert_nil prospect.status_after_activity("pilot", Time.current)
+  end
+
+  test "future cancellation remains active until its effective date" do
+    prospect = PlatformProspect.create!(name: "Contrato futuro", company: companies(:one))
+    commercial = PlatformProspectCommercial.new(prospect, admin: @admin)
+    commercial.confirm!(price: 150, currency: "ARS", date: Date.current.iso8601)
+    commercial.cancel!(date: 2.days.from_now.to_date.iso8601)
+    assert prospect.reload.active_contract?(Date.current)
+    assert PlatformProspect.active_contracts(Date.current).where(id: prospect.id).exists?
+    assert_not prospect.active_contract?(2.days.from_now.to_date)
+    assert_not PlatformProspect.active_contracts(2.days.from_now.to_date).where(id: prospect.id).exists?
+  end
+
+  test "a zero price cannot confirm a paid customer" do
+    prospect = PlatformProspect.create!(name: "Prueba gratuita", company: companies(:one))
+    assert_raises(ActiveRecord::RecordInvalid) do
+      PlatformProspectCommercial.new(prospect, admin: @admin).confirm!(price: 0, currency: "USD", date: Date.current.iso8601)
+    end
+    assert_not prospect.reload.confirmed_sale?
+    assert_equal 0, prospect.activities.where(kind: "sale_confirmed").count
+  end
+
+  test "MRR scope excludes every incomplete legacy contract field independently" do
+    good_company = Company.create!(name: "Contrato completo", province: "Buenos Aires", time_zone: "America/Argentina/Buenos_Aires")
+    good = PlatformProspect.create!(name: "Completo", company: good_company)
+    PlatformProspectCommercial.new(good, admin: @admin).confirm!(price: 180, currency: "USD", date: Date.current.iso8601)
+    [ [ :company_id, nil ], [ :contracted_monthly_price, nil ], [ :contracted_monthly_price, 0 ], [ :contracted_on, nil ],
+      [ :contracted_currency, nil ], [ :contracted_currency, "EUR" ] ].each_with_index do |(field, value), index|
+      company = Company.create!(name: "Legado #{index}", province: "Buenos Aires", time_zone: "America/Argentina/Buenos_Aires")
+      prospect = PlatformProspect.create!(name: "Incompleto #{index}")
+      prospect.update_columns(company_id: company.id, status: "won", confirmed_sale: true,
+        contracted_monthly_price: 200, contracted_currency: "USD", contracted_on: Date.current)
+      prospect.update_columns(field => value)
+    end
+    assert_equal [ good.id ], PlatformProspect.active_contracts.pluck(:id)
+    assert_equal({ "USD" => 180 }, PlatformProspect.active_contracts.group(:contracted_currency).sum(:contracted_monthly_price))
   end
 
   test "contact links require permission and respect channel and unsubscribe" do
@@ -41,6 +103,9 @@ class PlatformProspectTest < ActiveSupport::TestCase
       communication_preferences: "whatsapp")
     assert prospect.contact_allowed?(:whatsapp)
     assert_not prospect.contact_allowed?(:email)
+    prospect.update!(archived: true)
+    assert_not prospect.contact_allowed?(:whatsapp)
+    prospect.update!(archived: false)
     prospect.update!(unsubscribed_on: Date.current)
     assert_not prospect.contact_allowed?(:whatsapp)
   end

@@ -31,24 +31,16 @@ module Platform
 
     def register_company
       return @registration.save unless @prospect
-      success = false
-      @prospect.with_lock do
-        if @prospect.company_id
-          @registration.errors.add(:base, "El prospecto ya está vinculado a una empresa.")
-        elsif @registration.save
-          @prospect.actor = Current.platform_session.platform_admin
-          sale = params[:confirmed_sale] == "1"
-          @prospect.update!(company: @registration.company, status: sale ? "won" : @prospect.status, confirmed_sale: sale,
-            contracted_monthly_price: params[:contracted_monthly_price].presence,
-            contracted_currency: params[:contracted_currency].presence)
-          @prospect.activities.create!(platform_admin: Current.platform_session.platform_admin, kind: "conversion",
-            description: "Empresa #{@registration.company.name} creada desde el prospecto", occurred_at: Time.current)
-          success = true
-        end
+      sale = if params[:confirmed_sale] == "1"
+        { price: params[:contracted_monthly_price], currency: params[:contracted_currency], date: params[:contracted_on] }
       end
-      success
-    rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid
-      @registration.errors.add(:base, "No se pudo completar el alta; revisá si la empresa ya existe.")
+      PlatformProspectCompanyRegistration.new(prospect: @prospect, registration: @registration,
+        admin: Current.platform_session.platform_admin, sale: sale).call!
+      true
+    rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid, PlatformCompanyRegistration::InvalidRegistration,
+      PlatformProspectCompanyRegistration::AlreadyLinked,
+      PlatformProspectCommercial::InvalidAction => error
+      @registration.errors.add(:base, error.is_a?(ActiveRecord::RecordNotUnique) ? "Email, CUIT o empresa ya registrados." : error.message)
       false
     end
   end

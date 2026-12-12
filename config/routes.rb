@@ -6,8 +6,16 @@ Rails.application.routes.draw do
       member do
         patch :follow_up
         patch :link_company
+        post :confirm_sale
+        post :correct_price
+        post :cancel_sale
+        post :reactivate_sale
+        post :reopen
       end
-      collection { get :export }
+      collection do
+        get :export
+        get :export_allowed
+      end
     end
     resources :prospect_imports, path: "importaciones-prospectos", only: %i[new create show update] do
       post :confirm, on: :member

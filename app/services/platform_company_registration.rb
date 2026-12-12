@@ -1,4 +1,5 @@
 class PlatformCompanyRegistration
+  class InvalidRegistration < StandardError; end
   include ActiveModel::Model
   include ActiveModel::Attributes
 
@@ -16,12 +17,7 @@ class PlatformCompanyRegistration
 
   def save
     return false unless valid?
-    Company.transaction do
-      @company = Company.create!(attributes.slice("name", "province", "time_zone"))
-      administrator = @company.users.create!(name: administrator_name, email_address: administrator_email,
-        password: password, role: :administrator, status: :active)
-      @company.update!(primary_administrator: administrator)
-    end
+    save!
     true
   rescue ActiveRecord::RecordInvalid => error
     error.record.errors.full_messages.each { |message| errors.add(:base, message) }
@@ -29,5 +25,16 @@ class PlatformCompanyRegistration
   rescue ActiveRecord::RecordNotUnique
     errors.add(:base, "El email del administrador ya está registrado.")
     false
+  end
+
+  def save!
+    raise InvalidRegistration, errors.full_messages.to_sentence unless valid?
+    Company.transaction do
+      @company = Company.create!(attributes.slice("name", "province", "time_zone"))
+      administrator = @company.users.create!(name: administrator_name, email_address: administrator_email,
+        password: password, role: :administrator, status: :active)
+      @company.update!(primary_administrator: administrator)
+    end
+    @company
   end
 end

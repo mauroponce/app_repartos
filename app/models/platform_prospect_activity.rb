@@ -1,7 +1,7 @@
 class PlatformProspectActivity < ApplicationRecord
-  KINDS = %w[note call email_sent email_received whatsapp meeting demo follow_up status_change pilot proposal conversion unsubscribe].freeze
+  KINDS = %w[note call email_sent email_received whatsapp meeting demo follow_up status_change pilot proposal conversion unsubscribe sale_confirmed price_correction sale_cancelled sale_reactivated].freeze
   CONTACT_KINDS = %w[call email_sent email_received whatsapp meeting demo].freeze
-  KIND_LABELS = %w[Nota Llamada Email\ enviado Email\ recibido WhatsApp Reunión Demostración Seguimiento Cambio\ de\ estado Inicio\ de\ piloto Propuesta Conversión Baja].freeze
+  KIND_LABELS = %w[Nota Llamada Email\ enviado Email\ recibido WhatsApp Reunión Demostración Seguimiento Cambio\ de\ estado Inicio\ de\ piloto Propuesta Conversión Baja Venta Corrección\ de\ precio Cancelación Reactivación].freeze
 
   belongs_to :platform_prospect
   belongs_to :platform_admin

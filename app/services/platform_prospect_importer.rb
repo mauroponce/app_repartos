@@ -84,12 +84,14 @@ class PlatformProspectImporter
           row.update!(data: data, state: "error", issue: prospect.errors.full_messages.to_sentence, platform_prospect: nil)
           next
         end
-        key = [ prospect.normalized_name, prospect.locality.to_s.downcase ]
-        if seen[key]
-          row.update!(data: data, state: "ambiguous", issue: "Coincide con la fila #{seen[key]} del archivo.", platform_prospect: nil)
+        keys = identity_keys(prospect)
+        previous = keys.filter_map { |key| seen[key] }.uniq
+        if previous.any?
+          row.update!(data: data, state: "ambiguous", issue: "Posible coincidencia con la fila #{previous.first} del archivo.", platform_prospect: nil)
+          batch.rows.where(number: previous, state: "new").update_all(state: "ambiguous", issue: "Posible coincidencia dentro del archivo.")
           next
         end
-        seen[key] = row.number
+        keys.each { |key| seen[key] = row.number }
         matches = possible_matches(prospect)
         state = match_state(prospect, matches)
         row.update!(data: data, state: state, issue: matches.any? ? "Posible coincidencia: #{matches.map(&:name).join(', ')}" : nil,
@@ -156,6 +158,9 @@ class PlatformProspectImporter
       clauses << "normalized_name = :name AND lower(locality) = :locality"
       values[:name] = prospect.normalized_name
       values[:locality] = prospect.locality.downcase
+    else
+      clauses << "normalized_name = :name"
+      values[:name] = prospect.normalized_name
     end
     return [] if clauses.empty?
     PlatformProspect.where(clauses.map { |clause| "(#{clause})" }.join(" OR "), values).limit(10).to_a
@@ -165,9 +170,21 @@ class PlatformProspectImporter
     return "new" if matches.empty?
     return "ambiguous" unless matches.one?
     match = matches.first
-    strong = (prospect.cuit.present? && match.cuit == prospect.cuit) ||
-      (prospect.email.present? && match.email == prospect.email) ||
+    return "ambiguous" if prospect.cuit.present? && match.cuit.present? && prospect.cuit != match.cuit
+    strong = (prospect.cuit.present? && match.cuit == prospect.cuit && match.normalized_name == prospect.normalized_name) ||
       (prospect.locality.present? && match.normalized_name == prospect.normalized_name && match.locality.to_s.casecmp?(prospect.locality))
     strong ? "existing" : "ambiguous"
+  end
+
+  def self.identity_keys(prospect)
+    keys = []
+    keys << [ :cuit, prospect.cuit ] if prospect.cuit.present?
+    keys << [ :email, prospect.email ] if prospect.email.present?
+    phone_digits = prospect.phone.to_s.gsub(/\D/, "")
+    keys << [ :phone, phone_digits ] if phone_digits.present?
+    keys << [ :domain, prospect.corporate_domain ] if prospect.corporate_domain.present?
+    keys << [ :name_locality, prospect.normalized_name, prospect.locality.to_s.downcase ] if prospect.locality.present?
+    keys << [ :name, prospect.normalized_name ] if prospect.locality.blank?
+    keys
   end
 end
