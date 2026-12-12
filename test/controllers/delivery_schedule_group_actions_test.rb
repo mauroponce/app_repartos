@@ -8,7 +8,7 @@ class DeliveryScheduleGroupActionsTest < ActionDispatch::IntegrationTest
     result = QuickStopCreator.call(user: users(:one), operation_id: SecureRandom.uuid, attributes: {
       customer_id: customers(:one).id, operation_kind: "visit", scheduled_date: @date.iso8601,
       recurring: true, weekdays: [ @date.cwday, (@date.cwday % 7) + 1 ], destination: "unassigned" })
-    @schedule = @company.delivery_schedules.find(result.fetch("schedule_ids").first)
+    @schedule = @company.delivery_schedules.where(id: result.fetch("schedule_ids")).find_by!(weekday: @date.cwday)
     @order = @company.delivery_orders.find(result.fetch("order_id"))
   end
 

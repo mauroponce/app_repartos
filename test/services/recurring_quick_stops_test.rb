@@ -15,7 +15,7 @@ class RecurringQuickStopsTest < ActiveSupport::TestCase
 
   test "visit recurrence generator is idempotent and job respects tenant" do
     result = create_group
-    schedule = @company.delivery_schedules.find(result.fetch("schedule_ids").first)
+    schedule = @company.delivery_schedules.where(id: result.fetch("schedule_ids")).find_by!(weekday: @date.cwday)
     date = @date + 1.week
     assert_difference -> { @company.delivery_orders.count }, 1 do
       PrepareRecurringWorkJob.perform_now(@company.id, date.iso8601, 1)
@@ -31,7 +31,7 @@ class RecurringQuickStopsTest < ActiveSupport::TestCase
 
   test "editing grouped template changes only future materialization and removed weekday stays retired" do
     result = create_group
-    first = @company.delivery_schedules.find(result.fetch("schedule_ids").first)
+    first = @company.delivery_schedules.where(id: result.fetch("schedule_ids")).find_by!(weekday: @date.cwday)
     existing = @company.delivery_orders.find(result.fetch("order_id"))
     DeliveryScheduleGroupEditor.call(company: @company, schedule: first,
       attributes: { notes: "Nueva indicación", active: true }, weekdays: [ first.weekday ])
@@ -71,7 +71,7 @@ class RecurringQuickStopsTest < ActiveSupport::TestCase
     result = QuickStopCreator.call(user: users(:one), operation_id: SecureRandom.uuid, attributes: {
       customer_id: customers(:one).id, operation_kind: "delivery", scheduled_date: date.iso8601,
       recurring: true, weekdays: [ date.cwday ], items: [ { description: "Cajas", unit: "box", quantity: "2" } ] })
-    schedule = @company.delivery_schedules.find(result.fetch("schedule_ids").first)
+    schedule = @company.delivery_schedules.where(id: result.fetch("schedule_ids")).find_by!(weekday: @date.cwday)
     current = @company.delivery_orders.find(result.fetch("order_id"))
     template_item = schedule.delivery_schedule_items.first
     DeliveryScheduleGroupEditor.call(company: @company, schedule: schedule,
@@ -87,7 +87,7 @@ class RecurringQuickStopsTest < ActiveSupport::TestCase
     result = QuickStopCreator.call(user: users(:one), operation_id: SecureRandom.uuid, attributes: {
       customer_id: customers(:one).id, operation_kind: "delivery", scheduled_date: @date.iso8601,
       recurring: true, weekdays: [ @date.cwday ], items: [ { description: "Cajas", unit: "box", quantity: "2" } ] })
-    schedule = @company.delivery_schedules.find(result.fetch("schedule_ids").first)
+    schedule = @company.delivery_schedules.where(id: result.fetch("schedule_ids")).find_by!(weekday: @date.cwday)
     first = @company.delivery_orders.find(result.fetch("order_id"))
     later_date = @date + 1.week
     DeliveryOrderGenerator.call(company: @company, date: later_date)
@@ -120,7 +120,7 @@ class RecurringQuickStopsTest < ActiveSupport::TestCase
 
   test "assigned future occurrences remain untouched by bulk template application" do
     result = create_group
-    schedule = @company.delivery_schedules.find(result.fetch("schedule_ids").first)
+    schedule = @company.delivery_schedules.where(id: result.fetch("schedule_ids")).find_by!(weekday: @date.cwday)
     order = @company.delivery_orders.find(result.fetch("order_id"))
     run = @company.delivery_runs.new(name: "Borrador", scheduled_date: @date, status: :draft)
     DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ order.id ])
