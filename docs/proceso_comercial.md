@@ -35,6 +35,10 @@ Todas las fechas de agenda se interpretan en `America/Argentina/Buenos_Aires`.
 
 | Indicador | Fórmula |
 | --- | --- |
+| Total de prospectos | Todos los registros comerciales, incluidos cerrados y archivados. |
+| Sin contactar | Oportunidades abiertas y no archivadas sin fecha de primer contacto ni último contacto. |
+| Calificados | Oportunidades abiertas y no archivadas con score de al menos 60 y cuatro criterios conocidos como mínimo. |
+| Demostraciones agendadas | Oportunidades abiertas, no archivadas, en estado Demo agendada y con fecha de demo. |
 | MRR USD / ARS | Suma por moneda de precios mensuales positivos contratados de prospectos con empresa, venta confirmada, estado Ganado, fecha de contrato no posterior a hoy y moneda válida, sin cancelación efectiva. No hay conversión entre monedas. |
 | Clientes activos | Cantidad de contratos que cumplen el mismo filtro del MRR. |
 | Conversión por cohorte | Prospectos creados en los últimos 7, 30 o 90 días que alguna vez llegaron a venta confirmada con empresa / total de prospectos creados en ese período. Una cancelación posterior no borra la conversión. No es una tasa histórica de todas las transiciones. |
@@ -42,6 +46,7 @@ Todas las fechas de agenda se interpretan en `America/Argentina/Buenos_Aires`.
 | Propuestas abiertas | Oportunidades no archivadas cuyo estado actual es Propuesta enviada; el importe potencial se suma por moneda solo si fue informado. |
 | Cancelaciones | Contrataciones confirmadas con fecha de cancelación igual o anterior a hoy. |
 | Seguimientos vencidos / hoy | Oportunidades abiertas, no archivadas y sin baja de comunicaciones, cuya próxima acción es anterior al inicio de hoy / dentro del día local. |
+| Respuestas del período | Cantidad de actividades de email recibido registradas en los últimos 7, 30 o 90 días; es un conteo de eventos, no de prospectos únicos. |
 
 El tablero separa **estado actual**, **eventos ocurridos en un período** y **conversión por cohorte**. Una actividad nueva sobre un cliente pago no reduce el MRR. La fecha de contratación desconocida se muestra como desconocida.
 
