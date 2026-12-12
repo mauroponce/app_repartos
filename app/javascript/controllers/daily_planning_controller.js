@@ -158,8 +158,7 @@ export default class extends Controller {
         const dateUpdate = fragment.content.querySelector('turbo-stream[target="daily-planning-date-strip"]')
         if (dateUpdate) {
           const dateScroll = dateStrip.scrollLeft
-          Turbo.renderStreamMessage(dateUpdate.outerHTML)
-          await new Promise(resolve => requestAnimationFrame(resolve))
+          await this.renderStreamReplacements(dateUpdate.outerHTML, request.signal)
           this.element.querySelector("#daily-planning-date-strip").scrollLeft = dateScroll
         }
         this.liveStatusTarget.textContent = "Hay cambios nuevos. Guardá o descartá la edición de la hoja para actualizar sin perderla."
@@ -167,20 +166,13 @@ export default class extends Controller {
         return
       }
       this.statusEtag = response.headers.get("ETag")
-      const list = this.element.querySelector("#daily-planning-runs-list")
       const orderList = this.element.querySelector("#daily-planning-orders-list")
       const orderScroll = orderList?.scrollTop || 0
-      const scroll = list?.scrollTop || 0
       const dateScroll = dateStrip?.scrollLeft || 0
       const selectedDraft = this.draftTarget.value
-      // The DOM is authoritative: a panel may have opened while this request was in flight.
-      this.detailOpen = new Map([...list.querySelectorAll(".daily-planning-run details")].map(detail => [this.detailKey(detail), detail.open]))
-      Turbo.renderStreamMessage(stream)
-      await new Promise(resolve => requestAnimationFrame(resolve))
+      await this.renderStreamReplacements(stream, request.signal)
       if (!this.connected || this.dateTarget.value !== date) return
       this.element.querySelector("#daily-planning-date-strip").scrollLeft = dateScroll
-      const updated = this.element.querySelector("#daily-planning-runs-list")
-      updated.scrollTop = scroll
       const updatedOrders = this.element.querySelector("#daily-planning-orders-list")
       updatedOrders.scrollTop = orderScroll
       const draftAvailable = !selectedDraft || [...this.draftTarget.options].some(option => option.value === selectedDraft)
@@ -189,11 +181,6 @@ export default class extends Controller {
       const unavailable = [...this.selectedOrderIds].filter(id => !this.orderCheckTargets.some(check => check.value === id))
       this.filter()
       this.selectionChanged()
-      updated.querySelectorAll(".daily-planning-run details").forEach(detail => {
-        const key = this.detailKey(detail)
-        if (this.detailOpen.has(key)) detail.open = this.detailOpen.get(key)
-        else this.detailOpen.set(key, detail.open)
-      })
       this.transferCheckTargets.forEach(check => { if (this.selectedTransferNames.has(check.name)) check.checked = true })
       const lostTransfers = [...this.selectedTransferNames].filter(name => !this.transferCheckTargets.some(check => check.name === name))
       this.transferChanged()
@@ -207,6 +194,59 @@ export default class extends Controller {
     } catch (error) {
       if (this.connected && error.name !== "AbortError") this.liveStatusTarget.textContent = "Sin actualización del cálculo. Se conserva el borrador y se reintentará con conexión."
     } finally { this.refreshing = false }
+  }
+
+  async renderStreamReplacements(stream, signal) {
+    const fragment = document.createElement("template")
+    fragment.innerHTML = stream
+    const replaced = [...fragment.content.querySelectorAll('turbo-stream[action="replace"][target]')]
+      .map(element => [element.getAttribute("target"), document.getElementById(element.getAttribute("target"))])
+      .filter(([, element]) => element)
+    if (!replaced.length) { Turbo.renderStreamMessage(stream); return }
+
+    let resolveRunRender, rejectRunRender
+    const runRendered = replaced.some(([id]) => id === "daily-planning-runs-list") ?
+      new Promise((resolve, reject) => { resolveRunRender = resolve; rejectRunRender = reject }) : Promise.resolve()
+
+    // Turbo defers the action until the next repaint, so read open panels at render time.
+    const preserveRunDetails = event => {
+      if (event.target.getAttribute("target") !== "daily-planning-runs-list") return
+      const render = event.detail.render
+      event.detail.render = async streamElement => {
+        try {
+          const current = this.element.querySelector("#daily-planning-runs-list")
+          const open = new Map([...current.querySelectorAll(".daily-planning-run details")].map(detail => [this.detailKey(detail), detail.open]))
+          const scroll = current.scrollTop
+          await render(streamElement)
+          const updated = this.element.querySelector("#daily-planning-runs-list")
+          updated.scrollTop = scroll
+          updated.querySelectorAll(".daily-planning-run details").forEach(detail => {
+            const key = this.detailKey(detail)
+            if (open.has(key)) detail.open = open.get(key)
+          })
+          this.detailOpen = open
+          resolveRunRender()
+        } catch (error) { rejectRunRender(error); throw error }
+      }
+    }
+
+    let observer, timer
+    const finished = new Promise((resolve, reject) => {
+      const cleanup = () => { observer.disconnect(); clearTimeout(timer); signal?.removeEventListener("abort", aborted) }
+      const aborted = () => { cleanup(); reject(new DOMException("Actualización cancelada", "AbortError")) }
+      const check = () => {
+        if (replaced.every(([id, previous]) => document.getElementById(id) !== previous)) { cleanup(); resolve() }
+      }
+      observer = new MutationObserver(check)
+      observer.observe(this.element, { childList: true, subtree: true })
+      timer = setTimeout(() => { cleanup(); reject(new Error("La actualización no se aplicó")) }, 12000)
+      signal?.addEventListener("abort", aborted, { once: true })
+    })
+    document.addEventListener("turbo:before-stream-render", preserveRunDetails)
+    try {
+      Turbo.renderStreamMessage(stream)
+      await Promise.all([finished, runRendered])
+    } finally { document.removeEventListener("turbo:before-stream-render", preserveRunDetails) }
   }
 
   async refreshMapData(date = this.dateTarget.value) {

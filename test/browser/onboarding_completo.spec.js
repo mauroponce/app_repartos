@@ -118,8 +118,10 @@ async function generate(page, date) {
 }
 async function createRun(page, date, name, driver, orderIds) {
   await page.goto(`/admin/repartos/new?date=${date}`)
+  const previousRunCount = await page.locator(".daily-planning-run").count()
   for (const id of orderIds) await page.locator(`input[name="order_ids[]"][value="${id}"]`).check()
   await page.getByRole("button", { name: "Agregar a hoja" }).click()
+  await expect(page.locator(".daily-planning-run")).toHaveCount(previousRunCount + 1)
   await page.getByRole("button", { name: "Hojas", exact: true }).click()
   const card = page.locator(".daily-planning-run").last()
   await expect(card).toContainText(`${orderIds.length} paradas`)

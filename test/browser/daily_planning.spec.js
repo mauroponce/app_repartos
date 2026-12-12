@@ -88,6 +88,7 @@ test("daily planner assigns grouped orders through one Leaflet map and keeps man
       await window.Stimulus.getControllerForElementAndIdentifier(root, "daily-planning").refreshStatus()
     })
     await expect(page.locator(".daily-planning-run").first().locator('[data-daily-planning-target="transferCheck"]').first()).toBeChecked()
+    await expect(page.locator(".daily-planning-run").first().locator('[data-daily-planning-target="transferCheck"]').first()).toBeVisible()
     await page.locator('select[name="target_run_id"]').selectOption(String(operations.target_run_id))
     await page.locator('textarea[name="reason"]').fill("Ruta de refuerzo")
     page.once("dialog", dialog => dialog.accept())
