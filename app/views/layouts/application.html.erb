@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="es-AR">
   <head><title><%= content_for(:title) || "RutaHoy" %></title><%= render "shared/head" %></head>
-  <body>
+  <body data-app-surface="admin">
     <%= render "shared/icons" %>
-    <div class="shell" data-controller="shell" data-action="turbo:before-cache@document->shell#reset">
+    <div class="shell" data-controller="shell" data-shell-state-key-value="menu:<%= Current.company.id %>:<%= Current.user.id %>" data-action="turbo:before-cache@document->shell#reset">
       <%= render "shared/sidebar" %>
       <button type="button" class="mobile-scrim" data-action="shell#mobile" aria-label="Cerrar menú"></button>
       <div class="main-shell">

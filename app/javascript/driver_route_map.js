@@ -22,7 +22,7 @@ export class DriverRouteMap {
     const { L, map } = this.shared
     this.layer = L.layerGroup().addTo(map)
     if (validLineGeometry(this.geometry)) {
-      this.road = L.geoJSON(this.geometry, { style: { color: "#4258f5", weight: 5, opacity: .82 } }).addTo(map)
+      this.road = L.geoJSON(this.geometry, { style: { color: "#2563D9", weight: 5, opacity: .82 } }).addTo(map)
     }
     this.update(this.stops)
     this.fit()

@@ -1,7 +1,9 @@
 <% content_for :title, "Configuración · RutaHoy" %>
 <% content_for :head do %><meta name="turbo-cache-control" content="no-cache"><% end %>
-<div class="heading"><div><div class="eyebrow">Configuración</div><h1>Empresa y rutas</h1><p>Datos de operación, depósito y criterios de planificación.</p></div><%= link_to "Volver a operaciones", operations_path, class: "btn btn-white" %></div>
-<section class="management-panel">
+<div class="heading"><div><div class="eyebrow">Configuración</div><h1>Configuración</h1><p>Elegí la apariencia y administrá los datos de operación, depósito y planificación.</p></div><%= link_to "Volver a Seguimiento", operations_path, class: "btn btn-white" %></div>
+<nav class="settings-section-tabs" aria-label="Secciones de configuración"><a href="#apariencia">Apariencia</a><a href="#empresa-y-rutas">Empresa y rutas</a></nav>
+<div id="apariencia"><%= render "company_settings/appearance" %></div>
+<section class="management-panel" id="empresa-y-rutas">
   <h2>Empresa</h2>
   <%= form_with model: @company, url: company_settings_path, method: :patch, class: "field-grid" do |form| %>
     <% if @company.errors.any? %><div class="field full validation-errors" role="alert"><%= @company.errors.full_messages.to_sentence %></div><% end %>

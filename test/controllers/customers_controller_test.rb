@@ -69,10 +69,12 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     26.times { |i| companies(:one).customers.create!(valid_attributes.merge(name: "Negocio #{i}")) }
     get customers_path, params: { q: "Negocio", status: "active" }
     assert_select ".customer-row", count: 25
-    assert_select "a", text: "Siguiente →"
-    get customers_path, params: { q: "Negocio", status: "active", page: 2 }
-    assert_select ".customer-row", count: 1
-    assert_select "a", text: "← Anterior"
+    assert_select "turbo-frame#directory a[data-turbo-stream][href=?]", customers_path(q: "Negocio", status: "active", sort: "name", direction: "asc", page: 2), text: "Siguiente →"
+    get customers_path, params: { q: "Negocio", status: "active", page: 2 }, headers: { "Accept" => "text/vnd.turbo-stream.html" }
+    assert_equal "text/vnd.turbo-stream.html", response.media_type
+    assert_select "turbo-stream[action=update][target=customers] template .customer-row", count: 1
+    assert_select "turbo-stream[action=update][target=customer-empty]"
+    assert_select "turbo-stream[action=update][target=customer-pagination] template a[data-turbo-stream][href=?]", customers_path(q: "Negocio", status: "active", sort: "name", direction: "asc", page: 1), text: "← Anterior"
   end
 
   test "table orders customers alphabetically in Spanish regardless of case" do

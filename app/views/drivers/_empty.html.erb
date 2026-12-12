@@ -1,0 +1,6 @@
+<div class="empty">
+  <span class="illustration"><%= icon("users", "lg") %></span>
+  <h2><%= @total.zero? ? "Tu equipo empieza acá" : "No encontramos repartidores" %></h2>
+  <p><%= @total.zero? ? "Agregá tu primer repartidor para empezar a asignarle repartos." : "Probá con otro nombre, email, teléfono o estado." %></p>
+  <%= link_to "Nuevo repartidor", new_driver_path, class: "btn btn-dark btn-sm", data: { turbo_frame: "modal" } %>
+</div>

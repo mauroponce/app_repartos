@@ -3,6 +3,7 @@ class DailyPlanningController < ManagementController
 
   def show
     @date = requested_date
+    session[date_session_key] = @date.iso8601
     load_date_counts
     @preparing = pending_recurrences?(@date)
     RecurringPreparationRequest.enqueue(company: Current.company, date: @date) if @preparing
@@ -10,7 +11,7 @@ class DailyPlanningController < ManagementController
     @driver_options = Current.company.users.active.driver.order(:name).to_a
     @vehicle_options = Current.company.vehicles.active.order(:name).to_a
     @unassigned = @snapshot.orders.select { |order| order.pending? && order.visit_id.nil? }
-    @drafts = @snapshot.runs.select(&:draft?)
+    @drafts = @snapshot.planning_runs
     @destinations = @snapshot.runs.select { |run| run.draft? || (run.status.in?(%w[assigned in_progress]) && run.driver&.active?) }
     @status_etag = planner_etag
   end
@@ -23,7 +24,7 @@ class DailyPlanningController < ManagementController
     @driver_options = Current.company.users.active.driver.order(:name).to_a
     @vehicle_options = Current.company.vehicles.active.order(:name).to_a
     @unassigned = @snapshot.orders.select { |order| order.pending? && order.visit_id.nil? }
-    @drafts = @snapshot.runs.select(&:draft?)
+    @drafts = @snapshot.planning_runs
     @destinations = @snapshot.runs.select { |run| run.draft? || (run.status.in?(%w[assigned in_progress]) && run.driver&.active?) }
     etag = planner_etag
     response.headers["ETag"] = etag
@@ -33,8 +34,7 @@ class DailyPlanningController < ManagementController
       streams = [ turbo_stream.replace("daily-planning-runs-list", partial: "daily_planning/runs_list"),
         turbo_stream.replace("daily-planning-orders-list", partial: "daily_planning/orders_list"),
         turbo_stream.replace("daily-planning-summary", partial: "daily_planning/summary"),
-        turbo_stream.replace("daily-planning-draft-choice", partial: "daily_planning/draft_choice"),
-        turbo_stream.replace("daily-planning-transfer-controls", partial: "daily_planning/transfer_controls") ]
+        turbo_stream.replace("daily-planning-draft-choice", partial: "daily_planning/draft_choice") ]
       if request.headers["X-Date-Counts-Key"] != @date_counts_key
         streams << turbo_stream.replace("daily-planning-date-strip", partial: "daily_planning/date_strip")
       end
@@ -175,16 +175,18 @@ class DailyPlanningController < ManagementController
     date_range = @quick_dates.first..@quick_dates.last
     orders = Current.company.delivery_orders.where(scheduled_date: date_range).where.not(status: :cancelled)
     runs = Current.company.delivery_runs.where(scheduled_date: date_range).where.not(status: :cancelled)
+    blocked_ids = RoutePublication.where(company: Current.company, state: %w[pending failed]).select(:delivery_run_id)
     @date_counts = { orders: orders.group(:scheduled_date).count,
       unassigned: orders.pending.where(visit_id: nil).group(:scheduled_date).count,
-      drafts: runs.draft.group(:scheduled_date).count,
-      published: runs.where(status: %w[assigned in_progress completed]).group(:scheduled_date).count }
+      drafts: runs.where(id: blocked_ids).or(runs.draft).group(:scheduled_date).count,
+      published: runs.where(status: %w[assigned in_progress completed]).where.not(id: blocked_ids).group(:scheduled_date).count }
     @date_counts_key = Digest::SHA256.hexdigest([ @quick_dates, @date_counts ].to_json)
   end
 
   def planner_etag
     versions = @snapshot.runs.map do |run|
-      [ run.id, run.updated_at, run.status, run.driver&.updated_at, run.vehicle&.updated_at, run.manual_route_calculation&.updated_at,
+      [ run.id, run.updated_at, run.status, run.route_publication&.state, run.route_publication&.updated_at,
+        run.driver&.updated_at, run.vehicle&.updated_at, run.manual_route_calculation&.updated_at,
         run.route_optimization_proposals.map { |proposal| [ proposal.id, proposal.updated_at, proposal.status ] },
         run.visits.map { |visit| [ visit.id, visit.updated_at, visit.status, visit.delivery_orders.map { |order| [ order.id, order.updated_at ] } ] } ]
     end
@@ -200,7 +202,8 @@ class DailyPlanningController < ManagementController
 
   def respond_action(run, message)
     respond_to do |format|
-      format.json { render json: { ok: true, message: message, run_id: run.id } }
+      format.json { render json: { ok: true, message: message, run_id: run.id,
+        follow_up_url: (operations_path(date: run.scheduled_date, run_id: run.id) if run.reload.published_for_follow_up?) } }
       format.html { redirect_to daily_planning_path(date: run.scheduled_date, run_id: run.id), notice: message, status: :see_other }
     end
   end
@@ -234,9 +237,26 @@ class DailyPlanningController < ManagementController
   end
 
   def requested_date
-    return Current.company.local_date if params[:date].blank?
-    Date.iso8601(params[:date].to_s)
+    if params[:date].present?
+      return Date.iso8601(params[:date].to_s)
+    end
+    if params[:order_ids].present?
+      preselected = Current.company.delivery_orders.where(id: Array(params[:order_ids])).minimum(:scheduled_date)
+      return preselected if preselected
+    end
+    saved = session[date_session_key]
+    return Date.iso8601(saved) if saved.present?
+    today = Current.company.local_date
+    has_orders = Current.company.delivery_orders.pending.where(scheduled_date: today, visit_id: nil).exists?
+    has_runs = Current.company.delivery_runs.where(scheduled_date: today).where.not(status: :cancelled)
+      .includes(:route_publication).any? { |run| !run.published_for_follow_up? }
+    has_orders || has_runs || pending_recurrences?(today) ? today :
+      (Current.company.delivery_orders.exists? || Current.company.delivery_runs.exists? ? today + 1 : today)
   rescue Date::Error
     Current.company.local_date
+  end
+
+  def date_session_key
+    "planning_date:#{Current.company.id}:#{Current.user.id}"
   end
 end

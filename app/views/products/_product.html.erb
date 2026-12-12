@@ -1,0 +1,7 @@
+<tr id="<%= dom_id(product) %>" class="product-row" data-controller="product-row-link" data-action="click->product-row-link#open">
+  <td><div class="td-person"><span class="mini-avatar violet" aria-hidden="true"><%= icon("package", "sm") %></span><%= link_to product.name, product_path(product), class: "customer-name", data: { turbo_frame: "modal", product_row_link_target: "link" } %></div></td>
+  <td><%= product.sku.presence || "Sin SKU" %></td>
+  <td><%= DeliveryUnits::LABELS[product.unit] %></td>
+  <td><span class="chip <%= product.active? ? 'active' : 'inactive' %>"><%= product.active? ? "Activo" : "Inactivo" %></span></td>
+  <td><%= link_to product_path(product), class: "row-link", data: { turbo_frame: "modal" }, aria: { label: "Ver producto #{product.name}" } do %><%= icon("chevron", "sm") %><% end %></td>
+</tr>

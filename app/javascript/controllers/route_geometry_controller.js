@@ -12,7 +12,7 @@ export default class extends Controller {
       L.tileLayer(this.tilesUrlValue || "https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
       }).addTo(this.map)
-      const colors = ["#7958b6", "#227a53", "#b35a20", "#286fa6"]
+      const colors = ["#2563D9", "#1D4FB5", "#3B82F6", "#0F4CA9"]
       const lines = this.routesValue.filter(route => route.geometry).map((route, index) => {
         const line = L.polyline(this.decode(route.geometry), { color: colors[index % colors.length], weight: 4 })
         const label = document.createElement("span")

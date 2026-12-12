@@ -1,12 +1,12 @@
-<% content_for :title, "Flota · RutaHoy" %>
-<div class="breadcrumb"><span>Datos</span><%= icon("chevron") %><strong>Flota</strong></div>
+<% content_for :title, "Repartidores · RutaHoy" %>
+<div class="breadcrumb"><span>Datos</span><%= icon("chevron") %><strong>Repartidores</strong></div>
 <div class="heading">
-  <div><div class="eyebrow">Equipo</div><h1>Flota</h1><p><%= pluralize(@active, "repartidor activo", "repartidores activos") %> · <%= @assigned %> con reparto en curso · <%= pluralize(@inactive, "inactivo", "inactivos") %></p></div>
+  <div><div class="eyebrow">Equipo</div><h1>Repartidores</h1><p><%= pluralize(@active, "repartidor activo", "repartidores activos") %> · <%= @assigned %> con reparto en curso · <%= pluralize(@inactive, "inactivo", "inactivos") %></p></div>
   <div class="heading-actions"><%= link_to new_driver_path, class: "btn btn-dark", data: { turbo_frame: "modal" } do %><%= icon("plus") %> Nuevo repartidor<% end %></div>
 </div>
-<nav class="flota-tabs" aria-label="Secciones de flota"><%= link_to "Repartidores", drivers_path, class: "btn btn-dark", aria: { current: "page" } %><%= link_to "Vehículos", vehicles_path, class: "btn btn-white" %></nav>
+<nav class="flota-tabs" aria-label="Secciones de repartidores y vehículos"><%= link_to "Repartidores", drivers_path, class: "btn btn-dark", aria: { current: "page" } %><%= link_to "Vehículos", vehicles_path, class: "btn btn-white" %></nav>
 <div data-controller="product-filter">
-  <section class="panel table-panel" aria-labelledby="driver-list-title">
+  <section class="panel table-panel readable-directory" aria-labelledby="driver-list-title">
     <div class="panel-heading">
       <div><h2 class="panel-title" id="driver-list-title">Listado de repartidores</h2><p class="panel-sub">Integrantes y contactos de tu empresa</p></div>
     </div>
@@ -18,7 +18,7 @@
         <%= form.select :status, [["Todos los estados", ""], ["Activos", "active"], ["Inactivos", "inactive"]], { selected: @status }, class: "select-filter product-status-filter", aria: { label: "Filtrar por estado" }, data: { action: "change->product-filter#submit" } %>
       <% end %>
     </div>
-    <%= turbo_frame_tag "directory" do %>
+    <%= turbo_frame_tag "directory", data: { controller: "preserve-scroll", action: "turbo:before-frame-render->preserve-scroll#capture turbo:frame-render->preserve-scroll#restore" } do %>
     <div class="table-scroll" tabindex="0" role="region" aria-label="Listado de repartidores, desplazamiento horizontal">
       <table class="data-table customers-table">
         <caption class="sr-only">Listado de repartidores</caption>
@@ -26,21 +26,8 @@
         <tbody id="drivers"><%= render partial: "driver", collection: @drivers %></tbody>
       </table>
     </div>
-    <% if @drivers.empty? %>
-      <div class="empty">
-        <span class="illustration"><%= icon("users", "lg") %></span>
-        <h2><%= @total.zero? ? "Tu equipo empieza acá" : "No encontramos repartidores" %></h2>
-        <p><%= @total.zero? ? "Agregá tu primer repartidor para empezar a asignarle repartos." : "Probá con otro nombre, email, teléfono o estado." %></p>
-        <%= link_to "Nuevo repartidor", new_driver_path, class: "btn btn-dark btn-sm", data: { turbo_frame: "modal" } %>
-      </div>
-    <% end %>
-    <nav class="table-footer" aria-label="Paginación de repartidores">
-      <span role="status">Página <%= @page %> de <%= @pages %> · <%= pluralize(@filtered_count, "repartidor", "repartidores") %></span>
-      <div class="pagination">
-        <% if @page > 1 %><%= link_to "← Anterior", drivers_path(q: @query, status: @status || "", sort: @sort, direction: @direction, page: @page - 1), class: "btn btn-white btn-sm" %><% end %>
-        <% if @page < @pages %><%= link_to "Siguiente →", drivers_path(q: @query, status: @status || "", sort: @sort, direction: @direction, page: @page + 1), class: "btn btn-white btn-sm" %><% end %>
-      </div>
-    </nav>
+    <div id="driver-empty"><%= render "empty" if @drivers.empty? %></div>
+    <%= render "pagination" %>
     <% end %>
   </section>
 </div>

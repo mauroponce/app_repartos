@@ -1,18 +1,31 @@
-<div class="heading"><h1>Inicio comercial</h1><%= link_to "Nuevo prospecto", new_platform_prospect_path, class: "btn btn-dark" %></div>
-<nav class="form-actions" aria-label="Período"><% [7, 30, 90].each do |days| %><%= link_to "#{days} días", platform_dashboard_path(days: days), class: "btn btn-white", aria: { current: @days == days ? "page" : nil } %><% end %></nav>
-<h2>Estado actual</h2>
-<div class="field-grid">
-  <p><strong>Total de prospectos:</strong> <%= @total %></p><p><strong>Sin contactar:</strong> <%= @uncontacted %></p>
-  <p><strong>Calificados:</strong> <%= @qualified %></p><p><strong>Seguimientos vencidos:</strong> <%= @overdue %></p>
-  <p><strong>Seguimientos de hoy:</strong> <%= @today %></p>
-  <p><strong>Demostraciones agendadas:</strong> <%= @demos_scheduled %></p><p><strong>Pilotos activos:</strong> <%= @pilots %></p>
-  <p><strong>Propuestas abiertas:</strong> <%= @proposals_count %></p><p><strong>Clientes pagos activos:</strong> <%= @active_customers %></p><p><strong>Contrataciones canceladas:</strong> <%= @cancelled_customers %></p>
-</div>
-<h3>Embudo actual</h3>
-<ul><% PlatformProspect::STATUSES.each_with_index do |status, index| %><li><%= PlatformProspect::STATUS_LABELS[index] %>: <%= @current.fetch(status, 0) %></li><% end %></ul>
-<h2>Eventos de los últimos <%= @days %> días</h2>
-<p>Prospectos incorporados: <%= @created %> · Contactos realizados: <%= %w[call email_sent whatsapp meeting demo].sum { |kind| @events.fetch(kind, 0) } %> · Respuestas registradas: <%= @responses %> · Demostraciones agendadas: <%= @status_events.fetch("demo_scheduled", 0) %> · Demostraciones realizadas: <%= @status_events.fetch("demo_done", 0) %> · Pilotos iniciados: <%= @status_events.fetch("pilot", 0) %> · Propuestas registradas: <%= @status_events.fetch("proposal", 0) %></p>
-<p>Conversión de la cohorte creada en el período: <% if @cohort_total.zero? %>sin datos suficientes<% else %><%= @cohort_won %> de <%= @cohort_total %> (<%= number_to_percentage(100.0 * @cohort_won / @cohort_total, precision: 1) %>)<% end %>.</p>
-<h2>Importes mensuales</h2>
-<p>Propuestas abiertas: USD <%= @proposals.fetch("USD", 0) %> · ARS <%= @proposals.fetch("ARS", 0) %></p>
-<p>MRR confirmado y activo: USD <%= @mrr.fetch("USD", 0) %> · ARS <%= @mrr.fetch("ARS", 0) %></p>
+<div class="heading"><div><div class="eyebrow">Plataforma</div><h1>Inicio comercial</h1><p>Prospectos, actividad y contratos de RutaHoy.</p></div><%= link_to "Nuevo prospecto", new_platform_prospect_path, class: "btn btn-dark" %></div>
+<nav class="form-actions platform-periods" aria-label="Período"><% [7, 30, 90].each do |days| %><%= link_to "#{days} días", platform_dashboard_path(days: days), class: "btn btn-white", aria: { current: @days == days ? "page" : nil } %><% end %></nav>
+
+<section class="platform-dashboard-section" aria-labelledby="platform-current-title">
+  <h2 id="platform-current-title">Estado actual</h2>
+  <div class="platform-summary-grid">
+    <% { "Total de prospectos" => @total, "Sin contactar" => @uncontacted, "Calificados" => @qualified, "Seguimientos vencidos" => @overdue, "Seguimientos de hoy" => @today, "Demostraciones agendadas" => @demos_scheduled, "Pilotos activos" => @pilots, "Propuestas abiertas" => @proposals_count, "Clientes pagos activos" => @active_customers, "Contrataciones canceladas" => @cancelled_customers }.each do |label, value| %>
+      <div class="platform-summary-item"><span><%= label %></span><strong><%= value %></strong></div>
+    <% end %>
+  </div>
+</section>
+
+<section class="platform-dashboard-section" aria-labelledby="platform-funnel-title">
+  <h2 id="platform-funnel-title">Embudo actual</h2>
+  <ul class="platform-funnel"><% PlatformProspect::STATUSES.each_with_index do |status, index| %><li><span><%= PlatformProspect::STATUS_LABELS[index] %></span><strong><%= @current.fetch(status, 0) %></strong></li><% end %></ul>
+</section>
+
+<section class="platform-dashboard-section" aria-labelledby="platform-events-title">
+  <h2 id="platform-events-title">Eventos de los últimos <%= @days %> días</h2>
+  <div class="platform-summary-grid">
+    <% { "Prospectos incorporados" => @created, "Contactos realizados" => %w[call email_sent whatsapp meeting demo].sum { |kind| @events.fetch(kind, 0) }, "Respuestas registradas" => @responses, "Demostraciones agendadas" => @status_events.fetch("demo_scheduled", 0), "Demostraciones realizadas" => @status_events.fetch("demo_done", 0), "Pilotos iniciados" => @status_events.fetch("pilot", 0), "Propuestas registradas" => @status_events.fetch("proposal", 0) }.each do |label, value| %>
+      <div class="platform-summary-item"><span><%= label %></span><strong><%= value %></strong></div>
+    <% end %>
+  </div>
+  <p class="hint platform-cohort">Conversión de la cohorte creada en el período: <% if @cohort_total.zero? %>sin datos suficientes<% else %><%= @cohort_won %> de <%= @cohort_total %> (<%= number_to_percentage(100.0 * @cohort_won / @cohort_total, precision: 1) %>)<% end %>.</p>
+</section>
+
+<section class="platform-dashboard-section" aria-labelledby="platform-money-title">
+  <h2 id="platform-money-title">Importes mensuales</h2>
+  <div class="platform-summary-grid platform-money-grid"><div class="platform-summary-item"><strong>Propuestas abiertas: USD <%= @proposals.fetch("USD", 0) %></strong><small>ARS <%= @proposals.fetch("ARS", 0) %></small></div><div class="platform-summary-item"><strong>MRR confirmado y activo: USD <%= @mrr.fetch("USD", 0) %></strong><small>ARS <%= @mrr.fetch("ARS", 0) %></small></div></div>
+</section>

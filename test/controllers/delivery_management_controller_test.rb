@@ -21,8 +21,14 @@ class DeliveryManagementControllerTest < ActionDispatch::IntegrationTest
     get products_path, params: { q: "Nuevo" }
     assert_select ".products-table tbody tr", count: 25
     assert_select "nav[aria-label='Paginación de productos']", text: /26 productos/
+    assert_select "turbo-frame#product-results a[data-turbo-stream][href=?]", products_path(q: "Nuevo", active: "true", sort: "name", direction: "asc", page: 2)
     get products_path, params: { q: "Nuevo", page: 2 }
     assert_select ".products-table tbody tr", count: 1
+    get products_path, params: { q: "Nuevo", page: 2 }, headers: { "Accept" => "text/vnd.turbo-stream.html" }
+    assert_equal "text/vnd.turbo-stream.html", response.media_type
+    assert_select "turbo-stream[action=update][target=products] template .product-row", count: 1
+    assert_select "turbo-stream[action=update][target=product-empty]"
+    assert_select "turbo-stream[action=update][target=product-pagination] template a[data-turbo-stream][href=?]", products_path(q: "Nuevo", active: "true", sort: "name", direction: "asc", page: 1), text: "← Anterior"
     get products_path, params: { q: "Nuevo", sort: "name", direction: "desc" }
     assert_select "th[aria-sort=descending]", text: /PRODUCTO/
     assert_select ".products-table tbody tr", count: 25

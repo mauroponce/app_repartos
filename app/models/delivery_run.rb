@@ -40,6 +40,12 @@ class DeliveryRun < ApplicationRecord
     route_publication&.blocked? || false
   end
 
+  # This is the same availability rule used by the driver's PWA: the run must
+  # have left draft and no publication may still be pending or failed.
+  def published_for_follow_up?
+    status.in?(%w[assigned in_progress completed]) && !routing_blocked?
+  end
+
   private
 
   def protect_vehicle_label

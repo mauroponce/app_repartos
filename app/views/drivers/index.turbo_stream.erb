@@ -1,0 +1,9 @@
+<%= turbo_stream.update "drivers" do %>
+  <%= render partial: "driver", collection: @drivers %>
+<% end %>
+<%= turbo_stream.update "driver-empty" do %>
+  <%= render "empty" if @drivers.empty? %>
+<% end %>
+<%= turbo_stream.update "driver-pagination" do %>
+  <%= render "pagination_controls" %>
+<% end %>

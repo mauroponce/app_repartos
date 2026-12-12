@@ -1,19 +1,28 @@
+<% section = case controller_name
+  when "daily_planning", "route_optimization_proposals", "route_optimizations", "route_publications", "quick_stops", "operation_imports", "operation_import_groups", "operation_import_rows" then :planning
+  when "operations", "delivery_runs", "delivery_orders", "visits", "incidents", "incident_photos", "driver_sync_operations", "delivery_evidences", "delivery_receipts", "workflow_tasks", "workflow_management", "workflow_counts", "workflow_lookups" then :follow_up
+  when "customers", "delivery_schedules", "customer_imports", "customer_import_rows" then :customers
+  when "products", "product_imports" then :products
+  when "drivers", "vehicles" then :fleet
+  when "company_settings", "routing_settings" then :settings
+end %>
 <aside class="sidebar" id="sidebar" aria-label="Navegación principal">
   <div class="brand">
-    <%= link_to operations_path, class: "brand-symbol", aria: { label: "RutaHoy, centro de operaciones" } do %><%= icon("package") %><% end %>
-    <div class="brand-words"><strong>RutaHoy</strong><small>Repartos de hoy</small></div>
-    <button type="button" class="collapse" data-action="shell#toggle" aria-label="Contraer menú"><%= icon("chevron-left", "sm") %></button>
+    <%= link_to operations_path, class: "brand-symbol", aria: { label: "RutaHoy, Seguimiento" } do %><%= icon("package") %><% end %>
+    <div class="brand-words"><strong>RutaHoy</strong><small><%= Current.company.name %></small></div>
+    <button type="button" class="collapse" data-action="shell#toggle" aria-label="Contraer o expandir menú" title="Contraer o expandir menú"><%= icon("chevron-left", "sm") %></button>
   </div>
-  <div class="nav-group"><div class="nav-label">Operación</div><nav class="side-nav" aria-label="Operación">
-    <%= link_to operations_path, class: "nav-link #{controller_name == 'operations' ? 'active' : ''}" do %><%= icon("chart") %><span class="nav-text">Centro de operaciones</span><% end %>
-    <%= link_to daily_planning_path, class: "nav-link #{controller_name.in?(%w[daily_planning delivery_runs route_optimization_proposals route_publications]) ? 'active' : ''}" do %><%= icon("route") %><span class="nav-text">Planificar rutas</span><% end %>
-  </nav></div>
-  <div class="nav-group"><div class="nav-label">Datos</div><nav class="side-nav" aria-label="Datos">
-    <%= link_to customers_path, class: "nav-link #{controller_name.in?(%w[customers delivery_schedules]) ? 'active' : ''}" do %><%= icon("store") %><span class="nav-text">Clientes</span><% end %>
-    <%= link_to products_path, class: "nav-link #{controller_name.in?(%w[products product_imports]) ? 'active' : ''}" do %><%= icon("package") %><span class="nav-text">Productos</span><% end %>
-    <%= link_to drivers_path, class: "nav-link #{controller_name.in?(%w[drivers vehicles]) ? 'active' : ''}" do %><%= icon("users") %><span class="nav-text">Flota</span><% end %>
-  </nav></div>
-  <div class="nav-group"><div class="nav-label">Cuenta</div><nav class="side-nav" aria-label="Cuenta">
-    <%= link_to edit_company_settings_path, class: "nav-link #{controller_name.in?(%w[company_settings routing_settings]) ? 'active' : ''}" do %><%= icon("package") %><span class="nav-text">Configuración</span><% end %>
-  </nav></div>
+  <nav class="side-nav" aria-label="Secciones">
+    <% [
+      [ :planning, daily_planning_path, "route", "Planificar rutas" ],
+      [ :follow_up, operations_path, "chart", "Seguimiento" ],
+      [ :customers, customers_path, "store", "Clientes" ],
+      [ :products, products_path, "package", "Productos" ],
+      [ :fleet, drivers_path, "users", "Flota" ],
+      [ :settings, edit_company_settings_path, "package", "Configuración" ]
+    ].each do |key, path, symbol, label| %>
+      <%= link_to path, class: "nav-link #{'active' if section == key}", aria: { label: label, current: (section == key ? "page" : nil) }, title: label do %><%= icon(symbol) %><span class="nav-text"><%= label %></span><% end %>
+    <% end %>
+  </nav>
+  <%= render "shared/theme_switch" %>
 </aside>

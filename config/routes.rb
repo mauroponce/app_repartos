@@ -58,6 +58,7 @@ Rails.application.routes.draw do
     get "trabajo/contadores", to: "workflow_counts#show", as: :workflow_counts
     get "operaciones", to: "operations#show", as: :operations
     post "operaciones/cierre/reprogramar", to: "operations#reschedule_closure", as: :operations_reschedule_closure
+    post "operaciones/transferir", to: "operations#bulk_transfer", as: :operations_bulk_transfer
     get "planificar-rutas", to: "daily_planning#show", as: :daily_planning
     get "planificar-rutas/clientes", to: "quick_stops#customers", as: :quick_stop_customers
     get "planificar-rutas/productos", to: "quick_stops#products", as: :quick_stop_products

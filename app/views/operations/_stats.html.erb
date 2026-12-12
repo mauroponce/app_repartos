@@ -1,19 +1,23 @@
-<div id="operations-stats" class="operations-stats" aria-label="Resumen de la jornada">
-  <div class="management-panel"><strong data-count="runs"><%= snapshot.runs.count { |run| run.status.in?(%w[assigned in_progress]) } %></strong><span>Hojas activas</span></div>
-  <div class="management-panel"><strong data-count="pending-stops"><%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:pending] } %></strong><span>Paradas sin confirmar</span></div>
-  <div class="management-panel"><strong data-count="risk"><%= snapshot.runs.count { |run| snapshot.run_risk(run).in?(["En riesgo", "Fuera de horario"]) } %></strong><span>Hojas con riesgo</span></div>
-  <div class="management-panel"><strong data-count="confirmed"><%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:confirmed] } %></strong><span>Paradas con resultado</span></div>
+<div id="operations-stats" class="operations-stats" aria-label="Avance confirmado de la jornada">
+  <% total = snapshot.total_stops; confirmed = snapshot.confirmed_stops; counts = snapshot.follow_up_counts %>
+  <% if total.positive? %>
+    <div class="operations-progress"><strong><%= confirmed %> de <%= total %> paradas con resultado</strong><div class="operations-progress-track" role="progressbar" aria-valuenow="<%= confirmed %>" aria-valuemin="0" aria-valuemax="<%= total %>" aria-label="Paradas con resultado confirmado"><span style="width: <%= (confirmed * 100.0 / total).round %>%"></span></div></div>
+    <% if snapshot.incidents.any? %><a class="operations-incident-link" href="#operations-incidents" data-action="click->operations#showIncidents" data-run-id="<%= snapshot.incidents.first.delivery_run_id if snapshot.incidents.one? %>" data-stop-id="<%= snapshot.incidents.first.visit_id if snapshot.incidents.one? %>"><%= icon("alert", "sm") %><%= snapshot.incidents.size %> <%= snapshot.incidents.one? ? 'incidencia' : 'incidencias' %> para resolver →</a><% end %>
+  <% else %><p class="operations-empty-progress">No hay rutas publicadas para esta fecha. <%= link_to "Abrir Planificar rutas", daily_planning_path(date: snapshot.date) %>.</p><% end %>
   <details class="operations-more-stats"><summary>Ver desglose de pedidos y visitas</summary>
     <div class="operations-more-stats-grid">
-    <div><strong data-count="visits"><%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:completed] } %></strong><span>Visitas realizadas</span></div>
-    <div><strong data-count="attempted"><%= snapshot.runs.sum { |run| snapshot.visit_counts(run)[:failed] } %></strong><span>Intentadas sin éxito</span></div>
-    <div><strong data-count="pending"><%= snapshot.counts[:pending] %></strong><span>Pedidos pendientes</span></div>
-    <div><strong data-count="visit-pending"><%= snapshot.counts[:visit_pending] %></strong><span>Visitas sin mercadería pendientes</span></div>
-    <div><strong data-count="visit-completed"><%= snapshot.counts[:visit_completed] %></strong><span>Visitas sin mercadería realizadas</span></div>
-    <div><strong data-count="completed"><%= snapshot.counts[:completed] %></strong><span>Pedidos completos</span></div>
-    <div><strong data-count="partial"><%= snapshot.counts[:partial] %></strong><span>Pedidos parciales</span></div>
-    <div><strong data-count="failed"><%= snapshot.counts[:failed] %></strong><span>Pedidos fallidos</span></div>
-    <div><strong data-count="unknown"><%= snapshot.counts[:unknown] %></strong><span>Pedidos sin cantidades verificables</span></div>
+    <div><strong data-count="runs"><%= snapshot.published_runs.size %></strong><span>Rutas publicadas</span></div>
+    <div><strong data-count="pending-stops"><%= total - confirmed %></strong><span>Paradas sin resultado</span></div>
+    <div><strong data-count="confirmed"><%= confirmed %></strong><span>Paradas con resultado</span></div>
+    <div><strong data-count="visits"><%= snapshot.published_runs.sum { |run| snapshot.visit_counts(run)[:completed] } %></strong><span>Paradas realizadas</span></div>
+    <div><strong data-count="attempted"><%= snapshot.published_runs.sum { |run| snapshot.visit_counts(run)[:failed] } %></strong><span>Intentadas sin éxito</span></div>
+    <div><strong data-count="pending"><%= counts[:pending] %></strong><span>Pedidos pendientes</span></div>
+    <div><strong data-count="visit-pending"><%= counts[:visit_pending] %></strong><span>Visitas sin mercadería pendientes</span></div>
+    <div><strong data-count="visit-completed"><%= counts[:visit_completed] %></strong><span>Visitas sin mercadería realizadas</span></div>
+    <div><strong data-count="completed"><%= counts[:completed] %></strong><span>Pedidos completos</span></div>
+    <div><strong data-count="partial"><%= counts[:partial] %></strong><span>Pedidos parciales</span></div>
+    <div><strong data-count="failed"><%= counts[:failed] %></strong><span>Pedidos fallidos</span></div>
+    <div><strong data-count="unknown"><%= counts[:unknown] %></strong><span>Pedidos sin cantidades verificables</span></div>
     </div>
   </details>
 </div>

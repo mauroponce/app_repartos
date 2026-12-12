@@ -44,7 +44,7 @@ test("twelve orders form eight stops in the desktop and mobile workspace, then s
       await window.Stimulus.getControllerForElementAndIdentifier(root, "daily-planning").refreshStatus()
     })
     await expect(page.locator('.daily-planning-order input[type="checkbox"]:checked')).toHaveCount(12)
-    await page.getByRole("button", { name: "Agregar a hoja" }).click()
+    await page.getByRole("button", { name: "Agregar a borrador" }).click()
     await expect(page.locator(".daily-planning-run")).toHaveCount(1)
     const runId = fixture("inspect", data.company_id).runs[0].id
     const card = page.locator(`.daily-planning-run[data-run-id="${runId}"]`)
@@ -101,7 +101,7 @@ test("an OSRM proposal stays out of the driver PWA until explicit publication", 
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(`/admin/repartos/new?date=${data.date}`)
     await page.getByRole("button", { name: "Seleccionar visibles" }).click()
-    await page.getByRole("button", { name: "Agregar a hoja" }).click()
+    await page.getByRole("button", { name: "Agregar a borrador" }).click()
     await expect(page.locator(".daily-planning-run")).toHaveCount(1)
     const runId = fixture("inspect", data.company_id).runs[0].id
     const card = page.locator(`.daily-planning-run[data-run-id="${runId}"]`)
@@ -132,7 +132,8 @@ test("an OSRM proposal stays out of the driver PWA until explicit publication", 
     await expect(routeCard.getByRole("button", { name: "Publicar orden optimizado" })).toBeVisible()
     page.once("dialog", dialog => dialog.accept())
     await routeCard.getByRole("button", { name: "Publicar orden optimizado" }).click()
-    await expect(routeCard).toContainText("Asignado", { timeout: 30000 })
+    await expect(routeCard).toHaveCount(0, { timeout: 30000 })
+    await expect(page.locator(".daily-planning-action-error")).toContainText("Ver seguimiento")
     expect(fixture("inspect", data.company_id).runs[0]).toMatchObject({ status: "assigned", proposal_status: "applied" })
     await driver.reload()
     const work = JSON.parse(await driver.locator("body").innerText())

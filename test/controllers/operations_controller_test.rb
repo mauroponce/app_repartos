@@ -17,7 +17,7 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
       get operations_path
       assert_response :success
       assert_select "[data-count=pending]", text: "1"
-      assert_select ".operations-alerts", text: /1 obligaciones con ventana obligatoria vencida/
+      assert_select ".operations-alerts", text: /1 entregas con ventana obligatoria vencida/
       assert_select "turbo-cable-stream-source", count: 1
       assert_select "head meta[name=turbo-cache-control][content=no-cache]", count: 1
       assert_no_match "Comercio Privado Norte", response.body
@@ -80,7 +80,7 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
         window_start: "09:00", window_end: "12:00",
         delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 2 } ])
     end
-    get operations_map_data_path
+    get operations_map_data_path(screen: "planning")
     assert_response :success
     rows = response.parsed_body.fetch("unassigned").index_by { |row| row.fetch("id") }
     assert_equal orders.map(&:id).sort, rows.keys.sort
@@ -91,6 +91,8 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "ubicacion_pendiente", rows.dig(orders.last.id, "location_status")
     assert_nil rows.dig(orders.first.id, "revision")
     assert_equal @company.local_date.iso8601, response.parsed_body.fetch("current_date")
+    get operations_map_data_path
+    assert_empty response.parsed_body.fetch("unassigned")
     get operations_order_detail_path(order_id: orders.first.id)
     assert_response :success
     assert_equal "Caja", response.parsed_body.dig("items", 0, "description")
@@ -146,7 +148,7 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     assert run.persisted?
     get operations_path
     assert_select ".operations-start-guide", count: 0
-    assert_select "a", text: "Planificar mañana"
+    assert_select "a", text: "Planificar rutas"
   end
 
   test "vehicle change is audited without invalidating offline visit proof" do
@@ -213,5 +215,100 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     assert_equal @company.local_date + 1, @order.reload.scheduled_date
     assert_equal @company.local_date + 1, yesterday.reload.scheduled_date
     assert_equal 2, @company.delivery_dispatch_changes.where(delivery_order_id: [ @order.id, yesterday.id ]).count
+  end
+
+  test "pending and failed publications stay in planning until the driver can receive them" do
+    sign_in_as users(:one)
+    publication = @company.route_publications.create!(delivery_run: @run, requested_by: users(:one), state: "pending")
+    get operations_path
+    assert_select ".operations-run", count: 0
+    assert_select ".operations-empty-progress", text: /No hay rutas publicadas/
+    get operations_map_data_path
+    assert_empty response.parsed_body.fetch("runs")
+    get operations_map_data_path(screen: "planning")
+    assert_equal [ @run.id ], response.parsed_body.fetch("runs").map { |row| row.fetch("id") }
+    get daily_planning_path(date: @company.local_date)
+    assert_select ".daily-planning-run", text: /Publicación en preparación/
+
+    publication.update!(state: "failed", error_message: "OSRM no respondió")
+    get daily_planning_path(date: @company.local_date)
+    assert_select ".daily-planning-run", text: /OSRM no respondió/
+    assert_select ".daily-planning-publication", text: /Confirmar publicación manual/
+    RoutePublication.use_manual!(user: users(:one), run: @run, review_key: RoutePublication.review_key(@run.reload))
+    get operations_path
+    assert_select ".operations-run", count: 1
+    get daily_planning_path(date: @company.local_date)
+    assert_select ".daily-planning-run", count: 0
+  end
+
+  test "two routes for the same driver remain distinct without GPS" do
+    sign_in_as users(:one)
+    customer = @company.customers.create!(name: "Otro comercio", address: "Calle 200", city: "Adrogué")
+    order = @company.delivery_orders.create!(customer: customer, scheduled_date: @company.local_date,
+      delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 2 } ])
+    second = @company.delivery_runs.new(name: "Refuerzo sur", scheduled_date: @company.local_date, driver: users(:driver), status: :assigned)
+    DeliveryRunPlanner.call(company: @company, delivery_run: second, order_ids: [ order.id ])
+    get operations_path
+    assert_select ".operations-run", count: 2
+    assert_select ".operations-progress", text: /0 de 2 paradas con resultado/
+    get operations_map_data_path
+    assert_equal [ @run.id, second.id ], response.parsed_body.fetch("runs").map { |row| row.fetch("id") }
+    assert_empty response.parsed_body.fetch("locations")
+  end
+
+  test "bulk transfer is atomic on a stale order and scoped to the manager company" do
+    sign_in_as users(:one)
+    customer = @company.customers.create!(name: "Mayorista", address: "Calle 300", city: "Adrogué")
+    second_order = @company.delivery_orders.create!(customer: customer, scheduled_date: @company.local_date,
+      delivery_order_items_attributes: [ { description: "Bolsa", unit: "box", quantity: 1 } ])
+    source = @company.delivery_runs.new(name: "Otro origen", scheduled_date: @company.local_date, driver: users(:driver), status: :assigned)
+    DeliveryRunPlanner.call(company: @company, delivery_run: source, order_ids: [ second_order.id ])
+    target = @company.delivery_runs.create!(name: "Destino", scheduled_date: @company.local_date, status: :draft)
+    rows = { @order.id.to_s => { selected: "1", revision: OperationsDispatch.revision(@order.reload) },
+      second_order.id.to_s => { selected: "1", revision: OperationsDispatch.revision(second_order.reload) } }
+    second_order.update!(notes: "Cambio simultáneo")
+    post operations_bulk_transfer_path, params: { date: @company.local_date, target_run_id: target.id,
+      target_revision: target.updated_at.iso8601(6), reason: "Reparto de refuerzo", orders: rows }
+    assert_response :unprocessable_entity
+    assert_equal 2, css_select('input[form="operations-bulk-transfer-form"][type="checkbox"]').count { |input| input["checked"] }
+    assert_equal @run.id, @order.reload.visit.delivery_run_id
+    assert_equal source.id, second_order.reload.visit.delivery_run_id
+
+    rows[second_order.id.to_s][:revision] = OperationsDispatch.revision(second_order.reload)
+    post operations_bulk_transfer_path, params: { date: @company.local_date, target_run_id: target.id,
+      target_revision: target.updated_at.iso8601(6), reason: "Reparto de refuerzo", orders: rows }
+    assert response.redirect?, css_select('[role="alert"]').map(&:text).join(" · ")
+    assert_redirected_to operations_path(date: @company.local_date, run_id: target.id)
+    assert_equal target.id, @order.reload.visit.delivery_run_id
+    assert_equal target.id, second_order.reload.visit.delivery_run_id
+    assert_equal 2, @company.delivery_dispatch_changes.where(delivery_order_id: [ @order.id, second_order.id ]).count
+    sign_in_as users(:two)
+    post operations_bulk_transfer_path, params: { date: @company.local_date, target_run_id: target.id,
+      target_revision: target.updated_at.iso8601(6), reason: "Ajena", orders: rows }
+    assert_response :unprocessable_entity
+  end
+
+  test "planning and follow up keep independent dates in one session" do
+    sign_in_as users(:one)
+    tomorrow = @company.local_date + 1
+    later = tomorrow + 1
+    get daily_planning_path(date: tomorrow)
+    get operations_path
+    assert_select "[data-operations-target=date][value='#{@company.local_date.iso8601}']"
+    get operations_path(date: later)
+    get daily_planning_path
+    assert_select "[data-daily-planning-target=date][value='#{tomorrow.iso8601}']"
+    get operations_path
+    assert_select "[data-operations-target=date][value='#{later.iso8601}']"
+  end
+
+  test "a day without activity shows a useful empty state without zero alerts" do
+    sign_in_as users(:one)
+    date = @company.local_date + 10
+    get operations_path(date: date)
+    assert_select ".operations-empty-progress", text: /No hay rutas publicadas/
+    assert_select ".operations-alerts", count: 0
+    assert_select ".operations-incident-link", count: 0
+    assert_select "a[href='#{daily_planning_path(date: date)}']"
   end
 end

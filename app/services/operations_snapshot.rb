@@ -10,7 +10,7 @@ class OperationsSnapshot
       .includes(:customer, :rescheduled_order, { delivery_order_items: :delivery_item }, visit: [ :delivery_items, :delivery_orders, { delivery_run: :driver } ]).order(:id).to_a
     @applied_proposals = company.route_optimization_proposals.where(delivery_run_id: runs.map(&:id), status: "applied")
       .order(applied_at: :desc, id: :desc).to_a.group_by(&:delivery_run_id).transform_values(&:first)
-    active_driver_ids = runs.select { |run| run.status.in?(%w[assigned in_progress]) && run.driver&.active? }.map(&:driver_id)
+    active_driver_ids = runs.select { |run| run.published_for_follow_up? && run.status.in?(%w[assigned in_progress]) && run.driver&.active? }.map(&:driver_id)
     @locations = company.driver_locations.joins(:user).includes(:user).where(users: { location_sharing_enabled: true })
       .where(sharing: true, user_id: active_driver_ids, captured_at: DriverLocation.retention.ago..).index_by(&:user_id)
     @locations = {} unless date == company.local_date
@@ -71,6 +71,45 @@ class OperationsSnapshot
       pending: visits.count(&:pending?), no_merchandise: visits.count { |visit| VisitOutcome.call(visit) == "no_merchandise" } }
   end
 
+  def published_runs
+    @published_runs ||= runs.select(&:published_for_follow_up?)
+  end
+
+  def planning_runs
+    @planning_runs ||= runs.reject(&:published_for_follow_up?)
+  end
+
+  def published_orders
+    ids = published_runs.map(&:id).to_set
+    @published_orders ||= orders.select { |order| ids.include?(order.visit&.delivery_run_id) }
+  end
+
+  def incidents
+    @incidents ||= company.incidents.unresolved.where(delivery_run_id: published_runs.map(&:id)).order(:id).to_a
+  end
+
+  def confirmed_stops
+    published_runs.sum { |run| visit_counts(run)[:confirmed] }
+  end
+
+  def total_stops
+    published_runs.sum { |run| visit_counts(run)[:total] }
+  end
+
+  def follow_up_counts
+    @follow_up_counts ||= begin
+      delivery = published_orders.select(&:delivery_kind?)
+      visits = published_orders.select(&:visit_kind?)
+      attention = delivery.select(&:needs_attention?)
+      { pending: delivery.count(&:pending?), completed: delivery.count(&:completed?),
+        partial: attention.count { |order| order.fulfillment_result == "partial" },
+        failed: attention.count { |order| order.fulfillment_result == "none" },
+        unknown: attention.count { |order| order.fulfillment_result == "unknown" },
+        visit_pending: visits.count(&:pending?), visit_completed: visits.count(&:completed?),
+        visit_needs_attention: visits.count(&:needs_attention?) }
+    end
+  end
+
   def estimate_data(run)
     @estimate_data ||= {}
     @estimate_data[run.id] ||= calculate_estimate_data(run)
@@ -114,7 +153,7 @@ class OperationsSnapshot
   end
 
   def closure_orders
-    @closure_orders ||= orders.select { |order| OperationsClosureRescheduler.eligible?(order) }
+    @closure_orders ||= published_orders.select { |order| OperationsClosureRescheduler.eligible?(order) }
   end
 
   def previous_closure_orders

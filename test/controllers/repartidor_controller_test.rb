@@ -181,11 +181,14 @@ class RepartidorControllerTest < ActionDispatch::IntegrationTest
     manifest = JSON.parse(response.body) unless manifest.is_a?(Hash)
     assert_equal "/repartidor", manifest["start_url"]
     assert_equal "/repartidor", manifest["scope"]
+    assert_equal "#12151C", manifest["theme_color"]
     assert_equal [ "192x192", "512x512" ], manifest["icons"].map { |icon| icon["sizes"] }
     get repartidor_service_worker_path
     assert_response :success
     assert_equal "/repartidor", response.headers["Service-Worker-Allowed"]
     assert_includes response.body, 'event.request.method !== "GET"'
+    assert_match(/cobalto-[^" ]+\.css/, response.body)
+    assert_match(/theme_boot-[^" ]+\.js/, response.body)
   end
 
   test "unpublished and past routes cannot record visits from a stale screen" do

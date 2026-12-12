@@ -5,7 +5,7 @@
   <div class="heading-actions"><%= link_to "Importar clientes", new_customer_import_path, class: "btn btn-white" %><%= link_to new_customer_path, class: "btn btn-dark", data: { turbo_frame: "modal" } do %><%= icon("plus") %> Nuevo cliente<% end %></div>
 </div>
 <div data-controller="product-filter">
-  <section class="panel table-panel" aria-labelledby="customer-list-title">
+  <section class="panel table-panel readable-directory" aria-labelledby="customer-list-title">
     <div class="panel-heading">
       <div><h2 class="panel-title" id="customer-list-title">Listado de clientes</h2><p class="panel-sub">Comercios, contactos y direcciones de tu empresa</p></div>
     </div>
@@ -17,7 +17,7 @@
         <%= form.select :status, [["Todos los estados", ""], ["Activos", "active"], ["Inactivos", "inactive"]], { selected: @status }, class: "select-filter product-status-filter", aria: { label: "Filtrar por estado" }, data: { action: "change->product-filter#submit" } %>
       <% end %>
     </div>
-    <%= turbo_frame_tag "directory" do %>
+    <%= turbo_frame_tag "directory", data: { controller: "preserve-scroll", action: "turbo:before-frame-render->preserve-scroll#capture turbo:frame-render->preserve-scroll#restore" } do %>
     <div class="table-scroll" tabindex="0" role="region" aria-label="Listado de clientes, desplazamiento horizontal">
       <table class="data-table customers-table">
         <caption class="sr-only">Listado de clientes</caption>
@@ -25,21 +25,8 @@
         <tbody id="customers"><%= render @customers %></tbody>
       </table>
     </div>
-    <% if @customers.empty? %>
-      <div class="empty">
-        <span class="illustration"><%= icon("store", "lg") %></span>
-        <h2><%= @total.zero? ? "Tu directorio empieza acá" : "No encontramos clientes" %></h2>
-        <p><%= @total.zero? ? "Agregá tu primer comercio y empezá a organizar tus repartos." : "Probá con otro nombre, ciudad o estado." %></p>
-        <%= link_to "Nuevo cliente", new_customer_path, class: "btn btn-dark btn-sm", data: { turbo_frame: "modal" } %>
-      </div>
-    <% end %>
-    <nav class="table-footer" aria-label="Paginación de clientes">
-      <span role="status">Página <%= @page %> de <%= @pages %> · <%= pluralize(@filtered_count, "cliente", "clientes") %></span>
-      <div class="pagination">
-        <% if @page > 1 %><%= link_to "← Anterior", customers_path(q: @query, status: @status || "", sort: @sort, direction: @direction, page: @page - 1), class: "btn btn-white btn-sm" %><% end %>
-        <% if @page < @pages %><%= link_to "Siguiente →", customers_path(q: @query, status: @status || "", sort: @sort, direction: @direction, page: @page + 1), class: "btn btn-white btn-sm" %><% end %>
-      </div>
-    </nav>
+    <div id="customer-empty"><%= render "empty" if @customers.empty? %></div>
+    <%= render "pagination" %>
     <% end %>
   </section>
 </div>

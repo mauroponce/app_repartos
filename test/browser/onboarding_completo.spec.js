@@ -120,7 +120,7 @@ async function createRun(page, date, name, driver, orderIds) {
   await page.goto(`/admin/repartos/new?date=${date}`)
   const previousRunCount = await page.locator(".daily-planning-run").count()
   for (const id of orderIds) await page.locator(`input[name="order_ids[]"][value="${id}"]`).check()
-  await page.getByRole("button", { name: "Agregar a hoja" }).click()
+  await page.getByRole("button", { name: "Agregar a borrador" }).click()
   await expect(page.locator(".daily-planning-run")).toHaveCount(previousRunCount + 1)
   await page.getByRole("button", { name: "Hojas", exact: true }).click()
   const card = page.locator(".daily-planning-run").last()
@@ -137,7 +137,7 @@ async function createRun(page, date, name, driver, orderIds) {
   await page.locator(".daily-planning-run").last().locator(".daily-planning-publication > summary").click()
   page.once("dialog", dialog => dialog.accept())
   await page.locator(".daily-planning-run").last().getByRole("button", { name: "Publicar orden actual", exact: true }).click()
-  await expect(page.locator(".daily-planning-run").last()).toContainText("Asignado")
+  await expect(page.locator(".daily-planning-action-error")).toContainText("Ver seguimiento")
 }
 
 test("onboarding completo: plataforma → Excel → geocodificación → catálogo → repartidores → planificación → PWA y aislamiento", async ({ page, browser }, testInfo) => {

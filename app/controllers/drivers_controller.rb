@@ -18,6 +18,10 @@ class DriversController < ManagementController
     @page = params[:page].to_i.clamp(1, @pages)
     @drivers = filtered.limit(25).offset((@page - 1) * 25)
     @run_counts = Current.company.delivery_runs.where(driver_id: @drivers.map(&:id)).group(:driver_id).count
+    respond_to do |format|
+      format.html
+      format.turbo_stream { render :index, formats: (request.query_parameters.empty? ? :html : :turbo_stream) }
+    end
   end
 
   def autocomplete

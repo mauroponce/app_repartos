@@ -1,0 +1,6 @@
+<div class="empty">
+  <span class="illustration"><%= icon("store", "lg") %></span>
+  <h2><%= @total.zero? ? "Tu directorio empieza acá" : "No encontramos clientes" %></h2>
+  <p><%= @total.zero? ? "Agregá tu primer comercio y empezá a organizar tus repartos." : "Probá con otro nombre, ciudad o estado." %></p>
+  <%= link_to "Nuevo cliente", new_customer_path, class: "btn btn-dark btn-sm", data: { turbo_frame: "modal" } %>
+</div>

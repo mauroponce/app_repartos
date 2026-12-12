@@ -257,7 +257,6 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "turbo-stream[action=replace][target=daily-planning-runs-list]"
     assert_select "turbo-stream[action=replace][target=daily-planning-draft-choice]"
-    assert_select "turbo-stream[action=replace][target=daily-planning-transfer-controls]"
     assert_select "#daily-planning-runs-list[data-pending=true]"
     assert_match "Calculando orden actual", response.body
     version = response.headers.fetch("ETag")

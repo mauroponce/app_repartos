@@ -23,6 +23,28 @@ elsif action == "operations"
   target = company.delivery_runs.create!(name: "Ruta de refuerzo", scheduled_date: company.local_date, driver: driver, status: :assigned)
   puts({ manager_email: manager.email_address, replacement_email: driver.email_address, replacement_id: driver.id,
     target_run_id: target.id, vehicle_id: vehicle.id, order_ids: company.delivery_orders.order(:id).pluck(:id), date: company.local_date }.to_json)
+elsif action == "customer_directory"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
+  now = Time.current
+  Customer.insert_all!((1..40).map do |index|
+    { company_id: company.id, name: "Comercio #{format('%02d', index)}", address: "Calle #{index}", city: "Adrogué",
+      status: "active", created_at: now, updated_at: now }
+  end)
+elsif action == "admin_directories"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
+  now = Time.current
+  password_digest = BCrypt::Password.create("Offline-test-2026")
+  User.insert_all!((1..40).map do |index|
+    { company_id: company.id, name: "Chofer #{format('%02d', index)}", role: "driver", status: "active",
+      email_address: "directory-#{company.id}-#{index}@example.test", password_digest: password_digest,
+      created_at: now, updated_at: now }
+  end)
+  Product.insert_all!((1..40).map do |index|
+    { company_id: company.id, name: "Artículo #{format('%02d', index)}", name_key: "articulo #{format('%02d', index)}",
+      sku: "DIR-#{company.id}-#{index}", unit: "kg", active: true, created_at: now, updated_at: now }
+  end)
 elsif action == "operations_unassigned"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
@@ -35,6 +57,18 @@ elsif action == "operations_unassigned"
       delivery_order_items_attributes: [ { description: "Caja de prueba", unit: "box", quantity: 2 } ])
   end
   puts({ order_ids: orders.map(&:id) }.to_json)
+elsif action == "follow_up_incident"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
+  customer = company.customers.create!(name: "Mercado Sur", address: "Mitre 321", city: "Adrogué")
+  order = company.delivery_orders.create!(customer: customer, scheduled_date: company.local_date,
+    delivery_order_items_attributes: [ { description: "Cajas", unit: "box", quantity: 9 } ])
+  driver = company.users.active.driver.order(:id).first
+  run = company.delivery_runs.new(name: "Zona sur · #{driver.name}", scheduled_date: company.local_date, status: :assigned, driver: driver)
+  DeliveryRunPlanner.call(company: company, delivery_run: run, order_ids: [ order.id ])
+  DriverVisitRecorder.call(user: driver, visit_id: order.reload.visit_id, attributes: { status: "closed", failure_reason: "closed", notes: "Local cerrado" })
+  puts({ run_id: run.id, order_id: order.id, visit_id: order.visit_id, date: company.local_date.iso8601,
+    tomorrow: (company.local_date + 1).iso8601 }.to_json)
 elsif action == "operations_future"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
@@ -214,6 +248,7 @@ elsif action == "cleanup"
   [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, ManualRouteCalculation, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, Incident, DeliveryStatusEvent, DeliveryDispatchChange, DeliveryRunDriverChange, DeliveryRunVehicleChange, DriverLocation, DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun, Vehicle, DeliveryScheduleException, DeliveryScheduleItem, DeliverySchedule ].each { |model| model.where(company: company).delete_all }
   Session.where(user_id: company.users.select(:id)).delete_all
   company.customers.delete_all(:delete_all)
+  Product.where(company: company).delete_all
   User.where(company: company).delete_all
   company.reload.destroy!
 end

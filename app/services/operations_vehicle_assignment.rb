@@ -5,7 +5,7 @@ class OperationsVehicleAssignment
       raise ArgumentError, "No tenés permiso para cambiar vehículos" unless user.active? && user.manages_customers?
       company = user.company
       run = company.delivery_runs.lock.find(run_id)
-      raise ArgumentError, "La hoja cambió; actualizá el centro de operaciones" unless run.vehicle_version == Integer(vehicle_version.to_s, 10)
+      raise ArgumentError, "La hoja cambió; actualizá Seguimiento" unless run.vehicle_version == Integer(vehicle_version.to_s, 10)
       raise ArgumentError, "La hoja no admite cambiar vehículo" unless run.status.in?(%w[assigned in_progress])
       vehicle = vehicle_id.present? ? company.vehicles.active.find(vehicle_id) : nil
       raise ArgumentError, "Elegí otro vehículo" if run.vehicle_id == vehicle&.id

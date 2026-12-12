@@ -9,6 +9,7 @@
   <header class="header">
     <div class="header-left"><span class="app-brand-mark"><%= icon("route") %></span><span class="app-logo">RutaHoy</span></div>
     <div class="header-right">
+      <%= render "shared/theme_switch" %>
       <button class="header-status" type="button" data-action="repartidor#pause" data-repartidor-target="pauseStatus" aria-pressed="false">ACTIVO LOCAL</button>
       <button class="icon-button" type="button" data-action="repartidor#notifications" aria-label="Avisos de la jornada"><%= icon("bell") %><small class="driver-inbox-count" data-driver-workflow-target="count"><%= @driver_inbox.pending_count %></small></button>
     </div>

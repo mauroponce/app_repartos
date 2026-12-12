@@ -1,0 +1,6 @@
+<% product_filters = { q: @query, active: @active_filter || "" } %>
+<span role="status">Página <%= @page %> de <%= @pages %> · <%= pluralize(@filtered_count, "producto", "productos") %></span>
+<div class="pagination">
+  <% if @page > 1 %><%= link_to "← Anterior", products_path(product_filters.merge(sort: @sort, direction: @direction, page: @page - 1)), class: "btn btn-white btn-sm", data: { turbo_stream: true } %><% end %>
+  <% if @page < @pages %><%= link_to "Siguiente →", products_path(product_filters.merge(sort: @sort, direction: @direction, page: @page + 1)), class: "btn btn-white btn-sm", data: { turbo_stream: true } %><% end %>
+</div>

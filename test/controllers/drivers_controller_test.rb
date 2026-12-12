@@ -13,7 +13,10 @@ class DriversControllerTest < ActionDispatch::IntegrationTest
     assert_select ".customer-name", text: users(:one).name, count: 0
     assert_select ".customer-name", text: users(:other_driver).name, count: 0
     assert_select ".heading p", text: /1 repartidor activo · 0 con reparto en curso · 1 inactivo/
-    assert_select "a[href=?].nav-link.active", drivers_path
+    assert_select "a[href=?].nav-link.active", drivers_path, text: "Flota"
+    assert_select "title", text: "Repartidores · RutaHoy"
+    assert_select ".breadcrumb strong", text: "Repartidores"
+    assert_select "h1", text: "Repartidores"
     assert_select "a[href=?]", new_driver_path
   end
 
@@ -42,10 +45,15 @@ class DriversControllerTest < ActionDispatch::IntegrationTest
     assert_select ".customer-name" do |links|
       assert_equal (0...25).map { |index| "Equipo #{index.to_s.rjust(2, '0')}" }, links.map(&:text)
     end
-    assert_select "a[href=?]", drivers_path(q: "Equipo", status: "active", sort: "name", direction: "asc", page: 2)
+    assert_select "turbo-frame#directory a[data-turbo-stream][href=?]", drivers_path(q: "Equipo", status: "active", sort: "name", direction: "asc", page: 2)
     get drivers_path, params: { q: "Equipo", status: "active", page: 999 }
     assert_select ".driver-row", count: 1
     assert_select ".customer-name", text: "Equipo 25"
+    get drivers_path, params: { q: "Equipo", status: "active", page: 2 }, headers: { "Accept" => "text/vnd.turbo-stream.html" }
+    assert_equal "text/vnd.turbo-stream.html", response.media_type
+    assert_select "turbo-stream[action=update][target=drivers] template .driver-row", count: 1
+    assert_select "turbo-stream[action=update][target=driver-empty]"
+    assert_select "turbo-stream[action=update][target=driver-pagination] template a[data-turbo-stream][href=?]", drivers_path(q: "Equipo", status: "active", sort: "name", direction: "asc", page: 1), text: "← Anterior"
   end
 
   test "filtering and ordering update the directory frame within the company" do

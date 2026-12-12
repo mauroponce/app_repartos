@@ -5,7 +5,7 @@ class OperationsDriverAssignment
       raise ArgumentError, "No tenés permiso para cambiar repartidores" unless user.active? && user.manages_customers?
       company = user.company
       run = company.delivery_runs.lock.find(run_id)
-      raise ArgumentError, "La hoja cambió; actualizá el centro de operaciones" unless run.assignment_version == Integer(assignment_version.to_s, 10)
+      raise ArgumentError, "La hoja cambió; actualizá Seguimiento" unless run.assignment_version == Integer(assignment_version.to_s, 10)
       raise ArgumentError, "La hoja no admite cambiar repartidor" unless run.status.in?(%w[assigned in_progress])
       raise ArgumentError, "La publicación de la hoja está pendiente; resolvela antes de cambiar repartidor" if run.routing_blocked?
       driver = company.users.active.driver.find(driver_id)

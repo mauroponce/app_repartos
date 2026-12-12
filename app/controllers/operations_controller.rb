@@ -2,6 +2,12 @@ class OperationsController < ManagementController
   before_action -> { response.headers["Cache-Control"] = "no-store" }
 
   def show
+    session[date_session_key] = requested_date.iso8601
+    load_show
+    @reprogrammed_order = Current.company.delivery_orders.find_by(id: params[:reprogrammed_order_id]) if params[:reprogrammed_order_id].present?
+  end
+
+  def load_show
     @snapshot = OperationsSnapshot.new(company: Current.company, date: requested_date)
     @getting_started = {
       depot: Current.company.depot_latitude.present? && Current.company.depot_longitude.present?,
@@ -16,7 +22,25 @@ class OperationsController < ManagementController
     @first_route_date = Current.company.delivery_orders.pending.where("scheduled_date >= ?", Current.company.local_date).minimum(:scheduled_date) || Current.company.local_date if @show_first_route
   end
 
+  def bulk_transfer
+    rows = params.fetch(:orders, ActionController::Parameters.new)
+    raise ArgumentError, "Selección de entregas inválida" unless rows.is_a?(ActionController::Parameters)
+    items = rows.each_pair.filter_map do |id, row|
+      { id: id, revision: row[:revision] } if row.is_a?(ActionController::Parameters) && row[:selected] == "1"
+    end
+    target = Current.company.delivery_runs.find(params[:target_run_id])
+    OperationsBulkDispatch.call(user: Current.user, items: items, target_run_id: target.id,
+      target_revision: params[:target_revision], date: target.scheduled_date.iso8601, reason: params[:reason])
+    redirect_to operations_path(date: params[:date], run_id: target.id), notice: "Entregas transferidas. La PWA mostrará el cambio al sincronizar.", status: :see_other
+  rescue ArgumentError, Date::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
+    @transfer_selection = Array(items).map { |item| item[:id].to_s }
+    @transfer_error = error.message
+    load_show
+    render :show, status: :unprocessable_entity
+  end
+
   def snapshot
+    session[date_session_key] = requested_date.iso8601
     @snapshot = OperationsSnapshot.new(company: Current.company, date: requested_date)
     render turbo_stream: [
       turbo_stream.replace("operations-stats", partial: "operations/stats", locals: { snapshot: @snapshot }),
@@ -26,7 +50,7 @@ class OperationsController < ManagementController
 
   def map_data
     snapshot = OperationsSnapshot.new(company: Current.company, date: requested_date)
-    data = OperationsMapData.new(snapshot: snapshot).as_json
+    data = OperationsMapData.new(snapshot: snapshot, screen: params[:screen] == "planning" ? :planning : :follow_up).as_json
     etag = %("#{Digest::SHA256.hexdigest(data.except(:generated_at).to_json)}")
     response.headers["ETag"] = etag
     if request.headers["If-None-Match"] == etag
@@ -91,7 +115,7 @@ class OperationsController < ManagementController
       { id: id, revision: row[:revision] } if row.is_a?(ActionController::Parameters) && row[:selected] == "1"
     end
     moved = OperationsClosureRescheduler.call(user: Current.user, items: items, date: params[:target_date], reason: params[:reason])
-    redirect_to operations_path(date: params[:date]), notice: "#{moved.size} entregas reprogramadas. Los intentos confirmados conservan su historial.", status: :see_other
+    redirect_to operations_path(date: params[:date], reprogrammed_order_id: (moved.first.id if moved.one?)), notice: "#{moved.size} entregas reprogramadas. Los intentos confirmados conservan su historial.", status: :see_other
   rescue ArgumentError, Date::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
     redirect_to operations_path(date: params[:date]), alert: error.message, status: :see_other
   end
@@ -99,9 +123,12 @@ class OperationsController < ManagementController
   private
 
   def requested_date
-    return Current.company.local_date if params[:date].blank?
-    Date.iso8601(params[:date].to_s)
+    Date.iso8601(params[:date].presence || session[date_session_key].presence || Current.company.local_date.iso8601)
   rescue Date::Error
     Current.company.local_date
+  end
+
+  def date_session_key
+    "follow_up_date:#{Current.company.id}:#{Current.user.id}"
   end
 end

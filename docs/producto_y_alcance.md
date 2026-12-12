@@ -6,7 +6,7 @@
 
 RutaHoy es un SaaS para pequeñas distribuidoras argentinas con flota propia. Está pensado para empresas con 3–10 vehículos, unas 30–150 entregas diarias, uno o dos administrativos y repartidores que usan una PWA. Suelen coordinar clientes, pedidos y entregas recurrentes mediante Excel, WhatsApp y papel. El caso de referencia para diseñar y probar es una distribuidora con cinco camionetas y 60 entregas por día; no representa una empresa contratante ni una prueba comercial.
 
-El administrativo necesita transformar pedidos cargados manualmente o desde Excel en hojas revisables, publicarlas al repartidor, seguir resultados confirmados, resolver incidencias y cerrar la jornada sin perder cantidades ni intentos históricos. Las pantallas principales son **Planificar rutas** y **Centro de operaciones**. Clientes, Productos, Flota y Configuración alimentan esos flujos.
+El administrativo necesita transformar pedidos cargados manualmente o desde Excel en hojas revisables, publicarlas al repartidor, seguir resultados confirmados, resolver incidencias y cerrar la jornada sin perder cantidades ni intentos históricos. Las pantallas principales son **Planificar rutas** y **Seguimiento**. La publicación efectiva determina dónde aparece cada hoja: lo pendiente de publicar se prepara en Planificar; lo disponible en la PWA se sigue en Seguimiento. Clientes, Productos, Flota y Configuración alimentan esos flujos.
 
 ## Objetivo comercial y UX
 
@@ -16,6 +16,8 @@ Las decisiones de embudo, prueba, contratación, cancelación y métricas están
 
 La prioridad es **simplicidad de uso antes que cantidad de funciones**. Una jornada habitual debe poder prepararse con pocos pasos, con estados claros de borrador, cálculo, publicación y sincronización. Mostrar pedidos y paradas como cantidades distintas; conservar la selección y el contexto al actualizar; explicar datos desconocidos en vez de estimarlos sin fundamento. El [recorrido de cinco camionetas](guia_cinco_camionetas.md) sirve como referencia de UX administrativa y reparto.
 
+La única identidad visual es [Cobalto](diseno_cobalto.md), con modos Claro y Oscuro. El primer ingreso abre en oscuro y la preferencia se conserva localmente en el navegador, también para acceso, Plataforma y PWA; no es una marca por empresa.
+
 No buscamos construir un Onfleet o SimpliRoute más barato, sino el mejor software posible para esta pequeña distribuidora argentina. Buscamos sencillez, puesta en marcha rápida, Excel como entrada, recurrencias, productos y cantidades, planes de carga, operación sin GPS obligatorio y precio simple y predecible. Son **ventajas buscadas**, no superioridad comercial, de rendimiento u optimización ya demostrada. La validación con clientes reales sigue pendiente.
 
 ## Decisión estratégica de acceso y alta
@@ -24,7 +26,7 @@ Todas las empresas usan una sola aplicación y un solo dominio: `app.rutahoy.com
 
 ## Alcance del MVP
 
-Incluye clientes, productos y cantidades, repartidores, vehículos, pedidos y visitas, recurrencias, importación de clientes y operación, planificación diaria, optimización individual con OSRM, publicación explícita, plan de carga, Operaciones y novedades, incidencias y tareas operativas, reprogramación, PWA offline, auditoría y aislamiento multiempresa. VROOM multivehículo es opcional y separado del flujo diario.
+Incluye clientes, productos y cantidades, repartidores, vehículos, pedidos y visitas, recurrencias, importación de clientes y operación, planificación diaria, optimización individual con OSRM, publicación explícita, plan de carga, Seguimiento y novedades, incidencias y tareas operativas, reprogramación, PWA offline, auditoría y aislamiento multiempresa. VROOM multivehículo es opcional y separado del flujo diario.
 
 Quedan fuera por defecto ERP, facturación, cobranzas, contabilidad, inventario completo, stock valorado, portal de clientes, integración WhatsApp, GPS obligatorio o de fondo, apps nativas, integraciones a medida, capacidades físicas no modeladas y funciones empresariales complejas. No agregar un módulo principal por anticipación.
 

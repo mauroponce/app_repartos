@@ -11,7 +11,7 @@ export default class extends Controller {
       if (!this.routeMap) return
       const { L, map } = this.routeMap
       if (!validLineGeometry(this.geometryValue)) { this.element.setAttribute("aria-description", "Sin geometría vial calculada."); return }
-      const route = L.geoJSON(this.geometryValue, { style: { color: "#7958b6", weight: 4 } }).addTo(map)
+      const route = L.geoJSON(this.geometryValue, { style: { color: "#2563D9", weight: 4 } }).addTo(map)
       const bounds = route.getBounds()
       this.stopsValue.forEach((stop, index) => {
         const point = stop.coordinates

@@ -1,0 +1,9 @@
+<%= turbo_stream.update "customers" do %>
+  <%= render @customers %>
+<% end %>
+<%= turbo_stream.update "customer-empty" do %>
+  <%= render "empty" if @customers.empty? %>
+<% end %>
+<%= turbo_stream.update "customer-pagination" do %>
+  <%= render "pagination_controls" %>
+<% end %>

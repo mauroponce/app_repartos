@@ -1,0 +1,5 @@
+<span role="status">Página <%= @page %> de <%= @pages %> · <%= pluralize(@filtered_count, "repartidor", "repartidores") %></span>
+<div class="pagination">
+  <% if @page > 1 %><%= link_to "← Anterior", drivers_path(q: @query, status: @status || "", sort: @sort, direction: @direction, page: @page - 1), class: "btn btn-white btn-sm", data: { turbo_stream: true } %><% end %>
+  <% if @page < @pages %><%= link_to "Siguiente →", drivers_path(q: @query, status: @status || "", sort: @sort, direction: @direction, page: @page + 1), class: "btn btn-white btn-sm", data: { turbo_stream: true } %><% end %>
+</div>

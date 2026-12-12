@@ -9,7 +9,7 @@ class OperationsDispatch
       raise ArgumentError, "La cuenta no puede gestionar entregas" unless user.reload.active? && user.manages_customers?
       company = user.company
       order = company.delivery_orders.find(order_id)
-      raise ArgumentError, "La entrega cambió; actualizá el centro de operaciones" unless revision.present? && revision == self.revision(order)
+      raise ArgumentError, "La entrega cambió; actualizá Seguimiento" unless revision.present? && revision == self.revision(order)
       source = order.visit
       source_run = source&.delivery_run
       unless order.pending? && (!source || (source.plannable? && source_run.dispatchable?))

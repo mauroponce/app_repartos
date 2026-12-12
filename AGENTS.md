@@ -6,7 +6,9 @@ Antes de cada trabajo: revisar `git status` y HEAD, leer [producto y alcance](do
 
 RutaHoy es un SaaS de planificación y control de repartos para pequeñas distribuidoras argentinas con flota propia. Cliente ideal: 3–10 vehículos, 30–150 entregas diarias, uno o dos administrativos, repartidores con PWA, clientes y entregas recurrentes; hoy trabajan con Excel, WhatsApp y papel. Referencia de diseño: cinco camionetas y 60 entregas diarias. El objetivo estratégico es llegar a unos USD 5.000 mensuales recurrentes con 25–35 empresas y sin empleados; **no es un resultado alcanzado**. Priorizar simplicidad, poco soporte y costos operativos bajos.
 
-Las superficies principales del administrativo son **Planificar rutas** y **Centro de operaciones**. Clientes, Productos, Flota y Configuración son secundarios. El MVP incluye entregas y visitas, recurrencias, importaciones, OSRM individual, publicación explícita, plan de carga, incidencias, reprogramación, PWA offline, auditoría y seguridad multiempresa. No añadir módulos principales sin necesidad comprobada. Dejar fuera ERP, facturación, cobranzas, inventario completo, contabilidad, GPS obligatorio, integraciones a medida, apps nativas y funciones empresariales complejas.
+Las superficies principales del administrativo son **Planificar rutas** y **Seguimiento**. La publicación efectiva separa ambas: lo sin ruta, los borradores y las publicaciones pendientes o fallidas se resuelven en Planificar; las rutas disponibles para el repartidor se gestionan en Seguimiento. Clientes, Productos, Flota y Configuración son secundarios. El MVP incluye entregas y visitas, recurrencias, importaciones, OSRM individual, publicación explícita, plan de carga, incidencias, reprogramación, PWA offline, auditoría y seguridad multiempresa. No añadir módulos principales sin necesidad comprobada. Dejar fuera ERP, facturación, cobranzas, inventario completo, contabilidad, GPS obligatorio, integraciones a medida, apps nativas y funciones empresariales complejas.
+
+La identidad visual única es Cobalto, con modos Claro y Oscuro y oscuro por defecto. Las variables y reglas para nuevas pantallas están en [la guía Cobalto](docs/diseno_cobalto.md). La preferencia es local del navegador, independiente de la empresa.
 
 El acceso usa un dominio de aplicación compartido: la empresa se obtiene del usuario autenticado, no del host ni de un identificador en la URL. El alta se hace desde Plataforma sin configuración técnica por cliente. Ver [arquitectura multiempresa](docs/arquitectura_multiempresa.md) y [alta de empresas](docs/alta_de_empresas.md).
 
@@ -21,7 +23,7 @@ Guardar un borrador, calcular u optimizar **no publica** una hoja. Publicar exig
 ## Lectura según la tarea
 
 - Planificación, alta rápida o recurrencias: [planificador](docs/planificador.md) y [entregas y auditoría](docs/entregas_y_auditoria.md).
-- Operaciones, incidencias, cierre o reasignación: [centro de operaciones](docs/centro_operaciones.md) y [entregas y auditoría](docs/entregas_y_auditoria.md).
+- Seguimiento, incidencias, cierre o reasignación: [guía de Seguimiento](docs/centro_operaciones.md) y [entregas y auditoría](docs/entregas_y_auditoria.md).
 - PWA: [PWA offline](docs/pwa_offline.md); para ubicación, [GPS voluntario](docs/gps_opcional.md).
 - Optimización o cobertura vial: [OSRM](docs/osrm.md).
 - Importaciones: [operación](docs/importacion_operacion.md) o [clientes](docs/importacion_clientes.md), según el flujo.

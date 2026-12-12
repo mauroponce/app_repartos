@@ -9,8 +9,9 @@ Empezar por [producto y alcance](producto_y_alcance.md). Este índice señala la
 | [Producto y alcance](producto_y_alcance.md) | Cliente ideal, decisiones del MVP y criterios para nuevas funciones; al iniciar un trabajo. | Fuente de producto |
 | [Cinco camionetas](guia_cinco_camionetas.md) | Jornada de referencia; para UX administrativa, planificación y reparto. | Guía de ejecución |
 | [Planificador](planificador.md) | Alta rápida, recurrencias, borradores, cálculo y publicación; al tocar planificación. | Fuente del flujo |
-| [Centro de operaciones](centro_operaciones.md) | Mapa, riesgo, despacho, cierre y teselas; al tocar Operaciones. | Fuente del flujo |
+| [Seguimiento](centro_operaciones.md) | Rutas publicadas, mapa, incidencias, transferencia, cierre y teselas; al tocar Seguimiento. | Fuente del flujo |
 | [Entregas y auditoría](entregas_y_auditoria.md) | Estados, cantidades, incidencias, reprogramación e historial; al cambiar resultados. | Fuente del contrato |
+| [Identidad Cobalto](diseno_cobalto.md) | Variables, dos modos, persistencia y reglas para nuevas pantallas. | Fuente de diseño |
 
 ## Desarrollo e infraestructura
 

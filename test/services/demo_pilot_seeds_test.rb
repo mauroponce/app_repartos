@@ -36,6 +36,14 @@ class DemoPilotSeedsTest < ActiveSupport::TestCase
     assert_equal 2, company.route_publications.where(state: "manual").count
     assert_equal 1, company.delivery_run_driver_changes.count
     assert_equal 2, company.delivery_orders.needs_attention.count
+    snapshot = OperationsSnapshot.new(company: company, date: company.local_date)
+    assert_equal 2, snapshot.published_runs.size
+    assert_equal 3, snapshot.planning_runs.size
+    assert_equal 12, snapshot.orders.count { |order| order.pending? && order.visit_id.nil? }
+    assert_equal snapshot.published_runs.sum { |run| run.visits.count }, snapshot.total_stops
+    assert_equal snapshot.published_runs.sum { |run| run.visits.count { |visit| !visit.pending? } }, snapshot.confirmed_stops
+    assert_equal 5, company.vehicles.count
+    assert_equal 60, snapshot.orders.size
     assert company.customers.all? { |customer| customer.contact.include?("coordenada sintética") }
     assert_equal 1, company.delivery_runs.where.not(declared_finished_at: nil).count
   end

@@ -1,8 +1,10 @@
 class OperationsMapData
-  COLORS = %w[#7958b6 #227a53 #b35a20 #286fa6 #a54276 #667a1f].freeze
+  # Distinct cobalto line shades; position labels and selected line width carry meaning too.
+  COLORS = %w[#2563D9 #1D4FB5 #3B82F6 #0F4CA9 #2F71DA #17418C].freeze
 
-  def initialize(snapshot:)
+  def initialize(snapshot:, screen: :follow_up)
     @snapshot = snapshot
+    @screen = screen
     @coverage = RouteOptimization::Dataset.coverage
     @dataset_identity = RouteOptimization::Dataset.identity
   rescue Osrm::Client::Unavailable
@@ -20,10 +22,10 @@ class OperationsMapData
       vehicles: company.vehicles.active.order(:name).map { |vehicle| { id: vehicle.id, label: vehicle.label } },
       drivers: company.users.active.driver.order(:name).map { |driver| { id: driver.id, name: driver.name } },
       destinations: @snapshot.destination_runs.map { |run| { id: run.id, date: run.scheduled_date.iso8601, name: run.name,
-        status: run.status, driver: run.driver&.name, vehicle: run.vehicle&.label } },
-      runs: @snapshot.runs.each_with_index.map { |run, index| run_data(run, COLORS[index % COLORS.size], @snapshot.applied_proposal(run)) },
-      unassigned: @snapshot.orders.filter_map { |order| unassigned_data(order) if order.pending? && order.visit_id.nil? },
-      locations: @snapshot.markers.map { |point| point.slice(:id, :name, :latitude, :longitude, :fresh, :captured_at, :captured_at_iso, :accuracy, :fresh_for_ms) }
+        status: run.status, published: run.published_for_follow_up?, driver: run.driver&.name, vehicle: run.vehicle&.label } },
+      runs: visible_runs.each_with_index.map { |run, index| run_data(run, COLORS[index % COLORS.size], @snapshot.applied_proposal(run)) },
+      unassigned: @screen == :planning ? @snapshot.orders.filter_map { |order| unassigned_data(order) if order.pending? && order.visit_id.nil? } : [],
+      locations: @screen == :planning ? [] : @snapshot.markers.map { |point| point.slice(:id, :name, :latitude, :longitude, :fresh, :captured_at, :captured_at_iso, :accuracy, :fresh_for_ms) }
     }
   end
 
@@ -32,6 +34,7 @@ class OperationsMapData
       preferred_time: order.preferred_time&.strftime("%H:%M"),
       window_start: order.window_start&.strftime("%H:%M"), window_end: order.window_end&.strftime("%H:%M") }.merge(
       revision: order.pending? ? OperationsDispatch.revision(order) : nil,
+      reschedule_revision: OperationsClosureRescheduler.eligible?(order) ? OperationsDispatch.revision(order) : nil,
       notes: order.notes,
       items: order.delivery_order_items.map { |item| { description: item.description, unit: item.unit,
         requested: item.quantity.to_s("F"), delivered: item.delivery_item&.delivered_quantity&.to_s("F") } }
@@ -39,6 +42,10 @@ class OperationsMapData
   end
 
   private
+
+  def visible_runs
+    @screen == :planning ? @snapshot.planning_runs : @snapshot.published_runs
+  end
 
   def run_data(run, color, proposal)
     visits = run.visits.to_a

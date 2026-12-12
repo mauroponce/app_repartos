@@ -15,6 +15,10 @@ class ProductsController < ManagementController
     @pages = [ (@filtered_count / 25.0).ceil, 1 ].max
     @page = params[:page].to_i.clamp(1, @pages)
     @products = products.limit(25).offset((@page - 1) * 25)
+    respond_to do |format|
+      format.html
+      format.turbo_stream { render :index, formats: (request.query_parameters.empty? ? :html : :turbo_stream) }
+    end
   end
 
   def new

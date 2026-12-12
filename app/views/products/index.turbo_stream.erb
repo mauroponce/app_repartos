@@ -1,0 +1,9 @@
+<%= turbo_stream.update "products" do %>
+  <%= render @products %>
+<% end %>
+<%= turbo_stream.update "product-empty" do %>
+  <%= render "empty" if @products.empty? %>
+<% end %>
+<%= turbo_stream.update "product-pagination" do %>
+  <%= render "pagination_controls" %>
+<% end %>

@@ -61,6 +61,7 @@ export default class extends Controller {
       this.request = new AbortController()
       const url = new URL(this.mapUrlValue, window.location.origin)
       url.searchParams.set("date", this.dateTarget.value)
+      url.searchParams.set("screen", "planning")
       const response = await fetch(url, { credentials: "same-origin", cache: "no-store", signal: this.request.signal, headers: { Accept: "application/json" } })
       if (!response.ok) throw new Error("Mapa sin datos")
       const data = await response.json()
@@ -253,6 +254,7 @@ export default class extends Controller {
     if (!this.map) { this.mapRefreshNeeded = true; return }
     const url = new URL(this.mapUrlValue, window.location.origin)
     url.searchParams.set("date", date)
+    url.searchParams.set("screen", "planning")
     try {
       const response = await fetch(url, { credentials: "same-origin", cache: "no-store", redirect: "error", headers: { Accept: "application/json" } })
       if (!response.ok) throw new Error("Mapa no disponible")
@@ -320,9 +322,7 @@ export default class extends Controller {
     const selected = checks.every(check => check.checked)
     checks.forEach(check => { check.checked = !selected })
     this.selectionChanged()
-    this.showTab("orders")
-    row.scrollIntoView({ block: "nearest" })
-    checks[0]?.focus()
+    if (this.element.dataset.view === "orders") { row.scrollIntoView({ block: "nearest" }); checks[0]?.focus() }
   }
 
   chooseRun(id, stopId = null) {
@@ -338,6 +338,8 @@ export default class extends Controller {
   focusRun(event) {
     const id = Number(event.currentTarget.dataset.runId)
     this.chooseRun(id)
+    if (window.innerWidth > 760) this.showTab("map")
+    if (!this.map) return
     const line = this.lines.get(id)
     if (line) this.map.fitBounds(line.getBounds(), { padding: [35, 35], maxZoom: 14 })
     else {
@@ -349,6 +351,7 @@ export default class extends Controller {
   focusStop(event) {
     const marker = this.stopMarkers.get(Number(event.currentTarget.dataset.stopId))
     this.chooseRun(Number(event.currentTarget.dataset.runId), Number(event.currentTarget.dataset.stopId))
+    if (window.innerWidth > 760) this.showTab("map")
     if (marker) { this.map.setView(marker.getLatLng(), Math.max(this.map.getZoom(), 14)); marker.openTooltip() }
   }
 
@@ -384,6 +387,8 @@ export default class extends Controller {
   paintSelection() {
     const count = this.orderCheckTargets.filter(check => check.checked).length
     this.selectionCountTarget.textContent = `${count} ${count === 1 ? "pedido seleccionado" : "pedidos seleccionados"}`
+    const mapCount = this.element.querySelector("[data-map-selection-count]")
+    if (mapCount) mapCount.textContent = this.selectionCountTarget.textContent
     this.orderTargets.forEach(row => row.classList.toggle("selected", row.querySelector("input[type=checkbox]").checked))
     new Set(this.orderMarkers.values()).forEach(marker => {
       const selected = marker.orderIds.some(id => this.orderTargets.find(row => row.dataset.orderId === id)?.querySelector("input[type=checkbox]").checked)
@@ -501,12 +506,19 @@ export default class extends Controller {
       this.statusEtag = null
       this.actionErrorTarget.textContent = result.message
       await this.refreshStatus()
+      if (result.follow_up_url) {
+        const link = document.createElement("a")
+        link.href = result.follow_up_url
+        link.textContent = "Ver seguimiento →"
+        link.className = "text-action"
+        this.actionErrorTarget.append(" ", link)
+      }
     } catch (error) {
       this.actionErrorTarget.textContent = error instanceof TypeError ? "Sin conexión. El servidor no confirmó el cambio." : error.message
       if (button) button.disabled = false
     }
   }
-  stateKey(date = this.dateTarget.value) { return `daily-planning:${this.element.dataset.companyId}:${date}` }
+  stateKey(date = this.dateTarget.value) { return `daily-planning:${this.element.dataset.companyId}:${this.element.dataset.userId}:${date}` }
   saveView({ date = this.dateTarget.value, includeSelection = true } = {}) {
     try {
       const center = this.map?.getCenter()
@@ -516,7 +528,7 @@ export default class extends Controller {
         orderScroll: this.element.querySelector(".daily-planning-orders .daily-planning-scroll")?.scrollTop,
         runScroll: this.element.querySelector(".daily-planning-runs .daily-planning-scroll")?.scrollTop,
         selectedRunId: this.selectedRunId,
-        mobileTab: this.element.dataset.mobileTab,
+        mobileTab: this.element.dataset.mobileTab, view: this.element.dataset.view,
         map: center && { latitude: center.lat, longitude: center.lng, zoom: this.map.getZoom() }
       }))
     } catch { /* Storage can be unavailable; planning still works. */ }
@@ -534,6 +546,7 @@ export default class extends Controller {
       this.element.querySelector(".daily-planning-orders .daily-planning-scroll").scrollTop = saved.orderScroll || 0
       this.element.querySelector(".daily-planning-runs .daily-planning-scroll").scrollTop = saved.runScroll || 0
       this.element.dataset.mobileTab = saved.mobileTab || "orders"
+      this.element.dataset.view = saved.view || "orders"
       this.selectedRunId = saved.selectedRunId
       this.savedMapView = saved.map
       this.filter()
@@ -576,6 +589,8 @@ export default class extends Controller {
   tab(event) { this.showTab(event.currentTarget.dataset.tab) }
   showTab(tab) {
     this.element.dataset.mobileTab = tab
+    if (tab === "orders" || tab === "map") this.element.dataset.view = tab
+    this.element.querySelectorAll(".planning-view-switch button").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.tab === this.element.dataset.view)))
     this.element.querySelectorAll(".daily-planning-tabs button").forEach(button => {
       if (button.dataset.tab === tab) button.setAttribute("aria-current", "page")
       else button.removeAttribute("aria-current")

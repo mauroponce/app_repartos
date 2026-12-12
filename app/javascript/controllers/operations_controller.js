@@ -8,9 +8,11 @@ export default class extends Controller {
 
   connect() {
     this.connected = true
+    this.currentDate = this.dateTarget.value
+    this.restoreView()
     this.runLayers = new Map()
     this.unassignedMarkers = new Map()
-    this.selectedRunId = null
+    this.selectedRunId = Number(new URLSearchParams(window.location.search).get("run_id")) || null
     this.selectedStopId = null
     this.selectedOrderId = null
     this.orderDetails = new Map()
@@ -23,6 +25,7 @@ export default class extends Controller {
     if (window.location.hash === "#operations-close") queueMicrotask(() => this.showClosure())
   }
   disconnect() {
+    this.saveView()
     this.connected = false
     clearInterval(this.timer); clearTimeout(this.debounce); clearTimeout(this.locationExpiry)
     this.request?.abort(); this.mapRequest?.abort(); this.detailAbort.abort(); this.routeMap?.destroy()
@@ -32,9 +35,39 @@ export default class extends Controller {
     this.boardTarget.querySelectorAll(".operations-run[data-run-id]").forEach(card => card.classList.toggle("selected", Number(card.dataset.runId) === this.selectedRunId))
     if (this.connected) this.renderStatus()
   }
-  renderStatus() { if (this.hasBoardTarget) this.statusTarget.textContent = `${this.confirmationMessage ? `${this.confirmationMessage} ` : ""}Actualizado ${this.boardTarget.dataset.updatedAt}. Consulta de respaldo cada 15 segundos.` }
+  renderStatus() { if (this.hasBoardTarget) this.statusTarget.textContent = `${this.confirmationMessage ? `${this.confirmationMessage} ` : ""}Última actualización confirmada: ${this.boardTarget.dataset.updatedAt}.` }
+  stateKey(date = this.dateTarget.value) { return `follow-up:${this.element.dataset.companyId}:${this.element.dataset.userId}:${date}` }
+  saveView(date = this.dateTarget.value) {
+    try { sessionStorage.setItem(this.stateKey(date), JSON.stringify({
+      driver: this.driverFilterTarget.value, vehicle: this.vehicleFilterTarget.value,
+      status: this.statusFilterTarget.value, zone: this.zoneFilterTarget.value,
+      risk: this.riskFilterTarget.checked, location: this.locationFilterTarget.checked,
+      mobileTab: this.element.dataset.mobileTab
+    })) } catch { /* Session storage is optional. */ }
+  }
+  restoreView() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(this.stateKey()) || "null")
+      if (!saved) return
+      this.driverFilterTarget.value = saved.driver || ""
+      this.vehicleFilterTarget.value = saved.vehicle || ""
+      this.statusFilterTarget.value = saved.status || ""
+      this.riskFilterTarget.checked = saved.risk === true
+      this.locationFilterTarget.checked = saved.location === true
+      this.savedZone = saved.zone || ""
+      this.element.dataset.mobileTab = saved.mobileTab || "map"
+    } catch { /* Ignore unavailable or stale browser state. */ }
+  }
   schedule() { clearTimeout(this.debounce); this.debounce = setTimeout(() => this.refresh(), 250) }
   dateChanged() {
+    if ((this.editing || this.hasActiveTransfer() || this.element.querySelector("dialog[open]")) && !window.confirm("Tenés cambios sin guardar. ¿Querés descartarlos y cambiar de fecha?")) {
+      this.dateTarget.value = this.currentDate
+      return
+    }
+    this.saveView(this.currentDate)
+    this.currentDate = this.dateTarget.value
+    this.editing = false
+    this.element.querySelectorAll("dialog[open]").forEach(dialog => dialog.close())
     this.confirmationMessage = null
     this.selectedRunId = null; this.selectedStopId = null; this.selectedOrderId = null; this.fitted = false
     this.detailAbort.abort(); this.detailAbort = new AbortController(); this.orderDetails.clear(); this.pendingDetails.clear()
@@ -54,7 +87,7 @@ export default class extends Controller {
     const container = this.element.querySelector(`#${targetId}`)
     const open = container ? [...container.querySelectorAll("details[open]")].map(row => row.id || row.className) : []
     event.detail.render = async element => {
-      if (this.editing || this.element.querySelector("dialog[open]")) { if (!this.confirmationMessage) this.statusTarget.textContent = "Los cambios se aplicarán al cerrar la edición."; return }
+      if (this.editing || this.hasActiveTransfer() || this.element.querySelector("dialog[open]")) { if (!this.confirmationMessage) this.statusTarget.textContent = "Hay datos nuevos. Terminá o cancelá la edición para actualizar."; return }
       await render(element)
       open.forEach(identifier => {
         const row = [...this.element.querySelectorAll(`#${targetId} details`)].find(item => item.id === identifier || item.className === identifier)
@@ -64,7 +97,7 @@ export default class extends Controller {
   }
   async refresh() {
     if (!this.connected || this.loading || document.visibilityState === "hidden") return
-    if (this.editing || this.element.querySelector("dialog[open]")) { if (!this.confirmationMessage) this.statusTarget.textContent = "Los cambios se aplicarán al cerrar la edición."; return }
+    if (this.editing || this.hasActiveTransfer() || this.element.querySelector("dialog[open]")) { if (!this.confirmationMessage) this.statusTarget.textContent = "Hay datos nuevos. Terminá o cancelá la edición para actualizar."; return }
     this.loading = true
     const request = new AbortController()
     this.request = request
@@ -76,13 +109,32 @@ export default class extends Controller {
       if (!response.ok || !response.headers.get("content-type")?.includes("turbo-stream")) throw new Error("No se pudo verificar el estado")
       const html = await response.text()
       if (!this.connected || requestedDate !== this.dateTarget.value) return
-      if (!this.editing && !this.element.querySelector("dialog[open]")) { Turbo.renderStreamMessage(html); await this.fetchMapData() }
+      if (!this.editing && !this.hasActiveTransfer() && !this.element.querySelector("dialog[open]")) { Turbo.renderStreamMessage(html); await this.fetchMapData() }
     } catch (error) { if (this.connected && error.name !== "AbortError" && requestedDate === this.dateTarget.value) this.statusTarget.textContent = "Sin actualización del servidor. Se conserva el último estado; reintentando…" }
     finally { if (this.request === request) this.loading = false }
   }
   openDispatch(event) { if (window.innerWidth <= 820) this.showTab("routes"); document.getElementById(event.currentTarget.dataset.dialogId)?.showModal() }
   closeDispatch(event) { event.currentTarget.closest("dialog").close() }
-  showPending() { this.showTab("routes"); this.boardTarget.querySelector("#operations-pending")?.scrollIntoView({ block: "start" }) }
+  showPending() { this.showTab("routes"); const section = this.boardTarget.querySelector("#operations-pending"); if (section) { section.open = true; section.scrollIntoView({ block: "start" }) } }
+  showIncidents(event) {
+    event.preventDefault()
+    const runId = Number(event.currentTarget.dataset.runId), stopId = Number(event.currentTarget.dataset.stopId)
+    if (runId && stopId && this.snapshotData?.runs.some(run => run.id === runId)) { this.chooseStop(runId, stopId); return }
+    this.showTab("routes")
+    const section = this.boardTarget.querySelector("#operations-incidents")
+    if (section) { section.open = true; section.scrollIntoView({ block: "start" }) }
+  }
+  bulkDestinationChanged(event) { this.element.querySelector("[data-bulk-revision]").value = event.currentTarget.selectedOptions[0]?.dataset.revision || "" }
+  hasActiveTransfer() {
+    const form = this.element.querySelector("#operations-bulk-transfer-form")
+    return !!form && (this.element.querySelector('input[form="operations-bulk-transfer-form"]:checked') || form.querySelector("textarea")?.value.trim() || form.querySelector("select")?.value)
+  }
+  allRoutes() {
+    this.closeDetail()
+    for (const select of [this.driverFilterTarget, this.vehicleFilterTarget, this.statusFilterTarget, this.zoneFilterTarget]) select.value = ""
+    this.riskFilterTarget.checked = false; this.locationFilterTarget.checked = false
+    this.applyFilters(); this.fitVisible(); this.saveView()
+  }
   showClosure() {
     this.showTab("routes")
     const section = this.boardTarget.querySelector(".operations-close")
@@ -119,6 +171,7 @@ export default class extends Controller {
       this.mapEtag = response.headers.get("ETag")
       this.detailAbort.abort(); this.detailAbort = new AbortController(); this.pendingDetails.clear(); this.orderDetails.clear()
       this.snapshotData = data; this.updateZones(); this.renderMap(); this.loadSelectedDetails()
+      if (this.selectedRunId && !this.initialRunFocused) { this.initialRunFocused = true; this.chooseRun(this.selectedRunId, true) }
     } catch (error) {
       if (this.connected && error.name !== "AbortError") {
         console.error("Operations map update failed", error)
@@ -127,10 +180,11 @@ export default class extends Controller {
     }
   }
   updateZones() {
-    const current = this.zoneFilterTarget.value
+    const current = this.savedZone || this.zoneFilterTarget.value
     const zones = [...new Set(this.snapshotData.runs.flatMap(run => run.zones))].sort()
     this.zoneFilterTarget.replaceChildren(new Option("Todas", ""), ...zones.map(zone => new Option(zone, zone)))
     this.zoneFilterTarget.value = zones.includes(current) ? current : ""
+    this.savedZone = null
     if (!this.snapshotData.runs.some(run => run.id === this.selectedRunId)) {
       this.selectedRunId = null; this.selectedStopId = null
     }
@@ -190,7 +244,7 @@ export default class extends Controller {
       previous?.marker.remove(); this.unassignedMarkers.delete(order.id)
       if (!validPoint(order.latitude, order.longitude)) return
       const tip = document.createElement("span"); tip.textContent = `#${order.id} · ${order.name}`
-      const marker = this.L.circleMarker([order.latitude, order.longitude], { radius: 7, color: "#756b7a", fillOpacity: .7, className: "ops-unassigned-marker" })
+      const marker = this.L.circleMarker([order.latitude, order.longitude], { radius: 7, color: "#535D72", fillOpacity: .7, className: "ops-unassigned-marker" })
         .bindTooltip(tip).on("click", () => this.chooseOrder(order.id, true)).addTo(this.unassignedLayer)
       this.unassignedMarkers.set(order.id, { marker, fingerprint })
       bounds.push(marker.getLatLng())
@@ -201,7 +255,7 @@ export default class extends Controller {
       const recent = point.fresh && performance.now() - this.boardSeenAt < point.fresh_for_ms
       const label = document.createElement("span")
       label.textContent = `${point.name} · ${point.captured_at} · ±${Math.round(point.accuracy)} m · ${recent ? "reciente" : "sin actualizar"}`
-      this.L.circleMarker([point.latitude, point.longitude], { color: recent ? "#7552b4" : "#777", radius: 10, fillOpacity: .8 }).bindTooltip(label).addTo(this.locationsLayer)
+      this.L.circleMarker([point.latitude, point.longitude], { color: recent ? "#3B82F6" : "#717A8D", radius: 10, fillOpacity: .8 }).bindTooltip(label).addTo(this.locationsLayer)
     })
     if (!this.fitted && bounds.length) { this.map.fitBounds(bounds, { padding: [35, 35], maxZoom: 13 }); this.fitted = true }
     this.applyFilters(); this.renderDetail()
@@ -221,7 +275,7 @@ export default class extends Controller {
     if (this.snapshotData) this.renderMap()
     if (remaining.length) this.locationExpiry = setTimeout(() => this.expireLocations(), Math.min(...remaining) + 10)
   }
-  filter() { this.applyFilters() }
+  filter() { this.applyFilters(); this.saveView() }
   applyFilters() {
     if (!this.snapshotData) return
     const visible = new Set(this.snapshotData.runs.filter(run =>
@@ -293,7 +347,7 @@ export default class extends Controller {
     }
     this.detailTarget.querySelector(".ops-stop-detail")?.scrollIntoView({ block: "nearest" })
   }
-  focusStop(event) { this.chooseStop(Number(event.currentTarget.dataset.runId), Number(event.currentTarget.dataset.stopId)); if (window.innerWidth <= 820) this.showTab("map") }
+  focusStop(event) { this.chooseStop(Number(event.currentTarget.dataset.runId), Number(event.currentTarget.dataset.stopId)) }
   selectOrder(event) { this.chooseOrder(Number(event.currentTarget.dataset.orderId), true) }
   chooseOrder(id, focus = false) {
     const order = this.snapshotData?.unassigned.find(row => row.id === id)
@@ -316,7 +370,7 @@ export default class extends Controller {
     if (this.map.hasLayer(layer)) layer.remove(); else layer.addTo(this.map)
     event.currentTarget.setAttribute("aria-pressed", String(this.map.hasLayer(layer)))
   }
-  showTab(tab) { this.element.dataset.mobileTab = tab; this.map?.invalidateSize({ pan: false }) }
+  showTab(tab) { this.element.dataset.mobileTab = tab; this.map?.invalidateSize({ pan: false }); this.saveView() }
   tab(event) { this.showTab(event.currentTarget.dataset.tab) }
   closeDetail() { this.selectedRunId = null; this.selectedStopId = null; this.selectedOrderId = null; this.renderDetail(); this.applyFilters(); if (window.innerWidth <= 820) this.showTab("map") }
   loadSelectedDetails() {
@@ -400,7 +454,7 @@ export default class extends Controller {
       const options = mode.value === "transfer" ? available : available.filter(row => row.date === date.value)
       destination.replaceChildren()
       destination.add(new Option(mode.value === "transfer" ? "Elegir hoja" : "Dejar sin asignar", ""))
-      options.forEach(row => destination.add(new Option(`${row.date} · ${row.name} · ${row.status === "draft" ? "Borrador" : "Publicada"} · ${row.driver || "Sin repartidor"} · ${row.vehicle || "Sin vehículo"}`, String(row.id))))
+      options.forEach(row => destination.add(new Option(`${row.date} · ${row.name} · ${row.published ? "Publicada" : "Borrador o publicación por resolver"} · ${row.driver || "Sin repartidor"} · ${row.vehicle || "Sin vehículo"}`, String(row.id))))
       if (options.some(row => String(row.id) === previous)) destination.value = previous
       destination.required = mode.value === "transfer"
       updateInfo()
@@ -453,6 +507,28 @@ export default class extends Controller {
     this.detailTarget.replaceChildren(...elements)
   }
   nextDate(value) { const date = new Date(`${value}T12:00:00Z`); date.setUTCDate(date.getUTCDate() + 1); return date.toISOString().slice(0, 10) }
+  rescheduleEditor(order) {
+    const panel = document.createElement("details")
+    const title = document.createElement("summary"); title.textContent = `Reprogramar para mañana · #${order.id}`
+    const form = document.createElement("form"); form.method = "post"; form.action = "/admin/operaciones/cierre/reprogramar"
+    form.dataset.action = "input->operations#markEditing change->operations#markEditing"
+    const hidden = (name, value) => { const input = document.createElement("input"); input.type = "hidden"; input.name = name; input.value = value; form.append(input) }
+    hidden("authenticity_token", document.querySelector('meta[name="csrf-token"]')?.content || "")
+    hidden("date", this.dateTarget.value)
+    hidden(`orders[${order.id}][selected]`, "1")
+    hidden(`orders[${order.id}][revision]`, order.reschedule_revision)
+    const dateLabel = document.createElement("label"); dateLabel.className = "ops-edit-field"; dateLabel.textContent = "Nueva fecha"
+    const date = document.createElement("input"); date.type = "date"; date.name = "target_date"; date.required = true
+    date.min = this.nextDate(order.date > this.snapshotData.current_date ? order.date : this.snapshotData.current_date)
+    date.value = date.min; dateLabel.append(date)
+    const reasonLabel = document.createElement("label"); reasonLabel.className = "ops-edit-field"; reasonLabel.textContent = "Motivo"
+    const reason = document.createElement("textarea"); reason.name = "reason"; reason.required = true; reason.maxLength = 500; reasonLabel.append(reason)
+    const note = document.createElement("p"); note.textContent = "Se creará un nuevo intento sin ruta. El resultado y las cantidades de hoy quedan en el historial."
+    const submit = document.createElement("button"); submit.type = "submit"; submit.className = "btn btn-dark btn-sm"; submit.textContent = "Confirmar reprogramación"
+    submit.dataset.turboConfirm = "¿Confirmás la reprogramación? Revisá antes si el repartidor tiene resultados sin sincronizar."
+    form.append(dateLabel, reasonLabel, note, submit); panel.append(title, form)
+    return panel
+  }
   async submitInline(event) {
     event.preventDefault()
     const form = event.currentTarget
@@ -533,6 +609,7 @@ export default class extends Controller {
           transfer.append(this.dispatchEditor(detail, run.id))
           card.append(transfer)
         }
+        if (row.status === "needs_attention" && detail?.reschedule_revision) card.append(this.rescheduleEditor({ ...detail, date: row.date }))
       })
       elements.push(card)
     }
