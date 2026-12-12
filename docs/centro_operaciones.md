@@ -1,12 +1,12 @@
 # Centro de operaciones
 
-`/admin/operaciones` muestra el centro de trabajo de la distribuidora y también es el destino de `/admin`. La navegación principal presenta Planificar rutas, Clientes, Productos y Flota, con Configuración al pie. Pedidos, Incidencias, Tareas, Reportes y Programaciones conservan sus URL y se abren mediante acciones contextuales cuando corresponde. El HTML de `docs/mockups/` se usa solo como referencia de navegación; no aporta coordenadas, rutas ni cálculos.
+`/admin/operaciones` muestra el centro de trabajo de la distribuidora y también es el destino de `/admin`. La navegación principal presenta Planificar rutas, Clientes, Productos y Flota, con Configuración al pie. Los detalles de entregas, incidencias, tareas y programaciones se consultan desde los flujos que los utilizan. El HTML de `docs/mockups/` se usa solo como referencia de navegación; no aporta coordenadas, rutas ni cálculos.
 
 El resumen visible prioriza hojas activas, paradas sin confirmar, rutas con riesgo y paradas con resultado. El desglose de pedidos y visitas se abre bajo demanda y conserva su estado al llegar actualizaciones Turbo, para dejar más espacio útil al mapa.
 
 Una cuenta nueva ve una guía corta dentro de Operaciones: depósito, repartidor, clientes y primera ruta. Los vehículos se sugieren como opción; GPS no es requisito. La guía principal desaparece cuando ya existe una hoja o cuando hay entregas y un repartidor activo, incluso si se trabaja sin depósito. Si hay entregas pero todavía no hay hoja, aparece **Planificar primera ruta** con la fecha disponible. La barra superior ofrece **Planificar mañana**.
 
-«Planificar rutas» abre `/admin/planificar-rutas`, donde se ven varias hojas y los pedidos sin ruta sobre un único mapa. «Revisar cierre» abre su sección dentro de Operaciones. Los cambios confirmados se reúnen en Novedades. Las rutas y módulos anteriores siguen accesibles.
+«Planificar rutas» abre `/admin/planificar-rutas`, donde se ven varias hojas y los pedidos sin ruta sobre un único mapa. «Revisar cierre» abre su sección dentro de Operaciones. Los cambios confirmados se reúnen en Novedades.
 
 ## Servicios y contratos
 
@@ -33,8 +33,6 @@ La ETA con GPS intenta calcular la cola completa de hasta 100 paradas por un tra
 Las ventanas obligatorias vencidas hoy y sin resultado confirmado muestran «Fuera de horario». Un escenario que supera la jornada o una ventana muestra «En riesgo». Antes de la salida de una ruta futura, una propuesta viable con jornada configurada puede mostrar «En horario». Si no hay confirmaciones recientes suficientes para afirmar el avance y no se detecta un riesgo bajo la hipótesis anterior, muestra «Sin información reciente». Una hoja terminada muestra «Completada». Una ETA completa con GPS reciente conserva su propia fuente y compara el fin con la jornada. `preferred_time` usa la tolerancia de la empresa y se avisa por separado; no entra en el contador de ventanas vencidas. La jornada máxima es opcional, de 60 a 1440 minutos, y una ausencia se etiqueta como no evaluable. No se usan tráfico en vivo ni restricciones para vehículos pesados; OSRM está preparado con perfil automóvil y cobertura geográfica AMBA, según [OSRM](osrm.md).
 
 El cambio de repartidor usa `OperationsDriverAssignment`, versión de asignación, bloqueo y `DeliveryRunDriverChange` inmutable. La huella vial nueva excluye `driver_id` y acepta la huella histórica de un chofer anterior solo si consta en esa auditoría. Coordenadas, orden, depósito, hora, ventanas o configuración de cálculo relevantes siguen invalidando el resultado. La instantánea VROOM multivehículo, que contiene capacidad y nombre del chofer anterior, se retira al reasignar; la propuesta OSRM individual se conserva. La transferencia por pedido sigue usando `OperationsDispatch`. Ninguna acción afirma que un equipo sin conexión haya recibido los cambios. El cierre muestra visitas realizadas, intentos fallidos, paradas sin resultado confirmado, pedidos completos y parciales por separado. Una visita semanal realizada sin mercadería cuenta como visita realizada, no como entrega fallida. Pendiente significa sin confirmación sincronizada, no prueba de que el cliente no haya sido visitado.
-
-Reportes conserva las métricas por pedido y añade contadores independientes de visitas realizadas, intentos fallidos, paradas sin resultado confirmado y visitas realizadas sin mercadería. Una visita sin pedidos no crea un pedido fallido ficticio.
 
 ## Teselas OpenStreetMap
 
