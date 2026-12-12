@@ -45,7 +45,12 @@ jobs:
           persist-credentials: false
 
       - name: System dependencies
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y build-essential libpq-dev libvips42t64 pkg-config python3 shellcheck
+        run: |
+          # GitHub's disposable runner includes third-party APT sources. Only Ubuntu's
+          # signed sources are needed by this job and by Playwright's install-deps.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f \( -name '*.list' -o -name '*.sources' \) ! -name ubuntu.sources -delete
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y build-essential libpq-dev libvips42t64 pkg-config python3 shellcheck
 
       - name: Ruby and gems
         uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0 (Ruby version from .ruby-version)

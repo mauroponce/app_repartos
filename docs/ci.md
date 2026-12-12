@@ -6,6 +6,8 @@ El workflow `.github/workflows/ci.yml` responde a `push` y `pull_request` en cua
 
 El token sólo tiene `contents: read`; checkout no conserva credenciales y todas las actions están fijadas por SHA completo de sus repositorios oficiales. Al actualizar una action, verificar el commit upstream y actualizar su comentario de versión. No se usa `pull_request_target`, secretos, credenciales de producción ni deploy automático. La contraseña PostgreSQL del workflow es pública y exclusiva del servicio efímero de tests.
 
+El runner efímero de Ubuntu 24.04 conserva solo `ubuntu.sources` para APT antes de instalar dependencias. Esto evita que un repositorio de terceros preinstalado bloquee `apt-get update`, tanto en el paso de sistema como durante la instalación de Chromium. Las firmas de Ubuntu siguen verificándose y cualquier fallo de APT sigue fallando CI.
+
 ## Comando común
 
 `bin/ci` es el punto de entrada tanto de Actions como de Compose. Fija por defecto `RAILS_ENV=test` y rechaza cualquier otro entorno antes de cargar Rails. Rails activa `CI=true`, incluyendo eager loading. Ejecuta secuencialmente:
