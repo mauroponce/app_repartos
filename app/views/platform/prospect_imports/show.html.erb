@@ -1,0 +1,16 @@
+<div class="heading"><h1>Importación: <%= @import.filename %></h1><%= link_to "Prospectos", platform_prospects_path, class: "btn btn-white" %></div>
+<p>Filas leídas: <%= @import.rows.count %> · Estado: <%= @import.state %></p>
+<% unless @import.state == "completed" %>
+  <h2>Mapeo de columnas</h2><%= form_with url: platform_prospect_import_path(@import), method: :patch, class: "field-grid" do |f| %>
+    <% PlatformProspectImporter::FIELDS.each do |field, names| %><div class="field"><%= f.label "mapping_#{field}", names.first %><%= select_tag "mapping[#{field}]", options_for_select(@import.headers.each_with_index.map { |header, index| ["#{index + 1}. #{header}", index] }, @import.mapping[field]), include_blank: "No importar", id: "mapping_#{field}" %></div><% end %>
+    <%= f.submit "Guardar mapeo y revisar", class: "btn btn-white" %>
+  <% end %>
+<% end %>
+<% if @import.state != "mapping" %>
+  <h2>Resultado de la revisión</h2><p><%= @import.summary.map { |state, count| "#{state}: #{count}" }.join(" · ") %></p>
+  <p>Las coincidencias existentes y ambiguas no se modifican. Las filas con errores tampoco se guardan. Revisá la muestra antes de confirmar.</p>
+  <nav class="form-actions" aria-label="Filtrar filas"><%= link_to "Todas", platform_prospect_import_path(@import), class: "btn btn-white" %><% %w[new existing ambiguous error created].each do |state| %><%= link_to "#{state} (#{@import.summary.fetch(state, 0)})", platform_prospect_import_path(@import, state: state), class: "btn btn-white" %><% end %></nav>
+  <div style="overflow-x:auto"><table><thead><tr><th>Fila</th><th>Empresa</th><th>Localidad</th><th>Estado</th><th>Observación</th></tr></thead><tbody><% @rows.each do |row| %><tr><td><%= row.number %></td><td><%= row.data["name"].presence || row.cells.first %></td><td><%= row.data["locality"] %></td><td><%= row.state %></td><td><%= row.issue %></td></tr><% end %></tbody></table></div>
+  <nav aria-label="Páginas" class="form-actions"><%= link_to "Anterior", platform_prospect_import_path(@import, state: params[:state], page: @page - 1), class: "btn btn-white" if @page > 1 %><span>Página <%= @page %></span><%= link_to "Siguiente", platform_prospect_import_path(@import, state: params[:state], page: @page + 1), class: "btn btn-white" if @rows.size == 100 %></nav>
+  <% if @import.state == "review" %><%= button_to "Confirmar importación", confirm_platform_prospect_import_path(@import), method: :post, class: "btn btn-dark", data: { turbo_confirm: "¿Confirmás crear los prospectos nuevos? Las coincidencias y errores se omitirán." } %><% end %>
+<% end %>

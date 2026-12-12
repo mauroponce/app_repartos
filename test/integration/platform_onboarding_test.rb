@@ -14,7 +14,7 @@ class PlatformOnboardingTest < ActionDispatch::IntegrationTest
     assert_difference [ "Company.count", "User.count" ], 1 do
       post platform_companies_path, params: registration
     end
-    company = Company.find_by!(slug: "onboarding-test")
+    company = User.find_by!(email_address: "owner@new-company.test").company
     assert_equal "America/Argentina/Buenos_Aires", company.time_zone
     assert_equal "Buenos Aires", company.province
     assert_equal company, company.primary_administrator.company
@@ -23,6 +23,8 @@ class PlatformOnboardingTest < ActionDispatch::IntegrationTest
     follow_redirect!
     assert_select "h1", "Empresa de prueba"
     assert_no_match "Company-test-2026", response.body
+    assert_select "a[href=?]", new_session_url
+    assert_select "button", "Copiar enlace"
     delete platform_session_path
     assert_equal 0, @admin.platform_sessions.count
     get platform_root_path
@@ -31,14 +33,34 @@ class PlatformOnboardingTest < ActionDispatch::IntegrationTest
     assert_redirected_to admin_root_url
   end
 
-  test "failed principal creation rolls back company and rejects duplicate slug email and weak password" do
+  test "failed principal creation rolls back company and rejects duplicate email and weak password" do
     login
-    [ { administrator_email: users(:one).email_address }, { slug: companies(:one).slug }, { password: "weak" }, { administrator_email: "invalid" }, { time_zone: "Invalid/Zone" } ].each do |changes|
+    [ { administrator_email: users(:one).email_address }, { password: "weak" }, { administrator_email: "invalid" }, { time_zone: "Invalid/Zone" } ].each do |changes|
       assert_no_difference [ "Company.count", "User.count" ] do
         post platform_companies_path, params: { registration: registration[:registration].merge(changes) }
       end
       assert_response :unprocessable_entity
     end
+  end
+
+  test "companies may share a name and keep independent identities after renaming" do
+    login
+    ids = 2.times.map do |index|
+      assert_difference [ "Company.count", "User.count" ], 1 do
+        post platform_companies_path, params: { registration: registration[:registration].merge(administrator_email: "owner#{index}@new-company.test") }
+      end
+      User.find_by!(email_address: "owner#{index}@new-company.test").company_id
+    end
+    assert_not_equal ids.first, ids.last
+    first = Company.find(ids.first)
+    admin_id = first.primary_administrator_id
+    first.update!(name: "Nuevo nombre comercial")
+    assert_equal admin_id, first.reload.primary_administrator_id
+    assert_equal ids.first, User.find_by!(email_address: "owner0@new-company.test").company_id
+    assert_equal "Empresa de prueba", Company.find(ids.last).name
+    customer = first.customers.create!(name: "Cliente de prueba", address: "Mitre 123", city: "Adrogué")
+    first.update!(name: "Nombre definitivo")
+    assert_equal ids.first, customer.reload.company_id
   end
 
   test "operational sessions cannot authorize platform and both logouts leave the other identity intact" do
@@ -85,7 +107,7 @@ class PlatformOnboardingTest < ActionDispatch::IntegrationTest
   end
 
   def registration
-    { registration: { name: "Empresa de prueba", slug: "onboarding-test", administrator_name: "Administradora",
+    { registration: { name: "Empresa de prueba", administrator_name: "Administradora",
       administrator_email: "OWNER@NEW-COMPANY.TEST", password: "Company-test-2026",
       company_id: companies(:two).id, role: "platform_admin" } }
   end

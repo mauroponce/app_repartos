@@ -5,10 +5,10 @@ import path from "node:path"
 
 const examples = path.resolve("docs/ejemplos/onboarding")
 const source = JSON.parse(readFileSync(path.join(examples, "datos_demo.json")))
-const fixture = (action, slug = "") => JSON.parse(execFileSync("bin/rails", ["runner", "test/browser/onboarding_fixtures.rb", action, slug], {
+const fixture = (action, token = "") => JSON.parse(execFileSync("bin/rails", ["runner", "test/browser/onboarding_fixtures.rb", action, token], {
   encoding: "utf8", env: { ...process.env, RAILS_ENV: "test", CI: "" }
 }).trim().split("\n").at(-1) || "null")
-const inspect = data => fixture("inspect", data.slug)
+const inspect = data => fixture("inspect", data.token)
 async function login(page, email, password, platform = false) {
   await page.goto(platform ? "/plataforma/session/new" : "/session/new")
   await page.getByLabel("Email", { exact: true }).fill(email)
@@ -32,9 +32,9 @@ async function logout(page) {
   await expect(page).toHaveURL(/\/session\/new$/)
 }
 async function createCompany(page, data) {
+  await page.getByRole("link", { name: "Empresas", exact: true }).click()
   await page.getByRole("link", { name: "Crear empresa", exact: true }).click()
-  await page.getByLabel("Nombre comercial").fill(`Distribuidora ${data.slug}`)
-  await page.getByLabel("Slug único").fill(data.slug)
+  await page.getByLabel("Nombre comercial").fill(`Distribuidora ${data.token}`)
   await page.getByLabel("Provincia", { exact: true }).selectOption("Buenos Aires")
   await expect(page.getByLabel("Zona horaria")).toHaveValue("America/Argentina/Buenos_Aires")
   await page.getByLabel("Nombre del administrador").fill("Administración E2E")
@@ -50,7 +50,7 @@ async function importCustomers(page, data, filename) {
   await page.getByRole("button", { name: "Cargar y leer planilla" }).click()
   await page.waitForURL(/importaciones-clientes\/\d+$/)
   const url = page.url()
-  fixture("drain", data.slug)
+  fixture("drain", data.token)
   await page.reload()
   await expect(page.getByRole("heading", { name: "2. Elegir hoja y mapear columnas" })).toBeVisible()
   await expect(page.locator('[name="mapping[name]"]')).toHaveValue("0")
@@ -58,7 +58,7 @@ async function importCustomers(page, data, filename) {
   await expect(page.locator('[name="mapping[address]"]')).toHaveValue("2")
   await page.getByRole("button", { name: "Procesar direcciones", exact: true }).click()
   await expect(page.locator("progress")).toBeVisible()
-  fixture("drain", data.slug)
+  fixture("drain", data.token)
   await page.reload()
   await expect(page.getByRole("heading", { name: "3. Revisar resultados" })).toBeVisible()
   return url
@@ -144,7 +144,7 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
   test.skip(process.env.PWA_TEST_SERVER !== "1", "Requires the isolated managed test server")
   test.setTimeout(900000)
   const data = fixture("bootstrap")
-  const other = { ...data, slug: `${data.slug}-otra`, email: `${data.slug}-otra@admin.test` }
+  const other = { ...data, token: `${data.token}-otra`, email: `${data.token}-otra@admin.test` }
   let otherContext
   try {
     await login(page, data.platform_email, data.password, true)
@@ -155,7 +155,7 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     await expect(page).toHaveURL(/\/plataforma\/session\/new$/)
     await expect(page).toHaveURL(/\/plataforma\/session\/new$/)
     await login(page, data.email, data.password)
-    await expect(page.locator("body")).toContainText(`Distribuidora ${data.slug}`)
+    await expect(page.locator("body")).toContainText(`Distribuidora ${data.token}`)
 
     const importUrl = await importCustomers(page, data, "clientes_demo.xlsx")
     expect(inspect(data).imports[0].precision).toEqual({ approximate: 24, unlocated: 6 })
@@ -175,11 +175,11 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     }
     await page.locator('[name="acknowledge_pending"]').check()
     await page.getByRole("button", { name: "Confirmar importación", exact: true }).click()
-    fixture("drain", data.slug)
+    fixture("drain", data.token)
     await page.reload()
     await expect(page.getByRole("heading", { name: "Importación confirmada", exact: true })).toBeVisible()
     await request(page, `${new URL(importUrl).pathname}/confirm`, "POST")
-    fixture("drain", data.slug)
+    fixture("drain", data.token)
     let state = inspect(data)
     expect(state.customers).toHaveLength(30)
     expect(state.customers.filter(row => row.routing)).toHaveLength(3)
@@ -197,7 +197,7 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     expect(state.products.map(row => row.sku).sort()).toEqual(source.products.map(row => row.sku).sort())
     expect(state.products.find(row => row.sku === "HAR-025")).toMatchObject({ unit: "bag", package_content_unit: "kg", package_content_quantity: "25.0" })
     for (const [i, name] of ["Juan Rodríguez", "Camila Fernández", "Martín López"].entries()) {
-      await createDriver(page, name, `${data.slug}-driver${i}@piloto.test`, data.password)
+      await createDriver(page, name, `${data.token}-driver${i}@piloto.test`, data.password)
     }
     state = inspect(data)
     expect(state.drivers.map(row => row.name)).toEqual(["Juan Rodríguez", "Camila Fernández", "Martín López"])
@@ -278,7 +278,7 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     await otherPage.goto("/plataforma")
     await expect(otherPage).toHaveURL(/plataforma\/session\/new/)
     await otherPage.goto("/admin")
-    await createDriver(otherPage, "Repartidor otra empresa", `${other.slug}@driver.test`, other.password)
+    await createDriver(otherPage, "Repartidor otra empresa", `${other.token}@driver.test`, other.password)
     const foreignDriver = inspect(other).drivers[0]
     await page.goto(`/admin/repartos/${state.runs[0].id}/edit`)
     const runRevision = await page.locator('[name="run_revision"]').inputValue()
@@ -287,7 +287,7 @@ test("onboarding completo: plataforma → Excel → geocodificación → catálo
     await testInfo.attach("onboarding-results", { body: JSON.stringify(inspect(data), null, 2), contentType: "application/json" })
   } finally {
     await otherContext?.close()
-    for (const record of [other, data]) fixture("cleanup", record.slug)
+    for (const record of [other, data]) fixture("cleanup", record.token)
   }
 })
 
@@ -303,7 +303,7 @@ test("Excel mínimo: extrae localidad de Dirección sin inventar coordenadas", a
     await importCustomers(page, data, "clientes_demo_minimo.xlsx")
     await page.locator('[name="acknowledge_pending"]').check()
     await page.getByRole("button", { name: "Confirmar importación", exact: true }).click()
-    fixture("drain", data.slug)
+    fixture("drain", data.token)
     await page.reload()
     await expect(page.getByRole("heading", { name: "Importación confirmada", exact: true })).toBeVisible()
     const customers = inspect(data).customers
@@ -311,7 +311,7 @@ test("Excel mínimo: extrae localidad de Dirección sin inventar coordenadas", a
     expect(customers.map(row => row.city)).toEqual(source.customers.slice(0, 6).map(row => row.city))
     expect(customers.every(row => row.location_verification === "pending" && !row.routing && !row.latitude && !row.longitude)).toBe(true)
     expect(customers[0].address).toBe("Mitre 450, Adrogué, Buenos Aires")
-  } finally { fixture("cleanup", data.slug) }
+  } finally { fixture("cleanup", data.token) }
 })
 
 test("Solid Queue procesa lectura, preparación, geocodificación y confirmación asíncronas", async () => {

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_11_152000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_12_012000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -44,7 +44,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_152000) do
 
   create_table "companies", force: :cascade do |t|
     t.string "name", null: false
-    t.string "slug", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.string "time_zone", default: "America/Argentina/Buenos_Aires", null: false
@@ -58,7 +57,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_152000) do
     t.bigint "primary_administrator_id"
     t.integer "routing_workday_minutes"
     t.index ["primary_administrator_id"], name: "index_companies_on_primary_administrator_id"
-    t.index ["slug"], name: "index_companies_on_slug", unique: true
     t.check_constraint "depot_latitude IS NULL AND depot_longitude IS NULL OR depot_latitude IS NOT NULL AND depot_longitude IS NOT NULL AND depot_latitude >= '-90'::integer::numeric AND depot_latitude <= 90::numeric AND depot_longitude >= '-180'::integer::numeric AND depot_longitude <= 180::numeric", name: "company_depot_coordinates"
     t.check_constraint "length(btrim(province::text)) > 0 AND length(province::text) <= 100", name: "company_province_present"
     t.check_constraint "routing_preferred_tolerance >= 0 AND routing_preferred_tolerance <= 120 AND routing_service_minutes >= 0 AND routing_service_minutes <= 240 AND routing_departure::text ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text AND (NOT routing_return_to_depot OR depot_latitude IS NOT NULL)", name: "company_routing_settings"
@@ -691,6 +689,136 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_152000) do
     t.index ["email_address"], name: "index_platform_admins_on_email_address", unique: true
   end
 
+  create_table "platform_prospect_activities", force: :cascade do |t|
+    t.bigint "platform_prospect_id", null: false
+    t.bigint "platform_admin_id", null: false
+    t.string "kind", null: false
+    t.text "description", null: false
+    t.text "result"
+    t.datetime "occurred_at", null: false
+    t.string "from_status"
+    t.string "to_status"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["kind", "occurred_at"], name: "index_platform_prospect_activities_on_kind_and_occurred_at"
+    t.index ["platform_admin_id"], name: "index_platform_prospect_activities_on_platform_admin_id"
+    t.index ["platform_prospect_id", "occurred_at"], name: "idx_on_platform_prospect_id_occurred_at_b9fdaef54b"
+    t.index ["platform_prospect_id"], name: "index_platform_prospect_activities_on_platform_prospect_id"
+  end
+
+  create_table "platform_prospect_import_rows", force: :cascade do |t|
+    t.bigint "platform_prospect_import_id", null: false
+    t.bigint "platform_prospect_id"
+    t.integer "number", null: false
+    t.jsonb "cells", default: [], null: false
+    t.jsonb "data", default: {}, null: false
+    t.string "state", default: "pending", null: false
+    t.text "issue"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["platform_prospect_id"], name: "index_platform_prospect_import_rows_on_platform_prospect_id"
+    t.index ["platform_prospect_import_id", "number"], name: "index_platform_crm_import_rows_on_number", unique: true
+    t.index ["platform_prospect_import_id"], name: "index_platform_crm_import_rows_on_import_id"
+  end
+
+  create_table "platform_prospect_imports", force: :cascade do |t|
+    t.bigint "platform_admin_id", null: false
+    t.string "filename", null: false
+    t.string "state", null: false
+    t.string "sha256", null: false
+    t.jsonb "headers", default: [], null: false
+    t.jsonb "mapping", default: {}, null: false
+    t.jsonb "summary", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["platform_admin_id"], name: "index_platform_prospect_imports_on_platform_admin_id"
+    t.index ["sha256"], name: "index_platform_prospect_imports_on_sha256", unique: true
+  end
+
+  create_table "platform_prospects", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "legal_name"
+    t.string "cuit"
+    t.string "website"
+    t.string "industry"
+    t.string "province"
+    t.string "locality"
+    t.string "address"
+    t.string "instagram"
+    t.string "linkedin"
+    t.string "contact_name"
+    t.string "contact_role"
+    t.string "email"
+    t.string "phone"
+    t.string "whatsapp"
+    t.string "preferred_channel"
+    t.integer "vehicle_count"
+    t.integer "daily_deliveries"
+    t.integer "admin_count"
+    t.integer "driver_count"
+    t.integer "planning_minutes"
+    t.string "fleet_type"
+    t.string "current_software"
+    t.string "planning_method"
+    t.string "delivery_control_method"
+    t.string "recurrence_frequency"
+    t.boolean "uses_excel"
+    t.boolean "uses_whatsapp"
+    t.boolean "uses_paper"
+    t.boolean "recurring_deliveries"
+    t.boolean "interested_in_demo"
+    t.text "operational_problems"
+    t.string "source"
+    t.string "source_url"
+    t.string "verification_status"
+    t.string "next_action"
+    t.string "currency"
+    t.string "priority", default: "normal", null: false
+    t.string "status", default: "new", null: false
+    t.text "public_evidence"
+    t.text "loss_reason"
+    t.text "notes"
+    t.text "declared_fleet_text"
+    t.date "verified_on"
+    t.date "first_contact_on"
+    t.date "demo_on"
+    t.date "pilot_started_on"
+    t.datetime "last_contact_at"
+    t.datetime "last_interaction_at"
+    t.datetime "next_action_at"
+    t.decimal "proposed_monthly_price", precision: 12, scale: 2
+    t.string "public_email"
+    t.string "public_email_source"
+    t.string "contact_permission"
+    t.string "permission_source"
+    t.string "communication_preferences"
+    t.date "public_email_verified_on"
+    t.date "permission_on"
+    t.date "unsubscribed_on"
+    t.boolean "do_not_contact", default: false, null: false
+    t.integer "bounced_emails", default: 0, null: false
+    t.string "unsubscribe_reason"
+    t.boolean "archived", default: false, null: false
+    t.bigint "company_id"
+    t.boolean "confirmed_sale", default: false, null: false
+    t.string "normalized_name", null: false
+    t.string "corporate_domain"
+    t.integer "score", default: 0, null: false
+    t.integer "known_criteria", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.decimal "contracted_monthly_price", precision: 12, scale: 2
+    t.string "contracted_currency"
+    t.index ["archived", "score"], name: "index_platform_prospects_on_archived_and_score"
+    t.index ["company_id"], name: "index_platform_prospects_on_company_id", unique: true
+    t.index ["corporate_domain"], name: "index_platform_prospects_on_corporate_domain"
+    t.index ["cuit"], name: "index_platform_prospects_on_cuit", unique: true, where: "((cuit IS NOT NULL) AND ((cuit)::text <> ''::text))"
+    t.index ["email"], name: "index_platform_prospects_on_email"
+    t.index ["normalized_name", "locality"], name: "index_platform_prospects_on_normalized_name_and_locality"
+    t.index ["phone"], name: "index_platform_prospects_on_phone"
+    t.index ["status", "next_action_at"], name: "index_platform_prospects_on_status_and_next_action_at"
+  end
+
   create_table "platform_sessions", force: :cascade do |t|
     t.bigint "platform_admin_id", null: false
     t.string "ip_address"
@@ -1076,6 +1204,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_152000) do
   add_foreign_key "operation_imports", "companies"
   add_foreign_key "operation_imports", "users", column: "initiated_by_id"
   add_foreign_key "operation_imports", "users", column: ["company_id", "initiated_by_id"], primary_key: ["company_id", "id"], name: "operation_import_user_tenant"
+  add_foreign_key "platform_prospect_activities", "platform_admins"
+  add_foreign_key "platform_prospect_activities", "platform_prospects"
+  add_foreign_key "platform_prospect_import_rows", "platform_prospect_imports"
+  add_foreign_key "platform_prospect_import_rows", "platform_prospects"
+  add_foreign_key "platform_prospect_imports", "platform_admins"
+  add_foreign_key "platform_prospects", "companies"
   add_foreign_key "platform_sessions", "platform_admins"
   add_foreign_key "product_imports", "companies"
   add_foreign_key "products", "companies"

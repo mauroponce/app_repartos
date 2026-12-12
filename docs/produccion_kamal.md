@@ -2,6 +2,8 @@
 
 Preparación para **un único servidor** con Ubuntu 24.04 LTS, Docker, PostgreSQL 18, Rails web, Solid Queue, OSRM y Kamal Proxy. No se ha aprovisionado ni desplegado un servidor real. IP, dominio, usuario, claves y contraseñas deben proporcionarse; los nombres en mayúsculas de los ejemplos son placeholders.
 
+El sitio comercial `rutahoy.com` es independiente. La aplicación compartida prevista usa `app.rutahoy.com`; no hay subdominios ni certificados por empresa. Un dominio propio de cliente solo puede redirigir externamente por HTTPS, según [arquitectura multiempresa](arquitectura_multiempresa.md). El alta operativa se describe en [alta de empresas](alta_de_empresas.md).
+
 ## Equipo que despliega
 
 Debe tener Docker/Buildx, Ruby 3.4.13 y Bundler (o un entorno equivalente de desarrollo), acceso SSH con clave y el repositorio privado. No necesita instalar OSRM en el host. Ejecutar `bundle install`; el lockfile fija Kamal 2.12.0.
@@ -22,7 +24,7 @@ La validación usa placeholders locales si faltan variables, no se conecta a hos
 ```sh
 export DEPLOY_HOST=IP_O_ALIAS_SSH_REAL
 export DEPLOY_SSH_USER=USUARIO_SSH_REAL
-export APP_HOST=DOMINIO_REAL
+export APP_HOST=app.rutahoy.com  # referencia prevista; confirmar DNS y HTTPS antes del despliegue
 # Opcional para un servidor ARM: export DEPLOY_ARCH=arm64
 ```
 

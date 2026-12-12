@@ -1,8 +1,8 @@
 # Synthetic test stops near town centres, never geocoded delivery addresses.
 class RoutingDemoSeeds
   TOWNS = {
-    "distribuidora-sur" => [ [ "Adrogué", -34.8008, -58.3907 ], [ "Burzaco", -34.8279, -58.3956 ], [ "Lomas de Zamora", -34.7612, -58.4006 ], [ "Banfield", -34.7435, -58.3955 ], [ "Temperley", -34.7744, -58.3825 ], [ "Lanús", -34.7077, -58.3915 ], [ "Quilmes", -34.7206, -58.2545 ], [ "Avellaneda", -34.6625, -58.3677 ] ],
-    "distribuidora-norte" => [ [ "Tigre", -34.4260, -58.5796 ], [ "San Fernando", -34.4438, -58.5584 ], [ "San Isidro", -34.4706, -58.5132 ], [ "Martínez", -34.4896, -58.5002 ], [ "Vicente López", -34.5268, -58.4760 ], [ "Olivos", -34.5112, -58.4891 ], [ "Munro", -34.5310, -58.5257 ] ]
+    "admin@repartos.test" => [ [ "Adrogué", -34.8008, -58.3907 ], [ "Burzaco", -34.8279, -58.3956 ], [ "Lomas de Zamora", -34.7612, -58.4006 ], [ "Banfield", -34.7435, -58.3955 ], [ "Temperley", -34.7744, -58.3825 ], [ "Lanús", -34.7077, -58.3915 ], [ "Quilmes", -34.7206, -58.2545 ], [ "Avellaneda", -34.6625, -58.3677 ] ],
+    "norte@repartos.test" => [ [ "Tigre", -34.4260, -58.5796 ], [ "San Fernando", -34.4438, -58.5584 ], [ "San Isidro", -34.4706, -58.5132 ], [ "Martínez", -34.4896, -58.5002 ], [ "Vicente López", -34.5268, -58.4760 ], [ "Olivos", -34.5112, -58.4891 ], [ "Munro", -34.5310, -58.5257 ] ]
   }.freeze
   SCENARIOS = { "05" => 5, "10" => 10, "15" => 15, "25" => 25, "40" => 40, "ineficiente" => 15, "parcialmente-ordenada" => 15,
     "ventanas" => 10, "incompatible" => 5, "sin-coordenadas" => 5, "pedidos-agrupados" => 5, "coincidentes" => 5,
@@ -10,9 +10,9 @@ class RoutingDemoSeeds
 
   def self.call
     return unless Rails.env.development?
-    TOWNS.each do |slug, towns|
-      company = Company.find_by(slug: slug)
-      next unless company && company.users.exists?(email_address: slug == "distribuidora-sur" ? "admin@repartos.test" : "norte@repartos.test")
+    TOWNS.each do |admin_email, towns|
+      company = User.find_by(email_address: admin_email)&.company
+      next unless company
       company.with_lock do
         if company.depot_latitude.nil? && company.depot_longitude.nil?
           company.update!(depot_latitude: towns.first[1], depot_longitude: towns.first[2])

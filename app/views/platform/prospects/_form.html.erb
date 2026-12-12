@@ -1,0 +1,37 @@
+<% if @prospect.errors.any? %><div role="alert"><h2>Revisá estos datos</h2><ul><% @prospect.errors.full_messages.each do |error| %><li><%= error %></li><% end %></ul></div><% end %>
+<%= form_with model: @prospect, url: @prospect.persisted? ? platform_prospect_path(@prospect) : platform_prospects_path do |f| %>
+  <h2>Empresa</h2><div class="field-grid">
+    <% { name: "Nombre comercial", legal_name: "Razón social", cuit: "CUIT", website: "Sitio web", industry: "Rubro", province: "Provincia", locality: "Localidad", address: "Dirección", instagram: "Instagram", linkedin: "LinkedIn" }.each do |field, label| %><div class="field"><%= f.label field, label %><%= f.text_field field, required: field == :name %></div><% end %>
+  </div>
+  <h2>Contacto</h2><div class="field-grid">
+    <% { contact_name: "Nombre", contact_role: "Cargo", email: "Email", phone: "Teléfono", whatsapp: "WhatsApp", preferred_channel: "Canal preferido" }.each do |field, label| %><div class="field"><%= f.label field, label %><%= f.text_field field %></div><% end %>
+  </div>
+  <h2>Diagnóstico operativo</h2><div class="field-grid">
+    <% { vehicle_count: "Vehículos", daily_deliveries: "Entregas por día", admin_count: "Administrativos", driver_count: "Repartidores", planning_minutes: "Minutos diarios para planificar" }.each do |field, label| %><div class="field"><%= f.label field, label %><%= f.number_field field, min: 0 %></div><% end %>
+    <div class="field"><%= f.label :fleet_type, "Tipo de flota" %><%= f.select :fleet_type, [["Propia", "own"], ["Tercerizada", "outsourced"], ["Mixta", "mixed"]], include_blank: "Desconocido" %></div>
+    <% { uses_excel: "Usa Excel", uses_whatsapp: "Coordina por WhatsApp", uses_paper: "Usa papel", recurring_deliveries: "Tiene entregas recurrentes", interested_in_demo: "Le interesa una demo" }.each do |field, label| %><div class="field"><%= f.label field, label %><%= f.select field, [["Sí", true], ["No", false]], include_blank: "Sin verificar" %></div><% end %>
+    <% { current_software: "Software actual", planning_method: "Método de planificación", recurrence_frequency: "Frecuencia de recurrencia", delivery_control_method: "Control de entregas", declared_fleet_text: "Flota declarada (texto original)" }.each do |field, label| %><div class="field"><%= f.label field, label %><%= f.text_field field %></div><% end %>
+    <div class="field"><%= f.label :operational_problems, "Principales dificultades" %><%= f.text_area :operational_problems, rows: 3 %></div>
+  </div>
+  <h2>Proceso comercial</h2><div class="field-grid">
+    <div class="field"><%= f.label :status, "Estado" %><%= f.select :status, PlatformProspect::STATUSES.zip(PlatformProspect::STATUS_LABELS).map { |key, label| [label, key] } %></div>
+    <div class="field"><%= f.label :priority, "Prioridad" %><%= f.select :priority, [["Alta", "high"], ["Normal", "normal"], ["Baja", "low"]] %></div>
+    <% { source: "Origen", source_url: "URL de fuente", verification_status: "Estado de verificación", next_action: "Próxima acción", loss_reason: "Motivo de pérdida" }.each do |field, label| %><div class="field"><%= f.label field, label %><%= f.text_field field %></div><% end %>
+    <% { verified_on: "Verificado el", first_contact_on: "Primer contacto", demo_on: "Fecha de demostración", pilot_started_on: "Inicio del piloto" }.each do |field, label| %><div class="field"><%= f.label field, label %><%= f.date_field field %></div><% end %>
+    <div class="field"><%= f.label :next_action_at, "Próxima acción: fecha y hora" %><%= f.datetime_local_field :next_action_at %></div>
+    <div class="field"><%= f.label :proposed_monthly_price, "Precio mensual propuesto" %><%= f.number_field :proposed_monthly_price, min: 0, step: 0.01 %></div>
+    <div class="field"><%= f.label :currency, "Moneda" %><%= f.select :currency, PlatformProspect::CURRENCIES, include_blank: "Sin propuesta" %></div>
+    <% if @prospect.company_id %><div class="field"><%= f.label :contracted_monthly_price, "Precio mensual contratado" %><%= f.number_field :contracted_monthly_price, min: 0, step: 0.01 %></div><div class="field"><%= f.label :contracted_currency, "Moneda contratada" %><%= f.select :contracted_currency, PlatformProspect::CURRENCIES, include_blank: "Sin confirmar" %></div><% end %>
+    <div class="field"><%= f.label :public_evidence, "Evidencia pública original" %><%= f.text_area :public_evidence, rows: 3 %></div>
+    <div class="field"><%= f.label :notes, "Observaciones" %><%= f.text_area :notes, rows: 3 %></div>
+  </div>
+  <h2>Comunicaciones y bajas</h2><div class="field-grid">
+    <% { public_email: "Email público encontrado", public_email_source: "Fuente del email", permission_source: "Origen de la solicitud", unsubscribe_reason: "Motivo de baja" }.each do |field, label| %><div class="field"><%= f.label field, label %><%= f.text_field field %></div><% end %>
+    <div class="field"><%= f.label :contact_permission, "Autorización o solicitud" %><%= f.select :contact_permission, [["Autorizado", "authorized"], ["Solicitó contacto", "requested"], ["Denegado", "denied"]], include_blank: "Sin autorización registrada" %></div>
+    <div class="field"><%= f.label :communication_preferences, "Canal permitido" %><%= f.select :communication_preferences, [["Cualquiera", "any"], ["Email", "email"], ["WhatsApp", "whatsapp"], ["Teléfono", "phone"], ["Ninguno", "none"]], include_blank: "Sin preferencia registrada" %></div>
+    <% { public_email_verified_on: "Email verificado", permission_on: "Solicitud recibida", unsubscribed_on: "Fecha de baja" }.each do |field, label| %><div class="field"><%= f.label field, label %><%= f.date_field field %></div><% end %>
+    <div class="field"><%= f.label :bounced_emails, "Emails rebotados" %><%= f.number_field :bounced_emails, min: 0 %></div>
+    <label><%= f.check_box :do_not_contact %> No contactar</label><label><%= f.check_box :archived %> Archivado</label>
+  </div>
+  <div class="form-actions"><%= f.submit "Guardar prospecto", class: "btn btn-dark" %><%= link_to "Cancelar", @prospect.persisted? ? platform_prospect_path(@prospect) : platform_prospects_path, class: "btn btn-white" %></div>
+<% end %>

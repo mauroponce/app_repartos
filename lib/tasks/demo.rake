@@ -9,7 +9,7 @@ namespace :demo do
     desc "Validar con OSRM y guardar recorridos viales de las dos hojas sintéticas (solo desarrollo)"
     task prepare_routes: :environment do
       abort "Solo disponible en desarrollo" unless Rails.env.development?
-      company = Company.find_by!(slug: DemoPilotSeeds::SLUG)
+      company = User.find_by!(email_address: DemoPilotSeeds::ADMIN_EMAIL).company
       count = DemoPilotRoutes.call(company: company)
       puts "#{count} recorridos OSRM nuevos; las hojas y visitas conservaron su estado."
     end

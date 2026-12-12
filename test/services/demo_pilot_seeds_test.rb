@@ -2,7 +2,7 @@ require "test_helper"
 
 class DemoPilotSeedsTest < ActiveSupport::TestCase
   test "isolated pilot scenario has honest map points and preserved delivery history" do
-    company = Company.create!(name: "Escenario de prueba", slug: "escenario-demo-piloto-test", province: "Buenos Aires",
+    company = Company.create!(name: "Escenario de prueba", province: "Buenos Aires",
       routing_workday_minutes: 480, depot_latitude: -34.797, depot_longitude: -58.34, routing_return_to_depot: true)
     DemoPilotSeeds.new(company).populate
     DemoPilotSeeds.new(company).ensure_previous
@@ -43,7 +43,7 @@ class DemoPilotSeedsTest < ActiveSupport::TestCase
   test "demo route preparation keeps execution and becomes idempotent after two verified road results" do
     previous_version = ENV["OSRM_MAP_VERSION"]
     ENV["OSRM_MAP_VERSION"] = "demo-pilot-test"
-    company = Company.create!(name: "Distribuidora Demo Piloto", slug: DemoPilotSeeds::SLUG, province: "Buenos Aires",
+    company = Company.create!(name: "Distribuidora Demo Piloto", province: "Buenos Aires",
       depot_latitude: -34.797, depot_longitude: -58.34, routing_return_to_depot: true)
     DemoPilotSeeds.new(company).populate
     DemoPilotSeeds.new(company).ensure_previous

@@ -2,15 +2,15 @@ raise "Onboarding fixtures require an isolated test database" unless Rails.env.t
 
 action, identifier = ARGV
 if action == "bootstrap"
-  slug = "onboarding-browser-#{SecureRandom.hex(6)}"
-  admin = PlatformAdmin.create!(name: "Propietario E2E", email_address: "#{slug}@platform.test", password: "Onboarding-test-2026")
+  token = "onboarding-browser-#{SecureRandom.hex(6)}"
+  admin = PlatformAdmin.create!(name: "Propietario E2E", email_address: "#{token}@platform.test", password: "Onboarding-test-2026")
   today = Time.current.in_time_zone("America/Argentina/Buenos_Aires").to_date
-  puts({ slug: slug, platform_email: admin.email_address, password: "Onboarding-test-2026", email: "#{slug}@admin.test",
+  puts({ token: token, platform_email: admin.email_address, password: "Onboarding-test-2026", email: "#{token}@admin.test",
     today: today, monday: today + ((1 - today.cwday) % 7) }.to_json)
   exit
 end
 raise "Unexpected fixture tenant" unless identifier.to_s.start_with?("onboarding-browser-")
-company = Company.find_by(slug: identifier)
+company = User.find_by(email_address: "#{identifier}@admin.test")&.company
 if action == "cleanup" && company.nil?
   PlatformAdmin.find_by(email_address: "#{identifier}@platform.test")&.destroy!
   puts({ cleaned: true }.to_json)

@@ -7,7 +7,7 @@ ENV["PHOTON_URL"] = "http://127.0.0.1:#{ENV.fetch('PWA_GEOCODING_PORT', '3198')}
 ENV["GEOREF_INTERVAL_MS"] = ENV["PHOTON_INTERVAL_MS"] = "0"
 ENV["GEMINI_ENABLED"] = "false"
 CustomerImportJob.queue_adapter = :solid_queue
-company = Company.create!(slug: "onboarding-queue-#{SecureRandom.hex(6)}", name: "Prueba Solid Queue")
+company = Company.create!(name: "Prueba Solid Queue")
 worker = nil
 begin
   import = company.customer_imports.create!(state: "reading", header_row: 0,

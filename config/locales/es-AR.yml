@@ -21,3 +21,13 @@ es-AR:
         status: Estado
         latitude: Latitud
         longitude: Longitud
+
+  activemodel:
+    attributes:
+      platform_company_registration:
+        name: Nombre comercial
+        province: Provincia
+        time_zone: Zona horaria
+        administrator_name: Nombre del administrador
+        administrator_email: Email del administrador
+        password: Contraseña inicial

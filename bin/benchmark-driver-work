@@ -18,7 +18,7 @@ begin
   Rails.logger.level = Logger::ERROR
   stops = Integer(ENV.fetch("BENCHMARK_STOPS", "30"))
   abort "stops must be between 30 and 100" unless stops.between?(30, 100)
-  company = Company.create!(name: "Load test", slug: "benchmark-#{SecureRandom.hex(6)}")
+  company = Company.create!(name: "Load test")
   now = Time.current
   customer = company.customers.create!(name: "Benchmark", phone: "123456", address: "Prueba 123", city: "CABA", latitude: -34.6037, longitude: -58.3816)
   password = "Benchmark-local-2026"

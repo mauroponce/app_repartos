@@ -5,7 +5,7 @@ class DeliveryConcurrencyTest < ActiveSupport::TestCase
   self.fixture_table_names = []
 
   setup do
-    @company = Company.create!(name: "Concurrency test", slug: "concurrency-#{SecureRandom.hex(8)}")
+    @company = Company.create!(name: "Concurrency test")
     @customer = @company.customers.create!(name: "Customer", phone: "123", address: "Street 1", city: "City")
   end
 

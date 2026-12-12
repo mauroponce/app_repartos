@@ -1,0 +1,12 @@
+<div class="heading"><h1>Agenda comercial</h1><%= link_to "Prospectos", platform_prospects_path, class: "btn btn-white" %></div>
+<p>Fechas en horario de Buenos Aires. Las oportunidades cerradas y las que tienen «No contactar» quedan fuera de los seguimientos.</p>
+<% { "Seguimientos vencidos" => @overdue, "Para hoy" => @today, "Próximos siete días" => @upcoming, "Demostraciones agendadas" => @demos, "Pilotos para revisar" => @pilots, "Abiertos sin próxima acción" => @without_action }.each do |title, prospects| %>
+  <section><h2><%= title %> (<%= prospects.size %>)</h2>
+    <% if prospects.empty? %><p>Sin pendientes.</p><% else %><ul>
+      <% prospects.each do |prospect| %><li><%= link_to prospect.name, platform_prospect_path(prospect) %> · <%= prospect.next_action.presence || prospect.status_label %> · <%= l(prospect.next_action_at.in_time_zone("America/Argentina/Buenos_Aires"), format: :short) if prospect.next_action_at %>
+        <% if prospect.next_action_at %><%= button_to "Realizada", follow_up_platform_prospect_path(prospect), method: :patch, params: { operation: "complete" }, class: "btn btn-white" %><% end %>
+        <% { "Mañana" => "tomorrow", "En 3 días" => "three_days", "En 7 días" => "seven_days" }.each do |label, operation| %><%= button_to label, follow_up_platform_prospect_path(prospect), method: :patch, params: { operation: operation }, class: "btn btn-white" %><% end %>
+      </li><% end %>
+    </ul><% end %>
+  </section>
+<% end %>

@@ -1,0 +1,2 @@
+<h1>Importar prospectos</h1><p>Subí un CSV o XLSX de hasta 5 MB y 10.000 filas. Primero vas a mapear columnas y revisar coincidencias; recién al confirmar se crean registros. El mismo archivo no se importa dos veces.</p>
+<%= form_with url: platform_prospect_imports_path, multipart: true do |f| %><div class="field"><%= f.label :file, "Archivo" %><%= f.file_field :file, accept: ".csv,.xlsx", required: true %></div><%= f.submit "Leer archivo", class: "btn btn-dark" %><% end %>

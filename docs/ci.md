@@ -27,7 +27,7 @@ El audit de importmap conserva su alcance actual: omite el archivo local de Leaf
 
 `config/database.yml` toma `DATABASE_HOST`, `DATABASE_USERNAME` y `DATABASE_PASSWORD`. El servicio PostgreSQL espera el healthcheck antes de iniciar CI. El usuario efímero puede crear las bases `app_repartos_test`, `app_repartos_test_queue` y las copias que genera Minitest para sus workers. `db:prepare` prepara ambos esquemas, incluido `db/queue_schema.rb` de Solid Queue. Los tests de Active Job siguen usando el adaptador `test`; no se necesita un proceso worker.
 
-La suite de navegador corre después de Minitest y de `db:seed:replant`, para evitar que borren datos mientras el navegador trabaja. Playwright inicia y detiene su propio Rails en `127.0.0.1:3006`, con `RAILS_ENV=test` y `PWA_BROWSER_TEST=1` para activar CSRF. No reutiliza servidores existentes. Los fixtures se ejecutan con `bin/rails runner` en la misma base de prueba, crean empresas temporales `pwa-test-*` y sólo eliminan sus propios datos. Chromium y sus dependencias se instalan con la versión de Playwright fijada en el lockfile.
+La suite de navegador corre después de Minitest y de `db:seed:replant`, para evitar que borren datos mientras el navegador trabaja. Playwright inicia y detiene su propio Rails en `127.0.0.1:3006`, con `RAILS_ENV=test` y `PWA_BROWSER_TEST=1` para activar CSRF. No reutiliza servidores existentes. Los fixtures se ejecutan con `bin/rails runner` en la misma base de prueba, crean empresas temporales identificadas por ID y cuentas de email de prueba `pwa-test-*`; sólo eliminan sus propios datos. Chromium y sus dependencias se instalan con la versión de Playwright fijada en el lockfile.
 
 ## Ejecución con Docker Compose
 

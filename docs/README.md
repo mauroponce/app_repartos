@@ -17,6 +17,8 @@ Empezar por [producto y alcance](producto_y_alcance.md). Este índice señala la
 | Documento | Para qué y cuándo leerlo | Carácter |
 | --- | --- | --- |
 | [README del proyecto](../README.md#estructura) | Componentes del monolito y entrada a desarrollo. | Mapa general |
+| [Arquitectura multiempresa](arquitectura_multiempresa.md) | Dominio compartido, identidad, roles, aislamiento y redirección opcional. | Decisión de arquitectura |
+| [Alta de empresas](alta_de_empresas.md) | Procedimiento del operador y evolución de invitaciones. | Procedimiento actual y futuro |
 | [PWA offline](pwa_offline.md) | Cola local, API y conflictos; al tocar la PWA. | Fuente del contrato |
 | [GPS voluntario](gps_opcional.md) | Consentimiento, revocación y retención; al tocar ubicación. | Fuente del protocolo |
 | [OSRM](osrm.md) | Mapas, cobertura, cálculo, actualización y diagnóstico. | Fuente técnica |
@@ -32,6 +34,7 @@ Empezar por [producto y alcance](producto_y_alcance.md). Este índice señala la
 
 | Documento | Para qué y cuándo leerlo | Carácter |
 | --- | --- | --- |
+| [CRM comercial interno](crm_comercial.md) | Prospectos globales de RutaHoy, agenda, importación y conversión a empresa. | Guía del módulo |
 | [Demo piloto](demo_piloto.md) | Datos sintéticos, carga y guion de demostración. | Guía de ejecución, no validación comercial |
 | [Dispositivos físicos](pruebas_dispositivos_piloto.md) | Matriz pendiente Android/iPhone. | Plan de validación |
 | [Límites pendientes](producto_y_alcance.md#límites-verificables) | Cobertura, GPS, mapas y despliegue no comprobados. | Fuente de producto |

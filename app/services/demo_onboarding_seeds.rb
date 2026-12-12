@@ -1,5 +1,5 @@
 class DemoOnboardingSeeds
-  SLUG = "distribuidora-piloto-amba"
+  ADMIN_EMAIL = "admin@piloto.test"
   PASSWORD = "Piloto-demo-2026"
   PLATFORM_EMAIL = "plataforma@repartos.test"
   PLATFORM_PASSWORD = "Plataforma-demo-2026"
@@ -9,9 +9,7 @@ class DemoOnboardingSeeds
     return unless Rails.env.development?
 
     Company.transaction do
-      company = Company.find_or_create_by!(slug: SLUG) do |record|
-        record.assign_attributes(name: "Distribuidora Piloto AMBA", province: "Buenos Aires", time_zone: "America/Argentina/Buenos_Aires")
-      end
+      company = User.find_by(email_address: ADMIN_EMAIL)&.company || Company.create!(name: "Distribuidora Piloto AMBA", province: "Buenos Aires", time_zone: "America/Argentina/Buenos_Aires")
       created = company.previously_new_record?
       company.with_lock do
         # The complete scenario commits atomically. Once its immutable run keys

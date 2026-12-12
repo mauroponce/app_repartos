@@ -119,7 +119,7 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "a new company sees a short setup guide that disappears when ready" do
-    company = Company.create!(name: "Nueva", slug: "operaciones-nueva-#{SecureRandom.hex(4)}")
+    company = Company.create!(name: "Nueva")
     admin = company.users.create!(name: "Administración", email_address: "nueva-#{SecureRandom.hex(4)}@test.local",
       password: "Password-2026", role: :administrator)
     company.update!(primary_administrator: admin)

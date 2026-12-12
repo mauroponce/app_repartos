@@ -1,5 +1,8 @@
 <h1><%= @company.name %></h1>
-<p>Slug: <%= @company.slug %> · Provincia: <%= @company.province %> · Zona horaria: <%= @company.time_zone %></p>
+<p>Provincia: <%= @company.province %> · Zona horaria: <%= @company.time_zone %></p>
 <h2>Administrador principal</h2>
-<% if (admin = @company.primary_administrator) %><p><%= admin.name %> · <%= admin.email_address %></p><p>Ingresá en <%= link_to "Login de la empresa", new_session_path %> con ese email y la contraseña inicial definida al crear la empresa.</p><p>Después del ingreso, importá clientes y productos desde el panel de administración.</p>
+<% if (admin = @company.primary_administrator) %><p><%= admin.name %> · <%= admin.email_address %></p><div data-controller="clipboard" data-clipboard-value-value="<%= new_session_url %>"><p>Acceso a la aplicación: <%= link_to new_session_url, new_session_url %></p><button type="button" class="btn" data-action="clipboard#copy">Copiar enlace</button> <span role="status" data-clipboard-target="status"></span></div><p>Compartí la contraseña inicial por un canal seguro.</p><p>Después del ingreso, importá clientes y productos desde el panel de administración.</p>
 <% else %><p>Empresa preexistente sin administrador principal designado.</p><% end %>
+
+<h2>Primeros pasos</h2>
+<ol><li>Importar clientes y productos desde Administración.</li><li>Dar de alta repartidores y vehículos en Flota.</li><li>Preparar una jornada en Planificar rutas, revisar y publicar las hojas.</li><li>Indicar a cada repartidor que ingrese en la PWA desde este mismo dominio.</li></ol>

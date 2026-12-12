@@ -16,6 +16,10 @@ La prioridad es **simplicidad de uso antes que cantidad de funciones**. Una jorn
 
 No buscamos construir un Onfleet o SimpliRoute más barato, sino el mejor software posible para esta pequeña distribuidora argentina. Buscamos sencillez, puesta en marcha rápida, Excel como entrada, recurrencias, productos y cantidades, planes de carga, operación sin GPS obligatorio y precio simple y predecible. Son **ventajas buscadas**, no superioridad comercial, de rendimiento u optimización ya demostrada. La validación con clientes reales sigue pendiente.
 
+## Decisión estratégica de acceso y alta
+
+Todas las empresas usan una sola aplicación y un solo dominio: `app.rutahoy.com` es la referencia prevista para producción; `rutahoy.com` corresponde al sitio comercial. `/admin`, `/repartidor` y `/plataforma` separan las superficies. El usuario ingresa con email global y contraseña; la empresa surge de su identidad autenticada. El alta desde Plataforma no requiere slug, subdominio, DNS ni despliegue. Un dominio propio puede redirigir externamente por HTTPS; no es necesario para operar. El objetivo de alta en menos de dos minutos aún requiere medición. [Arquitectura](arquitectura_multiempresa.md) y [procedimiento](alta_de_empresas.md).
+
 ## Alcance del MVP
 
 Incluye clientes, productos y cantidades, repartidores, vehículos, pedidos y visitas, recurrencias, importación de clientes y operación, planificación diaria, optimización individual con OSRM, publicación explícita, plan de carga, Operaciones y novedades, incidencias y tareas operativas, reprogramación, PWA offline, auditoría y aislamiento multiempresa. VROOM multivehículo es opcional y separado del flujo diario.

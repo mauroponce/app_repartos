@@ -3,7 +3,7 @@
   <head><title>Plataforma · RutaHoy</title><%= render "shared/head" %></head>
   <body>
     <main class="management-panel">
-      <nav class="form-actions" aria-label="Plataforma"><%= link_to "Empresas", platform_root_path, class: "btn btn-white" %><%= button_to "Cerrar sesión de plataforma", platform_session_path, method: :delete, class: "btn btn-white" %></nav>
+      <nav class="form-actions" aria-label="Plataforma"><%= link_to "Inicio", platform_root_path, class: "btn btn-white" %><%= link_to "Prospectos", platform_prospects_path, class: "btn btn-white" %><%= link_to "Agenda comercial", platform_agenda_path, class: "btn btn-white" %><%= link_to "Empresas", platform_companies_path, class: "btn btn-white" %><%= button_to "Cerrar sesión de plataforma", platform_session_path, method: :delete, class: "btn btn-white" %></nav>
       <%= render "shared/flash" %>
       <%= yield %>
     </main>

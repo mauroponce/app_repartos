@@ -12,7 +12,7 @@ ActiveRecord::Base.establish_connection(primary)
 load Rails.root.join("db/schema.rb")
 ApplicationRecord.descendants.each(&:reset_column_information)
 ActiveJob::Base.queue_adapter = :test
-company = Company.create!(name: "Backup technical fixture", slug: "backup-fixture")
+company = Company.create!(name: "Backup technical fixture")
 driver = User.create!(company: company, name: "Recovery fixture", email_address: "recovery@example.test",
   password: "technical-fixture-only", role: :driver, status: :active, location_sharing_enabled: true,
   location_consent_id: SecureRandom.uuid, location_consent_version: 1, location_activated_at: Time.current)

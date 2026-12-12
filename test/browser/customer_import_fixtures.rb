@@ -2,12 +2,13 @@ raise "Customer import browser fixtures require an isolated test database" unles
 action, identifier = ARGV
 case action
 when "create"
-  company = Company.create!(name: "Prueba importación", slug: "import-browser-#{SecureRandom.hex(6)}")
-  manager = company.users.create!(name: "Administrador", email_address: "admin-#{company.slug}@example.test", password: "Browser-import-2026", role: :administrator)
+  token = "import-browser-#{SecureRandom.hex(6)}"
+  company = Company.create!(name: "Prueba importación")
+  manager = company.users.create!(name: "Administrador", email_address: "admin-#{token}@example.test", password: "Browser-import-2026", role: :administrator)
   puts({ company_id: company.id, email: manager.email_address, password: "Browser-import-2026" }.to_json)
 when "drain"
   company = Company.find(identifier)
-  raise "Unexpected fixture tenant" unless company.slug.start_with?("import-browser-")
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "admin-import-browser-%@example.test").exists?
   import = company.customer_imports.order(:id).last
   provider = Object.new
   provider.define_singleton_method(:search) do |address, **_|
@@ -34,11 +35,11 @@ when "drain"
   puts({ state: import.reload.state }.to_json)
 when "inspect"
   company = Company.find(identifier)
-  raise "Unexpected fixture tenant" unless company.slug.start_with?("import-browser-")
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "admin-import-browser-%@example.test").exists?
   puts({ customers: company.customers.order(:id).pluck(:name, :location_verification), orders: company.delivery_orders.count, runs: company.delivery_runs.count }.to_json)
 when "cleanup"
   company = Company.find(identifier)
-  raise "Unexpected fixture tenant" unless company.slug.start_with?("import-browser-")
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "admin-import-browser-%@example.test").exists?
   company.customer_imports.destroy_all
   Customer.where(company_id: company.id).delete_all
   company.users.destroy_all

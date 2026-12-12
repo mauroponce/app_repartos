@@ -56,9 +56,7 @@ class Company < ApplicationRecord
   has_many :delivery_evidences, dependent: :restrict_with_error
   has_many :product_imports, dependent: :destroy
   has_many :customer_imports, dependent: :destroy
-  normalizes :slug, with: ->(slug) { slug.strip.downcase }
   validates :name, presence: true
-  validates :slug, presence: true, uniqueness: true, format: { with: /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/ }
   validates :time_zone, presence: true
   validate :valid_time_zone
 

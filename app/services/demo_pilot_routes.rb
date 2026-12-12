@@ -3,7 +3,7 @@
 class DemoPilotRoutes
   def self.call(company:, client: Osrm::Client.new)
     raise "Solo disponible en desarrollo o test" unless Rails.env.development? || Rails.env.test?
-    raise "La empresa no es el escenario demo" unless company.slug == DemoPilotSeeds::SLUG
+    raise "La empresa no es el escenario demo" unless company.users.exists?(email_address: DemoPilotSeeds::ADMIN_EMAIL)
 
     runs = company.delivery_runs.where(generation_key: %w[pilot:v1:published:1 pilot:v1:published:2]).order(:id).to_a
     raise "Faltan las dos hojas publicadas del escenario demo" unless runs.size == 2 && runs.all? { |run| run.status.in?(%w[assigned in_progress completed]) }

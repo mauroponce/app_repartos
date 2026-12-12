@@ -1,7 +1,7 @@
 # Local, disposable product scenario. All map points are explicitly synthetic;
 # OSRM must still validate road coverage before any distance is displayed.
 class DemoPilotSeeds
-  SLUG = "distribuidora-demo-piloto"
+  ADMIN_EMAIL = "admin@demo-piloto.test"
   PASSWORD = "Piloto-demo-2026"
   DRIVERS = [ [ "Juan Demo", "juan@demo-piloto.test" ], [ "Camila Demo", "camila@demo-piloto.test" ],
     [ "Martín Demo", "martin@demo-piloto.test" ], [ "Lucía Demo", "lucia@demo-piloto.test" ],
@@ -11,10 +11,8 @@ class DemoPilotSeeds
     raise "Los datos de demostración solo se cargan en desarrollo" unless Rails.env.development?
 
     Company.transaction do
-      company = Company.find_or_create_by!(slug: SLUG) do |record|
-        record.assign_attributes(name: "Distribuidora Demo Piloto", province: "Buenos Aires", routing_workday_minutes: 480,
-          depot_latitude: -34.7970, depot_longitude: -58.3400, routing_return_to_depot: true)
-      end
+      company = User.find_by(email_address: ADMIN_EMAIL)&.company || Company.create!(name: "Distribuidora Demo Piloto", province: "Buenos Aires", routing_workday_minutes: 480,
+        depot_latitude: -34.7970, depot_longitude: -58.3400, routing_return_to_depot: true)
       company.with_lock do
         unless company.delivery_runs.exists?(generation_key: "pilot:v1:published:1")
           raise "La empresa demo ya tiene datos; elegí otra base aislada" if company.users.exists? || company.customers.exists? || company.delivery_orders.exists?

@@ -1,8 +1,21 @@
 Rails.application.routes.draw do
   namespace :platform, path: "plataforma" do
     resource :session, only: %i[new create destroy]
+    resources :prospects, path: "prospectos" do
+      resources :activities, only: :create, controller: "prospect_activities"
+      member do
+        patch :follow_up
+        patch :link_company
+      end
+      collection { get :export }
+    end
+    resources :prospect_imports, path: "importaciones-prospectos", only: %i[new create show update] do
+      post :confirm, on: :member
+    end
+    get "agenda-comercial", to: "agenda#index", as: :agenda
+    get "inicio", to: "dashboard#index", as: :dashboard
     resources :companies, path: "empresas", only: %i[index show new create]
-    root to: "companies#index"
+    root to: "dashboard#index"
   end
   resource :session, only: [ :new, :create, :destroy ]
   get "up" => "rails/health#show", as: :rails_health_check

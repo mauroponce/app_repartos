@@ -1,5 +1,7 @@
 # PWA offline del repartidor
 
+La PWA comparte el origen de la aplicación (referencia de producción: `app.rutahoy.com`); no hay host por empresa. La identidad offline sigue siendo `company_id:user_id`. Ver [arquitectura multiempresa](arquitectura_multiempresa.md).
+
 ## Mi recorrido
 
 La pantalla principal reúne la hoja publicada, su fecha, salida configurada, fin previsto **solo si existe geometría OSRM vigente**, avance confirmado y mapa Leaflet. La lista bajo el mapa conserva todas las paradas, incluso las que no tienen coordenadas verificadas. Los marcadores indican orden y estado: gris pendiente, verde visita completa, naranja visita con entrega parcial o seguimiento, rojo intento sin entrega. Si varias paradas comparten las mismas coordenadas verificadas, un marcador agrupado indica su cantidad y abre fichas individuales. El borde punteado y el punto distinguen un registro local sin confirmar; un signo de alerta distingue conflicto o validación rechazada. El detalle de marcador y la tarjeta de lista se enfocan entre sí. Los filtros de pendientes, realizadas, problemas y todas no alteran la cola.

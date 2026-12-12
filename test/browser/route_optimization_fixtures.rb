@@ -1,10 +1,10 @@
 raise "Browser fixtures cannot run in production" if Rails.env.production?
 action, identifier = ARGV
 if action == "create"
-  slug = "optimization-browser-#{SecureRandom.hex(6)}"
-  company = Company.create!(name: "Optimization Browser Test", slug: slug)
-  admin = company.users.create!(name: "Administrador", email_address: "#{slug}@example.test", role: :administrator, password: "Optimization-test-2026")
-  drivers = %w[Juan Pedro].map { |name| company.users.create!(name: name, email_address: "#{name}-#{slug}@example.test", role: :driver, password: "Optimization-test-2026") }
+  token = "optimization-browser-#{SecureRandom.hex(6)}"
+  company = Company.create!(name: "Optimization Browser Test")
+  admin = company.users.create!(name: "Administrador", email_address: "#{token}@example.test", role: :administrator, password: "Optimization-test-2026")
+  drivers = %w[Juan Pedro].map { |name| company.users.create!(name: name, email_address: "#{name}-#{token}@example.test", role: :driver, password: "Optimization-test-2026") }
   customers = %w[Almacén Kiosco].map do |name|
     company.customers.create!(name: name, phone: "1234", address: "Mitre 123", city: "Adrogué", latitude: -34.8, longitude: -58.34)
   end
@@ -29,11 +29,11 @@ if action == "create"
     order_ids: orders.map(&:id), initial: initial, adjusted: adjusted }.to_json)
 elsif action == "inspect"
   company = Company.find(identifier)
-  raise "Unexpected fixture tenant" unless company.slug.start_with?("optimization-browser-")
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "optimization-browser-%@example.test").exists?
   puts({ runs: company.delivery_runs.order(:id).map { |run| { status: run.status, driver_id: run.driver_id, order_ids: run.delivery_orders.order("visits.position").pluck(:id) } } }.to_json)
 elsif action == "cleanup"
   company = Company.find(identifier)
-  raise "Unexpected fixture tenant" unless company.slug.start_with?("optimization-browser-")
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "optimization-browser-%@example.test").exists?
   [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, Incident, DeliveryStatusEvent, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun ].each { |model| model.where(company: company).delete_all }
   Session.where(user_id: company.users.select(:id)).delete_all
   company.customers.delete_all(:delete_all)

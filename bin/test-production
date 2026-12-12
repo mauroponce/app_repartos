@@ -44,7 +44,7 @@ wait_web() {
 }
 wait_web
 [[ "$(docker exec "$check_web" id -u)" == 1000 ]]
-docker exec "$check_web" bin/rails runner 'raise "Unexpected demo seeds" unless Company.count.zero?; Company.create!(name: "Production smoke marker", slug: "production-smoke-marker"); blob = ActiveStorage::Blob.create_and_upload!(io: StringIO.new("private proof"), filename: "probe.txt", content_type: "text/plain"); raise "Wrong storage" unless blob.service.is_a?(ActiveStorage::Service::DiskService) && blob.download == "private proof"; blob.purge; puts "Migraciones, ausencia de seeds y almacenamiento privado: OK"'
+docker exec "$check_web" bin/rails runner 'raise "Unexpected demo seeds" unless Company.count.zero?; Company.create!(name: "Production smoke marker"); blob = ActiveStorage::Blob.create_and_upload!(io: StringIO.new("private proof"), filename: "probe.txt", content_type: "text/plain"); raise "Wrong storage" unless blob.service.is_a?(ActiveStorage::Service::DiskService) && blob.download == "private proof"; blob.purge; puts "Migraciones, ausencia de seeds y almacenamiento privado: OK"'
 docker run -d --name "$check_jobs" --network "$check_prefix" --memory 1536m --cpus 2 "${check_env[@]}" -v "$check_files:/rails/storage" "$check_image" bin/jobs >/dev/null
 jobs_ready=0
 for attempt in {1..60}; do
@@ -54,5 +54,5 @@ done
 [[ "$jobs_ready" == 1 ]] || { docker logs "$check_jobs"; exit 1; }
 docker restart "$check_web" >/dev/null
 wait_web
-docker exec "$check_web" bin/rails runner 'raise "Data lost on restart" unless Company.exists?(slug: "production-smoke-marker"); puts "Persistencia tras reiniciar y migrar nuevamente: OK"'
+docker exec "$check_web" bin/rails runner 'raise "Data lost on restart" unless Company.exists?(name: "Production smoke marker"); puts "Persistencia tras reiniciar y migrar nuevamente: OK"'
 echo 'Imagen production: /up por red interna, UID 1000, PostgreSQL restringido, ambas bases, Disk y Solid Queue: OK. Sin puertos públicos.'

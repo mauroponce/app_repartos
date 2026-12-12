@@ -2,8 +2,8 @@
 return unless Rails.env.development?
 
 Company.transaction do
-  south = Company.find_or_create_by!(slug: "distribuidora-sur") { |company| company.name = "Distribuidora Sur" }
-  north = Company.find_or_create_by!(slug: "distribuidora-norte") { |company| company.name = "Distribuidora Norte" }
+  south = User.find_by(email_address: "admin@repartos.test")&.company || Company.create!(name: "Distribuidora Sur")
+  north = User.find_by(email_address: "norte@repartos.test")&.company || Company.create!(name: "Distribuidora Norte")
 
   [ [ south, "Lucía Pérez", "admin@repartos.test" ], [ north, "Pedro Gómez", "norte@repartos.test" ] ].each do |company, name, email|
     company.users.find_or_create_by!(email_address: email) do |user|
@@ -33,8 +33,8 @@ Company.transaction do
 end
 
 Company.transaction do
-  south = Company.find_by!(slug: "distribuidora-sur")
-  north = Company.find_by!(slug: "distribuidora-norte")
+  south = User.find_by!(email_address: "admin@repartos.test").company
+  north = User.find_by!(email_address: "norte@repartos.test").company
 
   additional_customers = {
     south => [
@@ -55,7 +55,7 @@ Company.transaction do
     customers.each_with_index do |(name, contact, address, city, status), index|
       company.customers.find_or_create_by!(name: name) do |customer|
         customer.assign_attributes(contact: contact, address: address, city: city, status: status,
-          phone: "+54 11 5555-04#{index.to_s.rjust(2, '0')}", email: "demo#{index + 1}@#{company.slug}.test")
+          phone: "+54 11 5555-04#{index.to_s.rjust(2, '0')}", email: "demo#{index + 1}@company-#{company.id}.test")
       end
     end
   end
