@@ -1,5 +1,7 @@
 # Entregas, visitas y auditoría
 
+**Fuente del contrato de resultados, cantidades, incidencias y reprogramación.** Los pedidos, las paradas y las visitas son entidades distintas; una visita completada puede contener una entrega parcial.
+
 ## Resultado de una visita
 
 `Visit.status` describe lo ocurrido en una parada, independientemente de cuánto se entregó:
@@ -63,7 +65,7 @@ El historial personal y el gráfico semanal consultan `Visit.confirmed_by_id` y 
 
 Si Juan confirma cinco visitas y luego Pedro confirma otras cinco de la misma hoja, cada historial contiene sus propias cinco. Las confirmaciones administrativas no se atribuyen al repartidor asignado. Las visitas históricas sin autor conocido se muestran en administración como «Autoría desconocida» y se excluyen de los historiales personales.
 
-## Esquema y datos existentes
+## Esquema y migración de origen
 
 La migración `20261115020000_audit_visit_confirmations_and_order_fulfillment.rb` agrega:
 
@@ -75,6 +77,12 @@ La migración `20261115020000_audit_visit_confirmations_and_order_fulfillment.rb
 
 Reclasifica los pedidos con visita finalizada comparando las cantidades existentes: solamente una visita `completed` con todas las líneas cubiertas deja el pedido `completed`; los demás pasan a `needs_attention`. Los pedidos antes completados sin una visita finalizada también requieren intervención. No altera resultados de visita, cantidades, snapshots ni timestamps. No atribuye autores ni horarios históricos desde el repartidor actual, `updated_at` o `completed_at`. El backfill de visitas recurrentes aplica las mismas reglas y conserva los valores desconocidos.
 
-Aplicación local: `docker compose exec web bin/rails db:migrate`. Se verificó en desarrollo y tests; no se realizó deploy. Para una futura publicación hay que coordinar migración y reinicio de procesos: el código anterior desconoce `needs_attention` y no debe seguir confirmando visitas tras la migración. La migración es intencionalmente irreversible para impedir que un rollback descarte auditoría o convierta intentos fallidos en pendientes planificables.
+La migración es intencionalmente irreversible para impedir que un rollback descarte auditoría o convierta intentos fallidos en pendientes planificables. Para instalar desde una base existente, aplicar `docker compose exec web bin/rails db:migrate` en desarrollo o seguir el procedimiento de [producción](produccion_kamal.md). La verificación vigente se ejecuta mediante [CI](ci.md); una pasada antigua de tests no sustituye probar el estado actual.
 
-Verificación: tests de modelos, servicios, controladores, flujo integrado y concurrencia con conexiones PostgreSQL independientes; suite completa con `docker compose exec web bin/rails test`, estilo con `bin/rubocop` y análisis con `bin/brakeman --no-pager` dentro del mismo contenedor.
+## Incidencias, tareas y cierre
+
+El repartidor puede informar una incidencia con descripción y foto opcional desde la PWA. Administración revisa y decide pedir información, reintentar, reprogramar, devolver, asignar seguimiento, resolver o descartar. `WorkflowActions` valida empresa, roles, versión e idempotencia; `WorkflowEvent` conserva autoría. Un aviso interno se recibe al sincronizar. Informar una incidencia o confirmar lectura de una instrucción no cambia por sí solo el resultado de la visita.
+
+Las tareas sirven para instrucciones operativas y seguimientos de pendientes. La PWA muestra solo las asignadas al repartidor o vinculadas a su hoja, no tareas administrativas. Completar una tarea no confirma mercadería. Una entrega pendiente sin ejecución se mueve mediante `OperationsDispatch`; un faltante conocido tras ejecución crea un pedido sucesor mediante `DeliveryOrderRescheduler`, sin alterar el intento anterior. Los conflictos offline requieren revisión humana.
+
+En `/admin/operaciones`, el cierre separa completos, parciales, fallidos, visitas sin mercadería, pendientes de confirmación y conflictos. Un pendiente puede tener operaciones locales todavía sin sincronizar; no se clasifica como fallido por inferencia. Los conteos de pedidos y paradas son independientes y las cantidades de distintas unidades nunca se suman entre sí. El plan de carga muestra cantidades solicitadas; no registra stock.

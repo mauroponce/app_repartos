@@ -102,6 +102,8 @@ Sustituir NUEVA_VERSION en los comandos remotos. El enlace relativo funciona por
 
 El accessory usa `--mmap=true`: lee páginas del mapa desde archivos y permite que Linux recupere su caché cuando necesita memoria. No apaga OSRM ni garantiza consumo cero. Mantener almacenamiento SSD y releases inmutables; no sobrescribir los archivos de una versión en uso. El límite de 2 GiB sigue siendo un máximo, no memoria reservada. Para adoptar esta opción en una instalación existente, programar una interrupción breve sin cálculos en curso, detener jobs, ejecutar `bundle exec kamal accessory reboot osrm`, verificar su salud y reanudar jobs. No hace falta preparar otra vez el mapa. Las mediciones y sus límites están en [OSRM y optimización](osrm.md).
 
+Las teselas OSM son independientes de OSRM. La plantilla `config/deploy.yml` todavía no pasa `OSM_TILES_URL`: antes de un piloto comercial, añadir la variable HTTPS de un servidor OSM propio a `env.clear`, establecer su valor en el equipo de despliegue y comprobar desde el dominio final que cargan teselas con atribución y `Referer` permitido. El valor por defecto de desarrollo usa el servidor público OSM, sin SLA comercial. Ver [política de teselas](centro_operaciones.md#teselas-openstreetmap).
+
 Web y jobs leen el manifest del mapa mediante un montaje de solo lectura. El worker se detiene durante el cambio para evitar cálculos que mezclen el manifest nuevo con un OSRM todavía cargado con datos anteriores. La caché vial usa esa versión; el mantenimiento solicita nuevos recorridos solo para publicaciones automáticas todavía editables. Ante rollback del mapa, mantener el worker detenido hasta verificar nuevamente OSRM. Si se usa un proveedor externo sin este manifest, definir y actualizar `OSRM_MAP_VERSION` en su configuración.
 
 ## Primer deploy y actualizaciones
@@ -128,7 +130,7 @@ bundle exec kamal migrate
 
 En una actualización con cambios de schema, comprobar compatibilidad de la versión vieja y nueva antes del despliegue: ambas pueden convivir durante el relevo. Las migraciones destructivas requieren una ventana de mantenimiento propia. Este repo está configurado con una sola web; antes de escalar, separar migraciones como paso coordinado. Los índices/migración de esta funcionalidad son aditivos y no reescriben entregas.
 
-Crear la primera empresa y usuario administrador reales con `bundle exec kamal console`; elegir credenciales propias. No hay alta pública ni portal de clientes. No usar `db:seed` ni cuentas demo en producción.
+Para habilitar el alta por `/plataforma` en una instalación nueva, proporcionar mediante el gestor de secretos `PLATFORM_ADMIN_NAME`, `PLATFORM_ADMIN_EMAIL` y `PLATFORM_ADMIN_PASSWORD`, aplicar migraciones y ejecutar explícitamente `RAILS_ENV=production bin/rails platform:bootstrap` dentro del contenedor de aplicación. La tarea rechaza un correo ya existente sin cambiar su contraseña. No usar valores demo ni escribir secretos en el repositorio. La cuenta de plataforma administra empresas; para ver recursos privados de una empresa se inicia sesión por separado como usuario de ella. No hay alta pública ni portal de clientes. No usar `db:seed` en producción.
 
 ```sh
 bundle exec kamal app logs -f

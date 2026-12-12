@@ -165,4 +165,4 @@ bin/test-backups
 
 La integración usa **dos bases desechables con nombres fijos de prueba**, archivos y remotes rclone locales. Prueba cifrado age real, subida/lectura, adjuntos Disk/R2 simulados, restauración aislada y comando protegido contra destinos desechables, revocación de sesiones/GPS restaurados, errores, retención y webhook local. No reemplaza una prueba real de R2/IAM, systemd en Hetzner ni una recuperación con datos y tiempos del cliente. Las claves de prueba se generan en un temporal y se eliminan.
 
-Resultado de la ejecución local completa del 15/11/2026: [verificación de recuperación](benchmarks/backup-recovery-local.json). Las comprobaciones aprobaron con cifrado age y PostgreSQL reales; el backend remoto fue una carpeta rclone local, no R2.
+El [resultado local anterior](benchmarks/backup-recovery-local.json) usa un remote rclone en carpeta, no R2. Repetir la prueba en la versión actual y comprobar R2/IAM y recuperación real antes de operar con clientes.

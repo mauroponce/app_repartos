@@ -57,11 +57,11 @@ Todos los endpoints usan la sesión Rails activa y requieren rol repartidor. No 
 | `POST /repartidor/api/v1/operations` | Recibe una `operation`; devuelve su UUID, `synced`, `conflict` o `invalid`, y el resultado persistido. |
 | `GET /repartidor/api/v1/operations/:uuid` | Consulta el resultado propio previamente registrado. |
 
-`DriverSyncOperation` es la nueva tabla de comprobantes: empresa, usuario, UUID, identificador declarado de visita, payload, digest, estado, resultado, hora local y timestamps del servidor. Su índice único `(company_id, user_id, operation_id)`, la clave foránea compuesta a usuarios y la restricción de estados refuerzan integridad y aislamiento. El identificador de visita del intento se conserva aunque la visita ya no exista; la pantalla administrativa sólo busca detalles en la empresa actual. Los comprobantes son inmutables desde el modelo.
+`DriverSyncOperation` guarda los comprobantes: empresa, usuario, UUID, identificador declarado de visita, payload, digest, estado, resultado, hora local y timestamps del servidor. Su índice único `(company_id, user_id, operation_id)`, la clave foránea compuesta a usuarios y la restricción de estados refuerzan integridad y aislamiento. El identificador de visita del intento se conserva aunque la visita ya no exista; la pantalla administrativa sólo busca detalles en la empresa actual. Los comprobantes son inmutables desde el modelo.
 
 La ejecución y el comprobante se confirman en la misma transacción bajo el bloqueo de empresa ya usado por planificación y reasignación. Un savepoint revierte todas las cantidades si falla una línea posterior. Una falla temporal antes del commit no deja una entrega aplicada sin comprobante. Repetir el UUID con el mismo contenido devuelve el resultado guardado; reutilizarlo con otro contenido devuelve HTTP 409 y conserva el primero.
 
-La migración `20261115030000_create_driver_sync_operations.rb` también agrega `DeliveryRun.assignment_version`, entero no negativo. Aumenta al cambiar repartidor, fecha o cancelar la hoja. Asignar Juan → Pedro → Juan invalida igualmente una descarga anterior de Juan. Una confirmación en otra parada no aumenta este contador.
+`DeliveryRun.assignment_version` aumenta al cambiar repartidor, fecha o cancelar la hoja. Asignar Juan → Pedro → Juan invalida igualmente una descarga anterior de Juan. Una confirmación en otra parada no aumenta este contador. El esquema se introdujo en `20261115030000_create_driver_sync_operations.rb`.
 
 Aplicar localmente con `docker compose exec web bin/rails db:migrate`. `schema.rb` se obtiene de Rails, sin editarlo manualmente. No se realizó deploy a producción. Un futuro rollback que quite la tabla de operaciones descartaría comprobantes: antes de cualquier reversión hay que conservarlos y detener clientes de sincronización.
 
@@ -113,30 +113,9 @@ Los tests de navegador utilizan `http://127.0.0.1:3006`, crean empresas temporal
 
 La prueba principal automatizada registra varias visitas totalmente offline, cierra el proceso Chromium, lo reabre con el mismo perfil y sin red, consulta los clientes y registros persistidos, completa otra incidencia y después sincroniza. También comprueba actualización del worker con cola pendiente, ausencia de datos privados en Cache Storage, separación de cuentas y recuperación de errores/sesión revocada. Esto es evidencia en Chromium de escritorio con viewport móvil; no equivale a validación en teléfonos ni en WebKit/iOS.
 
-## Prueba manual pendiente en dispositivos reales
+## Validación física pendiente
 
-Ejecutar en una instalación de prueba HTTPS, con una cuenta y entregas de prueba. Registrar dispositivo, versión de OS/navegador, fecha y resultado de cada paso. Esta lista no afirma resultados todavía no observados.
-
-1. **Android Chrome:** iniciar sesión, abrir cada hoja asignada y esperar ambos indicadores de preparación. Instalar la PWA desde Chrome y abrirla desde el icono.
-2. Activar modo avión y desactivar Wi-Fi. Confirmar una entrega completa, una parcial (20 solicitados, 18 entregados) y una incidencia. Comprobar el mensaje local y el contador pendiente, sin ningún «Sincronizado» anticipado.
-3. Cerrar la PWA y quitarla de aplicaciones recientes; volver a abrirla desde el icono todavía sin red. Consultar direcciones y productos, buscar clientes, cambiar de hoja y revisar los tres registros con sus cantidades.
-4. Registrar otra parada offline y, si es posible, mantener el dispositivo offline hasta cruzar medianoche. Recuperar red dentro de las 48 horas, abrir la PWA y sincronizar. Comprobar una sola operación por UUID, cantidades y autoría correctas en administración.
-5. Repetir interrumpiendo red durante el envío y pulsando sincronizar en dos pestañas. Confirmar que los reintentos no duplican visitas ni entregas.
-6. Con registros aún locales, reasignar la hoja o modificar una cantidad desde administración. Sincronizar y comprobar conflicto visible en el teléfono y el panel administrativo, con intento local intacto.
-7. Revocar la sesión, recuperar conexión y comprobar bloqueo de datos privados sin pérdida de la cola. Reingresar con la misma cuenta y verificar recuperación. Cambiar a otra cuenta en el mismo dispositivo y comprobar que no aparecen clientes ni registros de la primera.
-8. Publicar una versión de prueba con cambios de recursos, manteniendo pendientes. Abrir con red para actualizar y volver a cerrar/reabrir offline. Verificar conservación de la cola y nuevo shell. No usar producción para esta prueba.
-9. **Safari/iPhone:** repetir la secuencia abriendo primero Safari y luego **Compartir → Agregar a inicio**. Probar desde la PWA instalada, cerrándola desde el selector de aplicaciones y reabriéndola en modo avión. Verificar especialmente persistencia tras reinicio, regreso al primer plano, reinstalación/almacenamiento y cambios de cuenta. Sincronizar con la app abierta; no depender de tareas en segundo plano.
-10. En Android Chrome, Android instalado, iPhone Safari e iPhone agregado al inicio, comprobar mapa, atribución OSM, selección táctil de marcador/tarjeta, scroll de lista, permiso de ubicación denegado, 30 y 100 paradas y ausencia de desborde horizontal. Probar hoja con y sin geometría OSRM y con teselas no disponibles. Registrar memoria, fluidez y tiempo de apertura; el navegador automatizado no sustituye esta medición física.
-
-Android físico y Safari/iPhone instalado quedan pendientes de ejecución manual. Referencias de plataforma: [Service Workers](https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API/Using_Service_Workers), [commit de IndexedDB](https://developer.mozilla.org/en-US/docs/Web/API/IDBTransaction/complete_event), [Background Sync](https://developer.mozilla.org/en-US/docs/Web/API/Background_Synchronization_API) y [pruebas offline con Playwright](https://playwright.dev/docs/api/class-browsercontext#browser-context-set-offline).
-
-## Actualización incremental y prueba del piloto
-
-El trabajo conserva protocolo v4, grants de 48 horas y el esquema IndexedDB existente. El ETag por cuenta permite 304 con sesión revalidada y CSRF nuevo solo en memoria. No se borra ni transforma la cola al desplegar estos cambios. Se renuevan las descargas al cambiar el trabajo y como máximo cada hora para mantener los grants vigentes. Detalles y mediciones reales: [sincronización](sincronizacion_rendimiento.md).
-
-La ubicación compartida no se encola como recorrido ni se activa por un permiso anterior. Una revocación offline se conserva por cuenta y se confirma cuando vuelve una sesión válida. Las evidencias de ubicación voluntaria adjuntas a visitas conservan su protocolo anterior.
-
-Antes de comercializar hay que ejecutar el [plan físico de Android/iOS](pruebas_dispositivos_piloto.md). Los escenarios automatizados de Chromium incluyen también importación XLSX, remapeo CSV y revocación GPS offline tras recargar; no equivalen a pruebas en un iPhone real.
+El [plan de pruebas en Android y iPhone](pruebas_dispositivos_piloto.md) es la lista única para registrar resultados reales. Chromium de escritorio con viewport móvil no certifica almacenamiento, permisos ni suspensión de esos dispositivos.
 
 ## Inicio y cierre declarados
 

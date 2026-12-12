@@ -1,5 +1,7 @@
 # Escenario local para demostrar el piloto
 
+Esta es una **guía de ejecución con datos sintéticos**, no evidencia de una validación con clientes reales. La fuente vigente de producto es [producto y alcance](producto_y_alcance.md).
+
 En una base de **desarrollo aislada**, ejecutar:
 
 ```sh
@@ -46,8 +48,10 @@ Para grabar el flujo, abrir **Planificar rutas** con la fecha de mañana, crear 
 
 Antes de un piloto real hay que geocodificar y verificar cada domicilio, comprobar la cobertura vial y el ajuste de OSRM, configurar una fuente de teselas OSM autorizada para el volumen previsto y hacer pruebas físicas en Android y iPhone.
 
-### Medición local del escenario
+## Escenario alternativo de onboarding
 
-El 11/12/2026 se ejecutó `BENCHMARK_PILOT=1 bin/rails test test/performance/pilot_workflow_benchmark_test.rb` dentro del contenedor de desarrollo después del refactor. El test creó temporalmente 5 rutas, 60 pedidos y 1.000 clientes. En esa ejecución, abrir Operaciones tardó **0,470 s / 92 consultas SQL**; abrir Planificar, **0,206 s / 39**; buscar un cliente, **0,012 s / 4**; abrir un plan de carga, **0,019 s / 1**; confirmar una visita y refrescar Operaciones, **0,314 s / 116**. Son mediciones de una sola ejecución local, sin latencia de red ni carga concurrente, y no constituyen un SLA.
+La tarea `docker compose exec -T web bin/rails demo:onboarding` carga en desarrollo otra empresa aislada con tres repartidores, clientes, productos y programaciones. Sirve para recorrer el alta de plataforma, las importaciones de catálogos y las próximas hojas de la PWA; no se mezcla con `demo:pilot`. Las planillas versionadas en `docs/ejemplos/onboarding/` se pueden regenerar con `python3 script/generate_onboarding_examples.py`; `datos_demo.json` es su fuente. Sus direcciones son ilustrativas y sus puntos de mapa sintéticos. Para importar clientes desde cero, usar una empresa vacía: el importador señala códigos ya existentes y no fusiona registros automáticamente. El procedimiento de revisión y sus límites están en [importación de clientes](importacion_clientes.md); las pruebas de navegador y sus requisitos, en [CI](ci.md).
 
-`BENCHMARK_OPERATIONS=1 bin/rails test test/performance/operations_benchmark_test.rb --name '/5 drivers and (60|150) weekly stops/'` midió el armado del snapshot y mapa: **21 consultas SQL** tanto con 60 como con 150 paradas. Los payloads JSON fueron de **36.805** y **84.412 bytes**; los tiempos, **0,148 s** y **0,134 s**. El segundo caso se benefició de cachés del mismo proceso, por lo que esos tiempos no sirven para comparar escalabilidad. La consulta estable sugiere que el mapa no consulta la base una vez por parada. Antes del piloto hay que medir también con 5.000 clientes, datos reales, latencia, sincronizaciones concurrentes y el servidor definitivo.
+Para ensayar el alta desde cero en desarrollo, entrar en `/plataforma` con la cuenta de plataforma creada por los seeds, crear una empresa con slug, provincia, zona horaria y administrador propios, cerrar esa sesión e ingresar como administrador de la empresa. Importar primero `docs/ejemplos/onboarding/clientes_demo.xlsx` desde Clientes y revisar ubicaciones; importar `productos_demo.xlsx` desde Productos, verificar mapeo y unidades, y confirmar. Luego crear repartidores en Flota, programar entregas o cargar pedidos puntuales, formar borradores en `/admin/planificar-rutas`, revisar y publicar. Entrar por separado en la PWA de cada repartidor: las hojas futuras se consultan con conexión y el registro offline corresponde a las hojas descargadas del día. No usar cuentas ni datos demo en producción.
+
+Para medir el flujo en una base de test aislada, ejecutar `BENCHMARK_PILOT=1 bin/rails test test/performance/pilot_workflow_benchmark_test.rb`. Registrar hardware, versión, carga concurrente y condiciones de red antes de comparar resultados; las cifras de iteraciones anteriores permanecen en Git y no son un SLA.

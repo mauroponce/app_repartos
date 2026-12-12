@@ -1,8 +1,8 @@
 # Integración continua
 
-El 11/12/2026, una ejecución local anterior de `docker compose -f compose.ci.yml run --rm ci bin/ci` terminó con código 0: **602 pruebas Rails, 4420 aserciones, 0 fallas, 0 errores y 7 omisiones; 42 pruebas JavaScript; 37 escenarios Chromium; 10 pruebas Python**. RuboCop inspeccionó 389 archivos sin infracciones, Brakeman encontró 0 advertencias y pasaron las auditorías de gems, npm e importmap. Duración total: 13 min 58 s. Es un resultado histórico, anterior a los ajustes de esta entrega; la verificación final debe repetirse.
+**Procedimiento vigente.** Los conteos de tests cambian con el código y deben obtenerse del último run, no de cifras guardadas aquí.
 
-El workflow `.github/workflows/ci.yml` responde a `push` y `pull_request` en cualquier rama. El job **Rails, JavaScript and security** usa Ubuntu 24.04, Ruby 3.4.13 desde `.ruby-version`, Rails 8.1 del lockfile, Node 24.19.0, Minitest y PostgreSQL 18. Las dependencias se instalan desde `Gemfile.lock` y `package-lock.json`. `ruby/setup-ruby` está fijado a [v1.342.0](https://github.com/ruby/setup-ruby/releases/tag/v1.342.0). El run [48813001052](https://github.com/mauroponce/app_repartos/actions/runs/48813001052) instaló Ruby y gems correctamente; fue cancelado después de 25 minutos en la etapa de pruebas. Brakeman 8.1.1 marca Ruby 3.4.12 como vulnerable por CVE-2026-132825, por lo que la versión actual permanece en 3.4.13 y se amplió el límite del job a 45 minutos.
+El workflow `.github/workflows/ci.yml` responde a `push` y `pull_request` en cualquier rama. El job **Rails, JavaScript and security** usa Ubuntu 24.04, la versión Ruby de `.ruby-version`, Rails y gems de `Gemfile.lock`, Node 24.19.0, Minitest y PostgreSQL 18. Las dependencias JavaScript salen de `package-lock.json`. Las actions están fijadas por SHA; el límite del job es 45 minutos.
 
 El token sólo tiene `contents: read`; checkout no conserva credenciales y todas las actions están fijadas por SHA completo de sus repositorios oficiales. Al actualizar una action, verificar el commit upstream y actualizar su comentario de versión. No se usa `pull_request_target`, secretos, credenciales de producción ni deploy automático. La contraseña PostgreSQL del workflow es pública y exclusiva del servicio efímero de tests.
 
@@ -12,12 +12,12 @@ El token sólo tiene `contents: read`; checkout no conserva credenciales y todas
 
 1. `bin/setup --skip-server`: instala/verifica gems, ejecuta `db:prepare` y limpia logs y temporales.
 2. `npm ci` y `bin/rails tailwindcss:build`.
-3. `bin/rubocop`.
+3. `bin/rubocop`, `bin/check-backup-scripts` y las pruebas Python de integridad de backups.
 4. `bin/bundler-audit check --update`, `npm audit`, `bin/importmap audit` y `bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error`.
 5. `bin/rails test`, con dos workers de Minitest.
-6. `RAILS_ENV=test bin/rails db:seed:replant`: comprueba que la tarea funciona en la base de prueba; los seeds demo sólo se cargan en development.
+6. `RAILS_ENV=test bin/rails db:seed:replant`: comprueba la tarea en la base de prueba; los seeds demo solo se cargan en development.
 7. `npm run test:js`: incluye Photon y la cola offline de IndexedDB.
-8. `PWA_TEST_SERVER=1 npm run test:browser`: escenarios offline reales de Chromium, incluyendo cierre/reapertura del navegador, actualización del worker, cambios de cuenta, errores 503 y sesión revocada.
+8. `PWA_TEST_SERVER=1 npm run test:browser`: escenarios Chromium, incluyendo cierre/reapertura, actualización del worker, cambios de cuenta, errores 503 y sesión revocada.
 
 El ejecutor Rails acumula los resultados y termina con código distinto de cero si falla cualquier paso. El workflow no usa `continue-on-error`, y Playwright no reintenta para ocultar fallos. También rechaza `test.only` en CI. Las auditorías necesitan conexión a sus fuentes públicas; un fallo de consulta bloquea el resultado exitoso.
 
