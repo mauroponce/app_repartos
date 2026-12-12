@@ -19,3 +19,5 @@ Un cliente puede configurar **fuera de RutaHoy** una redirección web HTTPS desd
 No se implementan subdominios por empresa, wildcard DNS, detección de tenant por hostname, certificados individuales, tablas de dominios ni white label. Esto mantiene un solo despliegue, origen PWA y procedimiento de alta. Solo reconsiderar si clientes reales y un caso comercial verificable justifican el soporte y la operación añadidos; revisar entonces seguridad de sesiones, CORS, Service Worker y aislamiento antes de cambiar el modelo.
 
 **Estado de verificación:** el código y las pruebas locales implementan el acceso compartido y aislamiento. La configuración DNS, HTTPS y operación en un dominio productivo deben validarse durante un despliegue real; este documento no afirma que ya existan.
+
+El CRM y las contrataciones son datos globales de Plataforma. Su ciclo comercial no altera `Company`, los usuarios ni la operación cuando se cancela una venta; ver [proceso comercial](proceso_comercial.md).

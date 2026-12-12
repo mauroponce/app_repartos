@@ -34,6 +34,7 @@ Empezar por [producto y alcance](producto_y_alcance.md). Este índice señala la
 
 | Documento | Para qué y cuándo leerlo | Carácter |
 | --- | --- | --- |
+| [Proceso comercial](proceso_comercial.md) | Embudo, contratos, cancelaciones, indicadores y uso diario; antes de cambiar reglas del CRM. | Fuente de negocio |
 | [CRM comercial interno](crm_comercial.md) | Prospectos globales de RutaHoy, agenda, importación y conversión a empresa. | Guía del módulo |
 | [Demo piloto](demo_piloto.md) | Datos sintéticos, carga y guion de demostración. | Guía de ejecución, no validación comercial |
 | [Dispositivos físicos](pruebas_dispositivos_piloto.md) | Matriz pendiente Android/iPhone. | Plan de validación |

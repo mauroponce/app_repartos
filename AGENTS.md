@@ -27,3 +27,4 @@ Guardar un borrador, calcular u optimizar **no publica** una hoja. Publicar exig
 - Importaciones: [operación](docs/importacion_operacion.md) o [clientes](docs/importacion_clientes.md), según el flujo.
 - Producción o recuperación: [Kamal](docs/produccion_kamal.md) y [backups](docs/backups_r2.md).
 - Pruebas/CI: [CI](docs/ci.md). Piloto: [demo](docs/demo_piloto.md) y [dispositivos físicos](docs/pruebas_dispositivos_piloto.md).
+- CRM comercial, conversión, cancelaciones o MRR: leer [proceso comercial](docs/proceso_comercial.md) antes de cambiar sus reglas.

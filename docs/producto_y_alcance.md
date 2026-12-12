@@ -12,6 +12,8 @@ El administrativo necesita transformar pedidos cargados manualmente o desde Exce
 
 El objetivo estratégico es aproximadamente **USD 5.000 de ingresos mensuales recurrentes con 25–35 empresas y sin empleados**. No se ha alcanzado ni validado comercialmente. El producto debe ser fácil de implantar, requerir poco soporte y funcionar con costos operativos bajos.
 
+Las decisiones de embudo, prueba, contratación, cancelación y métricas están en [proceso comercial](proceso_comercial.md). Una empresa registrada puede seguir siendo de prueba y no implica una venta.
+
 La prioridad es **simplicidad de uso antes que cantidad de funciones**. Una jornada habitual debe poder prepararse con pocos pasos, con estados claros de borrador, cálculo, publicación y sincronización. Mostrar pedidos y paradas como cantidades distintas; conservar la selección y el contexto al actualizar; explicar datos desconocidos en vez de estimarlos sin fundamento. El [recorrido de cinco camionetas](guia_cinco_camionetas.md) sirve como referencia de UX administrativa y reparto.
 
 No buscamos construir un Onfleet o SimpliRoute más barato, sino el mejor software posible para esta pequeña distribuidora argentina. Buscamos sencillez, puesta en marcha rápida, Excel como entrada, recurrencias, productos y cantidades, planes de carga, operación sin GPS obligatorio y precio simple y predecible. Son **ventajas buscadas**, no superioridad comercial, de rendimiento u optimización ya demostrada. La validación con clientes reales sigue pendiente.

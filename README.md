@@ -1,5 +1,7 @@
 # RutaHoy
 
+Las reglas de conversión comercial, contratación, cancelación y MRR se documentan en [proceso comercial](docs/proceso_comercial.md).
+
 SaaS para planificar y controlar repartos de pequeñas distribuidoras argentinas con flota propia. El administrativo prepara hojas en **Planificar rutas** y sigue la jornada en **Centro de operaciones**; el repartidor usa una PWA que puede registrar trabajo sin conexión. Las decisiones de producto están en [producto y alcance](docs/producto_y_alcance.md) y el resto en el [índice de documentación](docs/README.md).
 
 El acceso de empresas comparte un único origen: `/admin` para administración, `/repartidor` para la PWA y `/plataforma` para RutaHoy. La empresa se obtiene del usuario autenticado. Ver [arquitectura multiempresa](docs/arquitectura_multiempresa.md) y [alta de empresas](docs/alta_de_empresas.md).
