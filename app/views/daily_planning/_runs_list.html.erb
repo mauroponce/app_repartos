@@ -2,11 +2,29 @@
           <% @snapshot.planning_runs.each do |run| %>
             <% counts = @snapshot.visit_counts(run) %>
             <article class="daily-planning-run" data-daily-planning-target="run" data-run-id="<%= run.id %>" data-revision="<%= run.updated_at.iso8601(6) %>" data-reorder-url="<%= daily_planning_reorder_path(run_id: run.id) %>">
-              <button type="button" class="daily-planning-run-focus" data-action="daily-planning#focusRun" data-run-id="<%= run.id %>" aria-label="Abrir <%= run.name %>"><strong><%= run.name %></strong><span class="status-pill"><%= run.routing_blocked? ? (run.route_publication.state == 'failed' ? 'Publicación fallida' : 'Publicación en preparación') : operation_status(run.status) %></span></button>
-              <p><%= run.driver&.name || "Sin repartidor" %> · <%= run.vehicle&.label || "Sin vehículo" %> · <%= counts[:total] %> paradas · <%= run.visits.sum { |visit| visit.delivery_orders.count(&:delivery_kind?) } %> entregas · <%= run.visits.sum { |visit| visit.delivery_orders.count(&:visit_kind?) } %> visitas sin mercadería</p><p><%= @snapshot.run_risk(run) %></p>
-              <% if run.route_publication&.state == "pending" %><p role="status">Preparando publicación; todavía no está disponible en la PWA. Podés esperar o revisar y publicar el orden manual.</p><% elsif run.route_publication&.state == "failed" %><p role="alert">Publicación fallida: <%= run.route_publication.error_message.presence || 'no se pudo preparar el recorrido' %>. Revisá y publicá el orden manual o volvé a calcular.</p><% end %>
+              <% delivery_orders = run.visits.flat_map(&:delivery_orders); deliveries = delivery_orders.count(&:delivery_kind?); visits = delivery_orders.count(&:visit_kind?) %>
+              <% quantities = delivery_orders.flat_map(&:delivery_order_items).group_by(&:unit).map do |unit, items|
+                   amount = items.sum(&:quantity); label = DeliveryUnits::LABELS.fetch(unit, unit)
+                   "#{quantity_text(amount)} #{amount == 1 ? label : label == 'unidad' ? 'unidades' : "#{label}s"}"
+                 end %>
+              <button type="button" class="daily-planning-run-focus" data-action="daily-planning#focusRun" data-run-id="<%= run.id %>" aria-label="Abrir ruta <%= run.name %>"><strong><%= run.name %></strong><span aria-hidden="true">›</span></button>
+              <p class="planning-run-short"><%= counts[:total] %> <%= counts[:total] == 1 ? 'parada' : 'paradas' %><% if deliveries.positive? %> · <%= deliveries %> <%= deliveries == 1 ? 'entrega' : 'entregas' %><% end %><% if visits.positive? %> · <%= visits %> <%= visits == 1 ? 'visita' : 'visitas' %><% end %><% if quantities.any? %> · <%= quantities.join(' · ') %><% end %><% if run.driver && run.driver.name != run.name %> · <%= run.driver.name %><% elsif run.driver.nil? %> · Sin repartidor<% end %></p><button type="button" class="planning-add-here" data-action="daily-planning#assignToDraft" data-draft-id="<%= run.id %>">Agregar pedidos</button><p class="planning-run-risk"><%= @snapshot.run_risk(run) %></p>
+              <% if run.route_publication&.state == "pending" %><p role="status">Publicación en preparación: todavía no está disponible en la PWA. Podés esperar o revisar y publicar el orden manual.</p><% elsif run.route_publication&.state == "failed" %><p role="alert">Publicación fallida: <%= run.route_publication.error_message.presence || 'no se pudo preparar el recorrido' %>. Revisá y publicá el orden manual o volvé a calcular.</p><% end %>
               <% if run.vehicle_id && @snapshot.runs.count { |other| other.id != run.id && other.vehicle_id == run.vehicle_id } > 0 %><p class="planner-warning">Este vehículo figura en otra hoja de la fecha. Revisá los horarios antes de publicarlas.</p><% end %>
-              <details class="daily-planning-run-detail" <%= 'open' if params[:run_id].to_s == run.id.to_s %>><summary>Detalle, carga y acciones</summary>
+              <details class="daily-planning-run-detail"><summary>Orden de las paradas</summary><button type="button" class="planning-sheet-close" data-action="daily-planning#closeRunDetail" aria-label="Cerrar ficha">×</button>
+              <ol class="daily-planning-stops"><% run.visits.each_with_index do |visit, index| %>
+                <% stop_orders = visit.delivery_orders.to_a; stop_quantities = stop_orders.flat_map(&:delivery_order_items).group_by(&:unit).map do |unit, items|
+                     amount = items.sum(&:quantity); label = DeliveryUnits::LABELS.fetch(unit, unit)
+                     "#{quantity_text(amount)} #{amount == 1 ? label : label == 'unidad' ? 'unidades' : "#{label}s"}"
+                   end %>
+                <li data-visit-id="<%= visit.id %>">
+                  <button type="button" data-action="daily-planning#focusStop" data-run-id="<%= run.id %>" data-stop-id="<%= visit.id %>"><%= visit.position %>. <%= visit.customer_name %></button>
+                  <small><%= visit.customer&.city.presence || 'Localidad sin informar' %> · <%= stop_quantities.any? ? stop_quantities.join(' · ') : 'Visita sin mercadería' %><% if stop_orders.size > 1 %> · <%= stop_orders.size %> pedidos<% end %><% unless visit.pending? %> · <%= operation_status(visit.status) %><% end %></small>
+                  <% if run.draft? %><span class="daily-planning-order-controls"><%= button_tag "↑", type: "button", data: { action: "daily-planning#moveStop", direction: "up" }, aria: { label: "Subir parada #{visit.position}" }, disabled: index.zero? %><%= button_tag "↓", type: "button", data: { action: "daily-planning#moveStop", direction: "down" }, aria: { label: "Bajar parada #{visit.position}" }, disabled: index == run.visits.size - 1 %></span>
+                    <% visit.delivery_orders.each do |order| %><button type="button" class="text-action" data-action="daily-planning#removeOrder" data-url="<%= daily_planning_remove_path(run_id: run.id, order_id: order.id) %>">Quitar pedido #<%= order.id %></button><% end %>
+                  <% end %>
+                </li>
+              <% end %></ol>
               <% if run.draft? %>
                 <%= form_with url: daily_planning_update_run_path(run_id: run.id), method: :patch, scope: :delivery_run, class: "daily-planning-run-form", data: { action: "submit->daily-planning#submitRunAction" } do |form| %>
                   <%= hidden_field_tag :run_revision, run.updated_at.iso8601(6) %>
@@ -30,13 +48,13 @@
                   <%= button_to "Calcular recorrido", daily_planning_calculate_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6) }, class: "btn btn-white btn-sm", form: { data: { action: "submit->daily-planning#submitRunAction" } } %>
                   <%= button_to "Optimizar orden", daily_planning_optimize_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6) }, class: "btn btn-soft btn-sm", form: { data: { action: "submit->daily-planning#submitRunAction" } } %>
                 </div>
-                <details class="daily-planning-publication"><summary>Revisar y publicar</summary>
+                <details class="daily-planning-publication"><summary>Revisar publicación</summary>
                   <p>Publicar el orden actual envía la hoja al repartidor. El cálculo vial no cambia el orden. Sin OSRM podés publicar manualmente sin distancia ni ETA.</p>
                   <% if proposal && readiness.current? && proposal.result.dig('proposed', 'feasible') %>
                     <p>Orden propuesto: <%= proposal.result.dig('proposed', 'visit_ids').map { |id| run.visits.find { |visit| visit.id == id }&.customer_name }.compact.join(' → ') %>. Fin <%= route_clock(run, proposal.result.dig('proposed', 'finish')) %> estimado.</p>
-                    <%= button_to "Publicar orden optimizado", daily_planning_publish_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), proposal_id: proposal.id, proposal_fingerprint: proposal.fingerprint }, class: "btn btn-dark btn-sm", disabled: !run.driver&.active?, data: { turbo_confirm: '¿Publicar esta propuesta y cambiar el orden de las paradas?' }, form: { data: { action: "submit->daily-planning#submitRunAction" } } %>
+                    <%= button_to "Confirmar publicación optimizada", daily_planning_publish_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), proposal_id: proposal.id, proposal_fingerprint: proposal.fingerprint }, class: "btn btn-dark btn-sm", disabled: !run.driver&.active?, data: { turbo_confirm: '¿Publicar esta propuesta y cambiar el orden de las paradas?' }, form: { data: { action: "submit->daily-planning#submitRunAction" } } %>
                   <% end %>
-                  <%= button_to "Publicar orden actual", daily_planning_publish_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), review_key: RoutePublication.review_key(run) }, class: "btn btn-white btn-sm", disabled: !run.driver&.active?, data: { turbo_confirm: '¿Publicar la hoja con el orden actual?' }, form: { data: { action: "submit->daily-planning#submitRunAction" } } %>
+                  <%= button_to "Confirmar publicación manual", daily_planning_publish_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), review_key: RoutePublication.review_key(run) }, class: "btn btn-white btn-sm", disabled: !run.driver&.active?, data: { turbo_confirm: '¿Publicar la hoja con el orden actual?' }, form: { data: { action: "submit->daily-planning#submitRunAction" } } %>
                   <% unless run.driver&.active? %><p class="planner-warning">Asigná un repartidor activo antes de publicar.</p><% end %>
                 </details>
               <% elsif run.routing_blocked? && run.editable? %>
@@ -50,15 +68,7 @@
                 <% if load_rows.empty? %><p>Esta hoja no tiene mercadería para cargar.</p><% else %><div class="table-scroll" tabindex="0" role="region" aria-label="Plan de carga de <%= run.name %>"><table class="data-table"><thead><tr><th>Producto</th><th>Unidad</th><th>Cantidad</th><th>Pedidos</th></tr></thead><tbody><% load_rows.each do |row| %><tr><td><%= row.description %></td><td><%= DeliveryUnits::LABELS.fetch(row.unit, row.unit) %></td><td><%= quantity_text(row.quantity) %></td><td><%= row.order_count %></td></tr><% end %></tbody></table></div><% end %>
                 <%= link_to "Imprimir o descargar CSV", load_plan_delivery_run_path(run), class: "text-action" %>
               </details>
-              <ol class="daily-planning-stops"><% run.visits.each_with_index do |visit, index| %>
-                <li data-visit-id="<%= visit.id %>">
-                  <button type="button" data-action="daily-planning#focusStop" data-run-id="<%= run.id %>" data-stop-id="<%= visit.id %>"><%= visit.position %>. <%= visit.customer_name %></button>
-                  <small><%= visit.delivery_orders.count(&:delivery_kind?) %> entregas · <%= visit.delivery_orders.count(&:visit_kind?) %> visitas sin mercadería · <%= visit.pending? ? "Sin resultado confirmado" : operation_status(visit.status) %></small>
-                  <% if run.draft? %><span class="daily-planning-order-controls"><%= button_tag "↑", type: "button", data: { action: "daily-planning#moveStop", direction: "up" }, aria: { label: "Subir parada #{visit.position}" }, disabled: index.zero? %><%= button_tag "↓", type: "button", data: { action: "daily-planning#moveStop", direction: "down" }, aria: { label: "Bajar parada #{visit.position}" }, disabled: index == run.visits.size - 1 %></span>
-                    <% visit.delivery_orders.each do |order| %><button type="button" class="text-action" data-action="daily-planning#removeOrder" data-url="<%= daily_planning_remove_path(run_id: run.id, order_id: order.id) %>">Quitar pedido #<%= order.id %></button><% end %>
-                  <% end %>
-                </li>
-              <% end %></ol>
+
               <div class="daily-planning-run-actions"><%= link_to "Abrir hoja", delivery_run_path(run), class: "text-action" %></div>
               </details>
             </article>

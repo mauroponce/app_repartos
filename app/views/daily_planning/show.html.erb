@@ -1,51 +1,43 @@
 <% content_for :title, "Planificar rutas · RutaHoy" %>
 <% content_for :head do %><meta name="turbo-cache-control" content="no-cache"><% end %>
 <%= turbo_stream_from Current.company, :operations, channel: OperationsChannel %>
-<div class="daily-planning" data-controller="daily-planning" data-mobile-tab="orders" data-view="orders" data-company-id="<%= Current.company.id %>" data-user-id="<%= Current.user.id %>" data-daily-planning-map-url-value="<%= operations_map_data_path %>" data-daily-planning-status-url-value="<%= daily_planning_status_path %>" data-daily-planning-status-etag-value="<%= @status_etag %>" data-daily-planning-tiles-value="<%= ENV['OSM_TILES_URL'].presence || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' %>" data-action="operations:changed@document->daily-planning#scheduleRefresh online@window->daily-planning#scheduleRefresh visibilitychange@document->daily-planning#scheduleRefresh turbo:before-visit@document->daily-planning#beforeVisit quick-stop:location->daily-planning#quickLocation click->daily-planning#detailClick">
+<div class="daily-planning" data-controller="daily-planning" data-view="orders" data-company-id="<%= Current.company.id %>" data-user-id="<%= Current.user.id %>" data-daily-planning-map-url-value="<%= operations_map_data_path %>" data-daily-planning-status-url-value="<%= daily_planning_status_path %>" data-daily-planning-status-etag-value="<%= @status_etag %>" data-daily-planning-tiles-value="<%= ENV['OSM_TILES_URL'].presence || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' %>" data-action="operations:changed@document->daily-planning#scheduleRefresh online@window->daily-planning#scheduleRefresh visibilitychange@document->daily-planning#scheduleRefresh turbo:before-visit@document->daily-planning#beforeVisit quick-stop:location->daily-planning#quickLocation click->daily-planning#detailClick keydown.esc->daily-planning#escapeDetail">
+  <%= render "shared/workspace_mobile_nav", active: :planning %>
   <header class="daily-planning-header">
-    <div><div class="eyebrow"><%= Current.company.name %></div><h1>Planificar rutas</h1><p>Armá borradores para la fecha elegida. Publicá cada ruta después de revisarla.</p></div>
+    <h1>Planificar rutas</h1>
     <div class="daily-planning-header-actions">
-      <label>Fecha <input type="date" value="<%= @date.iso8601 %>" data-daily-planning-target="date" data-action="change->daily-planning#changeDate"></label>
-      <%= link_to "Importar pedidos", new_operation_import_path, class: "btn btn-white" %>
+      <details class="planning-date-menu"><summary aria-label="Elegir fecha de planificación"><%= icon("calendar", "sm") %><%= @date == Current.company.local_date ? 'Hoy' : @date == Current.company.local_date + 1 ? 'Mañana' : l(@date, format: '%a') %> · <%= l(@date, format: '%-d %b') %></summary><div class="planning-date-popover"><label>Otra fecha <input type="date" value="<%= @date.iso8601 %>" data-daily-planning-target="date" data-action="change->daily-planning#changeDate"></label><%= render "date_strip" %></div></details>
       <button type="button" class="btn btn-dark" data-action="daily-planning#openQuickStop">+ Agregar parada</button>
-      <%= link_to "Ver seguimiento", operations_path(date: @date), class: "btn btn-white" %>
     </div>
   </header>
-  <%= render "date_strip" %>
+  <div class="planning-toolbar">
+    <div class="planning-view-switch" role="group" aria-label="Vista de pedidos sin ruta"><button type="button" data-tab="orders" data-action="daily-planning#tab" aria-pressed="true">Lista</button><button type="button" data-tab="map" data-action="daily-planning#tab" aria-pressed="false">Mapa</button></div>
+    <details class="planning-actions"><summary>Más acciones</summary><div><%= link_to "Importar pedidos", new_operation_import_path %><%= button_to "Preparar recurrentes", daily_planning_prepare_path, params: { date: @date.iso8601 }, form: { data: { action: "submit->daily-planning#prepareRecurring" } } %><button type="button" data-action="daily-planning#showReview">Revisión de la fecha</button></div></details>
+  </div>
   <%= render "summary" %>
-  <% if @snapshot.published_runs.any? %><p class="planning-follow-link"><%= @snapshot.published_runs.size %> <%= @snapshot.published_runs.one? ? 'ruta publicada' : 'rutas publicadas' %> · <%= link_to "Ver seguimiento →", operations_path(date: @date) %></p><% end %>
-  <% drafts = @snapshot.planning_runs %>
-  <% ready = drafts.count { |run| run.driver&.active? && run.visits.any? } %>
-  <details class="daily-planning-summary"><summary>Revisión de la fecha · <%= @snapshot.orders.size %> pedidos · <%= ready %> borradores con chofer</summary><p><%= @unassigned.size %> sin asignar · <%= drafts.size %> hojas en borrador · <%= drafts.count { |run| !run.driver&.active? } %> sin repartidor · <%= drafts.size - ready %> con requisitos pendientes. Las ventanas y la jornada se evalúan solo cuando hay un cálculo vial vigente.</p><% drafts.each do |run| %><p><strong><%= run.name %></strong>: <%= run.driver&.name || 'sin repartidor' %> · <%= run.visits.size %> paradas · <% calc = run.manual_route_calculation %><%= calc&.current_for?(run) ? "#{(calc.result['driving'].to_f / 60).ceil} min de conducción OSRM · #{calc.risk_message_for(run)}" : 'duración no calculada' %>.</p><% end %></details>
-  <nav class="daily-planning-tabs" aria-label="Paneles de planificación"><button type="button" data-tab="orders" data-action="daily-planning#tab" aria-current="page">Sin ruta</button><button type="button" data-tab="map" data-action="daily-planning#tab">Mapa</button><button type="button" data-tab="runs" data-action="daily-planning#tab">Hojas</button></nav>
-  <div class="planning-view-switch" role="group" aria-label="Vista de pedidos sin ruta"><button type="button" data-tab="orders" data-action="daily-planning#tab" aria-pressed="true">Lista</button><button type="button" data-tab="map" data-action="daily-planning#tab" aria-pressed="false">Mapa</button></div>
+  <details class="daily-planning-summary" id="planning-review"><summary>Revisión de la fecha</summary><p><%= @snapshot.orders.size %> pedidos · <%= @snapshot.planning_runs.size %> borradores o publicaciones por resolver. Las ventanas y la jornada se evalúan solo con un cálculo vial vigente.</p></details>
   <div class="daily-planning-grid">
     <section class="daily-planning-pane daily-planning-orders" data-panel="orders" aria-label="Entregas sin ruta">
-      <div class="daily-planning-pane-head"><h2>Sin ruta</h2><p>Seleccioná varias entregas. Los pedidos de la misma dirección y ventana se agrupan en una parada al guardar.</p>
+      <div class="daily-planning-pane-head"><div class="planning-pane-title"><h2>Sin ruta</h2><span data-unassigned-count><%= @unassigned.size %></span></div><button type="button" class="text-action" data-action="daily-planning#selectVisible">Seleccionar visibles</button></div>
+      <details class="planning-filters"><summary>Buscar y filtrar</summary><div>
         <label class="field-search"><%= icon("search", "sm") %><input type="search" placeholder="Cliente, dirección o localidad" aria-label="Buscar entregas" data-daily-planning-target="search" data-action="input->daily-planning#filter"></label>
         <label>Localidad <select data-daily-planning-target="zone" data-action="change->daily-planning#filter"><option value="">Todas</option><% @unassigned.map { |order| order.customer.city }.uniq.sort.each do |city| %><option value="<%= city %>"><%= city %></option><% end %></select></label>
         <label>Horario <select data-daily-planning-target="timeFilter" data-action="change->daily-planning#filter"><option value="">Todos</option><option value="morning">Antes de 12:00</option><option value="afternoon">Desde 12:00</option><option value="unknown">Sin horario</option></select></label>
         <label><input type="checkbox" data-daily-planning-target="unlocated" data-action="change->daily-planning#filter"> Ubicación pendiente</label>
-        <button type="button" class="text-action" data-action="daily-planning#selectVisible">Seleccionar visibles</button>
-        <button type="button" class="text-action" data-action="daily-planning#clearSelection">Limpiar selección</button>
-        <%= button_to "Preparar recurrentes", daily_planning_prepare_path, params: { date: @date.iso8601 }, class: "btn btn-white btn-sm", form: { data: { action: "submit->daily-planning#prepareRecurring" } } %>
-        <% if @preparing %><p class="hint" role="status">Preparando obligaciones recurrentes para esta fecha…</p><% end %>
-      </div>
+        <button type="button" class="text-action" data-action="daily-planning#clearFilters">Limpiar filtros</button>
+      </div></details>
       <%= form_with url: daily_planning_assign_path, id: "daily-planning-assign-form", class: "daily-planning-assign", data: { action: "submit->daily-planning#submitAssign" } do %>
         <%= hidden_field_tag :date, @date.iso8601 %>
+        <div class="planning-selection-bar"><strong data-daily-planning-target="selectionCount">0 pedidos seleccionados</strong><span class="planning-selection-actions"><button type="button" class="text-action planning-jump-destinations" data-action="daily-planning#showDestinations">Agregar a… ↓</button><button type="button" class="text-action" data-action="daily-planning#clearSelection">Limpiar</button></span></div>
         <%= render "orders_list" %>
-        <div class="daily-planning-footer"><span data-daily-planning-target="selectionCount">0 pedidos seleccionados</span><%= render "draft_choice" %><%= button_tag "Agregar a borrador", type: "submit", class: "btn btn-dark", disabled: @date < Current.company.local_date %><p class="hint"><%= @date < Current.company.local_date ? "Las fechas pasadas se consultan sin crear hojas nuevas." : "Podés asignar repartidor, optimizar y publicar desde la hoja. Guardar aquí no publica en la PWA." %></p></div>
+        <%= render "draft_choice" %>
       <% end %>
     </section>
-    <section class="daily-planning-pane daily-planning-map-panel" data-panel="map" aria-label="Mapa de la planificación"><div class="daily-planning-pane-head daily-planning-map-tools"><h2>Sin ruta · Mapa</h2><button type="button" class="btn btn-white btn-sm" data-action="daily-planning#fitVisible">Centrar visibles</button><button type="button" class="btn btn-white btn-sm" data-action="daily-planning#refreshMap">Actualizar mapa</button></div><div class="daily-planning-map" data-daily-planning-target="map" role="application" aria-label="Mapa OpenStreetMap de pedidos sin ruta y borradores"></div><p class="daily-planning-map-status" data-daily-planning-target="mapStatus" role="status">Cargando puntos verificados…</p><div class="planning-map-selection"><span data-map-selection-count>0 pedidos seleccionados</span><button type="submit" form="daily-planning-assign-form" class="btn btn-dark btn-sm" <%= 'disabled' if @date < Current.company.local_date %>>Agregar a borrador</button></div><p class="hint daily-planning-map-caption">Los pedidos sin ubicación siguen disponibles en Lista. Solo se muestran recorridos OSRM vigentes.</p></section>
-    <section class="daily-planning-pane daily-planning-runs" data-panel="runs" aria-label="Borradores de la fecha"><div class="daily-planning-pane-head"><h2>Borradores</h2><p>Guardá sin chofer, ordená y revisá antes de publicar.</p></div>
-      <div class="daily-planning-transfer">
-        <%= render "runs_list" %>
-        <p class="daily-planning-action-error" data-daily-planning-target="actionError" role="alert"></p>
-        <p class="hint" data-daily-planning-target="liveStatus" role="status"></p>
-        <button type="button" class="btn btn-white btn-sm" hidden data-daily-planning-target="applyUpdates" data-action="daily-planning#discardEdits">Descartar edición y actualizar</button>
-      </div>
+    <section class="daily-planning-pane daily-planning-map-panel" data-panel="map" aria-label="Mapa de la planificación"><div class="daily-planning-pane-head"><div class="planning-pane-title"><h2>Sin ruta</h2><span><%= @unassigned.size %></span></div><button type="button" class="text-action" data-action="daily-planning#fitVisible">Centrar visibles</button></div><div class="planning-map-selection"><span data-map-selection-count>0 pedidos seleccionados</span><span>Los pedidos sin ubicación siguen en Lista.</span><button type="button" class="text-action planning-jump-destinations" data-action="daily-planning#showDestinations">Agregar a… ↓</button></div><div class="planning-map-legend"><span><i></i>Sin ruta</span><span><i></i>Selección</span></div><div class="daily-planning-map" data-daily-planning-target="map" role="application" aria-label="Mapa OpenStreetMap de pedidos sin ruta y borradores"></div><p class="daily-planning-map-status" data-daily-planning-target="mapStatus" role="status">Cargando puntos verificados…</p></section>
+    <section class="daily-planning-pane daily-planning-runs" data-panel="runs" aria-label="Borradores de la fecha"><div class="daily-planning-pane-head"><div class="planning-pane-title"><h2 data-draft-heading>Borradores</h2><span data-draft-count><%= @snapshot.planning_runs.size %></span></div></div>
+      <div class="daily-planning-transfer"><%= render "runs_list" %><button type="button" class="btn btn-secondary planning-new-route" data-action="daily-planning#assignToNew" <%= 'disabled' if @date < Current.company.local_date %>>+ Nueva ruta</button><p class="daily-planning-action-error" data-daily-planning-target="actionError" role="alert"></p><p class="hint" data-daily-planning-target="liveStatus" role="status"></p><button type="button" class="btn btn-white btn-sm" hidden data-daily-planning-target="applyUpdates" data-action="daily-planning#discardEdits">Descartar edición y actualizar</button></div>
     </section>
   </div>
+  <button type="button" class="planning-sheet-backdrop" aria-label="Cerrar ficha de ruta" data-action="daily-planning#closeRunDetail"></button>
   <%= render "quick_stops/panel" %>
 </div>

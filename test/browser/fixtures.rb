@@ -14,6 +14,56 @@ if action == "create"
   DeliveryRunPlanner.call(company: company, delivery_run: run, order_ids: orders.map(&:id))
   puts({ company_id: company.id, user_id: driver.id, email: driver.email_address, password: "Offline-test-2026", run_id: run.id,
     visit_ids: run.visits.pluck(:id), item_ids: run.visits.map { |visit| visit.delivery_items.first.id } }.to_json)
+elsif action == "visual_reference"
+  token = "pwa-test-#{SecureRandom.hex(6)}"
+  company = Company.create!(name: "Distribuidora Sur", depot_latitude: -34.8, depot_longitude: -58.4)
+  manager = company.users.create!(name: "Administración Sur", email_address: "#{token}@example.test", role: :administrator, password: "Visual-test-2026")
+  drivers = [ "Juan Rodríguez", "Camila Fernández", "Martín López" ].each_with_index.map do |name, index|
+    company.users.create!(name: name, email_address: "#{token}-driver-#{index}@example.test", role: :driver, password: "Visual-test-2026")
+  end
+  locations = [ [ -34.801, -58.388 ], [ -34.785, -58.405 ], [ -34.794, -58.355 ], [ -34.822, -58.389 ],
+    [ -34.809, -58.432 ], [ -34.832, -58.375 ], [ -34.776, -58.368 ], [ -34.818, -58.35 ],
+    [ -34.794, -58.445 ], [ -34.836, -58.417 ], [ -34.768, -58.428 ], [ -34.841, -58.345 ] ]
+  names = [ "Farmacia Central", "Mercado Sur", "Almacén Los Pinos", "Autoservicio López",
+    "Panadería Roma", "Mini Mercado Sol", "Kiosco Belgrano", "Despensa Central",
+    "Almacén La Unión", "Comercio Norte", "La Posta", "Casa Gómez" ]
+  today_orders = names.each_with_index.map do |name, index|
+    customer = company.customers.create!(name: name, address: "Calle de prueba #{index + 1}", city: index.even? ? "Adrogué" : "Burzaco",
+      latitude: locations[index][0], longitude: locations[index][1], location_verification: "manual")
+    company.delivery_orders.create!(customer: customer, scheduled_date: company.local_date, window_start: "00:00", window_end: "23:59",
+      delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: index + 2 } ])
+  end
+  today_runs = 3.times.map do |index|
+    run = company.delivery_runs.new(name: "Zona #{index + 1}", scheduled_date: company.local_date, driver: drivers[index], status: :assigned)
+    DeliveryRunPlanner.call(company: company, delivery_run: run, order_ids: today_orders.slice(index * 4, 4).map(&:id))
+    run
+  end
+  [ 0, 1, 4, 5, 6, 8, 9, 10, 11 ].each do |index|
+    order = today_orders[index].reload
+    visit = order.visit
+    if index == 1
+      DriverVisitRecorder.call(user: drivers[0], visit_id: visit.id, attributes: { status: "closed", failure_reason: "closed", notes: "Local cerrado" })
+    else
+      item = visit.delivery_items.first
+      DriverVisitRecorder.call(user: drivers[index / 4], visit_id: visit.id,
+        attributes: { status: "completed", items: [ { id: item.id, delivered_quantity: item.planned_quantity } ] })
+    end
+  end
+  tomorrow = company.local_date + 1
+  tomorrow_names = [ "Autoservicio Mitre", "Panadería Roma", "Minimercado Sol", "Despensa Central", "Almacén La Unión",
+    "Comercio Oeste", "Kiosco Estación", "La Esquina", "Mercado del Parque", "Depósito Norte" ]
+  tomorrow_orders = tomorrow_names.each_with_index.map do |name, index|
+    customer = company.customers.create!(name: name, address: "Destino de prueba #{index + 1}", city: index.even? ? "Adrogué" : "Temperley",
+      latitude: -34.79 - index * 0.004, longitude: -58.39 + index * 0.005, location_verification: "manual")
+    company.delivery_orders.create!(customer: customer, scheduled_date: tomorrow,
+      window_start: "08:00", window_end: "17:00", delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: [ 8, 3, 12, 6, 5, 5, 7, 4, 6, 7 ][index] } ])
+  end
+  [ [ 5, 6 ], [ 7, 8, 9 ] ].each_with_index do |indices, index|
+    run = company.delivery_runs.new(name: drivers[index].name, scheduled_date: tomorrow, driver: drivers[index], status: :draft)
+    DeliveryRunPlanner.call(company: company, delivery_run: run, order_ids: indices.map { |item| tomorrow_orders[item].id })
+  end
+  puts({ company_id: company.id, email: manager.email_address, password: "Visual-test-2026", today: company.local_date.iso8601,
+    tomorrow: tomorrow.iso8601, run_ids: today_runs.map(&:id), incident_order_id: today_orders[1].id }.to_json)
 elsif action == "operations"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?

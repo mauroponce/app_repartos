@@ -16,6 +16,7 @@ export default class extends Controller {
     this.lastStatusCheck = Date.now()
     this.restoreView()
     this.detailOpen = new Map([...this.element.querySelectorAll(".daily-planning-run details")].map(detail => [this.detailKey(detail), detail.open]))
+    this.closedRunDetails = new Set()
     this.selectedTransferNames = new Set(this.transferCheckTargets.filter(check => check.checked).map(check => check.name))
     const requestedOrders = new URLSearchParams(window.location.search).getAll("order_ids[]")
     this.orderCheckTargets.forEach(check => { if (requestedOrders.includes(check.value)) check.checked = true })
@@ -23,6 +24,7 @@ export default class extends Controller {
     if (requestedRun && this.runTargets.some(row => Number(row.dataset.runId) === requestedRun)) this.selectedRunId = requestedRun
     this.initMap()
     this.selectionChanged()
+    this.syncWorkspace()
     this.formBaselines = new WeakMap()
     this.captureFormBaselines()
     this.beforeUnload = event => { if (this.hasUnsavedChanges()) { event.preventDefault(); event.returnValue = "" } }
@@ -53,6 +55,7 @@ export default class extends Controller {
       if (!this.routeMap || !this.connected) return
       this.L = this.routeMap.L
       this.map = this.routeMap.map
+      this.map.zoomControl?.setPosition("bottomleft")
       this.linesLayer = this.L.layerGroup().addTo(this.map)
       this.stopsLayer = this.L.layerGroup().addTo(this.map)
       this.ordersLayer = this.L.layerGroup().addTo(this.map)
@@ -76,6 +79,7 @@ export default class extends Controller {
   renderMap(data, preserveView = false) {
     this.linesLayer.clearLayers(); this.stopsLayer.clearLayers(); this.ordersLayer.clearLayers(); this.depotLayer.clearLayers()
     this.lines.clear(); this.stopMarkers.clear(); this.orderMarkers.clear()
+    this.hasFreeOrders = data.unassigned.length > 0
     const bounds = []
     if (data.depot && validPoint(data.depot.latitude, data.depot.longitude)) {
       this.L.marker([data.depot.latitude, data.depot.longitude], { icon: numberedIcon(this.L, "D", "depot"), title: "Depósito" }).addTo(this.depotLayer)
@@ -83,19 +87,20 @@ export default class extends Controller {
     }
     data.runs.forEach(run => {
       if (validLineGeometry(run.geometry)) {
-        const line = this.L.geoJSON(run.geometry, { style: { color: run.color, weight: 4, opacity: .7 } }).addTo(this.linesLayer)
+        const line = this.L.geoJSON(run.geometry, { style: { color: run.color, weight: 4, opacity: .7 } })
         line.eachLayer(part => part.on("click", () => this.chooseRun(run.id)))
         this.lines.set(run.id, line)
-        bounds.push(line.getBounds().getNorthWest(), line.getBounds().getSouthEast())
+        if (!this.hasFreeOrders || this.selectedRunId === run.id) bounds.push(line.getBounds().getNorthWest(), line.getBounds().getSouthEast())
       }
       run.stops.forEach(stop => {
         if (!validPoint(stop.latitude, stop.longitude)) return
         const marker = this.L.marker([stop.latitude, stop.longitude], { icon: numberedIcon(this.L, stop.position, `ops-stop-pin ${stop.outcome || stop.status}`), title: `${stop.position}. ${stop.name}` })
         const tooltip = document.createElement("span")
-        tooltip.textContent = `${run.name} · ${stop.position}. ${stop.name} · ${stop.status}`
-        marker.bindTooltip(tooltip).on("click", () => this.chooseRun(run.id, stop.id)).addTo(this.stopsLayer)
+        tooltip.textContent = `${run.name} · ${stop.position}. ${stop.name} · ${this.stopResultLabel(stop)}`
+        marker.runId = run.id
+        marker.bindTooltip(tooltip).on("click", () => this.chooseRun(run.id, stop.id))
         this.stopMarkers.set(stop.id, marker)
-        bounds.push(marker.getLatLng())
+        if (!this.hasFreeOrders || this.selectedRunId === run.id) bounds.push(marker.getLatLng())
       })
     })
     const unassignedGroups = new Map()
@@ -109,24 +114,38 @@ export default class extends Controller {
       const order = orders[0]
       const tooltip = document.createElement("span")
       tooltip.textContent = `Sin ruta · ${orders.length} ${orders.length === 1 ? "pedido" : "pedidos"} · ${orders.map(item => item.name).join(", ")}`
-      const marker = this.L.marker([order.latitude, order.longitude], { icon: numberedIcon(this.L, orders.length, "daily-unassigned-pin"), title: `${orders.length} pedidos sin ruta` })
+      const number = orders.length > 1 ? orders.length : data.unassigned.findIndex(item => item.id === order.id) + 1
+      const marker = this.L.marker([order.latitude, order.longitude], { icon: numberedIcon(this.L, number, "daily-unassigned-pin"), title: `${orders.length} pedidos sin ruta` })
+      marker.label = number
       marker.orderIds = orders.map(item => String(item.id))
       marker.bindTooltip(tooltip).on("click", () => this.chooseOrders(marker.orderIds)).addTo(this.ordersLayer)
       marker.orderIds.forEach(id => this.orderMarkers.set(id, marker))
       bounds.push(marker.getLatLng())
     })
+    this.showDraftMapLayers(this.selectedRunId)
     if (!preserveView && bounds.length) this.map.fitBounds(bounds, { padding: [35, 35], maxZoom: 13 })
     if (!preserveView && this.savedMapView && validPoint(this.savedMapView.latitude, this.savedMapView.longitude) && Number.isFinite(this.savedMapView.zoom)) {
       this.map.setView([this.savedMapView.latitude, this.savedMapView.longitude], this.savedMapView.zoom)
     }
     const locatedOrders = data.unassigned.filter(order => validPoint(order.latitude, order.longitude)).length
-    this.mapStatusTarget.textContent = `${locatedOrders} pedidos sin ruta con ubicación · ${data.unassigned.length - locatedOrders} sin ubicación · ${data.runs.reduce((total, run) => total + run.stops.length, 0)} paradas en hojas.${data.depot ? "" : " Depósito sin configurar."}${this.tileFailed ? " Teselas no disponibles." : ""}`
+    this.mapStatusTarget.textContent = this.tileFailed ? "Teselas no disponibles. La lista sigue disponible." : !locatedOrders && data.unassigned.length ? "Ubicación pendiente: los pedidos siguen en Lista hasta verificar sus direcciones." : ""
     if (this.selectedRunId) {
       this.runTargets.forEach(row => row.classList.toggle("selected", row.dataset.runId === String(this.selectedRunId)))
       this.lines.forEach((line, id) => line.setStyle({ weight: id === this.selectedRunId ? 6 : 3, opacity: id === this.selectedRunId ? 1 : .3 }))
     }
     this.filter()
     this.paintSelection()
+  }
+
+  stopResultLabel(stop) {
+    return ({ full: "Entrega completa", partial: "Entrega parcial", no_merchandise: "Visita realizada", attention: "Requiere atención",
+      pending: "Sin confirmar", completed: "Realizada", closed: "Local cerrado", not_attended: "No atendido", rejected: "Rechazada", rescheduled: "Reprogramada" })[stop.outcome || stop.status] || "Resultado por revisar"
+  }
+
+  showDraftMapLayers(id) {
+    this.linesLayer.clearLayers(); this.stopsLayer.clearLayers()
+    this.lines.forEach((line, runId) => { if (!this.hasFreeOrders || id === runId) line.addTo(this.linesLayer) })
+    this.stopMarkers.forEach(marker => { if (!this.hasFreeOrders || id === marker.runId) marker.addTo(this.stopsLayer) })
   }
 
   scheduleRefresh() {
@@ -187,6 +206,7 @@ export default class extends Controller {
       this.transferChanged()
       this.captureFormBaselines()
       this.applyUpdatesTarget.hidden = true
+      this.syncWorkspace()
       await this.refreshMapData(date)
       if (updatedOrders.dataset.preparing !== "true") this.preparingUntil = 0
       this.liveStatusTarget.textContent = unavailable.length || lostTransfers.length || !draftAvailable ?
@@ -223,9 +243,11 @@ export default class extends Controller {
           updated.scrollTop = scroll
           updated.querySelectorAll(".daily-planning-run details").forEach(detail => {
             const key = this.detailKey(detail)
-            if (open.has(key)) detail.open = open.get(key)
+            if (this.closedRunDetails.has(key)) detail.open = false
+            else if (open.has(key)) detail.open = open.get(key)
           })
-          this.detailOpen = open
+          this.detailOpen = new Map([...updated.querySelectorAll(".daily-planning-run details")].map(detail => [this.detailKey(detail), detail.open]))
+          this.syncWorkspace()
           resolveRunRender()
         } catch (error) { rejectRunRender(error); throw error }
       }
@@ -318,6 +340,9 @@ export default class extends Controller {
   chooseOrders(ids) {
     const row = this.orderTargets.find(item => item.dataset.orderId === ids[0])
     if (!row) return
+    this.selectedRunId = null
+    this.showDraftMapLayers(null)
+    this.runTargets.forEach(card => card.classList.remove("selected"))
     const checks = ids.map(id => this.orderTargets.find(item => item.dataset.orderId === id)?.querySelector("input[type=checkbox]")).filter(Boolean)
     const selected = checks.every(check => check.checked)
     checks.forEach(check => { check.checked = !selected })
@@ -327,10 +352,10 @@ export default class extends Controller {
 
   chooseRun(id, stopId = null) {
     this.selectedRunId = id
+    this.showDraftMapLayers(id)
     this.runTargets.forEach(row => row.classList.toggle("selected", row.dataset.runId === String(id)))
     this.lines.forEach((line, key) => line.setStyle({ weight: key === id ? 6 : 3, opacity: key === id ? 1 : .3 }))
     const card = this.runTargets.find(row => row.dataset.runId === String(id))
-    this.showTab("runs")
     card?.scrollIntoView({ block: "nearest" })
     if (stopId) this.stopMarkers.get(stopId)?.openTooltip()
   }
@@ -338,7 +363,8 @@ export default class extends Controller {
   focusRun(event) {
     const id = Number(event.currentTarget.dataset.runId)
     this.chooseRun(id)
-    if (window.innerWidth > 760) this.showTab("map")
+    const detail = this.runTargets.find(row => Number(row.dataset.runId) === id)?.querySelector(".daily-planning-run-detail")
+    if (detail) { this.closedRunDetails.delete(this.detailKey(detail)); detail.open = true; this.element.dataset.editorOpen = "true"; detail.querySelector("summary")?.focus() }
     if (!this.map) return
     const line = this.lines.get(id)
     if (line) this.map.fitBounds(line.getBounds(), { padding: [35, 35], maxZoom: 14 })
@@ -376,9 +402,21 @@ export default class extends Controller {
       if (visible) this.ordersLayer.addLayer(marker)
       else this.ordersLayer.removeLayer(marker)
     })
+    const list = this.element.querySelector("#daily-planning-orders-list")
+    if (list) {
+      list.querySelector(".planning-no-matches")?.remove()
+      if (this.orderTargets.length && !this.orderTargets.some(row => !row.hidden)) {
+        const empty = document.createElement("p"); empty.className = "planning-no-matches"; empty.textContent = "No hay pedidos con estos filtros. "
+        const clear = document.createElement("button"); clear.type = "button"; clear.className = "text-action"; clear.dataset.action = "daily-planning#clearFilters"; clear.textContent = "Limpiar filtros"
+        empty.append(clear); list.append(empty)
+      }
+    }
   }
 
+  clearFilters() { this.searchTarget.value = ""; this.zoneTarget.value = ""; this.timeFilterTarget.value = ""; this.unlocatedTarget.checked = false; this.filter() }
+
   selectVisible() { this.orderTargets.filter(row => !row.hidden).forEach(row => { row.querySelector("input[type=checkbox]").checked = true }); this.selectionChanged() }
+  showDestinations() { this.element.querySelector(".daily-planning-runs")?.scrollIntoView({ block: "start", behavior: "smooth" }) }
   clearSelection() { this.orderCheckTargets.forEach(check => { check.checked = false }); this.selectionChanged() }
   selectionChanged() {
     this.selectedOrderIds = new Set(this.orderCheckTargets.filter(check => check.checked).map(check => check.value))
@@ -386,13 +424,17 @@ export default class extends Controller {
   }
   paintSelection() {
     const count = this.orderCheckTargets.filter(check => check.checked).length
+    this.element.dataset.hasSelection = String(count > 0)
     this.selectionCountTarget.textContent = `${count} ${count === 1 ? "pedido seleccionado" : "pedidos seleccionados"}`
+    const heading = this.element.querySelector("[data-draft-heading]")
+    if (heading) heading.textContent = count ? "Agregar a…" : "Borradores"
+    this.element.querySelectorAll(".planning-add-here").forEach(button => { button.textContent = `+ Agregar ${count} ${count === 1 ? "pedido" : "pedidos"}` })
     const mapCount = this.element.querySelector("[data-map-selection-count]")
     if (mapCount) mapCount.textContent = this.selectionCountTarget.textContent
     this.orderTargets.forEach(row => row.classList.toggle("selected", row.querySelector("input[type=checkbox]").checked))
     new Set(this.orderMarkers.values()).forEach(marker => {
       const selected = marker.orderIds.some(id => this.orderTargets.find(row => row.dataset.orderId === id)?.querySelector("input[type=checkbox]").checked)
-      marker.setIcon(numberedIcon(this.L, marker.orderIds.length, selected ? "daily-unassigned-pin chosen" : "daily-unassigned-pin"))
+      marker.setIcon(numberedIcon(this.L, selected ? "✓" : marker.label, selected ? "daily-unassigned-pin chosen" : "daily-unassigned-pin"))
     })
   }
 
@@ -402,7 +444,7 @@ export default class extends Controller {
     if (!detail?.matches(".daily-planning-run details")) return
     if (detail.open && detail.classList.contains("daily-planning-run-detail")) {
       const form = detail.querySelector(".daily-planning-run-form")
-      if (form && this.formBaselines.get(form) !== this.formState(form)) {
+      if (form && this.formEdited(form)) {
         if (!window.confirm("Tenés cambios sin guardar. ¿Querés descartarlos y cerrar el panel?")) { event.preventDefault(); return }
         form.reset()
         this.formBaselines.set(form, this.formState(form))
@@ -410,7 +452,38 @@ export default class extends Controller {
       }
     }
     this.detailOpen.set(this.detailKey(detail), !detail.open)
+    if (detail.classList.contains("daily-planning-run-detail") && !detail.open) this.closedRunDetails.delete(this.detailKey(detail))
+    if (detail.classList.contains("daily-planning-run-detail")) setTimeout(() => { this.element.dataset.editorOpen = String(!!this.element.querySelector(".daily-planning-run-detail[open]")) }, 0)
   }
+  closeRunDetail() {
+    const openDetails = [...this.element.querySelectorAll(".daily-planning-run-detail[open]")]
+    const edited = openDetails.some(detail => {
+      const form = detail.querySelector(".daily-planning-run-form")
+      return form && this.formEdited(form)
+    })
+    if (edited && !window.confirm("Tenés cambios sin guardar. ¿Querés descartarlos y cerrar la ficha?")) return
+    openDetails.forEach(detail => { this.closedRunDetails.add(this.detailKey(detail)); detail.open = false; detail.querySelector("form")?.reset() })
+    this.captureFormBaselines()
+    this.element.dataset.editorOpen = "false"
+  }
+  escapeDetail(event) { if (this.element.dataset.editorOpen === "true") { event.preventDefault(); this.closeRunDetail() } }
+  showReview() { const panel = this.element.querySelector("#planning-review"); if (panel) { panel.open = true; panel.scrollIntoView({ block: "nearest" }) } }
+  syncWorkspace() {
+    const count = this.orderTargets.length
+    this.element.querySelectorAll("[data-unassigned-count]").forEach(label => { label.textContent = count })
+    const drafts = this.runTargets.length
+    const draftCount = this.element.querySelector("[data-draft-count]")
+    if (draftCount) draftCount.textContent = drafts
+    this.element.dataset.editorOpen = String(!!this.element.querySelector(".daily-planning-run-detail[open]"))
+    this.paintSelection()
+  }
+  assignToDraft(event) {
+    const select = this.draftTarget
+    const id = event.currentTarget.dataset.draftId
+    if (![...select.options].some(option => option.value === id)) { this.actionErrorTarget.textContent = "El borrador cambió. Actualizá antes de agregar pedidos."; return }
+    select.value = id; this.draftChanged(); this.element.querySelector("#daily-planning-assign-form")?.requestSubmit()
+  }
+  assignToNew() { this.draftTarget.value = ""; this.draftChanged(); this.element.querySelector("#daily-planning-assign-form")?.requestSubmit() }
   transferChanged() { this.selectedTransferNames = new Set(this.transferCheckTargets.filter(check => check.checked).map(check => check.name)) }
 
   formState(form) {
@@ -423,9 +496,12 @@ export default class extends Controller {
   }
   hasEditedForms() {
     return [...this.element.querySelectorAll(".daily-planning-run-form, #daily-planning-transfer-form")].some(form => {
-      if (!this.formBaselines.has(form)) this.formBaselines.set(form, this.formState(form))
-      return this.formBaselines.get(form) !== this.formState(form)
+      return this.formEdited(form)
     })
+  }
+  formEdited(form) {
+    if (!this.formBaselines.has(form)) this.formBaselines.set(form, this.formState(form))
+    return this.formBaselines.get(form) !== this.formState(form)
   }
   hasUnsavedChanges() {
     return this.hasEditedForms() || this.orderCheckTargets.some(check => check.checked) ||

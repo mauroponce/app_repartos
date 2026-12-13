@@ -1,0 +1,4 @@
+<nav class="workspace-mobile-nav" aria-label="Vistas principales">
+  <%= link_to "Planificar rutas", daily_planning_path, class: (active == :planning ? "active" : nil) %>
+  <%= link_to "Seguimiento", operations_path, class: (active == :follow_up ? "active" : nil) %>
+</nav>

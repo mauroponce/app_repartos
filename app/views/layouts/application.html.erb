@@ -7,9 +7,11 @@
       <%= render "shared/sidebar" %>
       <button type="button" class="mobile-scrim" data-action="shell#mobile" aria-label="Cerrar menú"></button>
       <div class="main-shell">
-        <header class="topbar">
+        <% workspace_header = request.path.in?(["/admin", "/admin/operaciones", "/admin/planificar-rutas"]) %>
+        <header class="topbar <%= 'workspace-topbar' if workspace_header %>">
           <div><button type="button" class="mobile-menu" data-action="shell#mobile" aria-label="Abrir menú"><%= icon("menu", "lg") %></button><%= link_to customers_path(anchor: "customer-search"), class: "top-search" do %><%= icon("search", "sm") %><span class="placeholder">Buscar en tu directorio de clientes...</span><% end %></div>
-          <div class="top-brand"><strong><%= Current.company.name %></strong></div>
+          <div class="top-brand"><strong><%= workspace_header ? 'RutaHoy' : Current.company.name %></strong></div>
+          <%= render "shared/theme_switch" if workspace_header %>
           <div class="top-right">
             <div class="profile-wrap" data-controller="profile-menu" data-action="click@window->profile-menu#closeOutside keydown.esc@window->profile-menu#escape focusout->profile-menu#closeOnFocusOut turbo:before-cache@document->profile-menu#close">
               <button type="button" class="profile-button" aria-label="Menú de usuario: <%= Current.user.name %>" aria-expanded="false" aria-controls="profile-menu" data-profile-menu-target="button" data-action="profile-menu#toggle">

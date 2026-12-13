@@ -17,7 +17,7 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
       get operations_path
       assert_response :success
       assert_select "[data-count=pending]", text: "1"
-      assert_select ".operations-alerts", text: /1 entregas con ventana obligatoria vencida/
+      assert_select ".operations-run", text: /En vivo/
       assert_select "turbo-cable-stream-source", count: 1
       assert_select "head meta[name=turbo-cache-control][content=no-cache]", count: 1
       assert_no_match "Comercio Privado Norte", response.body
@@ -222,7 +222,7 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     publication = @company.route_publications.create!(delivery_run: @run, requested_by: users(:one), state: "pending")
     get operations_path
     assert_select ".operations-run", count: 0
-    assert_select ".operations-empty-progress", text: /No hay rutas publicadas/
+    assert_select ".operations-empty-state", text: /Todavía no hay rutas publicadas/
     get operations_map_data_path
     assert_empty response.parsed_body.fetch("runs")
     get operations_map_data_path(screen: "planning")
@@ -306,7 +306,7 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     sign_in_as users(:one)
     date = @company.local_date + 10
     get operations_path(date: date)
-    assert_select ".operations-empty-progress", text: /No hay rutas publicadas/
+    assert_select ".operations-empty-state", text: /Todavía no hay rutas publicadas/
     assert_select ".operations-alerts", count: 0
     assert_select ".operations-incident-link", count: 0
     assert_select "a[href='#{daily_planning_path(date: date)}']"

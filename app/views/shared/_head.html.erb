@@ -5,7 +5,7 @@
 <%= csp_meta_tag %>
 <%= javascript_include_tag "theme_boot", defer: false, "data-turbo-track": "reload" %>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<%= stylesheet_link_tag "tailwind", "leaflet", "application", "cobalto", "data-turbo-track": "reload" %>
+<%= stylesheet_link_tag "tailwind", "leaflet", "application", "cobalto", "workspaces", "data-turbo-track": "reload" %>
 <%= javascript_importmap_tags %>
 <%= yield :head %>
 <meta name="offline-account" content="<%= Current.user ? "#{Current.company.id}:#{Current.user.id}" : "locked" %>">

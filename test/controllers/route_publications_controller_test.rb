@@ -28,7 +28,7 @@ class RoutePublicationsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "draft", @run.reload.status
     assert_equal "pending", @run.route_publication.state
     get daily_planning_path(date: @run.scheduled_date)
-    assert_select "[role=status]", text: /Preparando publicación/
+    assert_select ".daily-planning-run [role=status]", text: /Publicación en preparación/
     get delivery_run_route_publication_path(@run)
     assert_equal "no-store", response.headers["Cache-Control"]
     assert_equal "pending", response.parsed_body["state"]

@@ -30,7 +30,7 @@ class OperationsMapData
   end
 
   def self.order_detail(order)
-    { id: order.id, status: order.status, kind: order.operation_kind, date: order.scheduled_date.iso8601,
+    { id: order.id, status: order.status, fulfillment: order.fulfillment_result, kind: order.operation_kind, date: order.scheduled_date.iso8601,
       preferred_time: order.preferred_time&.strftime("%H:%M"),
       window_start: order.window_start&.strftime("%H:%M"), window_end: order.window_end&.strftime("%H:%M") }.merge(
       revision: order.pending? ? OperationsDispatch.revision(order) : nil,
@@ -125,7 +125,7 @@ class OperationsMapData
   end
 
   def order_data(order)
-    { id: order.id, status: order.status, kind: order.operation_kind, date: order.scheduled_date.iso8601,
+    { id: order.id, status: order.status, fulfillment: order.fulfillment_result, kind: order.operation_kind, date: order.scheduled_date.iso8601,
       preferred_time: order.preferred_time&.strftime("%H:%M"),
       window_start: order.window_start&.strftime("%H:%M"), window_end: order.window_end&.strftime("%H:%M") }
   end

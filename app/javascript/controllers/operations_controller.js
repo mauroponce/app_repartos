@@ -9,6 +9,7 @@ export default class extends Controller {
   connect() {
     this.connected = true
     this.currentDate = this.dateTarget.value
+    this.renderDateLabel()
     this.restoreView()
     this.runLayers = new Map()
     this.unassignedMarkers = new Map()
@@ -22,6 +23,7 @@ export default class extends Controller {
     this.timer = setInterval(() => this.refresh(), 15000)
     this.initMap()
     this.renderStatus()
+    if (this.element.dataset.toolPanel === "pending") this.openToolPanel("pending")
     if (window.location.hash === "#operations-close") queueMicrotask(() => this.showClosure())
   }
   disconnect() {
@@ -33,9 +35,15 @@ export default class extends Controller {
   boardTargetConnected() {
     this.boardSeenAt = performance.now(); this.expireLocations()
     this.boardTarget.querySelectorAll(".operations-run[data-run-id]").forEach(card => card.classList.toggle("selected", Number(card.dataset.runId) === this.selectedRunId))
+    const count = this.boardTarget.querySelectorAll(".operations-run[data-run-id]").length
+    this.element.dataset.hasRuns = String(count > 0)
+    const label = this.element.querySelector(".operations-rail-head h2 span")
+    if (label) label.textContent = count
+    const emptyLink = this.element.querySelector(".operations-empty-state a")
+    if (emptyLink) { const url = new URL(emptyLink.href); url.searchParams.set("date", this.dateTarget.value); emptyLink.href = url.toString() }
     if (this.connected) this.renderStatus()
   }
-  renderStatus() { if (this.hasBoardTarget) this.statusTarget.textContent = `${this.confirmationMessage ? `${this.confirmationMessage} ` : ""}Última actualización confirmada: ${this.boardTarget.dataset.updatedAt}.` }
+  renderStatus() { if (this.hasBoardTarget) this.statusTarget.textContent = `${this.confirmationMessage ? `${this.confirmationMessage} ` : ""}● Actualizado ${this.boardTarget.dataset.updatedAt?.slice(0, 5) || "—"}` }
   stateKey(date = this.dateTarget.value) { return `follow-up:${this.element.dataset.companyId}:${this.element.dataset.userId}:${date}` }
   saveView(date = this.dateTarget.value) {
     try { sessionStorage.setItem(this.stateKey(date), JSON.stringify({
@@ -59,17 +67,29 @@ export default class extends Controller {
     } catch { /* Ignore unavailable or stale browser state. */ }
   }
   schedule() { clearTimeout(this.debounce); this.debounce = setTimeout(() => this.refresh(), 250) }
+  renderDateLabel() {
+    const value = this.dateTarget.value
+    const today = this.dateTarget.dataset.today
+    const next = new Date(`${today}T12:00:00`)
+    next.setDate(next.getDate() + 1)
+    const prefix = value === today ? "Hoy" : value === `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}` ? "Mañana" : new Intl.DateTimeFormat("es-AR", { weekday: "short" }).format(new Date(`${value}T12:00:00`))
+    const day = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short" }).format(new Date(`${value}T12:00:00`)).replace(".", "")
+    this.element.querySelector("[data-date-label]").textContent = `${prefix} · ${day}`
+  }
   dateChanged() {
+    if (!this.dateTarget.value) { this.dateTarget.value = this.currentDate; return }
     if ((this.editing || this.hasActiveTransfer() || this.element.querySelector("dialog[open]")) && !window.confirm("Tenés cambios sin guardar. ¿Querés descartarlos y cambiar de fecha?")) {
       this.dateTarget.value = this.currentDate
       return
     }
     this.saveView(this.currentDate)
     this.currentDate = this.dateTarget.value
+    this.renderDateLabel()
     this.editing = false
     this.element.querySelectorAll("dialog[open]").forEach(dialog => dialog.close())
     this.confirmationMessage = null
     this.selectedRunId = null; this.selectedStopId = null; this.selectedOrderId = null; this.fitted = false
+    this.element.dataset.toolPanel = ""; this.element.dataset.detailOpen = "false"; this.preSelectionView = null
     this.detailAbort.abort(); this.detailAbort = new AbortController(); this.orderDetails.clear(); this.pendingDetails.clear()
     this.mapEtag = null; this.snapshotData = null
     this.zoneFilterTarget.replaceChildren(new Option("Todas", ""))
@@ -95,7 +115,8 @@ export default class extends Controller {
       })
     }
   }
-  async refresh() {
+  async refresh(event) {
+    if (event?.type === "click") this.element.querySelector(".operations-top-tools")?.removeAttribute("open")
     if (!this.connected || this.loading || document.visibilityState === "hidden") return
     if (this.editing || this.hasActiveTransfer() || this.element.querySelector("dialog[open]")) { if (!this.confirmationMessage) this.statusTarget.textContent = "Hay datos nuevos. Terminá o cancelá la edición para actualizar."; return }
     this.loading = true
@@ -113,16 +134,25 @@ export default class extends Controller {
     } catch (error) { if (this.connected && error.name !== "AbortError" && requestedDate === this.dateTarget.value) this.statusTarget.textContent = "Sin actualización del servidor. Se conserva el último estado; reintentando…" }
     finally { if (this.request === request) this.loading = false }
   }
-  openDispatch(event) { if (window.innerWidth <= 820) this.showTab("routes"); document.getElementById(event.currentTarget.dataset.dialogId)?.showModal() }
-  closeDispatch(event) { event.currentTarget.closest("dialog").close() }
-  showPending() { this.showTab("routes"); const section = this.boardTarget.querySelector("#operations-pending"); if (section) { section.open = true; section.scrollIntoView({ block: "start" }) } }
+  showPending() { this.openToolPanel("pending") }
+  showNews() { this.openToolPanel("news") }
+  showBreakdown() { this.element.querySelector(".operations-more-stats").open = true; this.element.querySelector(".operations-top-tools")?.removeAttribute("open") }
+  showFilters() { this.allRoutes(); this.element.querySelector(".operations-filter-tools").open = true; this.element.querySelector(".operations-top-tools")?.removeAttribute("open") }
+  openToolPanel(name) {
+    this.element.querySelector(".operations-top-tools")?.removeAttribute("open")
+    this.selectedRunId = null; this.selectedStopId = null; this.selectedOrderId = null
+    this.element.dataset.detailOpen = "false"; this.element.dataset.toolPanel = name
+    const section = this.boardTarget.querySelector(name === "pending" ? "#operations-pending" : name === "closure" ? "#operations-close" : ".operations-news")
+    if (section) section.open = true
+    this.element.querySelector(".operations-sidebar")?.scrollTo({ top: 0 })
+  }
   showIncidents(event) {
     event.preventDefault()
     const runId = Number(event.currentTarget.dataset.runId), stopId = Number(event.currentTarget.dataset.stopId)
     if (runId && stopId && this.snapshotData?.runs.some(run => run.id === runId)) { this.chooseStop(runId, stopId); return }
-    this.showTab("routes")
-    const section = this.boardTarget.querySelector("#operations-incidents")
-    if (section) { section.open = true; section.scrollIntoView({ block: "start" }) }
+    this.incidentListOpen = true
+    this.element.dataset.toolPanel = ""
+    this.renderDetail()
   }
   bulkDestinationChanged(event) { this.element.querySelector("[data-bulk-revision]").value = event.currentTarget.selectedOptions[0]?.dataset.revision || "" }
   hasActiveTransfer() {
@@ -130,20 +160,23 @@ export default class extends Controller {
     return !!form && (this.element.querySelector('input[form="operations-bulk-transfer-form"]:checked') || form.querySelector("textarea")?.value.trim() || form.querySelector("select")?.value)
   }
   allRoutes() {
+    this.incidentListOpen = false
+    this.element.dataset.toolPanel = ""
     this.closeDetail()
-    for (const select of [this.driverFilterTarget, this.vehicleFilterTarget, this.statusFilterTarget, this.zoneFilterTarget]) select.value = ""
-    this.riskFilterTarget.checked = false; this.locationFilterTarget.checked = false
-    this.applyFilters(); this.fitVisible(); this.saveView()
+    if (this.preSelectionScroll !== undefined) this.element.querySelector(".operations-sidebar").scrollTop = this.preSelectionScroll
+    this.preSelectionScroll = undefined
+    if (this.preSelectionView && this.map) this.map.setView(this.preSelectionView.center, this.preSelectionView.zoom, { animate: false })
+    else this.fitVisible()
+    this.preSelectionView = null
+    this.saveView()
   }
   showClosure() {
-    this.showTab("routes")
-    const section = this.boardTarget.querySelector(".operations-close")
-    if (section) { section.open = true; section.scrollIntoView({ block: "start" }) }
+    this.openToolPanel("closure")
   }
   async initMap() {
     try {
       this.routeMap = await createRouteMap(this.mapTarget, { tilesUrl: this.tilesValue,
-        tileError: () => { this.tileFailed = true; this.mapStatusTarget.textContent = "No se pudieron cargar las teselas. Las rutas y listas siguen disponibles." } })
+        tileError: () => { this.tileFailed = true; this.mapStatusTarget.dataset.error = "true"; this.mapStatusTarget.textContent = "No se pudieron cargar las teselas. Las rutas y listas siguen disponibles." } })
       if (!this.routeMap || !this.connected) return
       this.L = this.routeMap.L; this.map = this.routeMap.map
       this.depotLayer = this.L.layerGroup().addTo(this.map)
@@ -175,7 +208,7 @@ export default class extends Controller {
     } catch (error) {
       if (this.connected && error.name !== "AbortError") {
         console.error("Operations map update failed", error)
-        this.mapStatusTarget.textContent = "Mapa sin actualizar. Conservamos el último estado; reintentá."
+        this.mapStatusTarget.dataset.error = "true"; this.mapStatusTarget.textContent = "Mapa sin actualizar. Conservamos el último estado; reintentá."
       }
     }
   }
@@ -190,10 +223,16 @@ export default class extends Controller {
     }
   }
   stopLabel(stop) {
-    if (stop.outcome === "no_merchandise") return "visita realizada sin mercadería"
-    if (stop.outcome === "partial") return "visita realizada, entrega parcial"
-    if (stop.outcome === "attention" && stop.status === "completed") return "visita realizada, requiere revisión"
-    return stop.status
+    if (stop.outcome === "no_merchandise") return "Visita realizada sin mercadería"
+    if (stop.outcome === "partial") return "Entrega parcial"
+    if (stop.outcome === "attention" && stop.status === "completed") return "Requiere revisión"
+    return ({ pending: "Sin confirmar", completed: "Realizada", closed: "Local cerrado", not_attended: "No atendido", rejected: "Rechazada", rescheduled: "Reprogramada" })[stop.status] || "Resultado por revisar"
+  }
+  orderLabel(row) {
+    if (row.kind === "visit") return row.status === "pending" ? "Visita sin confirmar" : "Visita realizada"
+    if (row.fulfillment === "partial") return "Entrega parcial"
+    if (row.fulfillment === "full") return "Entrega completa"
+    return ({ pending: "Entrega pendiente", needs_attention: "Entrega pendiente", completed: "Entrega completa", cancelled: "Cancelada" })[row.status] || "Resultado por revisar"
   }
   renderMap() {
     if (!this.snapshotData || !this.map) return
@@ -215,7 +254,9 @@ export default class extends Controller {
         }
         run.stops.forEach(stop => {
           if (!validPoint(stop.latitude, stop.longitude)) return
-          const marker = this.L.marker([stop.latitude, stop.longitude], { icon: numberedIcon(this.L, stop.position, `ops-stop-pin ${stop.outcome || stop.status}`), title: `${stop.position}. ${stop.name} · ${this.stopLabel(stop)}` })
+          const outcome = stop.outcome || stop.status
+          const label = ["full", "no_merchandise", "completed"].includes(outcome) ? "✓" : ["partial", "attention", "closed", "not_attended", "rejected"].includes(outcome) ? "!" : stop.position
+          const marker = this.L.marker([stop.latitude, stop.longitude], { icon: numberedIcon(this.L, label, `ops-stop-pin ${outcome}`), title: `${stop.position}. ${stop.name} · ${this.stopLabel(stop)}` })
           marker.runId = run.id
           const tip = document.createElement("span")
           tip.textContent = `${stop.position}. ${stop.name} · ${this.stopLabel(stop)}${stop.deadline_at ? ` · límite ${this.clock(stop.deadline_at)}` : ""}${stop.routing_coverage === "fuera_de_cobertura" ? " · fuera de cobertura OSRM" : ""}`
@@ -259,7 +300,8 @@ export default class extends Controller {
     })
     if (!this.fitted && bounds.length) { this.map.fitBounds(bounds, { padding: [35, 35], maxZoom: 13 }); this.fitted = true }
     this.applyFilters(); this.renderDetail()
-    this.mapStatusTarget.textContent = `${this.snapshotData.runs.length} hojas · ${this.snapshotData.runs.reduce((sum, run) => sum + run.stops.length, 0)} paradas · ${this.snapshotData.locations.length} repartidores con última ubicación conocida.${!this.snapshotData.depot ? " Depósito sin configurar." : ""}${this.tileFailed ? " No se pudieron cargar las teselas; las listas siguen disponibles." : ""}`
+    this.mapStatusTarget.dataset.error = String(!!this.tileFailed)
+    this.mapStatusTarget.textContent = this.tileFailed ? "No se pudieron cargar las teselas. Las rutas siguen disponibles en la lista." : ""
   }
   clock(value) { return new Date(value).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", timeZone: this.snapshotData?.time_zone || "America/Argentina/Buenos_Aires" }) }
   expireLocations() {
@@ -326,16 +368,22 @@ export default class extends Controller {
   }
   selectRun(event) { this.chooseRun(Number(event.currentTarget.dataset.runId), true) }
   chooseRun(id, focus = false) {
+    if (!this.selectedRunId && this.map) {
+      this.preSelectionView = { center: this.map.getCenter(), zoom: this.map.getZoom() }
+      this.preSelectionScroll = this.element.querySelector(".operations-sidebar").scrollTop
+    }
+    this.incidentListOpen = false; this.element.dataset.toolPanel = ""
     this.selectedRunId = id; this.selectedStopId = null; this.selectedOrderId = null; this.applyFilters(); this.renderDetail()
+    this.element.querySelector(".operations-sidebar").scrollTop = 0
     this.boardTarget.querySelectorAll("[data-run-id]").forEach(card => card.classList.toggle("selected", Number(card.dataset.runId) === id))
     const row = this.runLayers.get(id)
     if (focus && row) {
       const points = row.markers.map(marker => marker.getLatLng())
-      const padding = window.innerWidth > 820 ? { paddingTopLeft: [45, 45], paddingBottomRight: [340, 45] } : { padding: [45, 45] }
+      const padding = { padding: [45, 45] }
       if (row.line) this.map.fitBounds(row.line.getBounds(), { ...padding, maxZoom: 14 })
       else if (points.length) this.map.fitBounds(points, { ...padding, maxZoom: 14 })
     }
-    if (window.innerWidth <= 820) this.showTab("detail")
+    if (window.innerWidth <= 820) this.map?.invalidateSize({ pan: false })
   }
   chooseStop(runId, stopId) {
     this.chooseRun(runId); this.selectedStopId = stopId; this.renderDetail()
@@ -343,7 +391,6 @@ export default class extends Controller {
     const stop = this.snapshotData.runs.find(run => run.id === runId)?.stops.find(row => row.id === stopId)
     if (stop && validPoint(stop.latitude, stop.longitude)) {
       this.map.setView([stop.latitude, stop.longitude], Math.max(this.map.getZoom(), 17))
-      if (window.innerWidth > 820) this.map.panBy([Math.min(140, this.map.getSize().x * .22), 0], { animate: false })
     }
     this.detailTarget.querySelector(".ops-stop-detail")?.scrollIntoView({ block: "nearest" })
   }
@@ -372,7 +419,7 @@ export default class extends Controller {
   }
   showTab(tab) { this.element.dataset.mobileTab = tab; this.map?.invalidateSize({ pan: false }); this.saveView() }
   tab(event) { this.showTab(event.currentTarget.dataset.tab) }
-  closeDetail() { this.selectedRunId = null; this.selectedStopId = null; this.selectedOrderId = null; this.renderDetail(); this.applyFilters(); if (window.innerWidth <= 820) this.showTab("map") }
+  closeDetail() { this.selectedRunId = null; this.selectedStopId = null; this.selectedOrderId = null; this.incidentListOpen = false; this.renderDetail(); this.applyFilters(); this.map?.invalidateSize({ pan: false }) }
   loadSelectedDetails() {
     const unassigned = this.snapshotData?.unassigned.find(row => row.id === this.selectedOrderId)
     const stop = this.snapshotData?.runs.find(row => row.id === this.selectedRunId)?.stops.find(row => row.id === this.selectedStopId)
@@ -553,25 +600,45 @@ export default class extends Controller {
   }
   renderDetail() {
     if (!this.hasDetailTarget) return
+    const priorStop = this.detailTarget.querySelector(".ops-stop-detail")
+    const sameStop = priorStop?.dataset.stopId === String(this.selectedStopId)
+    const priorMeta = sameStop ? priorStop.querySelector(".ops-stop-meta") : null
+    const metaOpen = priorMeta?.open || false
+    const metaFocused = priorMeta?.querySelector(":scope > summary") === document.activeElement
+    const openTransfers = new Set(sameStop ? [...priorStop.querySelectorAll(".ops-stop-meta > details[open] > summary")].map(summary => summary.textContent) : [])
+    if (this.incidentListOpen) {
+      this.element.dataset.detailOpen = "true"
+      const heading = document.createElement("h2"); heading.textContent = "Incidencias para resolver"
+      const source = this.boardTarget.querySelector("#operations-incidents")
+      const list = document.createElement("div"); list.className = "ops-incident-list"
+      source?.querySelectorAll("p").forEach(row => list.append(row.cloneNode(true)))
+      this.detailTarget.replaceChildren(heading, list)
+      return
+    }
     const unassigned = this.snapshotData?.unassigned.find(row => row.id === this.selectedOrderId)
     if (unassigned) { this.renderOrderDetail(unassigned); return }
     const run = this.snapshotData?.runs.find(row => row.id === this.selectedRunId)
     this.element.dataset.detailOpen = String(!!run)
-    if (!run) { this.detailTarget.replaceChildren(); this.detailTarget.textContent = "Elegí una hoja o una parada para ver el detalle."; return }
-    const close = document.createElement("button"); close.type = "button"; close.className = "text-action ops-detail-close"; close.dataset.action = "operations#closeDetail"; close.textContent = "Cerrar detalle"
-    const heading = document.createElement("h2"); heading.textContent = run.name
-    const summary = document.createElement("p"); summary.textContent = `${run.driver || "Sin repartidor"} · ${run.vehicle || "Sin vehículo"} · ${run.confirmed_stops}/${run.total_stops} con resultado · ${run.completed_stops} realizadas · ${run.failed_stops} intentadas sin éxito · ${run.pending_stops} sin confirmar · ${run.risk}${run.finish_at ? ` · fin estimado con GPS ${this.clock(run.finish_at)}` : run.planned_finish_at ? ` · fin planificado ${this.clock(run.planned_finish_at)} (sin GPS reciente)` : ""}${run.remaining_seconds != null ? ` · trabajo restante mínimo ${Math.ceil(run.remaining_seconds / 60)} min` : ""}`
+    if (!run) { this.detailTarget.replaceChildren(); return }
+    const heading = document.createElement("h2"); heading.textContent = run.driver || "Sin repartidor"
+    const routeName = document.createElement("p"); routeName.className = "ops-route-name"; routeName.textContent = run.name
+    const summary = document.createElement("p"); summary.className = "ops-route-summary"; summary.textContent = `${run.confirmed_stops} de ${run.total_stops} con resultado · ${run.vehicle || "Sin vehículo"}`
     const riskDetail = document.createElement("p"); riskDetail.textContent = run.risk_detail
-    const link = document.createElement("a"); link.href = `/admin/repartos/${run.id}`; link.className = "btn btn-secondary"; link.textContent = "Abrir hoja"
+    const link = document.createElement("a"); link.href = `/admin/repartos/${run.id}`; link.className = "text-action"; link.textContent = "Abrir hoja"
     const list = document.createElement("ol"); list.className = "ops-detail-stops"
     run.stops.forEach(stop => {
       const item = document.createElement("li"); item.dataset.stopId = stop.id
       const button = document.createElement("button")
       button.type = "button"; button.dataset.action = "operations#focusStop"; button.dataset.runId = run.id; button.dataset.stopId = stop.id
-      button.textContent = `${stop.position}. ${stop.name} · ${this.stopLabel(stop)} · ${stop.order_count} ${stop.order_count === 1 ? "pedido" : "pedidos"}${stop.deadline_at ? ` · límite ${this.clock(stop.deadline_at)}` : ""}${stop.arrival_at ? ` · ETA ${this.clock(stop.arrival_at)}` : stop.planned_arrival_at ? ` · llegada planificada ${this.clock(stop.planned_arrival_at)}` : ""}${!validPoint(stop.latitude, stop.longitude) ? " · ubicación pendiente" : ""}${stop.routing_coverage === "fuera_de_cobertura" ? " · fuera de cobertura OSRM" : ""}`
+      const number = document.createElement("span"); number.className = `ops-stop-number ${stop.outcome || stop.status}`; number.textContent = String(stop.position)
+      const text = document.createElement("span"); text.className = "ops-stop-text"
+      const name = document.createElement("strong"); name.textContent = stop.name
+      const label = document.createElement("small"); label.textContent = `${this.stopLabel(stop)}${!validPoint(stop.latitude, stop.longitude) ? " · Ubicación pendiente" : ""}`
+      text.append(name, label); button.append(number, text)
       item.append(button); if (stop.id === this.selectedStopId) item.classList.add("selected"); list.append(item)
     })
-    const elements = [close, heading, summary, riskDetail, link]
+    const elements = [heading, routeName, summary, list]
+    let routeActions = null
     if (["assigned", "in_progress"].includes(run.status)) {
       const actions = document.createElement("details"); const title = document.createElement("summary"); title.textContent = "Cambiar repartidor o vehículo"; actions.append(title)
       const warning = document.createElement("p"); warning.textContent = `${run.confirmed_stops} paradas ya tienen resultado; se conservan autoría, cantidades e historial. El dispositivo recibirá los cambios al sincronizar.`; actions.append(warning)
@@ -585,35 +652,50 @@ export default class extends Controller {
         { label: "Motivo", name: "vehicle_change[reason]" },
         { label: "", name: "vehicle_change[vehicle_version]", value: run.vehicle_version, required: false }
       ], "Confirmar vehículo"))
-      elements.push(actions)
+      routeActions = actions
     }
     const selected = run.stops.find(stop => stop.id === this.selectedStopId)
     if (selected) {
-      const card = document.createElement("section"); card.className = "ops-stop-detail"
-      const name = document.createElement("h3"); name.textContent = `${selected.position}. ${selected.name}`
+      const card = document.createElement("section"); card.className = "ops-stop-detail"; card.dataset.stopId = selected.id
+      const attention = selected.orders?.some(row => row.status === "needs_attention")
+      if (attention) card.classList.add("incident")
+      const name = document.createElement("h3"); name.textContent = attention ? "Entrega pendiente" : `${selected.position}. ${selected.name}`
+      const brief = document.createElement("p"); brief.className = "ops-stop-brief"; brief.textContent = attention ? `${selected.name} · ${selected.order_count} ${selected.order_count === 1 ? "pedido" : "pedidos"}` : this.stopLabel(selected)
+      const meta = document.createElement("details"); meta.className = "ops-stop-meta"; meta.open = metaOpen
+      const metaTitle = document.createElement("summary"); metaTitle.textContent = "Datos y pedidos"; meta.append(metaTitle)
       const address = document.createElement("p"); address.textContent = selected.address
       const state = document.createElement("p")
       state.textContent = `${this.stopLabel(selected)} · ${selected.order_count} ${selected.order_count === 1 ? "pedido" : "pedidos"}${selected.deadline_at ? ` · límite ${this.clock(selected.deadline_at)}` : ""}${selected.arrival_at ? ` · ETA con GPS ${this.clock(selected.arrival_at)}` : selected.planned_arrival_at ? ` · llegada planificada ${this.clock(selected.planned_arrival_at)} (sin GPS reciente)` : " · ETA no disponible"}`
-      card.append(name, address, state)
-      if (selected.phone) { const phone = document.createElement("p"); phone.textContent = `Teléfono: ${selected.phone}`; card.append(phone) }
-      if (selected.notes) { const notes = document.createElement("p"); notes.textContent = selected.notes; card.append(notes) }
-      if (selected.confirmed_at) { const confirmed = document.createElement("p"); confirmed.textContent = `Confirmada por el servidor: ${this.clock(selected.confirmed_at)}`; card.append(confirmed) }
+      card.append(name, brief)
+      meta.append(address, state)
+      if (selected.phone) { const phone = document.createElement("p"); phone.textContent = `Teléfono: ${selected.phone}`; meta.append(phone) }
+      if (selected.notes) { const notes = document.createElement("p"); notes.textContent = selected.notes; meta.append(notes) }
+      if (selected.confirmed_at) { const confirmed = document.createElement("p"); confirmed.textContent = `Confirmada por el servidor: ${this.clock(selected.confirmed_at)}`; meta.append(confirmed) }
       ;(selected.orders || []).forEach(row => {
-        const order = document.createElement("a"); order.href = `/admin/entregas/${row.id}`; order.className = "text-action"; order.textContent = `${row.kind === "visit" ? "Visita" : "Entrega"} #${row.id} · ${row.status}`
-        card.append(order)
+        const order = document.createElement("a"); order.href = `/admin/entregas/${row.id}`; order.className = "text-action"; order.textContent = `${row.kind === "visit" ? "Visita" : "Entrega"} #${row.id} · ${this.orderLabel(row)}`
+        meta.append(order)
         const detail = this.orderDetails.get(row.id)
-        if (!detail) { const loading = document.createElement("p"); loading.textContent = "Consultando productos…"; card.append(loading) }
-        detail?.items.forEach(item => { const line = document.createElement("p"); line.textContent = `${item.description}: ${item.requested} ${item.unit} solicitados · ${item.delivered == null ? "entrega sin confirmar" : `${item.delivered} entregados`}`; card.append(line) })
+        if (!detail) { const loading = document.createElement("p"); loading.textContent = "Consultando productos…"; meta.append(loading) }
+        detail?.items.forEach(item => { const line = document.createElement("p"); line.textContent = `${item.description}: ${item.requested} ${item.unit} solicitados · ${item.delivered == null ? "entrega sin confirmar" : `${item.delivered} entregados`}`; meta.append(line) })
         if (row.status === "pending" && detail?.revision) {
-          const transfer = document.createElement("details"); const title = document.createElement("summary"); title.textContent = `Transferir o reprogramar #${row.id}`; transfer.append(title)
+          const transfer = document.createElement("details"); const title = document.createElement("summary"); title.textContent = `Transferir o reprogramar #${row.id}`; transfer.open = openTransfers.has(title.textContent); transfer.append(title)
           transfer.append(this.dispatchEditor(detail, run.id))
-          card.append(transfer)
+          meta.append(transfer)
         }
         if (row.status === "needs_attention" && detail?.reschedule_revision) card.append(this.rescheduleEditor({ ...detail, date: row.date }))
       })
+      card.append(meta)
       elements.push(card)
     }
-    elements.push(list)
+    if (routeActions) elements.push(routeActions)
+    const more = document.createElement("details"); more.className = "ops-route-more"
+    const moreTitle = document.createElement("summary"); moreTitle.textContent = "Datos y acciones de la ruta"
+    const location = this.snapshotData.locations.find(point => point.id === run.driver_id)
+    const gps = document.createElement("p")
+    gps.textContent = location ? `Última posición compartida: ${location.captured_at} · ±${Math.round(location.accuracy)} m · ${location.fresh ? "reciente" : "sin actualizar"}. El avance usa solo resultados confirmados.` : "Sin ubicación compartida. El avance usa solo resultados confirmados."
+    more.append(moreTitle, gps, riskDetail, link)
+    elements.push(more)
     this.detailTarget.replaceChildren(...elements)
+    if (metaFocused) this.detailTarget.querySelector(".ops-stop-meta > summary")?.focus({ preventScroll: true })
   }
 }

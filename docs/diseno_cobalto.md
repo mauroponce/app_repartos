@@ -1,5 +1,11 @@
 # Identidad visual Cobalto
 
+## Espacios de trabajo diarios
+
+Seguimiento y Planificar rutas comparten la navegación plana, los tokens de Cobalto y un espacio continuo. En escritorio no agregan la barra global sobre la cabecera de cada módulo: empresa, perfil, búsqueda de clientes y cierre de sesión permanecen en la barra lateral. En móvil usan una cabecera compacta y dos accesos a los espacios principales. Los colores siempre van acompañados de texto o iconos.
+
+Seguimiento usa un panel izquierdo de 310–335 px para filas o detalle y dedica el resto al mapa Leaflet. La selección nunca coloca una ficha sobre el mapa ni duplica paradas. Planificar usa una zona izquierda flexible para Lista / Mapa y una columna de borradores de hasta 345 px. Las fichas de borrador aparecen centradas al abrirlas, con foco visible y cierre accesible. En móvil las zonas se apilan; con selección, un acceso lleva a los destinos al final de la lista. La estructura y sus estados viven en `app/assets/stylesheets/workspaces.css`; las superficies, bordes, selección, éxito e incidencia usan las variables de `cobalto.css`, en ambos modos.
+
 RutaHoy usa una sola identidad, **Cobalto**, con exactamente dos modos: **Oscuro** y **Claro**. El primer ingreso abre en oscuro. No hay personalización por empresa ni modo automático. La preferencia se guarda solo en este navegador y origen bajo `rutahoy:theme:v1` como `dark` o `light`; un valor inválido vuelve a oscuro y un fallo de almacenamiento permite seguir cambiando el modo en memoria. No se guarda información personal ni requiere migración.
 
 ## Contrato para nuevas pantallas

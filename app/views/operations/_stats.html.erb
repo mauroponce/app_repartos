@@ -2,9 +2,9 @@
   <% total = snapshot.total_stops; confirmed = snapshot.confirmed_stops; counts = snapshot.follow_up_counts %>
   <% if total.positive? %>
     <div class="operations-progress"><strong><%= confirmed %> de <%= total %> paradas con resultado</strong><div class="operations-progress-track" role="progressbar" aria-valuenow="<%= confirmed %>" aria-valuemin="0" aria-valuemax="<%= total %>" aria-label="Paradas con resultado confirmado"><span style="width: <%= (confirmed * 100.0 / total).round %>%"></span></div></div>
-    <% if snapshot.incidents.any? %><a class="operations-incident-link" href="#operations-incidents" data-action="click->operations#showIncidents" data-run-id="<%= snapshot.incidents.first.delivery_run_id if snapshot.incidents.one? %>" data-stop-id="<%= snapshot.incidents.first.visit_id if snapshot.incidents.one? %>"><%= icon("alert", "sm") %><%= snapshot.incidents.size %> <%= snapshot.incidents.one? ? 'incidencia' : 'incidencias' %> para resolver →</a><% end %>
-  <% else %><p class="operations-empty-progress">No hay rutas publicadas para esta fecha. <%= link_to "Abrir Planificar rutas", daily_planning_path(date: snapshot.date) %>.</p><% end %>
-  <details class="operations-more-stats"><summary>Ver desglose de pedidos y visitas</summary>
+    <% if snapshot.incidents.any? %><a class="operations-incident-link" href="#operations-incidents" data-action="click->operations#showIncidents" data-run-id="<%= snapshot.incidents.first.delivery_run_id if snapshot.incidents.one? %>" data-stop-id="<%= snapshot.incidents.first.visit_id if snapshot.incidents.one? %>"><%= icon("alert", "sm") %><%= snapshot.incidents.size %> <%= snapshot.incidents.one? ? 'incidencia' : 'incidencias' %> →</a><% end %>
+  <% end %>
+  <details class="operations-more-stats"><summary>Desglose</summary>
     <div class="operations-more-stats-grid">
     <div><strong data-count="runs"><%= snapshot.published_runs.size %></strong><span>Rutas publicadas</span></div>
     <div><strong data-count="pending-stops"><%= total - confirmed %></strong><span>Paradas sin resultado</span></div>

@@ -17,7 +17,7 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_select ".daily-planning-map", count: 1
     assert_select "input[name='order_ids[]']", count: 2
     assert_select "[data-daily-planning-target=mapStatus]"
-    assert_select "a[href='#{operations_path(date: @date)}']"
+    assert_select ".side-nav a[href='#{operations_path}']", text: /Seguimiento/
     assert_select ".planning-date-strip a", count: 8
   end
 

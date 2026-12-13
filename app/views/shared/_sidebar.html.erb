@@ -25,4 +25,7 @@ end %>
     <% end %>
   </nav>
   <%= render "shared/theme_switch" %>
+  <% if request.path.in?(["/admin", "/admin/operaciones", "/admin/planificar-rutas"]) %>
+    <details class="workspace-account"><summary aria-label="Empresa y perfil: <%= Current.company.name %>, <%= Current.user.name %>"><span class="workspace-account-avatar"><%= initials(Current.company.name) %></span><span><strong><%= Current.company.name %></strong><small><%= Current.user.name %> · <%= role_name(Current.user) %></small></span></summary><div><%= link_to "Buscar clientes", customers_path(anchor: "customer-search") %><%= button_to "Cerrar sesión", session_path, method: :delete %></div></details>
+  <% end %>
 </aside>
