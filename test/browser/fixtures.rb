@@ -145,6 +145,17 @@ elsif action == "daily_planning"
     company.delivery_orders.create!(attributes)
   end
   puts({ order_ids: orders.map(&:id), date: company.local_date }.to_json)
+elsif action == "planning_filtered_group"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
+  customer = company.customers.create!(name: "Punto compartido", address: "Mitre 450", city: "Adrogué",
+    latitude: -34.81, longitude: -58.37, location_verification: "manual")
+  orders = [ [ "08:00", "11:00" ], [ "15:00", "18:00" ] ].map do |start_time, end_time|
+    company.delivery_orders.create!(customer: customer, scheduled_date: company.local_date,
+      window_start: start_time, window_end: end_time,
+      delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 1 } ])
+  end
+  puts({ order_ids: orders.map(&:id), date: company.local_date.iso8601 }.to_json)
 elsif action == "daily_concurrent"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
@@ -261,6 +272,36 @@ elsif action == "operations_map"
     run.id
   end
   puts({ run_ids: ids, date: company.local_date }.to_json)
+elsif action == "operations_unlocated_route"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
+  company.update!(depot_latitude: -34.8, depot_longitude: -58.4)
+  driver = company.users.active.driver.first
+  runs = [ [ "Sin puntos", false ], [ "Puntos parciales", true ] ].map do |name, partial|
+    orders = 2.times.map do |index|
+      customer = company.customers.create!(name: "#{name} #{index + 1}", address: "Mitre #{500 + index}", city: "Adrogué",
+        latitude: partial && index.zero? ? -34.82 : nil, longitude: partial && index.zero? ? -58.38 : nil,
+        location_verification: partial && index.zero? ? "manual" : "legacy")
+      company.delivery_orders.create!(customer: customer, scheduled_date: company.local_date,
+        delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 1 } ])
+    end
+    run = company.delivery_runs.new(name: name, scheduled_date: company.local_date, status: :assigned, driver: driver)
+    DeliveryRunPlanner.call(company: company, delivery_run: run, order_ids: orders.map(&:id))
+    run.id
+  end
+  puts({ run_ids: runs, date: company.local_date.iso8601 }.to_json)
+elsif action == "operations_long_route"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
+  driver = company.users.active.driver.first
+  run = company.delivery_runs.create!(name: "Cuarenta paradas", scheduled_date: company.local_date, driver: driver, status: :assigned)
+  40.times do |index|
+    customer = company.customers.create!(name: "Larga #{index + 1}", address: "Calle #{index + 1}", city: "Adrogué",
+      latitude: -34.80 - index * 0.0003, longitude: -58.39 - index * 0.0002, location_verification: "manual")
+    run.visits.create!(company: company, customer: customer, position: index + 1,
+      customer_name: customer.name, customer_address: "#{customer.address}, #{customer.city}")
+  end
+  puts({ run_id: run.id, date: company.local_date.iso8601 }.to_json)
 elsif action == "workflow_inspect"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?

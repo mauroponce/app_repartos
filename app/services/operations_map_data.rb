@@ -98,7 +98,7 @@ class OperationsMapData
       "Preferencia posiblemente excedida"
     end
     {
-      id: visit.id, position: visit.position, name: visit.customer_name, address: visit.customer_address,
+      id: visit.id, customer_id: visit.customer_id, position: visit.position, name: visit.customer_name, address: visit.customer_address,
       status: visit.status, outcome: VisitOutcome.call(visit, orders: orders),
       order_count: orders.size, order_ids: orders.map(&:id),
       orders: orders.map { |order| order_data(order) },
@@ -111,7 +111,7 @@ class OperationsMapData
       risk: risk
     }
   rescue ArgumentError, KeyError
-    { id: visit.id, position: visit.position, name: visit.customer_name, address: visit.customer_address,
+    { id: visit.id, customer_id: visit.customer_id, position: visit.position, name: visit.customer_name, address: visit.customer_address,
       status: visit.status, order_count: orders.size, order_ids: orders.map(&:id),
       latitude: point&.latitude&.to_f, longitude: point&.longitude&.to_f, routing_coverage: coverage(point) }
   end

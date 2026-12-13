@@ -2,11 +2,11 @@
 <% first_route = @unassigned.empty? && @snapshot.planning_runs.empty? && @snapshot.published_runs.empty? && !@preparing %>
 <div id="daily-planning-summary" data-state="<%= assigned ? 'assigned' : first_route ? 'initial' : 'work' %>">
   <% if assigned %>
-    <section class="planning-complete"><%= icon("check", "lg") %><h2>Todo está asignado</h2><p>Las rutas publicadas se gestionan en Seguimiento.</p><%= link_to "Ver seguimiento →", operations_path(date: @date), class: "btn btn-primary" %><% if @date == Current.company.local_date %><%= link_to "Preparar mañana", daily_planning_path(date: @date + 1), class: "text-action" %><% end %></section>
+    <section class="planning-complete"><%= icon("check", "lg") %><h2>Todo está asignado</h2><p>Las rutas publicadas se gestionan en Seguimiento.</p><%= link_to "Ver seguimiento →", operations_path(date: @date), class: "btn btn-primary planning-general-follow" %><% if @date == Current.company.local_date %><%= link_to "Preparar mañana", daily_planning_path(date: @date + 1), class: "text-action" %><% end %></section>
   <% elsif first_route %>
     <section class="planning-complete planning-first"><%= icon("route", "lg") %><h2>Prepará tu primera ruta</h2><p>Agregá una parada, importá pedidos o prepará las entregas recurrentes.</p><button type="button" class="btn btn-primary" data-action="daily-planning#openQuickStop">+ Agregar parada</button><%= link_to "Importar pedidos", new_operation_import_path, class: "text-action" %></section>
   <% else %>
-    <% if @snapshot.published_runs.any? %><p class="planning-follow-link"><%= @snapshot.published_runs.size %> <%= @snapshot.published_runs.one? ? 'ruta publicada' : 'rutas publicadas' %> · <%= link_to "Ver seguimiento →", operations_path(date: @date) %></p><% end %>
+    <% if @snapshot.published_runs.any? %><p class="planning-follow-link"><%= @snapshot.published_runs.size %> <%= @snapshot.published_runs.one? ? 'ruta publicada' : 'rutas publicadas' %> · <%= link_to "Ver seguimiento →", operations_path(date: @date), class: "planning-general-follow" %></p><% end %>
     <% if @preparing %><p class="planning-preparing" role="status">Preparando obligaciones recurrentes para esta fecha…</p><% end %>
   <% end %>
 </div>

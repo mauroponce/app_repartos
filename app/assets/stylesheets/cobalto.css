@@ -97,7 +97,6 @@ body[data-app-surface="admin"],body[data-app-surface="authentication"],body[data
 .brand-words small,.profile-name small,.heading p,.panel-sub,.breadcrumb,.data-table td,.subline,.hint,.footer-note{color:var(--text-secondary)}
 .nav-link{color:var(--text-secondary)}
 .nav-link:hover,.nav-link.active,.nav-link[aria-current="page"]{background:var(--selection);color:var(--link)}
-.nav-link.active{box-shadow:inset 3px 0 var(--brand)}
 .top-search,.field-search,.select-filter,.segment,.mobile-menu,.profile-menu,.profile-button,.form-control{background:var(--surface-secondary);color:var(--text);border-color:var(--stroke)}
 .profile-menu button:hover,.segment button.active,.drawer-subitem:hover{background:var(--selection);color:var(--link)}
 .avatar,.mini-avatar,.entity-avatar,.entity-avatar.violet,.entity-avatar.blue,.entity-avatar.mint,.entity-avatar.peach,.entity-avatar.pink{background:var(--selection);color:var(--link)}

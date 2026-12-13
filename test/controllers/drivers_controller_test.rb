@@ -13,7 +13,7 @@ class DriversControllerTest < ActionDispatch::IntegrationTest
     assert_select ".customer-name", text: users(:one).name, count: 0
     assert_select ".customer-name", text: users(:other_driver).name, count: 0
     assert_select ".heading p", text: /1 repartidor activo · 0 con reparto en curso · 1 inactivo/
-    assert_select "a[href=?].nav-link.active", drivers_path, text: "Flota"
+    assert_select "a[href=?].nav-link.active", drivers_path, text: "Repartidores"
     assert_select "title", text: "Repartidores · RutaHoy"
     assert_select ".breadcrumb strong", text: "Repartidores"
     assert_select "h1", text: "Repartidores"

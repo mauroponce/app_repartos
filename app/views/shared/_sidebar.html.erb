@@ -15,11 +15,11 @@ end %>
   <nav class="side-nav" aria-label="Secciones">
     <% [
       [ :planning, daily_planning_path, "route", "Planificar rutas" ],
-      [ :follow_up, operations_path, "chart", "Seguimiento" ],
+      [ :follow_up, operations_path, "pin", "Seguimiento" ],
       [ :customers, customers_path, "store", "Clientes" ],
       [ :products, products_path, "package", "Productos" ],
-      [ :fleet, drivers_path, "users", "Flota" ],
-      [ :settings, edit_company_settings_path, "package", "Configuración" ]
+      [ :fleet, drivers_path, "users", "Repartidores" ],
+      [ :settings, edit_company_settings_path, "settings", "Configuración" ]
     ].each do |key, path, symbol, label| %>
       <%= link_to path, class: "nav-link #{'active' if section == key}", aria: { label: label, current: (section == key ? "page" : nil) }, title: label do %><%= icon(symbol) %><span class="nav-text"><%= label %></span><% end %>
     <% end %>

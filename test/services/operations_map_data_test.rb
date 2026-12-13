@@ -55,6 +55,7 @@ class OperationsMapDataTest < ActiveSupport::TestCase
     assert_nil stop[:latitude]
     assert_nil stop[:longitude]
     assert_equal [ order.id ], stop[:order_ids]
+    assert_equal customer.id, stop[:customer_id]
   end
 
   test "historical pending stop is not labeled as a live overdue window" do

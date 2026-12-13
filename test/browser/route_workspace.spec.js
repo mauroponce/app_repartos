@@ -139,7 +139,7 @@ test("an OSRM proposal stays out of the driver PWA until explicit publication", 
     page.once("dialog", dialog => dialog.accept())
     await routeCard.getByRole("button", { name: "Confirmar publicación optimizada" }).click()
     await expect(routeCard).toHaveCount(0, { timeout: 30000 })
-    await expect(page.locator(".daily-planning-action-error")).toContainText("Ver seguimiento")
+    await expect(page.locator(".planning-publication-success")).toContainText("Ver seguimiento")
     expect(fixture("inspect", data.company_id).runs[0]).toMatchObject({ status: "assigned", proposal_status: "applied" })
     await driver.reload()
     const work = JSON.parse(await driver.locator("body").innerText())

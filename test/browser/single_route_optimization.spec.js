@@ -76,7 +76,7 @@ test("manual publication sends the original order to the driver without requesti
     page.once("dialog", dialog => dialog.accept())
     await card.getByRole("button",{name:"Confirmar publicación manual",exact:true}).click()
     await expect(card).toHaveCount(0,{timeout:30000})
-    await expect(page.locator(".daily-planning-action-error")).toContainText("Ver seguimiento")
+    await expect(page.locator(".planning-publication-success")).toContainText("Ver seguimiento")
     const published = fixture("inspect_run",data.company_id)
     expect(published).toMatchObject({status:"assigned",actual_ids:data.original_ids,proposals:0})
     await page.goto(`/admin/repartos/${data.run_id}`)

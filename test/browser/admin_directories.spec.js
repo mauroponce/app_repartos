@@ -28,7 +28,7 @@ test("drivers and products paginate in place with readable table text", async ({
       await page.goto(directory.path)
       if (directory.path.endsWith("repartidores")) {
         await expect(page.getByRole("heading", { name: "Repartidores", exact: true })).toBeVisible()
-        await expect(page.locator(".sidebar").getByRole("link", { name: "Flota" })).toBeVisible()
+        await expect(page.locator(".sidebar").getByRole("link", { name: "Repartidores" })).toBeVisible()
       }
       const frame = page.locator(`turbo-frame#${directory.frame}`)
       const footer = frame.locator(`#${directory.footer}`)

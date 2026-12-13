@@ -118,10 +118,10 @@ async function generate(page, date) {
 }
 async function createRun(page, date, name, driver, orderIds) {
   await page.goto(`/admin/repartos/new?date=${date}`)
-  const previousRunCount = await page.locator(".daily-planning-run").count()
   for (const id of orderIds) await page.locator(`input[name="order_ids[]"][value="${id}"]`).check()
   await page.getByRole("button", { name: "+ Nueva ruta" }).click()
-  await expect(page.locator(".daily-planning-run")).toHaveCount(previousRunCount + 1)
+  await expect(page.locator(".daily-planning-run").last()).toBeVisible()
+  for (const id of orderIds) await expect(page.locator(`.daily-planning-order[data-order-id="${id}"]`)).toHaveCount(0)
   const card = page.locator(".daily-planning-run").last()
   await expect(card).toContainText(`${orderIds.length} ${orderIds.length === 1 ? "parada" : "paradas"}`)
   const detail = card.locator(".daily-planning-run-detail")
@@ -135,7 +135,7 @@ async function createRun(page, date, name, driver, orderIds) {
   await page.locator(".daily-planning-run").last().locator(".daily-planning-publication > summary").click()
   page.once("dialog", dialog => dialog.accept())
   await page.locator(".daily-planning-run").last().getByRole("button", { name: "Confirmar publicación manual", exact: true }).click()
-  await expect(page.locator(".daily-planning-action-error")).toContainText("Ver seguimiento")
+  await expect(page.locator(".planning-publication-success")).toContainText("Ver seguimiento")
 }
 
 test("onboarding completo: plataforma → Excel → geocodificación → catálogo → repartidores → planificación → PWA y aislamiento", async ({ page, browser }, testInfo) => {

@@ -85,7 +85,8 @@ test("Turbo Streams update delivery counters and show driver GPS without polling
     await admin.setViewportSize({ width: 390, height: 844 })
     await expect.poll(async () => { const box = await admin.locator(".sidebar").boundingBox(); return box.x + box.width }).toBeLessThanOrEqual(0)
     expect((await admin.locator(".operations-stats").boundingBox()).height).toBeLessThan(250)
-    expect((await admin.locator(".operations-map-panel").boundingBox()).y).toBeLessThan(750)
+    expect((await admin.locator(".operations-map-panel").boundingBox()).y).toBeGreaterThan((await admin.locator(".operations-sidebar").boundingBox()).y)
+    await expect(admin.locator(".operations-map-panel")).toBeVisible()
     await admin.screenshot({ path: "tmp/operations-mobile.png", fullPage: true })
     expect(await admin.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   } finally {

@@ -3,7 +3,7 @@ import { Turbo } from "@hotwired/turbo-rails"
 import { createRouteMap, numberedIcon, validLineGeometry, validPoint } from "route_map"
 
 export default class extends Controller {
-  static targets = ["date", "search", "zone", "timeFilter", "unlocated", "order", "orderCheck", "selectionCount", "draft", "revision", "targetRun", "targetRevision", "map", "mapStatus", "run", "transferCheck", "actionError", "liveStatus", "applyUpdates", "quickPanel"]
+  static targets = ["date", "search", "zone", "timeFilter", "unlocated", "order", "orderCheck", "selectionCount", "draft", "revision", "targetRun", "targetRevision", "map", "mapStatus", "run", "transferCheck", "actionError", "publicationSuccess", "liveStatus", "applyUpdates", "quickPanel"]
   static values = { mapUrl: String, statusUrl: String, statusEtag: String, tiles: String }
 
   connect() {
@@ -117,9 +117,10 @@ export default class extends Controller {
       const number = orders.length > 1 ? orders.length : data.unassigned.findIndex(item => item.id === order.id) + 1
       const marker = this.L.marker([order.latitude, order.longitude], { icon: numberedIcon(this.L, number, "daily-unassigned-pin"), title: `${orders.length} pedidos sin ruta` })
       marker.label = number
-      marker.orderIds = orders.map(item => String(item.id))
+      marker.allOrderIds = orders.map(item => String(item.id))
+      marker.orderIds = marker.allOrderIds
       marker.bindTooltip(tooltip).on("click", () => this.chooseOrders(marker.orderIds)).addTo(this.ordersLayer)
-      marker.orderIds.forEach(id => this.orderMarkers.set(id, marker))
+      marker.allOrderIds.forEach(id => this.orderMarkers.set(id, marker))
       bounds.push(marker.getLatLng())
     })
     this.showDraftMapLayers(this.selectedRunId)
@@ -338,12 +339,13 @@ export default class extends Controller {
   }
 
   chooseOrders(ids) {
-    const row = this.orderTargets.find(item => item.dataset.orderId === ids[0])
+    const row = this.orderTargets.find(item => item.dataset.orderId === ids[0] && !item.hidden)
     if (!row) return
     this.selectedRunId = null
     this.showDraftMapLayers(null)
     this.runTargets.forEach(card => card.classList.remove("selected"))
-    const checks = ids.map(id => this.orderTargets.find(item => item.dataset.orderId === id)?.querySelector("input[type=checkbox]")).filter(Boolean)
+    const checks = ids.map(id => this.orderTargets.find(item => item.dataset.orderId === id && !item.hidden)?.querySelector("input[type=checkbox]")).filter(Boolean)
+    if (!checks.length) return
     const selected = checks.every(check => check.checked)
     checks.forEach(check => { check.checked = !selected })
     this.selectionChanged()
@@ -398,8 +400,12 @@ export default class extends Controller {
       row.hidden = !visible
     })
     new Set(this.orderMarkers.values()).forEach(marker => {
-      const visible = marker.orderIds.some(id => this.orderTargets.find(row => row.dataset.orderId === id && !row.hidden))
-      if (visible) this.ordersLayer.addLayer(marker)
+      const visibleRows = marker.allOrderIds.map(id => this.orderTargets.find(row => row.dataset.orderId === id && !row.hidden)).filter(Boolean)
+      marker.orderIds = visibleRows.map(row => row.dataset.orderId)
+      marker.label = visibleRows.length === 1 ? this.orderTargets.findIndex(row => row === visibleRows[0]) + 1 : visibleRows.length
+      marker.options.title = `${visibleRows.length} ${visibleRows.length === 1 ? "pedido" : "pedidos"} sin ruta`
+      marker.getTooltip().getContent().textContent = `Sin ruta · ${visibleRows.length} ${visibleRows.length === 1 ? "pedido" : "pedidos"} · ${visibleRows.map(row => row.dataset.customerName || row.querySelector("strong")?.textContent).join(", ")}`
+      if (visibleRows.length) this.ordersLayer.addLayer(marker)
       else this.ordersLayer.removeLayer(marker)
     })
     const list = this.element.querySelector("#daily-planning-orders-list")
@@ -411,9 +417,11 @@ export default class extends Controller {
         empty.append(clear); list.append(empty)
       }
     }
+    this.paintSelection()
   }
 
   clearFilters() { this.searchTarget.value = ""; this.zoneTarget.value = ""; this.timeFilterTarget.value = ""; this.unlocatedTarget.checked = false; this.filter() }
+  showSelected() { this.clearFilters(); this.showTab("orders"); this.element.querySelector(".planning-filters").open = false; this.orderTargets.find(row => row.querySelector("input[type=checkbox]").checked)?.scrollIntoView({ block: "nearest" }) }
 
   selectVisible() { this.orderTargets.filter(row => !row.hidden).forEach(row => { row.querySelector("input[type=checkbox]").checked = true }); this.selectionChanged() }
   showDestinations() { this.element.querySelector(".daily-planning-runs")?.scrollIntoView({ block: "start", behavior: "smooth" }) }
@@ -425,7 +433,9 @@ export default class extends Controller {
   paintSelection() {
     const count = this.orderCheckTargets.filter(check => check.checked).length
     this.element.dataset.hasSelection = String(count > 0)
-    this.selectionCountTarget.textContent = `${count} ${count === 1 ? "pedido seleccionado" : "pedidos seleccionados"}`
+    const hiddenCount = this.orderTargets.filter(row => row.hidden && row.querySelector("input[type=checkbox]").checked).length
+    this.selectionCountTarget.textContent = `${count} ${count === 1 ? "pedido seleccionado" : "pedidos seleccionados"}${hiddenCount ? ` · ${hiddenCount} fuera del filtro` : ""}`
+    this.element.querySelectorAll("[data-show-selected]").forEach(button => { button.hidden = hiddenCount === 0 })
     const heading = this.element.querySelector("[data-draft-heading]")
     if (heading) heading.textContent = count ? "Agregar a…" : "Borradores"
     this.element.querySelectorAll(".planning-add-here").forEach(button => { button.textContent = `+ Agregar ${count} ${count === 1 ? "pedido" : "pedidos"}` })
@@ -433,8 +443,11 @@ export default class extends Controller {
     if (mapCount) mapCount.textContent = this.selectionCountTarget.textContent
     this.orderTargets.forEach(row => row.classList.toggle("selected", row.querySelector("input[type=checkbox]").checked))
     new Set(this.orderMarkers.values()).forEach(marker => {
-      const selected = marker.orderIds.some(id => this.orderTargets.find(row => row.dataset.orderId === id)?.querySelector("input[type=checkbox]").checked)
-      marker.setIcon(numberedIcon(this.L, selected ? "✓" : marker.label, selected ? "daily-unassigned-pin chosen" : "daily-unassigned-pin"))
+      const selectedCount = marker.orderIds.filter(id => this.orderTargets.find(row => row.dataset.orderId === id)?.querySelector("input[type=checkbox]").checked).length
+      const total = marker.orderIds.length
+      const state = selectedCount === total && total ? "chosen" : selectedCount ? "partial" : ""
+      marker.setIcon(numberedIcon(this.L, state === "chosen" ? "✓" : marker.label, `daily-unassigned-pin ${state}`))
+      marker.getElement()?.setAttribute("title", marker.options.title)
     })
   }
 
@@ -571,6 +584,8 @@ export default class extends Controller {
     if (prompt && !window.confirm(prompt)) return
     const button = event.submitter
     if (button) button.disabled = true
+    this.publicationSuccessTarget.hidden = true
+    this.element.dataset.publicationSuccess = "false"
     this.actionErrorTarget.textContent = "Guardando en el servidor…"
     try {
       const response = await fetch(form.action, { method: "POST", credentials: "same-origin", redirect: "error", body: new FormData(form),
@@ -583,11 +598,11 @@ export default class extends Controller {
       this.actionErrorTarget.textContent = result.message
       await this.refreshStatus()
       if (result.follow_up_url) {
-        const link = document.createElement("a")
-        link.href = result.follow_up_url
-        link.textContent = "Ver seguimiento →"
-        link.className = "text-action"
-        this.actionErrorTarget.append(" ", link)
+        this.actionErrorTarget.textContent = ""
+        this.publicationSuccessTarget.querySelector("span").textContent = result.message
+        this.publicationSuccessTarget.querySelector("a").href = result.follow_up_url
+        this.publicationSuccessTarget.hidden = false
+        this.element.dataset.publicationSuccess = "true"
       }
     } catch (error) {
       this.actionErrorTarget.textContent = error instanceof TypeError ? "Sin conexión. El servidor no confirmó el cambio." : error.message
