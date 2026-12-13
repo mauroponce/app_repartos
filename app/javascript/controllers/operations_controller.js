@@ -432,7 +432,7 @@ export default class extends Controller {
       bounds.push(marker.getLatLng())
     })
     this.renderLocations()
-    if (!this.fitted && bounds.length) { this.map.fitBounds(bounds, { padding: [35, 35], maxZoom: 13 }); this.fitted = true }
+    if (!this.fitted && bounds.length) { this.map.fitBounds(bounds, { padding: [35, 35], maxZoom: 13, animate: false }); this.fitted = true }
     this.applyFilters(); this.renderDetail()
     this.mapStatusTarget.dataset.error = String(!!this.tileFailed)
     this.mapStatusTarget.textContent = this.tileFailed ? "No se pudieron cargar las teselas. Las rutas siguen disponibles en la lista." : ""
@@ -543,10 +543,10 @@ export default class extends Controller {
     const row = this.runLayers.get(id)
     if (focus && row) {
       const points = row.markers.map(marker => marker.getLatLng())
-      const padding = { padding: [45, 45] }
+      const padding = { padding: [45, 45], animate: false }
       if (row.line) this.map.fitBounds(row.line.getBounds(), { ...padding, maxZoom: 14 })
       else if (points.length) this.map.fitBounds(points, { ...padding, maxZoom: 14 })
-      else if (this.snapshotData.depot && validPoint(this.snapshotData.depot.latitude, this.snapshotData.depot.longitude)) this.map.setView([this.snapshotData.depot.latitude, this.snapshotData.depot.longitude], 13)
+      else if (this.snapshotData.depot && validPoint(this.snapshotData.depot.latitude, this.snapshotData.depot.longitude)) this.map.setView([this.snapshotData.depot.latitude, this.snapshotData.depot.longitude], 13, { animate: false })
     }
     if (window.innerWidth <= 820) this.map?.invalidateSize({ pan: false })
     return true

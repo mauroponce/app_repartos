@@ -18,6 +18,7 @@ class DailyPlanningController < ManagementController
     @drafts = @snapshot.planning_runs
     @destinations = @snapshot.runs.select { |run| run.draft? || (run.status.in?(%w[assigned in_progress]) && run.driver&.active?) }
     @status_etag = planner_etag
+    @workspace = workspace_data
   end
 
   def status
@@ -37,16 +38,33 @@ class DailyPlanningController < ManagementController
     if request.headers["If-None-Match"] == etag
       head :not_modified
     else
-      streams = [ turbo_stream.replace("daily-planning-runs-list", partial: "daily_planning/runs_list"),
-        turbo_stream.replace("planning-driver-work", partial: "daily_planning/driver_route_work"),
-        turbo_stream.replace("daily-planning-orders-list", partial: "daily_planning/orders_list"),
-        turbo_stream.replace("daily-planning-summary", partial: "daily_planning/summary"),
-        turbo_stream.replace("daily-planning-draft-choice", partial: "daily_planning/draft_choice") ]
-      if request.headers["X-Date-Counts-Key"] != @date_counts_key
-        streams << turbo_stream.replace("daily-planning-date-strip", partial: "daily_planning/date_strip")
-      end
-      render turbo_stream: streams
+      render json: workspace_data
     end
+  end
+
+  def save_preparation
+    run = PlanningPreparation.call(user: Current.user, date: planning_date, run_id: params[:run_id], revision: params[:run_revision],
+      generation_key: params[:generation_key], order_ids: params[:order_ids],
+      attributes: params.expect(delivery_run: [ :name, :driver_id, :vehicle_id, :planning_departure, :routing_origin, :routing_return_to_depot ]))
+    render json: { ok: true, run_id: run.id.to_s, revision: run.updated_at.iso8601(6), message: "Borrador guardado. Todavía no está publicado." }
+  rescue ArgumentError, Date::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
+    respond_action_error(error)
+  end
+
+  def locate
+    Current.company.with_lock do
+      customer = Current.company.customers.active.find(params[:customer_id])
+      raise ArgumentError, "El cliente cambió; actualizá antes de confirmar el punto" unless customer.updated_at.iso8601(6) == params[:customer_revision]
+      latitude, longitude = Float(params[:latitude]), Float(params[:longitude])
+      unless latitude.finite? && longitude.finite? && Geocoding::ProvinceBoundary.contains?(Current.company.province, latitude, longitude)
+        raise ArgumentError, "El punto debe estar dentro de #{Current.company.province}"
+      end
+      customer.assign_attributes(latitude: latitude, longitude: longitude, location_confirmed: true)
+      customer.save!(context: :geocoded)
+    end
+    render json: { ok: true, message: "Punto confirmado. Se conservó la dirección histórica de cada pedido." }
+  rescue ArgumentError, TypeError, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
+    render json: { error: error.message }, status: :conflict
   end
 
   def selection_status
@@ -283,6 +301,11 @@ class DailyPlanningController < ManagementController
   end
 
   private
+
+  def workspace_data
+    PlanningWorkspace.new(snapshot: @snapshot, drivers: @driver_options, vehicles: @vehicle_options, preparing: @preparing).as_json.merge(
+      dateCounts: @date_counts, starterCustomerIds: @starter_customers&.map(&:id))
+  end
 
   def load_starter_customers
     return unless @unassigned.empty? && @snapshot.planning_runs.empty? && @snapshot.published_runs.empty? && !@preparing

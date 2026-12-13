@@ -1,6 +1,8 @@
 require "test_helper"
+require_relative "../test_helpers/planning_workspace_test_helper"
 
 class OperationsControllerTest < ActionDispatch::IntegrationTest
+  include PlanningWorkspaceTestHelper
   include ActionCable::TestHelper
 
   setup do
@@ -242,17 +244,19 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     get operations_map_data_path(screen: "planning")
     assert_equal [ @run.id ], response.parsed_body.fetch("runs").map { |row| row.fetch("id") }
     get daily_planning_path(date: @company.local_date)
-    assert_select ".daily-planning-run", text: /Publicación en preparación/
+    assert_equal "pending", workspace_run(@run).fetch("publication")
+    assert_not workspace_run(@run).fetch("published")
 
     publication.update!(state: "failed", error_message: "OSRM no respondió")
     get daily_planning_path(date: @company.local_date)
-    assert_select ".daily-planning-run", text: /OSRM no respondió/
-    assert_select ".daily-planning-publication", text: /Publicar ruta con orden actual/
+    assert_equal "OSRM no respondió", workspace_run(@run).fetch("publicationError")
+    assert_equal daily_planning_publish_path(run_id: @run.id), workspace_run(@run).fetch("publishUrl")
+    assert workspace_run(@run).fetch("reviewKey").present?
     RoutePublication.use_manual!(user: users(:one), run: @run, review_key: RoutePublication.review_key(@run.reload))
     get operations_path
     assert_select ".operations-run", count: 1
     get daily_planning_path(date: @company.local_date)
-    assert_select ".daily-planning-run", count: 0
+    assert workspace_run(@run).fetch("published")
   end
 
   test "two routes for the same driver remain distinct without GPS" do

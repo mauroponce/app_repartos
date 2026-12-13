@@ -1,14 +1,17 @@
 require "test_helper"
+require_relative "../test_helpers/planning_workspace_test_helper"
 require_relative "../test_helpers/single_route_test_helper"
 
 class SingleRouteOptimizationsControllerTest < ActionDispatch::IntegrationTest
   include SingleRouteTestHelper
+  include PlanningWorkspaceTestHelper
   setup { @run = single_route; sign_in_as users(:one) }
 
   test "administrator sees functional configuration preview loading result and confirmation" do
     @run.update!(status: :draft)
     get daily_planning_path(date: @run.scheduled_date)
-    assert_select "button", text: "Optimizar ruta"
+    assert_select ".planning-editor", count: 1
+    assert_equal daily_planning_optimize_path(run_id: @run.id), workspace_run(@run).fetch("optimizeUrl")
     get new_delivery_run_optimization_proposal_path(@run)
     assert_response :success
     assert_equal "no-store", response.headers["Cache-Control"]
@@ -81,7 +84,8 @@ class SingleRouteOptimizationsControllerTest < ActionDispatch::IntegrationTest
   test "terminal route has no planning action and request is rejected" do
     @run.update_columns(status: "completed")
     get daily_planning_path(date: @run.scheduled_date)
-    assert_select "button", text: "Optimizar ruta", count: 0
+    assert_select ".planning-editor", count: 1
+    assert_equal daily_planning_optimize_path(run_id: @run.id), workspace_run(@run).fetch("optimizeUrl"), count: 0
     assert_no_difference "RouteOptimizationProposal.count" do
       post delivery_run_optimization_proposals_path(@run), params: { optimization: { origin: "open" } }
       assert_redirected_to delivery_run_path(@run)

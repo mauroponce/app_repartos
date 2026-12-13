@@ -1,7 +1,9 @@
 require "test_helper"
+require_relative "../test_helpers/planning_workspace_test_helper"
 require_relative "../test_helpers/single_route_test_helper"
 
 class RoutePublicationsControllerTest < ActionDispatch::IntegrationTest
+  include PlanningWorkspaceTestHelper
   include SingleRouteTestHelper
   setup { @run = single_route(status: :draft); sign_in_as users(:one) }
 
@@ -28,7 +30,8 @@ class RoutePublicationsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "draft", @run.reload.status
     assert_equal "pending", @run.route_publication.state
     get daily_planning_path(date: @run.scheduled_date)
-    assert_select ".daily-planning-run [role=status]", text: /Publicación en preparación/
+    assert_equal "pending", workspace_run(@run).fetch("publication")
+    assert_not workspace_run(@run).fetch("published")
     get delivery_run_route_publication_path(@run)
     assert_equal "no-store", response.headers["Cache-Control"]
     assert_equal "pending", response.parsed_body["state"]

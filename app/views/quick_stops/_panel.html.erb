@@ -46,13 +46,16 @@
       <label>Horario preferido<input type="time" name="quick_stop[preferred_time]"></label><div class="quick-stop-two"><label>Ventana desde<input type="time" name="quick_stop[window_start]"></label><label>Ventana hasta<input type="time" name="quick_stop[window_end]"></label></div><p class="hint">Elegí horario preferido o una ventana completa.</p>
     </section>
     <section class="quick-stop-step" data-step="3" aria-labelledby="quick-stop-destination-title">
-      <h3 id="quick-stop-destination-title">Destino</h3>
-      <label><input type="radio" name="quick_stop[destination]" value="unassigned" checked data-action="change->quick-stop#destinationChanged"> Dejar sin ruta</label>
+      <h3 id="quick-stop-destination-title">Preparación actual</h3>
+      <label><input type="radio" name="quick_stop[destination]" value="unassigned" checked data-action="change->quick-stop#destinationChanged"> Sumar a esta preparación</label>
+      <p class="hint">Se crea la obligación para la fecha elegida. La ruta se modifica recién al guardar el borrador.</p>
+      <details><summary>Otro destino (opcional)</summary>
       <label><input type="radio" name="quick_stop[destination]" value="new" data-action="change->quick-stop#destinationChanged"> Crear una hoja nueva en borrador</label>
-      <div data-quick-stop-target="draftChoices"><% @drafts.each do |run| %><label><input type="radio" name="quick_stop[destination]" value="<%= run.id %>" data-revision="<%= run.updated_at.iso8601(6) %>" data-action="change->quick-stop#destinationChanged"> Agregar a <%= run.name %></label><% end %></div>
+      <div data-quick-stop-target="draftChoices"><% @drafts.select(&:draft?).each do |run| %><label><input type="radio" name="quick_stop[destination]" value="<%= run.id %>" data-revision="<%= run.updated_at.iso8601(6) %>" data-action="change->quick-stop#destinationChanged"> Agregar a <%= run.name %></label><% end %></div>
       <input type="hidden" name="quick_stop[run_revision]" data-quick-stop-target="runRevision">
       <p class="hint" role="status" data-quick-stop-target="draftNotice"></p>
       <p class="hint">Si elegís una hoja, solo esta parada se agrega ahora. Las próximas ocurrencias habituales aparecerán al preparar sus fechas. El repartidor verá la hoja después de publicarla.</p>
+      </details>
     </section>
     </div>
     <div class="quick-stop-actions"><button type="button" class="btn btn-white" data-action="quick-stop#close">Cancelar</button><button type="submit" class="btn btn-dark" data-quick-stop-target="save">Agregar entrega</button></div>

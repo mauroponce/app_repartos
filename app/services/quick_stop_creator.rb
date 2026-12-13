@@ -31,7 +31,7 @@ class QuickStopCreator
     schedule = schedules.find { |row| row.weekday == date.cwday }
     order = create_order(customer, kind, date, schedule)
     run = assign(order, date)
-    { customer_id: customer.id, order_id: order.id, run_id: run&.id, scheduled_date: date.iso8601, schedule_ids: schedules.map(&:id) }
+    { customer_id: customer.id, order_id: order.id, run_id: run&.id, run_revision: run&.reload&.updated_at&.iso8601(6), scheduled_date: date.iso8601, schedule_ids: schedules.map(&:id) }
   end
 
   def self.duplicate_candidates(company:, attributes:)

@@ -1,7 +1,9 @@
 require "test_helper"
+require_relative "../test_helpers/planning_workspace_test_helper"
 
 class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
   include ActiveJob::TestHelper
+  include PlanningWorkspaceTestHelper
   setup do
     @company = companies(:one)
     @date = @company.local_date
@@ -14,8 +16,11 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     get daily_planning_path(date: @date)
     assert_response :success
     assert_select "[data-controller=daily-planning]"
-    assert_select ".daily-planning-map", count: 1
-    assert_select "input[name='order_ids[]']", count: 2
+    assert_select ".planning-map", count: 1
+    assert_select ".planning-editor", count: 1
+    assert_select "#planning-driver", count: 1
+    assert_equal [ @first.id.to_s, @second.id.to_s ], planning_workspace.fetch("orders").map { |order| order.fetch("id") }
+    assert_select "#planning-driver-work, .planning-steps, .planning-single-actions, .daily-planning-grid", count: 0
     assert_select "[data-daily-planning-target=mapStatus]"
     assert_select ".side-nav a[href='#{operations_path}']", text: /Seguimiento/
     assert_select ".planning-date-strip a", count: 8
@@ -27,31 +32,33 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     sign_in_as users(:one)
     get daily_planning_path(date: @date)
     assert_response :success
-    assert_select "#daily-planning-summary[data-state=initial]"
-    assert_select ".planning-first h2", text: /¿A quién vas a visitar\?/
-    assert_select ".planning-first-customer[data-customer-id='#{customers(:one).id}']", count: 1
-    assert_select ".planning-first-customer[data-customer-id='#{customers(:inactive).id}']", count: 0
-    assert_operator css_select(".planning-first-customer").size, :<=, 8
-    assert_select ".daily-planning-run", count: 0
+    assert_empty planning_workspace.fetch("orders")
+    assert_select ".planning-empty h2", text: /¿A quién vas a visitar\?/
+    assert_includes planning_workspace.fetch("starterCustomerIds"), customers(:one).id
+    assert_not_includes planning_workspace.fetch("starterCustomerIds"), customers(:inactive).id
+    assert_operator planning_workspace.fetch("starterCustomerIds").size, :<=, 8
+    assert_empty planning_workspace.fetch("runs")
   end
 
-  test "exactly one unassigned order offers its own direct route action" do
+  test "exactly one free unlinked order is prepared locally without creating or assigning a run" do
     @second.update!(scheduled_date: @date + 1)
     sign_in_as users(:one)
     assert_no_difference -> { @company.delivery_runs.count } do
       get daily_planning_path(date: @date)
     end
-    assert_select "#daily-planning-orders-list input[value='#{@first.id}'][checked]"
+    assert_equal [ @first.id.to_s ], initial_order_ids
+    assert_select ".planning-stop", count: 1
+    assert_select ".planning-stop input[type=checkbox]", count: 0
     assert_nil @first.reload.visit_id
-    assert_select ".planning-single-actions button[data-single-order-id='#{@first.id}']", text: /Armar ruta para/
+    assert_select ".planning-single-actions", count: 0
     profile = @company.driver_profiles.create!(name: "Sin asociar", name_key: "sin asociar")
     @first.update!(driver_profile: profile)
     get daily_planning_path(date: @date)
-    assert_select "#daily-planning-orders-list input[value='#{@first.id}'][checked]", count: 0
+    assert_empty initial_order_ids
     @first.update!(driver_profile: nil)
     create_order
     get daily_planning_path(date: @date)
-    assert_select "#daily-planning-orders-list input[checked]", count: 0
+    assert_empty initial_order_ids
     assert_select ".planning-single-actions", count: 0
   end
 
@@ -61,13 +68,13 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ @first.id ])
     sign_in_as users(:one)
     get daily_planning_path(date: @date)
-    assert_select ".daily-planning-run[data-run-id='#{run.id}']" do
-      assert_select "button", text: "Calcular en este orden"
-      assert_select "button", text: "Optimizar ruta", count: 0
-    end
+    assert_equal 1, workspace_run(run).fetch("stopCount")
+    assert_equal "company", workspace_run(run).fetch("origin")
+    assert_select ".planning-editor", count: 1
     run.update!(routing_origin: "open")
     get daily_planning_path(date: @date)
-    assert_select ".daily-planning-run[data-run-id='#{run.id}'] button", text: "Calcular en este orden", count: 0
+    assert_equal "open", workspace_run(run).fetch("origin")
+    assert_not workspace_run(run).fetch("returnToDepot")
   end
 
   test "a 60 order date keeps the list and bulk assignment controls" do
@@ -75,10 +82,11 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     sign_in_as users(:one)
     get daily_planning_path(date: @date)
     assert_response :success
-    assert_select ".daily-planning-order", count: 60
+    assert_equal 60, planning_workspace.fetch("orders").count
+    assert_select ".planning-editor", count: 1
     assert_select ".planning-single-actions", count: 0
     assert_select "button[data-action='daily-planning#selectVisible']"
-    assert_select ".planning-new-route", text: /Armar ruta/
+    assert_select "button[data-action='daily-planning#openRoutes']"
   end
 
   test "reopening a date with missing recurrences does not enqueue redundant preparation" do
@@ -146,24 +154,26 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     counts_key = css_select("#daily-planning-date-strip").first["data-counts-key"]
 
     orders = 3.times.map { create_order(scheduled_date: tomorrow) }
-    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => etag,
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "application/json", "If-None-Match" => etag,
       "X-Date-Counts-Key" => counts_key }
     assert_response :success
-    assert_select "turbo-stream[target=daily-planning-date-strip]", count: 1
-    assert_match(/3 pedidos · 3 sin ruta/, response.body)
+    assert_equal 3, planning_workspace.dig("dateCounts", "orders", tomorrow.iso8601)
+    assert_equal 3, planning_workspace.dig("dateCounts", "unassigned", tomorrow.iso8601)
     changed_etag = response.headers.fetch("ETag")
 
     run = @company.delivery_runs.new(name: "Ruta de mañana", scheduled_date: tomorrow, driver: users(:driver), status: :draft)
     DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ orders.first.id ])
-    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => changed_etag }
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "application/json", "If-None-Match" => changed_etag }
     assert_response :success
-    assert_match(/3 pedidos · 2 sin ruta/, response.body)
-    assert_match(/1 borradores · 0 publicadas/, response.body)
+    assert_equal 2, planning_workspace.dig("dateCounts", "unassigned", tomorrow.iso8601)
+    assert_equal 1, planning_workspace.dig("dateCounts", "drafts", tomorrow.iso8601)
+    assert_nil planning_workspace.dig("dateCounts", "published", tomorrow.iso8601)
 
     RoutePublication.use_manual!(user: users(:one), run: run, review_key: RoutePublication.review_key(run.reload))
-    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html" }
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "application/json" }
     assert_response :success
-    assert_match(/0 borradores · 1 publicadas/, response.body)
+    assert_nil planning_workspace.dig("dateCounts", "drafts", tomorrow.iso8601)
+    assert_equal 1, planning_workspace.dig("dateCounts", "published", tomorrow.iso8601)
   end
 
   test "date counters follow cancellation date changes and prepared recurrence" do
@@ -171,28 +181,28 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     tomorrow = @date + 1
     later = @date + 2
     order = create_order(scheduled_date: tomorrow)
-    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html" }
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "application/json" }
     version = response.headers.fetch("ETag")
 
     order.update!(scheduled_date: later)
-    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => version }
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "application/json", "If-None-Match" => version }
     assert_response :success
-    assert_match(/1 pedidos · 1 sin ruta/, response.body)
+    assert_equal 1, planning_workspace.dig("dateCounts", "unassigned", later.iso8601)
     version = response.headers.fetch("ETag")
 
     DeliveryOrderEditor.call(order: order, cancel: true)
-    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => version }
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "application/json", "If-None-Match" => version }
     assert_response :success
-    assert_select "turbo-stream[target=daily-planning-date-strip]"
+    assert_nil planning_workspace.dig("dateCounts", "unassigned", later.iso8601)
     version = response.headers.fetch("ETag")
 
     tuesday = (@date..(@date + 7)).find { |day| day.cwday == 2 }
     generated = DeliveryOrderGenerator.call(company: @company, date: tuesday)
     assert generated.any?
-    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => version }
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "application/json", "If-None-Match" => version }
     assert_response :success
-    assert_select "turbo-stream[target=daily-planning-date-strip]"
-    assert_match(/1 pedidos · 1 sin ruta/, response.body)
+    assert_equal 1, planning_workspace.dig("dateCounts", "unassigned", tuesday.iso8601)
+    assert_equal 1, planning_workspace.dig("dateCounts", "orders", tuesday.iso8601)
   end
 
   test "name driver and vehicle edits change their own revisions without invalidating road geometry" do
@@ -227,7 +237,7 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     sign_in_as users(:driver)
     get daily_planning_path
     assert_response :forbidden
-    get daily_planning_status_path, headers: { "Accept" => "text/vnd.turbo-stream.html" }
+    get daily_planning_status_path, headers: { "Accept" => "application/json" }
     assert_response :forbidden
     post daily_planning_assign_path, params: { date: @date, order_ids: [ @first.id ] }
     assert_response :forbidden
@@ -297,10 +307,11 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ @first.id, @second.id ])
     get daily_planning_path(date: @date)
     assert_response :success
-    assert_select "form[action='#{daily_planning_update_run_path(run_id: run.id)}']"
-    assert_select "form[action='#{daily_planning_calculate_path(run_id: run.id)}']"
-    assert_select "form[action='#{daily_planning_optimize_path(run_id: run.id)}']"
-    assert_select "form[action='#{daily_planning_publish_path(run_id: run.id)}']"
+    assert_select ".planning-editor", count: 1
+    assert_equal run.id.to_s, workspace_run(run).fetch("id")
+    assert_equal daily_planning_calculate_path(run_id: run.id), workspace_run(run).fetch("calculateUrl")
+    assert_equal daily_planning_optimize_path(run_id: run.id), workspace_run(run).fetch("optimizeUrl")
+    assert_equal daily_planning_publish_path(run_id: run.id), workspace_run(run).fetch("publishUrl")
 
     patch daily_planning_update_run_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6),
       delivery_run: { name: "Ruta de mañana", driver_id: users(:driver).id, planning_departure: "09:00" } }
@@ -314,28 +325,28 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_equal "queued", run.reload.manual_route_calculation.state
     assert run.draft?
 
-    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html" }
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "application/json" }
     assert_response :success
-    assert_select "turbo-stream[action=replace][target=daily-planning-runs-list]"
-    assert_select "turbo-stream[action=replace][target=daily-planning-draft-choice]"
-    assert_select "#daily-planning-runs-list[data-pending=true]"
-    assert_match "Calculando orden actual", response.body
+    assert_equal run.id.to_s, workspace_run(run).fetch("id")
+    assert_equal run.updated_at.iso8601(6), workspace_run(run).fetch("revision")
+    assert_equal "queued", workspace_run(run).dig("calculation", "state")
+    assert_nil workspace_run(run).dig("calculation", "result")
     version = response.headers.fetch("ETag")
-    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => version }
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "application/json", "If-None-Match" => version }
     assert_response :not_modified
     run.manual_route_calculation.update!(state: "failed", error_message: "OSRM sin conexión")
-    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => version }
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "application/json", "If-None-Match" => version }
     assert_response :success
-    assert_select "#daily-planning-runs-list[data-pending=false]"
-    assert_match "No calculado: OSRM sin conexión", response.body
+    assert_equal "failed", workspace_run(run).dig("calculation", "state")
+    assert_equal "OSRM sin conexión", workspace_run(run).dig("calculation", "error")
     assert_no_match(/\d+\.\d+ km/, response.body)
     changed_version = response.headers.fetch("ETag")
     @company.update!(routing_workday_minutes: 420)
-    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => changed_version }
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "application/json", "If-None-Match" => changed_version }
     assert_response :success
     customer_version = response.headers.fetch("ETag")
     @first.customer.update!(name: "Cliente renombrado")
-    get daily_planning_status_path(date: @date), headers: { "Accept" => "text/vnd.turbo-stream.html", "If-None-Match" => customer_version }
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "application/json", "If-None-Match" => customer_version }
     assert_response :success
 
     post daily_planning_publish_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6) }
@@ -357,7 +368,7 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     patch daily_planning_update_run_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), delivery_run: { name: run.name, vehicle_id: vehicle.id } }
     assert_equal vehicle.id, run.reload.vehicle_id
     get daily_planning_path(date: @date)
-    assert_select ".daily-planning-load td", text: "20"
+    assert_equal load_plan_delivery_run_path(run), workspace_run(run).fetch("loadUrl")
     get load_plan_delivery_run_path(run)
     assert_response :success
     assert_select "td", text: "20"

@@ -319,6 +319,13 @@ export default class extends Controller {
         throw new Error(result.error || "No se pudo guardar")
       }
       this.initialState = this.formState()
+      if (this.element.dataset.integrated === "true") {
+        this.element.hidden = true
+        this.resetForm()
+        this.opener?.focus()
+        this.dispatch("created", { detail: result })
+        return
+      }
       Turbo.visit(result.redirect_url)
     } catch (error) { this.fail(error.message || "Sin conexión. Reintentá cuando vuelva la conexión."); this.saveTarget.disabled = false; this.kindChanged() }
   }

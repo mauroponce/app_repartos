@@ -1,0 +1,63 @@
+class PlanningWorkspace
+  include Rails.application.routes.url_helpers
+
+  def initialize(snapshot:, drivers:, vehicles:, preparing:)
+    @snapshot, @drivers, @vehicles, @preparing = snapshot, drivers, vehicles, preparing
+    @company = snapshot.company
+    @work = DriverRouteWork.new(snapshot: snapshot, driver: drivers.first || User.new)
+  end
+
+  def as_json(*)
+    planning_ids = @snapshot.planning_runs.map(&:id).to_set
+    orders = @snapshot.orders.select { |order| order.pending? && (order.visit_id.nil? || planning_ids.include?(order.visit.delivery_run_id)) }
+    { date: @snapshot.date.iso8601, today: @company.local_date.iso8601, preparing: @preparing,
+      drivers: @drivers.map { |driver| { id: driver.id.to_s, name: driver.name } },
+      vehicles: @vehicles.map { |vehicle| { id: vehicle.id.to_s, name: vehicle.label } },
+      depot: (@company.depot_latitude && @company.depot_longitude ? { latitude: @company.depot_latitude.to_f, longitude: @company.depot_longitude.to_f } : nil),
+      defaults: { departure: @company.routing_departure, origin: @company.depot_latitude && @company.depot_longitude ? "company" : "open", returnToDepot: @company.routing_return_to_depot },
+      workday: @company.routing_workday_minutes, orders: orders.map { |order| order_data(order) },
+      runs: @snapshot.runs.map { |run| run_data(run) } }
+  end
+
+  private
+
+  def order_data(order)
+    customer = order.customer
+    issue = @work.location_issue(order)
+    { id: order.id.to_s, runId: order.visit&.delivery_run_id&.to_s, visitId: order.visit_id&.to_s,
+      key: order.planning_key.to_json, kind: order.operation_kind, name: order.customer_name, address: order.customer_address,
+      city: customer.city, time: order.preferred_time ? "Preferido · #{order.preferred_time.strftime('%H:%M')}" : order.window_start ? "Ventana · #{order.window_start.strftime('%H:%M')}–#{order.window_end&.strftime('%H:%M')}" : nil,
+      timeGroup: (time = order.preferred_time || order.window_start) ? (time.hour < 12 ? "morning" : "afternoon") : "unknown",
+      items: order.delivery_order_items.map { |item| { description: item.description, quantity: item.quantity.to_f, unit: item.unit } },
+      profile: order.driver_profile&.name, driverId: order.driver_profile&.user_id&.to_s,
+      profileId: order.driver_profile_id&.to_s,
+      issue: issue, issueKind: issue ? (issue.start_with?("La dirección") ? "history" : customer.routing_location? ? "coverage" : "missing") : nil,
+      latitude: issue ? nil : customer.latitude.to_f, longitude: issue ? nil : customer.longitude.to_f,
+      customerId: customer.id.to_s, customerRevision: customer.updated_at.iso8601(6),
+      customerLatitude: customer.latitude&.to_f, customerLongitude: customer.longitude&.to_f,
+      customerUrl: edit_customer_path(customer, planning_date: @snapshot.date), orderUrl: delivery_order_path(order) }
+  end
+
+  def run_data(run)
+    orders = run.visits.flat_map { |visit| visit.delivery_orders.map { |order| order.id.to_s } }
+    planning = !run.published_for_follow_up?
+    proposal = run.route_optimization_proposals.max_by(&:id) if planning
+    readiness = RouteOptimization::Readiness.new(run: run, proposal: proposal)
+    calculation = run.manual_route_calculation if planning
+    { id: run.id.to_s, name: run.name, driverId: run.driver_id&.to_s, driverName: run.driver&.name,
+      vehicleId: run.vehicle_id&.to_s, departure: run.planning_departure || @company.routing_departure,
+      origin: run.routing_origin == "open" || @company.depot_latitude.nil? ? "open" : "company", returnToDepot: run.effective_return_to_depot,
+      revision: run.updated_at.iso8601(6), orderIds: orders, stopIds: run.visits.map { |visit| visit.id.to_s }, stopCount: run.visits.size,
+      editable: run.draft? && run.editable?, published: run.published_for_follow_up?, status: run.status,
+      publication: run.route_publication&.state, publicationError: run.route_publication&.error_message,
+      reviewKey: planning && run.editable? ? RoutePublication.review_key(run) : nil,
+      calculation: calculation && { state: calculation.state, error: calculation.error_message, current: calculation.current_for?(run),
+        result: calculation.current_for?(run) ? calculation.result : nil, risk: calculation.risk_message_for(run) },
+      proposal: proposal && { id: proposal.id, status: proposal.expires_at <= Time.current && proposal.status.in?(%w[queued processing ready]) ? "expired" : proposal.status, expiresAt: proposal.expires_at.iso8601,
+        current: readiness.current?, fingerprint: proposal.fingerprint, message: readiness.message,
+        state: readiness.state, error: proposal.error_message, result: readiness.current? ? proposal.result : nil },
+      url: delivery_run_path(run), loadUrl: load_plan_delivery_run_path(run), followUrl: operations_path(date: @snapshot.date, run_id: run.id),
+      calculateUrl: daily_planning_calculate_path(run_id: run.id), optimizeUrl: daily_planning_optimize_path(run_id: run.id),
+      publishUrl: daily_planning_publish_path(run_id: run.id) }
+  end
+end

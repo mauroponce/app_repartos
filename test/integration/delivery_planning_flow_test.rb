@@ -1,6 +1,8 @@
 require "test_helper"
+require_relative "../test_helpers/planning_workspace_test_helper"
 
 class DeliveryPlanningFlowTest < ActionDispatch::IntegrationTest
+  include PlanningWorkspaceTestHelper
   setup { sign_in_as users(:one) }
 
   test "scenario A generate select organize assign and complete partial execution" do
@@ -13,8 +15,9 @@ class DeliveryPlanningFlowTest < ActionDispatch::IntegrationTest
     assert_redirected_to daily_planning_path(date: order.scheduled_date, order_ids: [ order.id ])
     follow_redirect!
     assert_response :success
-    assert_select ".daily-planning-grid"
-    assert_select "input[name='order_ids[]'][value=?]", order.id, count: 1
+    assert_select ".planning-stage"
+    assert_select ".planning-editor", count: 1
+    assert_includes initial_order_ids, order.id.to_s
     post delivery_runs_path, params: { delivery_run: { name: "Zona Sur", scheduled_date: "2026-11-17", driver_id: users(:driver).id, status: "draft" }, order_ids: [ order.id ], ordered_order_ids: [ order.id ] }
     run = companies(:one).delivery_runs.last
     assert_redirected_to delivery_run_path(run)

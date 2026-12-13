@@ -1,7 +1,9 @@
 require "test_helper"
+require_relative "../test_helpers/planning_workspace_test_helper"
 
 class DriverRouteOptimizationTest < ActionDispatch::IntegrationTest
   include ActiveJob::TestHelper
+  include PlanningWorkspaceTestHelper
 
   setup do
     @company = companies(:one)
@@ -23,13 +25,14 @@ class DriverRouteOptimizationTest < ActionDispatch::IntegrationTest
 
     get daily_planning_path(date: @date, driver_id: @driver.id)
     assert_response :success
-    assert_select "#planning-driver-work input[name='order_ids[]'][checked][value='#{linked.id}']"
-    assert_select "#planning-driver-work input[name='order_ids[]'][checked][value='#{visit.id}']"
-    assert_select "#planning-driver-work input[name='order_ids[]'][checked][value='#{orphan.id}']", count: 0
-    assert_select "#planning-driver-work input[name='order_ids[]'][value='#{without.id}']"
-    assert_select "#planning-driver-work input[name='order_ids[]'][value='#{tomorrow.id}']", count: 0
-    assert_select "#planning-driver-work input[name='order_ids[]'][value='#{foreign.id}']", count: 0
-    assert_match(/1 paradas?/, response.body)
+    assert_equal [ linked.id.to_s, visit.id.to_s ], initial_order_ids
+    available = planning_workspace.fetch("orders").map { |row| row.fetch("id") }
+    assert_includes available, orphan.id.to_s
+    assert_includes available, without.id.to_s
+    assert_not_includes available, tomorrow.id.to_s
+    assert_not_includes available, foreign.id.to_s
+    assert_select ".planning-stop", count: 1
+    assert_select "#planning-driver", count: 1
 
     snapshot = OperationsSnapshot.new(company: @company, date: @date)
     work = DriverRouteWork.new(snapshot: snapshot, driver: @driver)
@@ -45,8 +48,8 @@ class DriverRouteOptimizationTest < ActionDispatch::IntegrationTest
       driver: @driver, routing_origin: "company", routing_return_to_depot: nil)
 
     get daily_planning_path(date: @date, driver_id: @driver.id)
-    assert_select ".planning-driver-optimization input[type=checkbox][name='optimization[return_to_depot]'][checked]"
-    assert_select ".planning-driver-optimization option[value='#{run.id}'][data-return='true']"
+    assert workspace_run(run).fetch("returnToDepot")
+    assert_equal "company", workspace_run(run).fetch("origin")
     assert run.effective_return_to_depot
 
     post daily_planning_optimize_driver_path, params: { date: @date.iso8601, driver_id: @driver.id, run_id: run.id,
@@ -56,12 +59,30 @@ class DriverRouteOptimizationTest < ActionDispatch::IntegrationTest
 
     run.update!(routing_return_to_depot: false)
     get daily_planning_path(date: @date, driver_id: @driver.id)
-    assert_select ".planning-driver-optimization input[type=checkbox][name='optimization[return_to_depot]'][checked]", count: 0
-    assert_select ".planning-driver-optimization option[value='#{run.id}'][data-return='false']"
+    assert_not workspace_run(run).fetch("returnToDepot")
+    assert_equal run.id.to_s, workspace_run(run).fetch("id")
     assert_not run.effective_return_to_depot
 
     run.update!(routing_origin: "open", routing_return_to_depot: nil)
     assert_not run.effective_return_to_depot
+  end
+
+  test "a driver link never adds its suggestions to another drivers sole draft" do
+    other = @company.users.create!(name: "Otra persona", email_address: "planning-other@example.test", role: :driver, password: "Planning-test-2026")
+    profile = @company.driver_profiles.create!(name: "Otra", name_key: "otra", user: other)
+    own_order = order(profile: @profile)
+    extra = order(profile: profile)
+    run = @company.delivery_runs.new(name: "Vuelta guardada", scheduled_date: @date, status: :draft, driver: @driver)
+    DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ own_order.id ])
+    assert_no_difference -> { @company.delivery_runs.count } do
+      get daily_planning_path(date: @date, driver_id: other.id)
+      assert_select "[data-initial-run=''][data-initial-driver='#{other.id}']", count: 1
+      assert_equal [ extra.id.to_s ], initial_order_ids
+      get daily_planning_path(date: @date, run_id: run.id, driver_id: other.id)
+      assert_select "[data-initial-run='#{run.id}'][data-initial-driver='#{@driver.id}']", count: 1
+      assert_equal [ own_order.id.to_s ], initial_order_ids
+    end
+    assert_nil extra.reload.visit_id
   end
 
   test "selection status explains a consumed order within the current company" do
@@ -148,8 +169,9 @@ class DriverRouteOptimizationTest < ActionDispatch::IntegrationTest
     late_ids = late.visits.pluck(:id)
 
     get daily_planning_path(date: @date, driver_id: @driver.id)
-    assert_select "#planning-driver-work select[name=run_id] option[value='#{early.id}']"
-    assert_select "#planning-driver-work select[name=run_id] option[value='#{late.id}']"
+    assert_equal [ early.id.to_s, late.id.to_s ], planning_workspace.fetch("runs").map { |row| row.fetch("id") }
+    assert_empty css_select("[data-initial-run]").sole["data-initial-run"]
+    assert_empty initial_order_ids
     post daily_planning_optimize_driver_path, params: { date: @date.iso8601, driver_id: @driver.id,
       run_id: early.id, run_revision: early.reload.updated_at.iso8601(6), order_ids: [ extra.id ],
       optimization: { origin: "open", departure: "08:00", return_to_depot: "0" } }

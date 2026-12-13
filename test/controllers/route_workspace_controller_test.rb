@@ -1,8 +1,10 @@
 require "test_helper"
+require_relative "../test_helpers/planning_workspace_test_helper"
 require_relative "../test_helpers/single_route_test_helper"
 
 class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
   include SingleRouteTestHelper
+  include PlanningWorkspaceTestHelper
 
   setup { sign_in_as users(:one) }
 
@@ -20,8 +22,9 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to daily_planning_path(date: date, order_ids: [])
     follow_redirect!
     assert_response :success
-    assert_select ".daily-planning-grid"
-    assert_select ".daily-planning-order", count: 12
+    assert_select ".planning-stage"
+    assert_select ".planning-editor", count: 1
+    assert_equal 12, planning_workspace.fetch("orders").size
     assert_difference "DeliveryRun.count", 1 do
       post delivery_runs_path, params: { delivery_run: { scheduled_date: date, driver_id: "" }, planning_action: "draft", order_ids: orders.map(&:id), ordered_order_ids: orders.map(&:id) }
       assert_response :see_other
@@ -34,7 +37,8 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
     assert_nil run.route_publication
     get daily_planning_path(date: date, run_id: run.id)
     assert_response :success
-    assert_select ".daily-planning-run[data-run-id='#{run.id}']", text: /8 paradas · 12 entregas/
+    assert_equal 8, workspace_run(run).fetch("stopCount")
+    assert_equal 12, workspace_run(run).fetch("orderIds").size
   end
 
   test "one customer with different windows remains two stops" do
@@ -62,8 +66,8 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
     second = company.delivery_orders.create!(customer: customers(:one), scheduled_date: second_date, delivery_order_items_attributes: [ { description: "Dos", unit: "box", quantity: 1 } ])
     get daily_planning_path(date: second_date)
     assert_response :success
-    assert_select ".daily-planning-order[data-order-id='#{second.id}']", count: 1
-    assert_select ".daily-planning-order[data-order-id='#{first.id}']", count: 0
+    assert_includes planning_workspace.fetch("orders").map { |order| order.fetch("id") }, second.id.to_s
+    assert_not_includes planning_workspace.fetch("orders").map { |order| order.fetch("id") }, first.id.to_s
   end
 
   test "customer text is escaped in list and map data" do
@@ -75,8 +79,8 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
     assert_response :see_other
     follow_redirect!
     assert_response :success
-    assert_select ".daily-planning-order", text: /#{Regexp.escape(customer.name)}/, count: 1
-    assert_select ".daily-planning-order img", count: 0
+    assert_select ".planning-stop", text: /#{Regexp.escape(customer.name)}/, count: 1
+    assert_select ".planning-stop img", count: 0
   end
 
   test "optimize creates a draft and reviewable proposal without publication" do
@@ -158,7 +162,7 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
     assert_equal "draft", run.status
     assert_equal 1, run.delivery_orders.count
     get daily_planning_path(date: date, run_id: run.id)
-    assert_select ".daily-planning-run[data-run-id='#{run.id}'] input[name='delivery_run[planning_departure]'][value='09:30']"
+    assert_equal "09:30", workspace_run(run).fetch("departure")
   end
 
   test "missing verified location rejects optimization without creating a ghost run" do
@@ -183,12 +187,14 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
     assert RouteOptimization::Readiness.new(run: run, proposal: proposal).current?
     get daily_planning_path(date: run.scheduled_date, run_id: run.id)
     assert_response :success
-    assert_select ".daily-planning-run[data-run-id='#{run.id}'] .daily-planning-review", text: /Propuesta #\d+:/
+    assert workspace_run(run).dig("proposal", "current")
+    assert_equal proposal.id, workspace_run(run).dig("proposal", "id")
     run.update!(driver: nil)
     assert_not RouteOptimization::Readiness.new(run: run.reload, proposal: proposal).current?
     get daily_planning_path(date: run.scheduled_date, run_id: run.id)
     assert_response :success
-    assert_select ".daily-planning-run[data-run-id='#{run.id}'] .daily-planning-review", text: /No evaluable/
+    assert_not workspace_run(run).dig("proposal", "current")
+    assert_nil workspace_run(run).dig("proposal", "result")
   end
 
   test "saving a revised draft cancels an older automatic publication" do

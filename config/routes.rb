@@ -67,6 +67,8 @@ Rails.application.routes.draw do
     post "planificar-rutas/agregar-parada", to: "quick_stops#create", as: :quick_stops
     post "planificar-rutas/preparar", to: "daily_planning#prepare", as: :daily_planning_prepare
     get "planificar-rutas/estado", to: "daily_planning#status", as: :daily_planning_status
+    post "planificar-rutas/preparacion", to: "daily_planning#save_preparation", as: :daily_planning_save_preparation
+    patch "planificar-rutas/clientes/:customer_id/ubicacion", to: "daily_planning#locate", as: :daily_planning_locate
     get "planificar-rutas/seleccion", to: "daily_planning#selection_status", as: :daily_planning_selection_status
     post "planificar-rutas/asignar", to: "daily_planning#assign", as: :daily_planning_assign
     post "planificar-rutas/por-repartidor/optimizar", to: "daily_planning#optimize_driver", as: :daily_planning_optimize_driver

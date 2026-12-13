@@ -45,9 +45,12 @@ elsif action == "calculate"
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-single-route-manager-%@example.test").exists?
   proposal = company.route_optimization_proposals.order(:id).last!
   client = Object.new
+  manual_points = proposal.delivery_run.visits.map { |visit| [ visit.customer.longitude.to_f, visit.customer.latitude.to_f ] }
+  preferred_points = manual_points.first(1) + manual_points.drop(1).reverse
   client.define_singleton_method(:table) do |points|
     size = points.size
-    matrix = Array.new(size) { |i| Array.new(size) { |j| i == j ? 0 : ((i + 1) % size == j ? 600 : 60) } }
+    preferred_edges = preferred_points.map { |point| points.index(point) }.each_cons(2).to_a
+    matrix = Array.new(size) { |i| Array.new(size) { |j| i == j ? 0 : preferred_edges.include?([ i, j ]) ? 60 : 600 } }
     { durations: matrix, distances: matrix.map { |row| row.map { |value| value * 10 } } }
   end
   client.define_singleton_method(:route) { |points| { "geometry" => { "type" => "LineString", "coordinates" => points } } }
@@ -57,6 +60,7 @@ elsif action == "inspect"
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-single-route-manager-%@example.test").exists?
   proposal = company.route_optimization_proposals.order(:id).last!
   puts({ status: proposal.status, proposed_ids: proposal.result.dig("proposed", "visit_ids"), actual_ids: proposal.delivery_run.visits.pluck(:id),
+    metrics: proposal.result.slice("original", "proposed"),
     orders: company.delivery_orders.order(:id).map(&:attributes), items: company.delivery_items.order(:id).map(&:attributes) }.to_json)
 elsif action == "inspect_run"
   company = Company.find(identifier)

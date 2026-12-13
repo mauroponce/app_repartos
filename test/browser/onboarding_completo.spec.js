@@ -1,3 +1,4 @@
+import { chooseOrders, save as savePlanning, review as reviewPlanning, publish as publishPlanning } from "./planning_test_helpers.js"
 import { test, expect } from "@playwright/test"
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
@@ -117,24 +118,17 @@ async function generate(page, date) {
 }
 async function createRun(page, date, name, driver, orderIds) {
   await page.goto(`/admin/repartos/new?date=${date}`)
-  for (const id of orderIds) await page.locator(`input[name="order_ids[]"][value="${id}"]`).check()
-  await page.getByRole("button", { name: "Armar ruta", exact: true }).click()
-  await expect(page.locator(".daily-planning-run").last()).toBeVisible()
-  for (const id of orderIds) await expect(page.locator(`.daily-planning-order[data-order-id="${id}"]`)).toHaveCount(0)
-  const card = page.locator(".daily-planning-run").last()
-  await expect(card).toContainText(`${orderIds.length} ${orderIds.length === 1 ? "parada" : "paradas"}`)
-  const detail = card.locator(".daily-planning-run-detail")
-  if (!(await detail.evaluate(element => element.open))) await card.locator(".daily-planning-run-focus").click()
-  await card.locator('input[name="delivery_run[name]"]').fill(name)
-  await card.locator('select[name="delivery_run[driver_id]"]').selectOption(String(driver.id))
-  await card.getByRole("button", { name: "Guardar borrador" }).click()
-  await expect(page.locator(".daily-planning-run").last()).toContainText(name)
-  const updatedDetail = page.locator(".daily-planning-run").last().locator(".daily-planning-run-detail")
-  if (!(await updatedDetail.evaluate(element => element.open))) await page.locator(".daily-planning-run").last().locator(".daily-planning-run-focus").click()
-  await page.locator(".daily-planning-run").last().locator(".daily-planning-publication > summary").click()
-  page.once("dialog", dialog => dialog.accept())
-  await page.locator(".daily-planning-run").last().getByRole("button", { name: "Publicar ruta con orden actual", exact: true }).click()
-  await expect(page.locator(".planning-general-follow:visible, .planning-publication-success:not([hidden]) a").first()).toHaveAttribute("href", /\/admin\/operaciones\?date=.*run_id=/)
+  await chooseOrders(page, orderIds)
+  await page.locator("#planning-driver").selectOption(String(driver.id))
+  await page.getByRole("button", { name: "Editar", exact: true }).click()
+  await page.locator('[name="name"]').fill(name)
+  await page.getByRole("button", { name: "Aplicar opciones" }).click()
+  await savePlanning(page)
+  await expect(page.locator(".planning-stop")).toHaveCount(orderIds.length)
+  await reviewPlanning(page)
+  await publishPlanning(page)
+  await expect(page.getByRole("link", { name: /Ver seguimiento/ })).toHaveAttribute("href", /\/admin\/operaciones\?date=.*run_id=/)
+
 }
 
 test("onboarding completo: plataforma → Excel → geocodificación → catálogo → repartidores → planificación → PWA y aislamiento", async ({ page, browser }, testInfo) => {
