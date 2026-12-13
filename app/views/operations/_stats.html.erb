@@ -1,9 +1,11 @@
-<div id="operations-stats" class="operations-stats" aria-label="Avance confirmado de la jornada">
+<div id="operations-stats" class="operations-stats" aria-label="Avance confirmado de la jornada" data-snapshot-date="<%= snapshot.date.iso8601 %>" data-snapshot-request="<%= local_assigns[:request_id] %>">
   <% total = snapshot.total_stops; confirmed = snapshot.confirmed_stops; counts = snapshot.follow_up_counts %>
   <% if total.positive? %>
     <div class="operations-progress"><strong><%= confirmed %> de <%= total %> paradas con resultado</strong><div class="operations-progress-track" role="progressbar" aria-valuenow="<%= confirmed %>" aria-valuemin="0" aria-valuemax="<%= total %>" aria-label="Paradas con resultado confirmado"><span style="width: <%= (confirmed * 100.0 / total).round %>%"></span></div></div>
     <% if snapshot.incidents.any? %><a class="operations-incident-link" href="#operations-incidents" data-action="click->operations#showIncidents" data-run-id="<%= snapshot.incidents.first.delivery_run_id if snapshot.incidents.one? %>" data-stop-id="<%= snapshot.incidents.first.visit_id if snapshot.incidents.one? %>"><%= icon("alert", "sm") %><%= snapshot.incidents.size %> <%= snapshot.incidents.one? ? 'incidencia' : 'incidencias' %> →</a><% end %>
   <% end %>
+  <% if counts[:partial].positive? %><button type="button" class="operations-attention-link" data-action="operations#showClosure"><%= counts[:partial] %> <%= counts[:partial] == 1 ? 'entrega parcial' : 'entregas parciales' %> · Revisar faltante<%= 's' if counts[:partial] != 1 %></button><% end %>
+  <span class="sr-only">Totales de todas las rutas publicadas de la fecha; los filtros no los cambian.</span>
   <details class="operations-more-stats"><summary>Desglose</summary>
     <div class="operations-more-stats-grid">
     <div><strong data-count="runs"><%= snapshot.published_runs.size %></strong><span>Rutas publicadas</span></div>

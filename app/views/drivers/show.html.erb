@@ -9,6 +9,25 @@
         <div class="drawer-data-row"><dt><%= label %></dt><dd><%= value.presence || "Sin informar" %></dd></div>
       <% end %>
     </dl>
+    <% if @driver.active? %>
+      <% access_url = Rails.env.production? ? repartidor_root_url(host: ENV.fetch("APP_HOST"), protocol: "https") : repartidor_root_url %>
+      <% access_message = "¡Hola! Para ver tus repartos, entrá desde el celular a #{access_url} con tu email #{@driver.email_address}. Te paso la contraseña por separado." %>
+      <section class="driver-created-notice" data-controller="clipboard" data-clipboard-value-value="<%= access_message %>" data-clipboard-success-message-value="Mensaje copiado">
+        <div class="driver-created-copy"><strong>Acceso desde el celular</strong><p>Compartí la contraseña por separado.</p><span role="status" data-clipboard-target="status"></span><textarea class="driver-manual-copy" aria-label="Mensaje para copiar manualmente" data-clipboard-target="manual" readonly hidden><%= access_message %></textarea></div>
+        <button type="button" class="btn btn-white" data-action="clipboard#copy">Copiar mensaje</button>
+      </section>
+    <% end %>
+    <% if @profile_candidates.any? %>
+      <details class="management-panel" <%= 'open' if params[:profile_id].present? %>><summary>Vincular perfil de una planilla</summary>
+        <p>Confirmá solo si corresponde a <%= @driver.name %> (<%= @driver.email_address %>). El vínculo se usará para sugerir pedidos futuros; no reasigna rutas ni publica.</p>
+        <% @profile_candidates.each do |profile| %>
+          <div class="drawer-data-row" id="driver-profile-<%= profile.id %>"><strong><%= profile.name %> · perfil #<%= profile.id %></strong><span><%= @profile_order_counts.fetch(profile.id, 0) %> pedidos libres del <%= l(@profile_date, format: '%-d/%-m') %></span>
+            <%= button_to "Vincular con #{@driver.name}", link_profile_driver_path(@driver), params: { profile_id: profile.id, profile_revision: profile.updated_at.iso8601(6), date: @profile_date.iso8601 }, class: "btn btn-white btn-sm", data: { turbo_confirm: "¿Confirmás que el perfil «#{profile.name}» corresponde a #{@driver.name} (#{@driver.email_address})?" } %>
+          </div>
+        <% end %>
+      </details>
+    <% elsif (linked_profile = Current.company.driver_profiles.find_by(user_id: @driver.id)) %><p class="hint">Perfil de planilla vinculado: <%= linked_profile.name %>.</p><% end %>
+    <% if params[:date].present? %><p><%= link_to "Volver a Planificar rutas →", daily_planning_path(date: @profile_date, driver_id: @driver.id), class: "btn btn-white", data: { turbo_frame: "_top" } %></p><% end %>
     <h2 class="section-overline">Últimos repartos</h2>
     <% if @delivery_runs.any? %>
       <div class="drawer-subtable">

@@ -51,6 +51,17 @@ test("la primera visita se carga desde Clientes y se publica solo tras revisión
     await quick.getByRole("button", { name: "Agregar visita" }).click()
     await expect(page.locator(".daily-planning-order")).toHaveCount(1)
     await expect(page.locator(".daily-planning-order")).toContainText("Visita sin mercadería")
+    const selection = page.locator('#daily-planning-orders-list input[name="order_ids[]"]')
+    await expect(selection).toBeChecked()
+    await selection.uncheck()
+    await page.evaluate(async () => {
+      const root = document.querySelector('[data-controller="daily-planning"]')
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(root, "daily-planning")
+      controller.statusEtag = null
+      await controller.refreshStatus()
+    })
+    await expect(selection).not.toBeChecked()
+    await selection.check()
     await expect(page.locator(".planning-single-actions button").first()).toContainText("Offline Test Customer")
     await page.screenshot({ path: "tmp/planning-single.png", fullPage: true })
     await page.locator(".planning-filters summary").click()

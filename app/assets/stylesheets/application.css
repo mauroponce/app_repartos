@@ -266,6 +266,7 @@ select option{background:var(--surface);color:var(--ink-2)}
 .client-body .field label{font-size:13px;font-weight:650;color:var(--text)}
 .client-body .field :is(input,select,textarea){width:100%;min-width:0;min-height:43px;font-size:14px;padding:9px 11px;border:1px solid var(--control-border);border-radius:10px;background:var(--surface-secondary);color:var(--text)}
 .client-body .field :is(input,select,textarea):focus-visible{outline:2px solid var(--link);outline-offset:1px}
+.client-body .field [aria-invalid=true]{border-color:var(--danger);outline:2px solid var(--danger);outline-offset:1px}
 .client-body .location-results{max-height:min(205px,31dvh)}
 .client-body .location-message{font-size:12px}
 .client-address .location-message:not(:empty){margin-top:7px}

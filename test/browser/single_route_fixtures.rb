@@ -1,6 +1,13 @@
 raise "Browser fixtures cannot run in production" if Rails.env.production?
 action, identifier = ARGV
-if action == "create"
+if action == "create_first_journey"
+  token = SecureRandom.hex(6)
+  company = Company.create!(name: "First Journey Browser Test")
+  manager = company.users.create!(name: "Administración", email_address: "pwa-test-first-manager-#{token}@example.test",
+    role: :administrator, password: "Routes-test-2026")
+  company.update!(primary_administrator: manager)
+  puts({ company_id: company.id, manager_email: manager.email_address, password: "Routes-test-2026" }.to_json)
+elsif action == "create"
   token = SecureRandom.hex(6)
   company = Company.create!(name: "Single Route Browser Test")
   manager = company.users.create!(name: "Administrador", email_address: "pwa-test-single-route-manager-#{token}@example.test", role: :administrator, password: "Routes-test-2026")
@@ -16,12 +23,12 @@ if action == "create"
   DeliveryRunPlanner.call(company: company, delivery_run: run, order_ids: orders.map(&:id))
   puts({ company_id: company.id, run_id: run.id, date: run.scheduled_date.iso8601, manager_email: manager.email_address, driver_email: driver.email_address, second_driver_id: second_driver.id, password: "Routes-test-2026",
     original_ids: run.visits.pluck(:id), orders: orders.map { |order| order.reload.attributes }, items: company.delivery_items.order(:id).map(&:attributes) }.to_json)
-elsif action == "create_driver_work"
+elsif action.in?([ "create_driver_work", "create_driver_work_unlinked" ])
   token = SecureRandom.hex(6)
   company = Company.create!(name: "Driver Work Browser Test")
   manager = company.users.create!(name: "Administrador", email_address: "pwa-test-single-route-manager-#{token}@example.test", role: :administrator, password: "Routes-test-2026")
   driver = company.users.create!(name: "María Repartidora", email_address: "pwa-test-single-route-driver-#{token}@example.test", role: :driver, password: "Routes-test-2026")
-  linked = company.driver_profiles.create!(name: "María Repartidora", name_key: "maria-#{token}", user: driver)
+  linked = company.driver_profiles.create!(name: "María Repartidora", name_key: "maria-#{token}", user: (driver if action == "create_driver_work"))
   orphan = company.driver_profiles.create!(name: "María Repartidora", name_key: "importada-#{token}")
   located = company.customers.create!(name: "Almacén ubicado", address: "Calle 1", city: "Buenos Aires", latitude: -34.6037, longitude: -58.3816)
   missing = company.customers.create!(name: "Almacén sin punto", address: "Calle 2", city: "Buenos Aires")
@@ -31,7 +38,8 @@ elsif action == "create_driver_work"
   unlinked = company.delivery_orders.create!(customer: missing, driver_profile: orphan, scheduled_date: company.local_date,
     delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 1 } ])
   puts({ company_id: company.id, driver_id: driver.id, date: company.local_date.iso8601,
-    linked_ids: [ first.id, visit.id ], unlinked_id: unlinked.id, manager_email: manager.email_address, password: "Routes-test-2026" }.to_json)
+    linked_ids: [ first.id, visit.id ], unlinked_id: unlinked.id, profile_id: linked.id,
+    manager_email: manager.email_address, password: "Routes-test-2026" }.to_json)
 elsif action == "calculate"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-single-route-manager-%@example.test").exists?

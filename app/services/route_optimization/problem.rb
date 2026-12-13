@@ -112,7 +112,7 @@ module RouteOptimization
       back = if input.key?("return_to_depot")
         ActiveModel::Type::Boolean.new.cast(input["return_to_depot"])
       else
-        run.routing_return_to_depot.nil? ? (run.routing_origin == "open" ? false : company.routing_return_to_depot) : run.routing_return_to_depot
+        run.effective_return_to_depot
       end
       raise ArgumentError, "El regreso requiere salida desde un depósito" if back && origin != "depot"
       departure = input["departure"].presence || run.planning_departure.presence || company.routing_departure

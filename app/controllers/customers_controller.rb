@@ -39,9 +39,11 @@ class CustomersController < ApplicationController
 
   def new
     @customer = Current.company.customers.new
+    @planning_return = planning_return_path
   end
 
   def create
+    @planning_return = planning_return_path
     @customer = Current.company.customers.new(customer_params)
     created = Current.company.with_lock do
       if (duplicate = QuickStopCreator.duplicate_candidates(company: Current.company, attributes: customer_params.to_h).first)
@@ -53,13 +55,21 @@ class CustomersController < ApplicationController
       end
     end
     if created
-      redirect_to customers_path, notice: "Cliente creado correctamente.", status: :see_other
+      redirect_to customer_path(@customer, created: "1", planning_date: params[:planning_date], planning_driver_id: params[:planning_driver_id]),
+        notice: (@customer.routing_location? ? "Cliente guardado." : "Cliente guardado · Falta marcar el punto para calcular el recorrido."), status: :see_other
     else
       render :new, status: :unprocessable_entity
     end
   end
 
   def show
+    @created_date = begin
+      [ params[:planning_date].present? ? Date.iso8601(params[:planning_date].to_s) : Current.company.local_date,
+        Current.company.local_date ].max
+    rescue Date::Error
+      Current.company.local_date
+    end
+    @created_driver_id = Current.company.users.active.driver.find_by(id: params[:planning_driver_id])&.id if params[:planning_driver_id].present?
     @delivery_schedules = @customer.delivery_schedules.includes(:delivery_schedule_items).order(:weekday, :preferred_time, :id)
     @upcoming_orders = @customer.delivery_orders.where(scheduled_date: Current.company.local_date..).where.not(status: :cancelled).order(:scheduled_date, :id).limit(5)
     @recent_orders = @customer.delivery_orders.where(scheduled_date: ...Current.company.local_date).order(scheduled_date: :desc, id: :desc).limit(5)
@@ -85,7 +95,10 @@ class CustomersController < ApplicationController
   def planning_return_path
     return if params[:planning_date].blank?
 
-    daily_planning_path(date: Date.iso8601(params[:planning_date].to_s))
+    date = Date.iso8601(params[:planning_date].to_s)
+    driver_id = params[:planning_driver_id].presence
+    driver_id = Current.company.users.active.driver.find_by(id: driver_id)&.id if driver_id
+    daily_planning_path(date: date, driver_id: driver_id)
   rescue Date::Error
     nil
   end

@@ -14,6 +14,13 @@ export default class extends Controller {
     if (this.customerFormValue) {
       this.activeInput = this.queryTarget
       this.updatePoint()
+      const errors = JSON.parse(this.element.dataset.locationInvalidFieldsValue || "[]")
+      const field = errors.map(name => this.element.querySelector(`[name="customer[${name}]"]`)).find(Boolean)
+      if (field) {
+        field.closest("details")?.setAttribute("open", "")
+        field.setAttribute("aria-invalid", "true")
+        queueMicrotask(() => field.focus())
+      } else if (errors.length) queueMicrotask(() => this.element.querySelector(".validation-errors")?.focus())
     } else {
       this.loadMap()
     }

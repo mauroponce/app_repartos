@@ -3,12 +3,15 @@ import { Turbo } from "@hotwired/turbo-rails"
 import { createRouteMap, numberedIcon, validLineGeometry, validPoint } from "route_map"
 
 export default class extends Controller {
-  static targets = ["board", "status", "map", "mapStatus", "detail", "date", "driverFilter", "vehicleFilter", "statusFilter", "zoneFilter", "riskFilter", "locationFilter", "unassignedToggle"]
+  static targets = ["board", "status", "dateTransition", "map", "mapStatus", "detail", "date", "driverFilter", "vehicleFilter", "statusFilter", "zoneFilter", "riskFilter", "locationFilter", "unassignedToggle"]
   static values = { url: String, mapUrl: String, orderDetailUrl: String, tiles: String }
 
   connect() {
     this.connected = true
     this.currentDate = this.dateTarget.value
+    this.initialDate = this.currentDate
+    this.confirmedDate = this.currentDate
+    this.requestEpoch = 0
     this.renderDateLabel()
     this.updatePlanningLink()
     this.restoreView()
@@ -23,6 +26,7 @@ export default class extends Controller {
     this.detailAbort = new AbortController()
     this.boardSeenAt = performance.now()
     this.timer = setInterval(() => this.refresh(), 15000)
+    this.fetchMapData()
     this.initMap()
     this.renderStatus()
     if (this.element.dataset.toolPanel === "pending") this.openToolPanel("pending")
@@ -35,6 +39,7 @@ export default class extends Controller {
     this.request?.abort(); this.mapRequest?.abort(); this.detailAbort.abort(); this.routeMap?.destroy()
   }
   boardTargetConnected() {
+    if (this.connected && this.boardTarget.dataset.snapshotDate !== this.currentDate) return
     this.boardSeenAt = performance.now(); this.expireLocations()
     this.boardTarget.querySelectorAll(".operations-run[data-run-id]").forEach(card => card.classList.toggle("selected", Number(card.dataset.runId) === this.selectedRunId))
     const count = this.boardTarget.querySelectorAll(".operations-run[data-run-id]").length
@@ -45,7 +50,7 @@ export default class extends Controller {
     if (emptyLink) { const url = new URL(emptyLink.href); url.searchParams.set("date", this.dateTarget.value); emptyLink.href = url.toString() }
     if (this.connected) this.renderStatus()
   }
-  renderStatus() { if (this.hasBoardTarget) this.statusTarget.textContent = `${this.confirmationMessage ? `${this.confirmationMessage} ` : ""}● Actualizado ${this.boardTarget.dataset.updatedAt?.slice(0, 5) || "—"}` }
+  renderStatus() { if (this.hasBoardTarget && this.boardTarget.dataset.snapshotDate === this.currentDate) this.statusTarget.textContent = `${this.confirmationMessage ? `${this.confirmationMessage} ` : ""}● Actualizado ${this.boardTarget.dataset.updatedAt?.slice(0, 5) || "—"}` }
   stateKey(date = this.dateTarget.value) { return `follow-up:${this.element.dataset.companyId}:${this.element.dataset.userId}:${date}` }
   saveView(date = this.dateTarget.value) {
     try { sessionStorage.setItem(this.stateKey(date), JSON.stringify({
@@ -84,10 +89,23 @@ export default class extends Controller {
       this.dateTarget.value = this.currentDate
       return
     }
+    if (this.dateTarget.value === this.confirmedDate && this.boardTarget.dataset.snapshotDate === this.confirmedDate && this.currentDate !== this.confirmedDate) {
+      this.restoreConfirmedDate()
+      return
+    }
     this.saveView(this.currentDate)
+    if (this.currentDate === this.confirmedDate) {
+      this.lastConfirmedBoard = this.boardTarget.cloneNode(true)
+      this.lastConfirmedStats = this.element.querySelector("#operations-stats")?.cloneNode(true)
+      this.lastConfirmedMapData = this.snapshotData
+      this.lastConfirmedMapEtag = this.mapEtag
+      this.lastConfirmedSelection = { runId: this.selectedRunId, stopId: this.selectedStopId, orderId: this.selectedOrderId }
+    }
     this.currentDate = this.dateTarget.value
+    this.requestEpoch += 1
     this.renderDateLabel()
     this.updatePlanningLink()
+    this.showDateTransition("loading")
     this.ignoredEditForms ||= new WeakSet()
     this.element.querySelectorAll('form[data-action*="operations#markEditing"]').forEach(form => { this.ignoredEditForms.add(form); form.reset() })
     this.editing = false
@@ -107,6 +125,46 @@ export default class extends Controller {
     this.mapStatusTarget.textContent = "Cargando rutas de la fecha elegida…"
     this.refresh()
   }
+  shortDate(date) { return new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short" }).format(new Date(`${date}T12:00:00`)).replace(".", "") }
+  restoreConfirmedDate() {
+    this.request?.abort(); this.mapRequest?.abort(); this.loading = false
+    this.requestEpoch += 1
+    this.currentDate = this.confirmedDate
+    this.dateTarget.value = this.confirmedDate
+    this.snapshotData = this.lastConfirmedMapData || null
+    this.mapEtag = this.lastConfirmedMapEtag || null
+    this.selectedRunId = this.lastConfirmedSelection?.runId || null
+    this.selectedStopId = this.lastConfirmedSelection?.stopId || null
+    this.selectedOrderId = this.lastConfirmedSelection?.orderId || null
+    if (this.boardTarget.dataset.snapshotDate !== this.confirmedDate && this.lastConfirmedBoard) this.boardTarget.replaceWith(this.lastConfirmedBoard.cloneNode(true))
+    const stats = this.element.querySelector("#operations-stats")
+    if (stats?.dataset.snapshotDate !== this.confirmedDate && this.lastConfirmedStats) stats.replaceWith(this.lastConfirmedStats.cloneNode(true))
+    this.renderDateLabel(); this.updatePlanningLink(); this.showDateTransition("ready"); this.renderStatus()
+    const navigation = new URL(window.location.href)
+    navigation.searchParams.set("date", this.confirmedDate)
+    history.replaceState(history.state, "", navigation)
+    if (this.snapshotData) { this.updateZones(); this.applyFilters(); this.renderMap(); this.renderDetail() }
+    if (this.mapInitializationFailed) this.mapStatusTarget.textContent = "Mapa no disponible. Las hojas y entregas siguen operativas."
+    this.refresh()
+  }
+  showDateTransition(state) {
+    this.element.dataset.dateState = state
+    this.dateTransitionTarget.hidden = state === "ready"
+    this.element.querySelector("[data-operations-date-recovery]").hidden = state !== "failed"
+    if (state === "ready") {
+      const nextStep = this.element.querySelector(".operations-next-step")
+      if (nextStep) nextStep.hidden = this.currentDate !== this.initialDate
+      return
+    }
+    const requested = this.shortDate(this.currentDate)
+    this.element.querySelector("[data-operations-date-message]").textContent = state === "loading" ? `Cargando rutas del ${requested}…` : `No se pudieron cargar las rutas del ${requested}.`
+    this.statusTarget.textContent = state === "loading" ? `Consultando rutas del ${requested}…` : `Sin datos confirmados para el ${requested}.`
+    const back = this.element.querySelector("[data-operations-return-date]")
+    back.hidden = this.confirmedDate === this.currentDate
+    back.textContent = `Volver al ${this.shortDate(this.confirmedDate)}`
+  }
+  retryDate() { this.showDateTransition("loading"); this.refresh() }
+  returnToConfirmedDate() { this.restoreConfirmedDate() }
   updatePlanningLink() {
     const link = this.element.querySelector("[data-operations-planning-link]")
     if (!link) return
@@ -116,6 +174,13 @@ export default class extends Controller {
   }
   guardUpdate(event) {
     if (!["operations-board", "operations-stats"].includes(event.target.getAttribute("target"))) return
+    const incoming = event.target.querySelector("template")?.content.firstElementChild
+    const incomingDate = incoming?.dataset.snapshotDate
+    const incomingRequest = incoming?.dataset.snapshotRequest
+    if (incomingDate !== this.currentDate || (incomingRequest && incomingRequest !== String(this.requestEpoch)) || (this.element.dataset.dateState !== "ready" && !incomingRequest)) {
+      event.detail.render = async () => {}
+      return
+    }
     const render = event.detail.render
     const targetId = event.target.getAttribute("target")
     const container = this.element.querySelector(`#${targetId}`)
@@ -138,15 +203,47 @@ export default class extends Controller {
     this.request = request
     const url = new URL(this.urlValue, window.location.origin)
     url.searchParams.set("date", this.dateTarget.value)
+    const epoch = ++this.requestEpoch
+    url.searchParams.set("request_id", epoch)
     const requestedDate = this.dateTarget.value
     try {
       const response = await fetch(url, { credentials: "same-origin", cache: "no-store", redirect: "error", signal: AbortSignal.any([request.signal, AbortSignal.timeout(12000)]), headers: { Accept: "text/vnd.turbo-stream.html" } })
       if (!response.ok || !response.headers.get("content-type")?.includes("turbo-stream")) throw new Error("No se pudo verificar el estado")
       const html = await response.text()
-      if (!this.connected || requestedDate !== this.dateTarget.value) return
-      if (!this.hasUnsavedEdits() && !this.hasActiveTransfer() && !this.element.querySelector("dialog[open]")) { Turbo.renderStreamMessage(html); await this.fetchMapData() }
-    } catch (error) { if (this.connected && error.name !== "AbortError" && requestedDate === this.dateTarget.value) this.statusTarget.textContent = "Sin actualización del servidor. Se conserva el último estado; reintentando…" }
+      if (!this.connected || epoch !== this.requestEpoch || requestedDate !== this.dateTarget.value) return
+      if (!this.hasUnsavedEdits() && !this.hasActiveTransfer() && !this.element.querySelector("dialog[open]")) {
+        Turbo.renderStreamMessage(html)
+        await this.waitForSnapshot(epoch, requestedDate)
+        if (!this.connected || epoch !== this.requestEpoch) return
+        this.confirmedDate = requestedDate
+        this.showDateTransition("ready")
+        this.renderStatus()
+        const navigation = new URL(window.location.href)
+        navigation.searchParams.set("date", requestedDate)
+        navigation.searchParams.delete("run_id")
+        history.replaceState(history.state, "", navigation)
+        await this.fetchMapData()
+      }
+    } catch (error) {
+      if (this.connected && epoch === this.requestEpoch && error.name !== "AbortError" && requestedDate === this.dateTarget.value) {
+        if (requestedDate !== this.confirmedDate) this.showDateTransition("failed")
+        else {
+          if (this.element.dataset.dateState === "loading") this.showDateTransition("ready")
+          this.statusTarget.textContent = `Sin actualización del servidor para el ${this.shortDate(requestedDate)}. Últimos datos confirmados a las ${this.boardTarget.dataset.updatedAt?.slice(0, 5) || "—"}. Reintentá.`
+        }
+      }
+    }
     finally { if (this.request === request) this.loading = false }
+  }
+  waitForSnapshot(epoch, date) {
+    const arrived = () => [this.element.querySelector("#operations-board"), this.element.querySelector("#operations-stats")].every(node =>
+      node?.dataset.snapshotDate === date && node.dataset.snapshotRequest === String(epoch))
+    if (arrived()) return Promise.resolve()
+    return new Promise((resolve, reject) => {
+      const observer = new MutationObserver(() => { if (arrived()) { clearTimeout(timeout); observer.disconnect(); resolve() } })
+      observer.observe(this.element, { childList: true, subtree: true })
+      const timeout = setTimeout(() => { observer.disconnect(); reject(new Error("No se pudo mostrar el tablero actualizado")) }, 3000)
+    })
   }
   showPending() { this.openToolPanel("pending") }
   showNews() { this.openToolPanel("news") }
@@ -219,22 +316,24 @@ export default class extends Controller {
       this.unassignedLayer = this.L.layerGroup().addTo(this.map)
       this.locationsLayer = this.L.layerGroup().addTo(this.map)
       this.map.on("zoomend", () => this.renderClusters())
-      await this.fetchMapData()
-    } catch { if (this.connected) this.mapStatusTarget.textContent = "Mapa no disponible. Las hojas y entregas siguen operativas." }
+      this.renderMap()
+    } catch { if (this.connected) { this.mapInitializationFailed = true; this.mapStatusTarget.textContent = "Mapa no disponible. Las hojas y entregas siguen operativas." } }
   }
   async fetchMapData() {
-    if (!this.connected || !this.map) return
-    this.mapRequest?.abort(); this.mapRequest = new AbortController()
+    if (!this.connected) return
+    this.mapRequest?.abort(); const request = new AbortController(); this.mapRequest = request
+    const epoch = this.requestEpoch
+    const requestedDate = this.dateTarget.value
     const url = new URL(this.mapUrlValue, window.location.origin)
-    url.searchParams.set("date", this.dateTarget.value)
+    url.searchParams.set("date", requestedDate)
     try {
       const headers = { Accept: "application/json" }
       if (this.mapEtag) headers["If-None-Match"] = this.mapEtag
-      const response = await fetch(url, { credentials: "same-origin", cache: "no-store", signal: this.mapRequest.signal, headers })
+      const response = await fetch(url, { credentials: "same-origin", cache: "no-store", signal: request.signal, headers })
       if (response.status === 304) return
       if (!response.ok) throw new Error("Mapa sin actualizar")
       const data = await response.json()
-      if (!this.connected || data.date !== this.dateTarget.value) return
+      if (!this.connected || request !== this.mapRequest || epoch !== this.requestEpoch || data.date !== requestedDate) return
       // Keep the old ETag when an editor opened while this request was in flight.
       if (this.hasUnsavedEdits() || this.hasActiveTransfer() || this.element.querySelector("dialog[open]")) {
         this.statusTarget.textContent = "Hay datos nuevos. Terminá o cancelá la edición para actualizar."
@@ -242,14 +341,15 @@ export default class extends Controller {
       }
       this.mapEtag = response.headers.get("ETag")
       this.detailAbort.abort(); this.detailAbort = new AbortController(); this.pendingDetails.clear(); this.orderDetails.clear()
-      this.snapshotData = data; this.updateZones(); this.renderMap(); this.loadSelectedDetails()
+      this.snapshotData = data; this.updateZones(); this.applyFilters(); this.renderDetail(); this.renderMap(); this.loadSelectedDetails()
+      if (this.mapInitializationFailed) this.mapStatusTarget.textContent = "Mapa no disponible. Las hojas y entregas siguen operativas."
       const initialRunId = this.initialRunId
       this.initialRunId = null
       if (initialRunId && this.selectedRunId === initialRunId) this.chooseRun(initialRunId, true)
     } catch (error) {
-      if (this.connected && error.name !== "AbortError") {
+      if (this.connected && request === this.mapRequest && epoch === this.requestEpoch && error.name !== "AbortError") {
         console.error("Operations map update failed", error)
-        this.mapStatusTarget.dataset.error = "true"; this.mapStatusTarget.textContent = "Mapa sin actualizar. Conservamos el último estado; reintentá."
+        this.mapStatusTarget.dataset.error = "true"; this.mapStatusTarget.textContent = "No se pudieron obtener las paradas y el detalle. Reintentá la actualización."
       }
     }
   }
@@ -365,6 +465,13 @@ export default class extends Controller {
     if (remaining.length) this.locationExpiry = setTimeout(() => this.expireLocations(), Math.min(...remaining) + 10)
   }
   filter() { this.applyFilters(); this.saveView() }
+  clearFilters() {
+    for (const input of [this.driverFilterTarget, this.vehicleFilterTarget, this.statusFilterTarget, this.zoneFilterTarget]) input.value = ""
+    this.riskFilterTarget.checked = false
+    this.locationFilterTarget.checked = false
+    this.applyFilters()
+    this.saveView()
+  }
   applyFilters() {
     if (!this.snapshotData) return
     const visible = new Set(this.snapshotData.runs.filter(run =>
@@ -376,6 +483,8 @@ export default class extends Controller {
       (!this.locationFilterTarget.checked || !this.snapshotData.locations.some(location => location.id === run.driver_id && location.fresh))
     ).map(run => run.id))
     this.boardTarget.querySelectorAll(".operations-run[data-run-id]").forEach(card => { card.hidden = !visible.has(Number(card.dataset.runId)) })
+    const empty = this.boardTarget.querySelector("[data-operations-filter-empty]")
+    if (empty) empty.hidden = visible.size > 0 || this.snapshotData.runs.length === 0
     this.runLayers.forEach((row, id) => {
       const show = visible.has(id)
       if (row.line) {
@@ -386,7 +495,9 @@ export default class extends Controller {
     })
     this.renderClusters()
     this.renderLocations()
-    if (this.unassignedToggleTarget.checked) this.unassignedLayer.addTo(this.map); else this.unassignedLayer.remove()
+    if (this.unassignedLayer && this.map) {
+      if (this.unassignedToggleTarget.checked) this.unassignedLayer.addTo(this.map); else this.unassignedLayer.remove()
+    }
   }
   renderClusters() {
     if (!this.stopsLayer || !this.map) return
@@ -449,8 +560,8 @@ export default class extends Controller {
     this.selectedStopId = stopId; this.renderDetail()
     this.loadSelectedDetails()
     const stop = this.snapshotData.runs.find(run => run.id === runId)?.stops.find(row => row.id === stopId)
-    if (stop && validPoint(stop.latitude, stop.longitude)) {
-      this.map.setView([stop.latitude, stop.longitude], Math.max(this.map.getZoom(), 17))
+    if (this.map && stop && validPoint(stop.latitude, stop.longitude)) {
+      this.map.setView([stop.latitude, stop.longitude], Math.max(this.map.getZoom(), 17), { animate: false })
     }
     this.detailTarget.querySelector(`.ops-detail-stops li[data-stop-id="${stopId}"] > button`)?.scrollIntoView({ block: "nearest" })
   }
@@ -470,6 +581,7 @@ export default class extends Controller {
   }
   fitVisible(event) {
     if (event?.type === "click") this.element.querySelector(".operations-top-tools")?.removeAttribute("open")
+    if (!this.map || !this.L) return
     const bounds = this.L.latLngBounds([])
     this.runLayers.forEach((row, id) => {
       if (!row.visible || (this.selectedRunId && id !== this.selectedRunId)) return

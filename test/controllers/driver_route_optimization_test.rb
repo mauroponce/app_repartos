@@ -38,6 +38,46 @@ class DriverRouteOptimizationTest < ActionDispatch::IntegrationTest
     assert_equal 2, work.stop_count(run: nil, orders: [ linked, visit ])
   end
 
+  test "driver draft inherits depot return only while its value is nil" do
+    @company.update!(depot_latitude: -34.8, depot_longitude: -58.34, routing_return_to_depot: true)
+    selected = order(profile: @profile)
+    run = @company.delivery_runs.create!(name: "Vuelta heredada", scheduled_date: @date, status: :draft,
+      driver: @driver, routing_origin: "company", routing_return_to_depot: nil)
+
+    get daily_planning_path(date: @date, driver_id: @driver.id)
+    assert_select ".planning-driver-optimization input[type=checkbox][name='optimization[return_to_depot]'][checked]"
+    assert_select ".planning-driver-optimization option[value='#{run.id}'][data-return='true']"
+    assert run.effective_return_to_depot
+
+    post daily_planning_optimize_driver_path, params: { date: @date.iso8601, driver_id: @driver.id, run_id: run.id,
+      run_revision: run.updated_at.iso8601(6), order_ids: [ selected.id ],
+      optimization: { origin: "depot", departure: "08:00", return_to_depot: "1" } }
+    assert_equal true, run.reload.routing_return_to_depot
+
+    run.update!(routing_return_to_depot: false)
+    get daily_planning_path(date: @date, driver_id: @driver.id)
+    assert_select ".planning-driver-optimization input[type=checkbox][name='optimization[return_to_depot]'][checked]", count: 0
+    assert_select ".planning-driver-optimization option[value='#{run.id}'][data-return='false']"
+    assert_not run.effective_return_to_depot
+
+    run.update!(routing_origin: "open", routing_return_to_depot: nil)
+    assert_not run.effective_return_to_depot
+  end
+
+  test "selection status explains a consumed order within the current company" do
+    selected = order(profile: @profile)
+    run = @company.delivery_runs.new(name: "Otra vuelta", scheduled_date: @date, status: :draft, driver: @driver)
+    DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ selected.id ])
+    foreign = companies(:two).delivery_orders.create!(customer: customers(:other_company), scheduled_date: @date,
+      delivery_order_items_attributes: [ { description: "Pan", unit: "pack", quantity: 1 } ])
+
+    get daily_planning_selection_status_path, params: { date: @date.iso8601, ids: [ selected.id, foreign.id ] }, as: :json
+    assert_response :success
+    assert_match(/Otra vuelta/, response.parsed_body.first.fetch("reason"))
+    assert_nil response.parsed_body.second.fetch("name")
+    assert_no_match(/#{foreign.customer.name}/, response.body)
+  end
+
   test "seven records including a visit form six stops and retain every order" do
     orders = [ order(profile: @profile), order(profile: @profile, kind: "visit") ]
     5.times do |index|

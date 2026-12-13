@@ -1,11 +1,12 @@
 class DriversController < ManagementController
   before_action :set_filters, only: [ :index, :autocomplete ]
-  before_action :set_driver, only: [ :show, :edit, :update, :destroy ]
+  before_action :set_driver, only: [ :show, :edit, :update, :destroy, :link_profile ]
 
   def index
     created_id = flash[:driver_created_id]
     flash.delete(:driver_created_id)
     @created_driver = Current.company.users.driver.active.find_by(id: created_id) if created_id
+    @has_customers = Current.company.customers.active.exists? if @created_driver
     @driver_access_url = if @created_driver
       Rails.env.production? ? repartidor_root_url(host: ENV.fetch("APP_HOST"), protocol: "https") : repartidor_root_url
     end
@@ -63,6 +64,26 @@ class DriversController < ManagementController
 
   def show
     @delivery_runs = @driver.delivery_runs.order(scheduled_date: :desc, id: :desc).limit(5)
+    @profile_date = Date.iso8601(params[:date].to_s) if params[:date].present?
+    @profile_date ||= Current.company.local_date
+    @profile_candidates = if @driver.active? && !Current.company.driver_profiles.where(user_id: @driver.id).exists?
+      Current.company.driver_profiles.where(user_id: nil, active: true).order(:name, :id).to_a
+    else
+      []
+    end
+    @profile_order_counts = Current.company.delivery_orders.pending.where(scheduled_date: @profile_date, visit_id: nil,
+      driver_profile_id: @profile_candidates.map(&:id)).group(:driver_profile_id).count
+  rescue Date::Error
+    @profile_date = Current.company.local_date
+    @profile_candidates = []
+    @profile_order_counts = {}
+  end
+
+  def link_profile
+    profile = DriverProfileLinker.call(actor: Current.user, driver_id: @driver.id, profile_id: params[:profile_id], revision: params[:profile_revision])
+    redirect_to driver_path(@driver, date: params[:date]), notice: "Perfil «#{profile.name}» vinculado. Sus próximos pedidos se sugerirán al planificar; las rutas existentes no cambiaron.", status: :see_other
+  rescue ArgumentError, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound, ActiveRecord::RecordNotUnique => error
+    redirect_to driver_path(@driver, date: params[:date]), alert: error.message, status: :see_other
   end
 
   def edit

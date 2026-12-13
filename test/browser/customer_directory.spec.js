@@ -125,8 +125,9 @@ test("customer entry keeps manual addresses and invalidates an adjusted point", 
     await page.getByLabel("Calle y altura *").fill("Calle Manual 123")
     await expect(dialog.getByRole("option").first()).toBeVisible()
     await page.getByRole("button", { name: "Guardar cliente" }).click()
-    await page.waitForURL(/\/admin\/clientes$/)
-    await expect(page.getByText("Cliente creado correctamente.")).toBeVisible()
+    await page.waitForURL(url => /^\/admin\/clientes\/\d+$/.test(url.pathname))
+    await expect(page.getByRole("dialog", { name: "Almacén Norte" })).toBeVisible()
+    await expect(page.locator(".flash")).toContainText("Cliente guardado · Falta marcar el punto")
     await expect(page.getByText("Calle Manual 123")).toBeVisible()
   } finally {
     fixture("cleanup", account.company_id)
@@ -161,7 +162,8 @@ test("incomplete Photon suggestion and provider failure leave manual location pe
     await expect(page.getByText("La búsqueda no está disponible. Podés completar la dirección a mano.")).toBeVisible()
     await expect(page.locator("input[name='customer[latitude]']")).toHaveValue("")
     await page.getByRole("button", { name: "Guardar cliente" }).click()
-    await page.waitForURL(/\/admin\/clientes$/)
+    await page.waitForURL(url => /^\/admin\/clientes\/\d+$/.test(url.pathname))
+    await expect(page.locator(".flash")).toContainText("Falta marcar el punto")
     await expect(page.getByText("Falla 123")).toBeVisible()
   } finally {
     fixture("cleanup", account.company_id)

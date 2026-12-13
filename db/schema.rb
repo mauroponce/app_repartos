@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_13_101000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -464,6 +464,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_101000) do
     t.index ["company_id"], name: "index_driver_locations_on_company_id"
     t.index ["user_id"], name: "index_driver_locations_on_user_id", unique: true
     t.check_constraint "latitude >= '-90'::integer::numeric AND latitude <= 90::numeric AND longitude >= '-180'::integer::numeric AND longitude <= 180::numeric AND accuracy >= 0::numeric AND accuracy < 100000000::numeric", name: "driver_location_coordinates"
+  end
+
+  create_table "driver_profile_link_events", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "driver_profile_id", null: false
+    t.bigint "user_id", null: false
+    t.bigint "actor_id", null: false
+    t.datetime "created_at", null: false
+    t.index ["actor_id"], name: "index_driver_profile_link_events_on_actor_id"
+    t.index ["company_id", "driver_profile_id"], name: "driver_profile_link_events_profile_once", unique: true
+    t.index ["company_id"], name: "index_driver_profile_link_events_on_company_id"
+    t.index ["driver_profile_id"], name: "index_driver_profile_link_events_on_driver_profile_id"
+    t.index ["user_id"], name: "index_driver_profile_link_events_on_user_id"
   end
 
   create_table "driver_profiles", force: :cascade do |t|
@@ -1174,6 +1187,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_101000) do
   add_foreign_key "delivery_status_events", "users", column: ["company_id", "user_id"], primary_key: ["company_id", "id"], name: "status_events_user_tenant"
   add_foreign_key "driver_locations", "companies"
   add_foreign_key "driver_locations", "users", column: ["company_id", "user_id"], primary_key: ["company_id", "id"]
+  add_foreign_key "driver_profile_link_events", "companies"
+  add_foreign_key "driver_profile_link_events", "driver_profiles"
+  add_foreign_key "driver_profile_link_events", "driver_profiles", column: ["company_id", "driver_profile_id"], primary_key: ["company_id", "id"], name: "driver_profile_link_events_profile_tenant"
+  add_foreign_key "driver_profile_link_events", "users"
+  add_foreign_key "driver_profile_link_events", "users", column: "actor_id"
+  add_foreign_key "driver_profile_link_events", "users", column: ["company_id", "actor_id"], primary_key: ["company_id", "id"], name: "driver_profile_link_events_actor_tenant"
+  add_foreign_key "driver_profile_link_events", "users", column: ["company_id", "user_id"], primary_key: ["company_id", "id"], name: "driver_profile_link_events_user_tenant"
   add_foreign_key "driver_profiles", "companies"
   add_foreign_key "driver_profiles", "users"
   add_foreign_key "driver_profiles", "users", column: ["company_id", "user_id"], primary_key: ["company_id", "id"], name: "driver_profiles_user_tenant"

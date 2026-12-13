@@ -17,7 +17,7 @@ export default class extends Controller {
     this.element.dataset.publicationSuccess = "false"
     return true
   }
-  static values = { mapUrl: String, statusUrl: String, statusEtag: String, tiles: String }
+  static values = { mapUrl: String, statusUrl: String, selectionStatusUrl: String, statusEtag: String, tiles: String }
 
   connect() {
     this.connected = true
@@ -42,6 +42,15 @@ export default class extends Controller {
     this.captureFormBaselines()
     this.driverWorkBaseline = this.formState(this.element.querySelector(".planning-driver-optimization"))
     this.driverSelectionChanged()
+    if (this.element.dataset.customerId) requestAnimationFrame(() => {
+      if (!this.connected) return
+      this.openCustomerStop({ currentTarget: this.element })
+      if (this.element.dataset.quickKind === "visit") {
+        const quick = this.application.getControllerForElementAndIdentifier(this.quickPanelTarget, "quick-stop")
+        const radio = quick?.formTarget.querySelector('[name="quick_stop[operation_kind]"][value="visit"]')
+        if (radio) { radio.checked = true; quick.kindChanged() }
+      }
+    })
     if (requestedRun && this.runTargets.some(row => Number(row.dataset.runId) === requestedRun && row.dataset.editable === "true")) {
       this.openRunDetail(requestedRun, true)
     }
@@ -227,6 +236,7 @@ export default class extends Controller {
         stream = fragment.innerHTML
       }
       const orderList = this.element.querySelector("#daily-planning-orders-list")
+      const previousOrderIds = new Set(this.orderCheckTargets.map(check => check.value))
       const orderScroll = orderList?.scrollTop || 0
       const dateScroll = dateStrip?.scrollLeft || 0
       const selectedDraft = this.draftTarget.value
@@ -237,7 +247,9 @@ export default class extends Controller {
       updatedOrders.scrollTop = orderScroll
       const draftAvailable = !selectedDraft || [...this.draftTarget.options].some(option => option.value === selectedDraft)
       if (draftAvailable) { this.draftTarget.value = selectedDraft; this.draftChanged() }
-      this.orderCheckTargets.forEach(check => { if (this.selectedOrderIds.has(check.value)) check.checked = true })
+      this.orderCheckTargets.forEach(check => {
+        if (previousOrderIds.has(check.value)) check.checked = this.selectedOrderIds.has(check.value)
+      })
       const unavailable = [...this.selectedOrderIds].filter(id => !this.orderCheckTargets.some(check => check.value === id))
       this.filter()
       this.selectionChanged()
@@ -251,6 +263,7 @@ export default class extends Controller {
           updatedPanel.querySelector('[name="generation_key"]')?.setAttribute("value", driverGenerationKey)
         }
         this.driverWorkBaseline = this.formState(this.element.querySelector(".planning-driver-optimization"))
+        this.driverSelectionChanged()
       }
       this.applyUpdatesTarget.hidden = true
       this.syncWorkspace()
@@ -691,6 +704,14 @@ export default class extends Controller {
   }
   beforeVisit(event) {
     if (this.allowNextVisit) { this.allowNextVisit = false; return }
+    const destination = new URL(event.detail.url, window.location.href)
+    const customerReview = destination.pathname.includes("/clientes/") && destination.searchParams.get("planning_date") === this.dateTarget.value
+    const profileReview = destination.pathname.includes("/repartidores/") && destination.searchParams.get("date") === this.dateTarget.value
+    if (destination.origin === window.location.origin && (customerReview || profileReview)) {
+      this.saveView()
+      this.skipSave = true
+      return
+    }
     if (!this.confirmDiscard()) event.preventDefault()
   }
 
@@ -713,6 +734,12 @@ export default class extends Controller {
   driverSelectionChanged() {
     const form = this.element.querySelector(".planning-driver-optimization")
     if (!form) return
+    this.element.querySelectorAll('a[href*="planning_date="]').forEach(link => {
+      const url = new URL(link.href)
+      if (url.origin !== window.location.origin || !url.pathname.includes("/clientes/")) return
+      url.searchParams.set("planning_driver_id", this.element.querySelector("#planning-driver-work")?.dataset.driverId || "")
+      link.href = url.toString()
+    })
     const option = form.querySelector('[name="run_id"]').selectedOptions[0]
     const checks = [...form.querySelectorAll('input[name="order_ids[]"]:checked')]
     if (this.driverMapMode) {
@@ -736,7 +763,12 @@ export default class extends Controller {
     button.disabled = form.dataset.past === "true" || stops === 0 || stops > 100
     limit.hidden = stops <= 100
     if (stops > 100) limit.textContent = `Son ${stops} paradas. Separá la selección en vueltas de hasta 100; no se recortó ningún pedido.`
-    this.element.querySelector("[data-driver-work-summary]").innerHTML = `<strong>${deliveries} entregas · ${visits} visitas · ${stops} ${stops === 1 ? "parada" : "paradas"}</strong><br>${Number(option.dataset.deliveries || 0) + Number(option.dataset.visits || 0)} en el borrador · ${checks.length} para sumar.`
+    this.element.querySelector("[data-driver-work-summary]").innerHTML = `<strong>${deliveries} ${deliveries === 1 ? "entrega" : "entregas"} · ${visits} ${visits === 1 ? "visita" : "visitas"} · ${stops} ${stops === 1 ? "parada" : "paradas"}</strong><br>${Number(option.dataset.deliveries || 0) + Number(option.dataset.visits || 0)} en el borrador · ${checks.length} para sumar.`
+    const issues = new Map(JSON.parse(option.dataset.issues || "[]").map(row => [row.key, `${row.name} · ${row.issue}`]))
+    checks.forEach(check => { if (check.dataset.locationIssue && !issues.has(check.dataset.planningKey)) issues.set(check.dataset.planningKey, `${check.dataset.customerName} · ${check.dataset.locationIssue}`) })
+    const warning = form.querySelector("[data-driver-issues]")
+    warning.hidden = issues.size === 0
+    warning.querySelector("ul").replaceChildren(...[...issues.values()].map(message => { const row = document.createElement("li"); row.textContent = message; return row }))
   }
   async reviewRun(event) {
     const id = event.currentTarget.closest(".daily-planning-run")?.dataset.runId
@@ -873,12 +905,22 @@ export default class extends Controller {
   saveView({ date = this.dateTarget.value, includeSelection = true } = {}) {
     try {
       const center = this.map?.getCenter()
+      const driverForm = this.element.querySelector(".planning-driver-optimization")
+      const driverOption = driverForm?.querySelector('[name="run_id"]')?.selectedOptions[0]
       sessionStorage.setItem(this.stateKey(date), JSON.stringify({
         search: this.searchTarget.value, zone: this.zoneTarget.value, timeFilter: this.timeFilterTarget.value, unlocated: this.unlocatedTarget.checked,
         selected: includeSelection ? this.orderTargets.filter(row => row.querySelector("input[type=checkbox]").checked).map(row => row.dataset.orderId) : [],
+        availableOrderIds: this.orderTargets.map(row => row.dataset.orderId),
         orderScroll: this.element.querySelector(".daily-planning-orders .daily-planning-scroll")?.scrollTop,
         runScroll: this.element.querySelector(".daily-planning-runs .daily-planning-scroll")?.scrollTop,
         selectedRunId: this.selectedRunId,
+        driverWork: driverForm && this.driverWorkEdited() && { driverId: this.element.querySelector("#planning-driver-work")?.dataset.driverId,
+          runId: driverOption?.value, runRevision: driverOption?.dataset.revision || "",
+          selectedIds: [...driverForm.querySelectorAll('input[name="order_ids[]"]:checked')].map(input => input.value),
+          selectedNames: Object.fromEntries([...driverForm.querySelectorAll('input[name="order_ids[]"]:checked')].map(input => [input.value, input.dataset.customerName])),
+          departure: driverForm.querySelector('[name="optimization[departure]"]')?.value,
+          origin: driverForm.querySelector('[name="optimization[origin]"]')?.value,
+          returnToDepot: driverForm.querySelector('[name="optimization[return_to_depot]"][type=checkbox]')?.checked },
         mobileTab: this.element.dataset.mobileTab, view: this.element.dataset.view,
         map: center && { latitude: center.lat, longitude: center.lng, zoom: this.map.getZoom() }
       }))
@@ -893,15 +935,47 @@ export default class extends Controller {
       this.zoneTarget.value = saved.zone || ""
       this.timeFilterTarget.value = saved.timeFilter || ""
       this.unlocatedTarget.checked = saved.unlocated === true
-      this.orderTargets.forEach(row => { row.querySelector("input[type=checkbox]").checked = saved.selected?.includes(row.dataset.orderId) || false })
+      this.orderTargets.forEach(row => {
+        if (!saved.availableOrderIds || saved.availableOrderIds.includes(row.dataset.orderId)) {
+          row.querySelector("input[type=checkbox]").checked = saved.selected?.includes(row.dataset.orderId) || false
+        }
+      })
       this.element.querySelector(".daily-planning-orders .daily-planning-scroll").scrollTop = saved.orderScroll || 0
       this.element.querySelector(".daily-planning-runs .daily-planning-scroll").scrollTop = saved.runScroll || 0
       this.element.dataset.mobileTab = saved.mobileTab || "orders"
       this.element.dataset.view = saved.view || "orders"
       this.selectedRunId = saved.selectedRunId
       this.savedMapView = saved.map
+      const form = this.element.querySelector(".planning-driver-optimization")
+      const prior = saved.driverWork
+      if (form && prior && this.element.querySelector("#planning-driver-work")?.dataset.driverId === prior.driverId) {
+        const run = form.querySelector('[name="run_id"]')
+        const option = [...run.options].find(row => row.value === prior.runId && (row.dataset.revision || "") === prior.runRevision)
+        if (option) {
+          run.value = option.value
+          form.querySelector('[name="run_revision"]').value = option.dataset.revision || ""
+          form.querySelectorAll('input[name="order_ids[]"]').forEach(check => { check.checked = prior.selectedIds.includes(check.value) })
+          form.querySelector('[name="optimization[departure]"]').value = prior.departure || option.dataset.departure
+          form.querySelector('[name="optimization[origin]"]').value = prior.origin || option.dataset.origin
+          form.querySelector('[name="optimization[return_to_depot]"][type=checkbox]').checked = prior.returnToDepot === true
+          const available = new Set([...form.querySelectorAll('input[name="order_ids[]"]')].map(check => check.value))
+          const missing = prior.selectedIds.filter(id => !available.has(id))
+          if (missing.length) this.explainMissingSelection(missing, prior.selectedNames || {})
+        } else this.element.querySelector("[data-driver-limit]").textContent = "La vuelta cambió mientras revisabas la dirección. Revisá la selección actual antes de guardar."
+      }
       this.filter()
     } catch { /* Ignore stale browser state. */ }
+  }
+  async explainMissingSelection(ids, names) {
+    try {
+      const url = new URL(this.selectionStatusUrlValue, window.location.origin)
+      url.searchParams.set("date", this.dateTarget.value)
+      ids.forEach(id => url.searchParams.append("ids[]", id))
+      const response = await fetch(url, { credentials: "same-origin", cache: "no-store" })
+      if (!response.ok) throw new Error("Consulta no disponible")
+      const rows = await response.json()
+      this.liveStatusTarget.textContent = rows.map(row => `#${row.id} ${row.name || names[row.id] || "Pedido"}: ${row.reason}.`).join(" ")
+    } catch { this.liveStatusTarget.textContent = `${ids.length} pedidos dejaron de estar disponibles. Revisá la fecha y la selección actual.` }
   }
   submitAssign(event) {
     if (!this.orderCheckTargets.some(check => check.checked)) { event.preventDefault(); this.selectionCountTarget.textContent = "Seleccioná al menos un pedido" }

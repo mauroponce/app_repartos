@@ -46,6 +46,12 @@ class DeliveryRun < ApplicationRecord
     status.in?(%w[assigned in_progress completed]) && !routing_blocked?
   end
 
+  def effective_return_to_depot(origin: routing_origin)
+    return false if origin == "open" || company.depot_latitude.nil? || company.depot_longitude.nil?
+
+    routing_return_to_depot.nil? ? company.routing_return_to_depot : routing_return_to_depot
+  end
+
   private
 
   def protect_vehicle_label

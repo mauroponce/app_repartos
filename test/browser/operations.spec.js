@@ -34,6 +34,108 @@ async function forceSync(page) {
   })
 }
 
+test("failed date switch hides the previous day and recovers it", async ({ page }) => {
+  const data = fixture("create")
+  const setup = fixture("operations", data.company_id)
+  try {
+    await login(page, setup.manager_email, data.password)
+    await page.goto("/admin/operaciones")
+    await expect(page.locator(".operations-run").first()).toBeVisible()
+    const previousDate = await page.locator('[data-operations-target="date"]').inputValue()
+    const nextDate = new Date(`${previousDate}T12:00:00Z`)
+    nextDate.setUTCDate(nextDate.getUTCDate() + 1)
+    await page.route("**/admin/operaciones/estado?*", async route => {
+      await new Promise(resolve => setTimeout(resolve, 300))
+      await route.fulfill({ status: 503, body: "Unavailable" })
+    })
+    await page.locator('[data-operations-target="date"]').fill(nextDate.toISOString().slice(0, 10))
+    await expect(page.locator(".operations-date-transition")).toContainText("Cargando rutas")
+    await expect(page.locator(".operations-run").first()).toBeHidden()
+    await expect(page.locator(".operations-date-transition")).toContainText("No se pudieron cargar")
+    await expect(page.getByRole("button", { name: /Volver al/ })).toBeVisible()
+    await page.unroute("**/admin/operaciones/estado?*")
+    await page.getByRole("button", { name: /Volver al/ }).click()
+    await expect(page.locator('[data-operations-target="date"]')).toHaveValue(previousDate)
+    await expect(page.locator(".operations-run").first()).toBeVisible()
+  } finally {
+    fixture("cleanup", data.company_id)
+  }
+})
+
+test("incomplete and late Turbo responses cannot replace the confirmed day", async ({ page }) => {
+  const data = fixture("create")
+  const setup = fixture("operations", data.company_id)
+  try {
+    await login(page, setup.manager_email, data.password)
+    await page.goto("/admin/operaciones")
+    const dateInput = page.locator('[data-operations-target="date"]')
+    const confirmed = await dateInput.inputValue()
+    const next = new Date(`${confirmed}T12:00:00Z`)
+    next.setUTCDate(next.getUTCDate() + 1)
+    let lateBoard
+    await page.route("**/admin/operaciones/estado?*", async route => {
+      if (!route.request().url().includes(`date=${next.toISOString().slice(0, 10)}`)) return route.continue()
+      const response = await route.fetch()
+      lateBoard = (await response.text()).match(/<turbo-stream[^>]*target="operations-board"[^>]*>[\s\S]*?<\/turbo-stream>/)?.[0]
+      await route.fulfill({ status: 200, contentType: "text/vnd.turbo-stream.html", body: lateBoard })
+    })
+    await dateInput.fill(next.toISOString().slice(0, 10))
+    await expect(page.locator(".operations-date-transition")).toContainText("No se pudieron cargar", { timeout: 8000 })
+    await expect(page.locator(".operations-run").first()).toBeHidden()
+    await page.getByRole("button", { name: /Volver al/ }).click()
+    await expect(page.locator(".operations-run").first()).toBeVisible()
+    await expect(page.locator("#operations-board")).toHaveAttribute("data-snapshot-date", confirmed)
+    await page.evaluate(async html => {
+      const imports = JSON.parse(document.querySelector('script[type="importmap"]').textContent).imports
+      const { Turbo } = await import(imports["@hotwired/turbo-rails"])
+      Turbo.renderStreamMessage(html)
+    }, lateBoard)
+    await expect(page.locator("#operations-board")).toHaveAttribute("data-snapshot-date", confirmed)
+  } finally { fixture("cleanup", data.company_id) }
+})
+
+test("route list and detail work when Leaflet cannot start", async ({ page }) => {
+  const data = fixture("create")
+  const setup = fixture("operations", data.company_id)
+  try {
+    await page.route("**/assets/leaflet-*.js", route => route.fulfill({ status: 503, body: "Map unavailable" }))
+    await login(page, setup.manager_email, data.password)
+    await page.goto("/admin/operaciones")
+    await expect(page.locator('[data-operations-target="mapStatus"]')).toContainText("Mapa no disponible")
+    await expect(page.locator(".operations-run-select").first()).toBeVisible()
+    await page.locator(".operations-run-select").first().click()
+    await expect(page.locator(".ops-route-name")).toBeVisible()
+    await expect(page.locator(".ops-detail-stops li").first()).toBeVisible()
+  } finally {
+    fixture("cleanup", data.company_id)
+  }
+})
+
+test("JSON failure has a different state from unavailable map tiles", async ({ page }) => {
+  const data = fixture("create")
+  const setup = fixture("operations", data.company_id)
+  try {
+    await page.route("**/admin/operaciones/mapa?*", route => route.fulfill({ status: 503, body: "Unavailable" }))
+    await login(page, setup.manager_email, data.password)
+    await page.goto("/admin/operaciones")
+    await expect(page.locator('[data-operations-target="mapStatus"]')).toContainText("No se pudieron obtener las paradas")
+    await expect(page.locator(".operations-run-select").first()).toBeVisible()
+  } finally { fixture("cleanup", data.company_id) }
+})
+
+test("tile failure leaves the route list usable", async ({ page }) => {
+  const data = fixture("create")
+  const setup = fixture("operations", data.company_id)
+  try {
+    await page.route("https://tile.openstreetmap.org/**", route => route.abort())
+    await login(page, setup.manager_email, data.password)
+    await page.goto("/admin/operaciones")
+    await expect(page.locator('[data-operations-target="mapStatus"]')).toContainText("teselas")
+    await page.locator(".operations-run-select").first().click()
+    await expect(page.locator(".ops-detail-stops li").first()).toBeVisible()
+  } finally { fixture("cleanup", data.company_id) }
+})
+
 test("Turbo Streams update delivery counters and show driver GPS without polling", async ({ page, context, browser, baseURL }) => {
   test.setTimeout(150000)
   const data = fixture("create")

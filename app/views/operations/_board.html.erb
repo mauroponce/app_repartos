@@ -1,4 +1,4 @@
-<div id="operations-board" data-operations-target="board" data-updated-at="<%= snapshot.now.in_time_zone(snapshot.company.time_zone).strftime('%H:%M:%S') %>">
+<div id="operations-board" data-operations-target="board" data-snapshot-date="<%= snapshot.date.iso8601 %>" data-snapshot-request="<%= local_assigns[:request_id] %>" data-updated-at="<%= snapshot.now.in_time_zone(snapshot.company.time_zone).strftime('%H:%M:%S') %>">
   <% pending_orders = snapshot.published_orders.select(&:pending?) %>
   <div class="operations-runs">
     <% snapshot.published_runs.each do |run| %>
@@ -13,6 +13,7 @@
       </article>
     <% end %>
   </div>
+  <div class="operations-filter-empty" hidden data-operations-filter-empty>Las rutas publicadas no coinciden con los filtros. <button type="button" class="text-action" data-action="operations#clearFilters">Limpiar filtros</button></div>
   <% if snapshot.incidents.any? %><details id="operations-incidents" class="operations-incidents"><summary><%= snapshot.incidents.size %> <%= snapshot.incidents.one? ? 'incidencia' : 'incidencias' %> para resolver</summary><% snapshot.incidents.each do |incident| %><p><strong><%= incident.kind == "closed" ? "Local cerrado" : Incident::KINDS.fetch(incident.kind) %></strong> · <%= incident.customer&.name || incident.delivery_run&.name %> · <%= link_to "Ver incidencia", incident_path(incident) %><% if incident.visit_id %> · <button type="button" class="text-action" data-run-id="<%= incident.delivery_run_id %>" data-stop-id="<%= incident.visit_id %>" data-action="operations#focusStop">Ver parada</button><% end %></p><% end %></details><% end %>
   <details class="operations-news"><summary>Novedades confirmadas · <%= snapshot.news.size %></summary>
     <% if snapshot.news.empty? %><p>Sin novedades confirmadas para esta fecha.</p><% end %>

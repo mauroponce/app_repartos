@@ -14,6 +14,7 @@
       <textarea class="driver-manual-copy" aria-label="Mensaje para copiar manualmente" data-clipboard-target="manual" readonly hidden><%= access_message %></textarea>
     </div>
     <button type="button" class="btn btn-white" data-action="clipboard#copy">Copiar mensaje</button>
+    <%= link_to(@has_customers ? "Planificar rutas →" : "Cargar clientes →", @has_customers ? daily_planning_path : new_customer_path, class: "btn btn-dark", data: { turbo_frame: "_top" }) %>
     <button type="button" class="icon-btn" data-action="clipboard#dismiss" aria-label="Descartar aviso"><%= icon("close") %></button>
   </section>
 <% end %>

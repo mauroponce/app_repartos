@@ -37,6 +37,7 @@ class Company < ApplicationRecord
   has_many :incident_photos, dependent: :restrict_with_error
   has_many :users, dependent: :restrict_with_error
   has_many :driver_profiles, dependent: :restrict_with_error
+  has_many :driver_profile_link_events, dependent: :restrict_with_error
   has_many :operation_imports, dependent: :destroy
   has_many :customers, dependent: :restrict_with_error
 

@@ -3,6 +3,48 @@ require "test_helper"
 class DriversControllerTest < ActionDispatch::IntegrationTest
   setup { sign_in_as users(:one) }
 
+  test "imported profile requires an explicit audited link" do
+    company = companies(:one)
+    driver = users(:driver)
+    profile = company.driver_profiles.create!(name: driver.name, name_key: "perfil planilla")
+    other = company.driver_profiles.create!(name: driver.name, name_key: "perfil homonimo")
+    get driver_path(driver)
+    assert_response :success
+    assert_select "#driver-profile-#{profile.id}"
+    assert_select "#driver-profile-#{other.id}"
+    assert_nil profile.reload.user_id
+
+    assert_difference "DriverProfileLinkEvent.count", 1 do
+      post link_profile_driver_path(driver), params: { profile_id: profile.id, profile_revision: profile.updated_at.iso8601(6) }
+    end
+    assert_redirected_to driver_path(driver)
+    assert_equal driver.id, profile.reload.user_id
+    assert_nil other.reload.user_id
+    assert_equal users(:one), DriverProfileLinkEvent.last.actor
+
+    assert_no_difference "DriverProfileLinkEvent.count" do
+      post link_profile_driver_path(driver), params: { profile_id: other.id, profile_revision: other.updated_at.iso8601(6) }
+    end
+    assert_nil other.reload.user_id
+  end
+
+  test "profile link rejects stale, inactive, and foreign profiles" do
+    company = companies(:one)
+    driver = users(:driver)
+    profile = company.driver_profiles.create!(name: "Importado", name_key: "importado")
+    revision = profile.updated_at.iso8601(6)
+    profile.update!(name: "Corregido")
+    post link_profile_driver_path(driver), params: { profile_id: profile.id, profile_revision: revision }
+    assert_nil profile.reload.user_id
+    profile.update!(active: false)
+    post link_profile_driver_path(driver), params: { profile_id: profile.id, profile_revision: profile.updated_at.iso8601(6) }
+    assert_nil profile.reload.user_id
+    foreign = companies(:two).driver_profiles.create!(name: "Ajeno", name_key: "ajeno")
+    post link_profile_driver_path(driver), params: { profile_id: foreign.id, profile_revision: foreign.updated_at.iso8601(6) }
+    assert_nil foreign.reload.user_id
+    assert_equal 0, DriverProfileLinkEvent.count
+  end
+
   test "directory only shows drivers from the current company and real counters" do
     get drivers_path
     assert_response :success

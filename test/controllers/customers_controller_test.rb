@@ -181,10 +181,12 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
         post customers_path, params: { company_id: companies(:two).id, customer: valid_attributes.merge(company_id: companies(:two).id) }
       end
     end
-    assert_redirected_to customers_path
+    customer = companies(:one).customers.find_by!(name: "Nuevo Comercio")
+    assert_redirected_to customer_path(customer, created: "1")
     follow_redirect!
-    assert_select ".flash", text: "Cliente creado correctamente."
-    assert_select ".customer-name", text: "Nuevo Comercio"
+    assert_select ".flash", text: "Cliente guardado."
+    assert_select "h1", text: "Nuevo Comercio"
+    assert_select "a[href=?]", daily_planning_path(date: companies(:one).local_date, quick_customer_id: customer.id)
   end
 
   test "conventional creation uses the same normalized duplicate detection as quick stop" do
@@ -199,7 +201,7 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     assert_difference "Customer.count", 1 do
       post customers_path, params: { customer: valid_attributes.merge(name: customers(:other_company).name,
         address: customers(:other_company).address, city: customers(:other_company).city) }
-      assert_redirected_to customers_path
+      assert_redirected_to customer_path(companies(:one).customers.order(:id).last, created: "1")
     end
   end
 
@@ -216,7 +218,7 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
       post customers_path, params: { customer: valid_attributes.merge(
         name: "Otro comercio", address: inactive.address, city: inactive.city, latitude: "", longitude: ""
       ) }
-      assert_redirected_to customers_path
+      assert_redirected_to customer_path(companies(:one).customers.order(:id).last, created: "1")
     end
   end
 
@@ -243,7 +245,7 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     get customers_path
     assert_response :success
     post customers_path, params: { customer: valid_attributes }
-    assert_redirected_to customers_path
+    assert_redirected_to customer_path(companies(:one).customers.find_by!(name: "Nuevo Comercio"), created: "1")
   end
 
   test "drivers cannot read or create customers in the admin panel" do
@@ -269,19 +271,25 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "creates a customer with an address and no coordinates" do
-    assert_difference "Customer.count", 1 do
-      post customers_path, params: { customer: valid_attributes.except(:latitude, :longitude) }
+    assert_no_difference "DeliveryOrder.count" do
+      assert_difference "Customer.count", 1 do
+        post customers_path, params: { customer: valid_attributes.except(:latitude, :longitude) }
+      end
     end
-    assert_redirected_to customers_path
     customer = companies(:one).customers.find_by!(name: "Nuevo Comercio")
+    assert_redirected_to customer_path(customer, created: "1")
     assert_not customer.located?
     assert_equal "pending", customer.location_verification
     assert_not customer.routing_location?
+    follow_redirect!
+    assert_select ".flash", text: /Falta marcar el punto/
+    assert_select "a", text: "Marcar ubicación"
+    assert_select "a[href=?]", daily_planning_path(date: companies(:one).local_date, quick_customer_id: customer.id, quick_kind: "visit")
   end
 
   test "an unconfirmed coordinate pair cannot create a manual customer location" do
     post customers_path, params: { customer: valid_attributes.merge(name: "Sin punto confirmado", location_confirmed: "false") }
-    assert_redirected_to customers_path
+    assert_redirected_to customer_path(companies(:one).customers.find_by!(name: "Sin punto confirmado"), created: "1")
     customer = companies(:one).customers.find_by!(name: "Sin punto confirmado")
     assert_nil customer.latitude
     assert_nil customer.longitude

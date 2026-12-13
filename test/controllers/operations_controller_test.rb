@@ -36,6 +36,20 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "confirmed partial delivery keeps stop progress and shows a closure action" do
+    sign_in_as users(:one)
+    item = @run.visits.first.delivery_items.first
+    DriverVisitRecorder.call(user: users(:driver), visit_id: @order.reload.visit_id,
+      attributes: { status: "completed", items: [ { id: item.id, delivered_quantity: 5 } ] })
+    get operations_path(date: @company.local_date)
+    assert_select ".operations-progress", text: /1 de 1 paradas con resultado/
+    assert_select ".operations-attention-link", text: /1 entrega parcial · Revisar faltante/
+    assert_select "[data-count=partial]", text: "1"
+
+    get operations_snapshot_path(date: @company.local_date, request_id: 42), headers: { "Accept" => "text/vnd.turbo-stream.html" }
+    assert_select "#operations-board[data-snapshot-date='#{@company.local_date.iso8601}'][data-snapshot-request='42']"
+  end
+
   test "drivers and foreign tenants cannot manage orders" do
     sign_in_as users(:driver)
     get operations_path
@@ -127,10 +141,10 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     company.update!(primary_administrator: admin)
     sign_in_as admin
     get operations_path
-    assert_select ".operations-start-guide", text: /Configurar depósito/
+    assert_select ".operations-start-guide", text: /Agregar repartidor/
     company.update!(depot_latitude: -34.8, depot_longitude: -58.35)
     get operations_path
-    assert_select ".operations-start-guide", text: /Crear o importar clientes/
+    assert_select ".operations-start-guide", text: /Agregar repartidor/
     company.customers.create!(name: "Cliente", address: "Calle 1", city: "Adrogué")
     get operations_path
     assert_select ".operations-start-guide", text: /Agregar repartidor/

@@ -40,11 +40,11 @@ class OperationsController < ManagementController
   end
 
   def snapshot
-    session[date_session_key] = requested_date.iso8601
     @snapshot = OperationsSnapshot.new(company: Current.company, date: requested_date)
+    request_id = params[:request_id].to_s.match?(/\A\d+\z/) ? params[:request_id].to_s : nil
     render turbo_stream: [
-      turbo_stream.replace("operations-stats", partial: "operations/stats", locals: { snapshot: @snapshot }),
-      turbo_stream.replace("operations-board", partial: "operations/board", locals: { snapshot: @snapshot })
+      turbo_stream.replace("operations-stats", partial: "operations/stats", locals: { snapshot: @snapshot, request_id: request_id }),
+      turbo_stream.replace("operations-board", partial: "operations/board", locals: { snapshot: @snapshot, request_id: request_id })
     ]
   end
 

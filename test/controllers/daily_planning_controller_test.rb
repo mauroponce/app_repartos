@@ -38,11 +38,36 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
   test "exactly one unassigned order offers its own direct route action" do
     @second.update!(scheduled_date: @date + 1)
     sign_in_as users(:one)
-    get daily_planning_path(date: @date)
+    assert_no_difference -> { @company.delivery_runs.count } do
+      get daily_planning_path(date: @date)
+    end
+    assert_select "#daily-planning-orders-list input[value='#{@first.id}'][checked]"
+    assert_nil @first.reload.visit_id
     assert_select ".planning-single-actions button[data-single-order-id='#{@first.id}']", text: /Armar ruta para/
+    profile = @company.driver_profiles.create!(name: "Sin asociar", name_key: "sin asociar")
+    @first.update!(driver_profile: profile)
+    get daily_planning_path(date: @date)
+    assert_select "#daily-planning-orders-list input[value='#{@first.id}'][checked]", count: 0
+    @first.update!(driver_profile: nil)
     create_order
     get daily_planning_path(date: @date)
+    assert_select "#daily-planning-orders-list input[checked]", count: 0
     assert_select ".planning-single-actions", count: 0
+  end
+
+  test "a single saved stop offers manual calculation without order optimization" do
+    @company.update!(depot_latitude: -34.8, depot_longitude: -58.34)
+    run = @company.delivery_runs.new(name: "Una parada", scheduled_date: @date, status: :draft)
+    DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ @first.id ])
+    sign_in_as users(:one)
+    get daily_planning_path(date: @date)
+    assert_select ".daily-planning-run[data-run-id='#{run.id}']" do
+      assert_select "button", text: "Calcular en este orden"
+      assert_select "button", text: "Optimizar ruta", count: 0
+    end
+    run.update!(routing_origin: "open")
+    get daily_planning_path(date: @date)
+    assert_select ".daily-planning-run[data-run-id='#{run.id}'] button", text: "Calcular en este orden", count: 0
   end
 
   test "a 60 order date keeps the list and bulk assignment controls" do
@@ -267,6 +292,7 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
 
   test "daily planner keeps driver calculation and explicit publication in the same workspace" do
     sign_in_as users(:one)
+    @second.update!(window_start: "10:00", window_end: "11:00")
     run = @company.delivery_runs.new(name: "Borrador", scheduled_date: @date, status: :draft, routing_origin: "open")
     DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ @first.id, @second.id ])
     get daily_planning_path(date: @date)

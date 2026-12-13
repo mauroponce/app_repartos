@@ -3,6 +3,8 @@ class DailyPlanningController < ManagementController
 
   def show
     @date = requested_date
+    @quick_customer = Current.company.customers.active.find_by(id: params[:quick_customer_id]) if params[:quick_customer_id].present?
+    @quick_kind = params[:quick_kind] == "visit" ? "visit" : "delivery"
     session[date_session_key] = @date.iso8601
     load_date_counts
     @preparing = pending_recurrences?(@date)
@@ -45,6 +47,32 @@ class DailyPlanningController < ManagementController
       end
       render turbo_stream: streams
     end
+  end
+
+  def selection_status
+    date = Date.iso8601(params[:date].to_s)
+    ids = Array(params[:ids]).map(&:to_s).uniq
+    raise ArgumentError, "Selección inválida" if ids.size > 100 || !ids.all? { |id| id.match?(/\A\d+\z/) }
+    orders = Current.company.delivery_orders.includes(visit: :delivery_run).where(id: ids).index_by { |order| order.id.to_s }
+    render json: ids.map { |id|
+      order = orders[id]
+      reason = if order.nil?
+        "Ya no está disponible en esta empresa"
+      elsif order.cancelled?
+        "Fue cancelado"
+      elsif !order.pending?
+        "Ya tiene un resultado confirmado"
+      elsif order.scheduled_date != date
+        "Ahora corresponde al #{I18n.l(order.scheduled_date)}"
+      elsif order.visit_id
+        "Ya está en la vuelta #{order.visit.delivery_run.name}"
+      else
+        "Revisá la selección actual"
+      end
+      { id: id, name: order&.customer_name, reason: reason }
+    }
+  rescue ArgumentError, Date::Error
+    render json: { error: "Selección inválida" }, status: :unprocessable_entity
   end
 
   def prepare
@@ -104,9 +132,23 @@ class DailyPlanningController < ManagementController
       end
       raise ArgumentError, "La vuelta cambió; actualizá el planificador" unless run.scheduled_date == date && run.driver_id == driver.id && run.draft?
       orders = Current.company.delivery_orders.where(id: ids).includes(:visit).index_by { |order| order.id.to_s }
-      raise ArgumentError, "La selección cambió; actualizá el planificador" unless orders.size == ids.size && orders.values.all? { |order|
-        order.pending? && order.scheduled_date == date && (order.visit_id.nil? || order.visit&.delivery_run_id == run.id)
+      unavailable = ids.find { |id|
+        order = orders[id]
+        order.nil? || !order.pending? || order.scheduled_date != date || (order.visit_id && order.visit&.delivery_run_id != run.id)
       }
+      if unavailable
+        order = orders[unavailable]
+        reason = if order.nil?
+          "ya no está disponible en esta empresa"
+        elsif !order.pending?
+          "ya tiene un resultado o fue cancelado"
+        elsif order.scheduled_date != date
+          "corresponde a otra fecha"
+        else
+          "ya pertenece a otra vuelta"
+        end
+        raise ArgumentError, "El pedido ##{unavailable} #{reason}. Actualizá la selección."
+      end
       raise ArgumentError, "Elegí al menos una entrega o visita" if run.new_record? && ids.empty?
       new_orders = orders.values.select { |order| order.visit_id.nil? }
       count = DriverRouteWork.new(snapshot: OperationsSnapshot.new(company: Current.company, date: date), driver: driver).stop_count(run: run.persisted? ? run : nil, orders: new_orders)

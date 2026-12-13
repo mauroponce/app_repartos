@@ -67,6 +67,7 @@ Rails.application.routes.draw do
     post "planificar-rutas/agregar-parada", to: "quick_stops#create", as: :quick_stops
     post "planificar-rutas/preparar", to: "daily_planning#prepare", as: :daily_planning_prepare
     get "planificar-rutas/estado", to: "daily_planning#status", as: :daily_planning_status
+    get "planificar-rutas/seleccion", to: "daily_planning#selection_status", as: :daily_planning_selection_status
     post "planificar-rutas/asignar", to: "daily_planning#assign", as: :daily_planning_assign
     post "planificar-rutas/por-repartidor/optimizar", to: "daily_planning#optimize_driver", as: :daily_planning_optimize_driver
     post "planificar-rutas/transferir", to: "daily_planning#transfer", as: :daily_planning_transfer
@@ -86,6 +87,7 @@ Rails.application.routes.draw do
     get "/", to: "operations#show", as: :admin_root
     resources :drivers, path: "repartidores", path_names: { new: "nuevo", edit: "editar" } do
       get :autocomplete, on: :collection, path: "sugerencias"
+      post :link_profile, on: :member, path: "vincular-perfil"
     end
     resources :vehicles, path: "vehiculos", only: %i[index new create edit update], path_names: { new: "nuevo", edit: "editar" }
     resources :customers, path: "clientes", only: [ :index, :new, :create, :show, :edit, :update ], path_names: { new: "nuevo", edit: "editar" } do

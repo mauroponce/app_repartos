@@ -1,7 +1,7 @@
 <% content_for :title, "Seguimiento · RutaHoy" %>
 <% content_for :head do %><meta name="turbo-cache-control" content="no-cache"><% end %>
 <%= turbo_stream_from Current.company, :operations, channel: OperationsChannel %>
-<div class="operations-center" data-controller="operations" data-mobile-tab="map" data-tool-panel="<%= 'pending' if @transfer_error %>" data-has-runs="<%= @snapshot.published_runs.any? %>" data-company-id="<%= Current.company.id %>" data-user-id="<%= Current.user.id %>"
+<div class="operations-center" data-controller="operations" data-mobile-tab="map" data-tool-panel="<%= 'pending' if @transfer_error %>" data-has-runs="<%= @snapshot.published_runs.any? %>" data-date-state="ready" data-company-id="<%= Current.company.id %>" data-user-id="<%= Current.user.id %>"
      data-operations-url-value="<%= operations_snapshot_path %>" data-operations-map-url-value="<%= operations_map_data_path %>"
      data-operations-order-detail-url-value="<%= operations_order_detail_path(order_id: ":id") %>"
      data-operations-tiles-value="<%= ENV['OSM_TILES_URL'].presence || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' %>"
@@ -14,16 +14,22 @@
       <label class="operations-date"><%= icon("calendar", "sm") %><span data-date-label><%= @snapshot.date == Current.company.local_date ? 'Hoy' : @snapshot.date == Current.company.local_date + 1 ? 'Mañana' : l(@snapshot.date, format: '%a') %> · <%= l(@snapshot.date, format: '%-d %b') %></span><span aria-hidden="true">⌄</span><input type="date" value="<%= @snapshot.date.iso8601 %>" aria-label="Fecha de Seguimiento" data-today="<%= Current.company.local_date.iso8601 %>" data-operations-target="date" data-action="change->operations#dateChanged"></label>
     </div>
   </div>
+  <div class="operations-date-transition" role="status" aria-live="polite" hidden data-operations-target="dateTransition">
+    <strong data-operations-date-message></strong>
+    <div class="operations-date-recovery" hidden data-operations-date-recovery><button type="button" class="btn btn-primary btn-sm" data-action="operations#retryDate">Reintentar</button><button type="button" class="btn btn-secondary btn-sm" data-action="operations#returnToConfirmedDate" data-operations-return-date></button></div>
+  </div>
   <% if @reprogrammed_order %><p class="operations-next-step">La entrega reprogramada quedó para <%= l(@reprogrammed_order.scheduled_date) %>. <%= link_to "Ver pedido →", delivery_order_path(@reprogrammed_order) %><% if @reprogrammed_order.visit_id.nil? %> · <%= link_to "Planificar esa fecha →", daily_planning_path(date: @reprogrammed_order.scheduled_date) %><% end %></p><% end %>
   <% if @show_start_guide %>
     <section class="operations-start-guide" aria-label="Preparar la primera jornada">
-      <div><strong>Prepará tu primera jornada</strong><p>Completá lo que falte y empezá a planificar. El vehículo y el GPS son opcionales.</p></div>
+      <div><strong>Prepará tu primera jornada</strong><p>Seguí el primer paso pendiente. En tu próximo ingreso vas directo al trabajo del día.</p></div>
       <ol>
-        <li><%= @getting_started[:depot] ? "✓ Depósito configurado" : "1. Configurar depósito" %> · <%= link_to "Abrir configuración", edit_company_settings_path %></li>
-        <li><%= @getting_started[:driver] ? "✓ Repartidor disponible" : "2. Agregar repartidor" %> · <%= link_to "Agregar", new_driver_path %><% unless @getting_started[:vehicle] %> · <%= link_to "Vehículo opcional", new_vehicle_path %><% end %></li>
-        <li><%= @getting_started[:customer] ? "✓ Clientes disponibles" : "3. Crear o importar clientes" %> · <%= link_to "Crear cliente", new_customer_path %> · <%= link_to "Importar Excel", new_customer_import_path %> · <%= link_to "Crear entrega", new_delivery_order_path %></li>
-        <li>4. <%= link_to "Preparar la primera ruta", daily_planning_path(date: @first_route_date || Current.company.local_date) %></li>
+        <li><%= @getting_started[:driver] ? '✓' : '1.' %> Repartidores</li>
+        <li><%= @getting_started[:customer] ? '✓' : '2.' %> Clientes</li>
+        <li><%= @getting_started[:orders] ? '✓' : '3.' %> Planificar rutas · agregá una entrega o visita con fecha, revisá la vuelta y publicala</li>
+        <li>4. Seguimiento · aparece al publicar la ruta para el repartidor</li>
       </ol>
+      <p><% if @getting_started[:depot] %>Podés salir desde el depósito configurado.<% else %>La primera vuelta puede empezar en el primer cliente; el traslado hasta allí queda fuera del cálculo. Si vas a salir desde un depósito, <%= link_to "configuralo", edit_company_settings_path %> cuando lo necesites.<% end %> Vehículo y GPS son opcionales.</p>
+      <%= link_to(@getting_started[:driver] ? (@getting_started[:customer] ? 'Planificar rutas →' : 'Cargar clientes →') : 'Agregar repartidor →', @getting_started[:driver] ? (@getting_started[:customer] ? daily_planning_path(date: @first_route_date || Current.company.local_date) : new_customer_path) : new_driver_path, class: "btn btn-primary btn-sm") %>
     </section>
   <% end %>
   <% if @show_first_route && !@show_start_guide %><section class="operations-start-guide"><strong>Ya tenés entregas para organizar</strong> · <%= link_to "Planificar primera ruta", daily_planning_path(date: @first_route_date), class: "btn btn-primary btn-sm" %></section><% end %>

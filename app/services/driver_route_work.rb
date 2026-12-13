@@ -37,12 +37,13 @@ class DriverRouteWork
 
   def location_issue(order)
     customer = order.customer
-    return "Ubicación pendiente" unless customer.routing_location?
-    return "La dirección histórica difiere de la ubicación actual" unless order.customer_address == [ customer.address, customer.city ].compact.join(", ")
+    return "Falta marcar el punto. Podés revisar el orden manual sin kilómetros ni horarios calculados" unless customer.routing_location?
+    current_address = [ customer.address, customer.city ].compact.join(", ")
+    return "La dirección del pedido es distinta. Pedido: #{order.customer_address}. Cliente: #{current_address}. Revisá el pedido o seguí en orden manual" unless order.customer_address == current_address
 
     bounds = coverage_bounds
     if bounds && !customer.longitude.to_f.between?(bounds[0], bounds[2]) || bounds && !customer.latitude.to_f.between?(bounds[1], bounds[3])
-      "Fuera de la cobertura vial disponible"
+      "Fuera de cobertura vial. Podés revisar el orden manual"
     end
   rescue Osrm::Client::Error => error
     error.message

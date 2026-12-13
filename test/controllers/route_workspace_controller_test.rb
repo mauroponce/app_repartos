@@ -183,7 +183,7 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
     assert RouteOptimization::Readiness.new(run: run, proposal: proposal).current?
     get daily_planning_path(date: run.scheduled_date, run_id: run.id)
     assert_response :success
-    assert_select ".daily-planning-run[data-run-id='#{run.id}'] .daily-planning-review", text: /Propuesta:/
+    assert_select ".daily-planning-run[data-run-id='#{run.id}'] .daily-planning-review", text: /Propuesta #\d+:/
     run.update!(driver: nil)
     assert_not RouteOptimization::Readiness.new(run: run.reload, proposal: proposal).current?
     get daily_planning_path(date: run.scheduled_date, run_id: run.id)

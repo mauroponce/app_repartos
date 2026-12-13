@@ -19,7 +19,7 @@ class OperationsEta
     stops = stops.take_while { |stop| stop.customer.routing_location? && stop.customer_address == [ stop.customer.address, stop.customer.city ].compact.join(", ") }
     return {} if stops.empty?
     coords = [ [ location.longitude.to_f, location.latitude.to_f ], *stops.map { |stop| [ stop.customer.longitude.to_f, stop.customer.latitude.to_f ] } ]
-    return_to_depot = stops.size == pending_stops.size && (run.routing_return_to_depot.nil? ? (run.routing_origin != "open" && run.company.routing_return_to_depot) : run.routing_return_to_depot)
+    return_to_depot = stops.size == pending_stops.size && run.effective_return_to_depot
     return {} if return_to_depot && (!run.company.depot_latitude || !run.company.depot_longitude)
     coords << [ run.company.depot_longitude.to_f, run.company.depot_latitude.to_f ] if return_to_depot && run.company.depot_latitude && run.company.depot_longitude
     RouteOptimization::Dataset.validate_coverage!(coords)

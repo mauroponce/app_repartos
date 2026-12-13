@@ -129,7 +129,8 @@ class RouteOptimizationPublicationTest < ActiveSupport::TestCase
     prepare
     finish
     assert_equal 1, @calls[:table]
-    assert_equal 32_400, @publication.reload.proposal.result.dig("proposed", "departure")
+    assert_equal "08:00", @run.reload.planning_departure
+    assert_equal 28_800, @publication.reload.proposal.result.dig("proposed", "departure")
   end
 
   test "adding or removing grouped orders recalculates service without querying unchanged road points" do
