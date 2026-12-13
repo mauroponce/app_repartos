@@ -42,6 +42,15 @@ class RouteOptimizationProposalsTest < ActiveSupport::TestCase
     assert_equal "Riesgo por ventana/jornada", RouteOptimization::Readiness.new(run: @run.reload, proposal: proposal.reload).state
   end
 
+  test "readiness names a proposal invalidated by editing departure" do
+    proposal = ready_single_proposal(@run)
+    @run.update!(planning_departure: "10:00")
+    readiness = RouteOptimization::Readiness.new(run: @run.reload, proposal: proposal.reload)
+    assert_equal "No evaluable", readiness.state
+    assert_match(/desactualizada/, readiness.message)
+    assert_not readiness.current?
+  end
+
   test "preview request persists only a proposal and reuses concurrent retries" do
     before = [ @run.reload.attributes, @run.visits.map(&:attributes), @company.delivery_orders.order(:id).map(&:attributes) ]
     assert_enqueued_with(job: OptimizeDeliveryRunJob) do
@@ -52,22 +61,36 @@ class RouteOptimizationProposalsTest < ActiveSupport::TestCase
     assert_equal before, [ @run.reload.attributes, @run.visits.map(&:attributes), @company.delivery_orders.order(:id).map(&:attributes) ]
   end
 
-  test "apply changes visit order and draft revision without rewriting execution" do
+  test "apply changes order and adopts the calculated origin without rewriting execution" do
     proposal = ready_single_proposal(@run)
     run_before = @run.reload.attributes
     orders_before = @run.delivery_orders.map(&:attributes).sort_by { |row| row["id"] }
     items_before = @run.visits.flat_map { |visit| visit.delivery_items.map(&:attributes) }.sort_by { |row| row["id"] }
     visits_before = @run.visits.index_by(&:id).transform_values { |visit| visit.attributes.except("position", "updated_at") }
     proposal.apply!(user: @manager)
-    assert_equal run_before.except("updated_at"), @run.reload.attributes.except("updated_at")
+    expected_run = run_before.except("updated_at").merge("routing_origin" => proposal.settings.fetch("origin") == "open" ? "open" : "company",
+      "routing_return_to_depot" => proposal.settings.fetch("return_to_depot"), "planning_departure" => proposal.settings.fetch("departure"))
+    assert_equal expected_run, @run.reload.attributes.except("updated_at")
     assert_operator @run.updated_at, :>, run_before.fetch("updated_at")
     assert_equal orders_before, @run.delivery_orders.map(&:attributes).sort_by { |row| row["id"] }
     assert_equal items_before, @run.visits.reload.flat_map { |visit| visit.delivery_items.map(&:attributes) }.sort_by { |row| row["id"] }
     assert_equal visits_before, @run.visits.index_by(&:id).transform_values { |visit| visit.attributes.except("position", "updated_at") }
     assert_equal proposal.result.dig("proposed", "visit_ids"), @run.visits.pluck(:id)
+    assert_equal RouteGeometryFingerprint.for(@run.reload), proposal.reload.result.fetch("map_fingerprint")
     assert_equal @manager, proposal.reload.applied_by
     assert_no_difference("DeliveryStatusEvent.count") { proposal.apply!(user: @manager) }
     DeliveryRunReorderer.call(company: @company, delivery_run: @run, visit_ids: @run.visits.pluck(:id).reverse)
+  end
+
+  test "depot return and departure stay consistent with applied road geometry" do
+    @company.update!(depot_latitude: -34.801, depot_longitude: -58.391)
+    proposal = ready_single_proposal(@run, origin: "depot", return_to_depot: true, departure: "09:15")
+    proposal.apply!(user: @manager)
+    @run.reload
+    assert_equal "company", @run.routing_origin
+    assert_equal true, @run.routing_return_to_depot
+    assert_equal "09:15", @run.planning_departure
+    assert_equal RouteGeometryFingerprint.for(@run), proposal.reload.result.fetch("map_fingerprint")
   end
 
   test "expired proposal cannot change the run" do

@@ -68,6 +68,7 @@ Rails.application.routes.draw do
     post "planificar-rutas/preparar", to: "daily_planning#prepare", as: :daily_planning_prepare
     get "planificar-rutas/estado", to: "daily_planning#status", as: :daily_planning_status
     post "planificar-rutas/asignar", to: "daily_planning#assign", as: :daily_planning_assign
+    post "planificar-rutas/por-repartidor/optimizar", to: "daily_planning#optimize_driver", as: :daily_planning_optimize_driver
     post "planificar-rutas/transferir", to: "daily_planning#transfer", as: :daily_planning_transfer
     patch "planificar-rutas/hojas/:run_id", to: "daily_planning#update_run", as: :daily_planning_update_run
     post "planificar-rutas/hojas/:run_id/calcular", to: "daily_planning#calculate", as: :daily_planning_calculate

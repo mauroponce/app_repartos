@@ -79,10 +79,9 @@ async function createDriver(page, name, email, password) {
   await page.goto("/admin/repartidores/nuevo")
   await page.getByLabel("Nombre y apellido").fill(name)
   await page.getByLabel("Email de acceso").fill(email)
-  await page.getByLabel("Contraseña *", { exact: true }).fill(password)
-  await page.getByLabel("Confirmar contraseña", { exact: true }).fill(password)
-  await page.getByRole("button", { name: "Guardar repartidor" }).click()
-  await expect(page.getByText("Repartidor creado correctamente.")).toBeVisible()
+  await page.getByLabel("Contraseña inicial").fill(password)
+  await page.getByRole("button", { name: "Crear repartidor" }).click()
+  await expect(page.getByRole("heading", { name: `Ya podés asignarle rutas a ${name}.` })).toBeVisible()
 }
 async function merchandise(page, products, quantityLabel) {
   for (let i = 0; i < products.length; i++) {
@@ -119,7 +118,7 @@ async function generate(page, date) {
 async function createRun(page, date, name, driver, orderIds) {
   await page.goto(`/admin/repartos/new?date=${date}`)
   for (const id of orderIds) await page.locator(`input[name="order_ids[]"][value="${id}"]`).check()
-  await page.getByRole("button", { name: "+ Nueva ruta" }).click()
+  await page.getByRole("button", { name: /Armar.*ruta/ }).click()
   await expect(page.locator(".daily-planning-run").last()).toBeVisible()
   for (const id of orderIds) await expect(page.locator(`.daily-planning-order[data-order-id="${id}"]`)).toHaveCount(0)
   const card = page.locator(".daily-planning-run").last()
@@ -128,13 +127,13 @@ async function createRun(page, date, name, driver, orderIds) {
   if (!(await detail.evaluate(element => element.open))) await card.locator(".daily-planning-run-focus").click()
   await card.locator('input[name="delivery_run[name]"]').fill(name)
   await card.locator('select[name="delivery_run[driver_id]"]').selectOption(String(driver.id))
-  await card.getByRole("button", { name: "Guardar datos" }).click()
+  await card.getByRole("button", { name: "Guardar borrador" }).click()
   await expect(page.locator(".daily-planning-run").last()).toContainText(name)
   const updatedDetail = page.locator(".daily-planning-run").last().locator(".daily-planning-run-detail")
   if (!(await updatedDetail.evaluate(element => element.open))) await page.locator(".daily-planning-run").last().locator(".daily-planning-run-focus").click()
   await page.locator(".daily-planning-run").last().locator(".daily-planning-publication > summary").click()
   page.once("dialog", dialog => dialog.accept())
-  await page.locator(".daily-planning-run").last().getByRole("button", { name: "Confirmar publicación manual", exact: true }).click()
+  await page.locator(".daily-planning-run").last().getByRole("button", { name: "Publicar ruta con orden actual", exact: true }).click()
   await expect(page.locator(".planning-publication-success")).toContainText("Ver seguimiento")
 }
 

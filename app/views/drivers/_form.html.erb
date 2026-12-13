@@ -1,13 +1,59 @@
-<%= form_with model: driver, scope: :driver, url: driver.persisted? ? driver_path(driver) : drivers_path, class: "field-grid", data: { turbo_frame: "_top" } do |form| %>
+<% creating = driver.new_record? %>
+<% email_error = driver.errors.of_kind?(:email_address, :taken) ? "Este email ya está en uso. Probá con otro" : driver.errors[:email_address].first %>
+<% password_error = driver.errors[:password].first || (creating && driver.errors[:password_confirmation].any? ? "La confirmación de la contraseña no coincide." : nil) %>
+<%= form_with model: driver, scope: :driver, url: creating ? drivers_path : driver_path(driver), class: "driver-form field-grid", data: { turbo_frame: "_top", turbo: !creating, action: "submit->driver-form#submit" } do |form| %>
   <% if driver.errors.any? %>
-    <div class="validation-errors field full" role="alert"><strong>Revisá los datos del repartidor</strong><ul><% driver.errors.full_messages.each do |message| %><li><%= message %></li><% end %></ul></div>
+    <div class="validation-errors field full" role="alert" tabindex="-1">Revisá los campos marcados.<%= " Volvé a ingresar la contraseña." if creating %><%= " El estado debe ser Activo." if driver.errors[:status].any? && creating %></div>
   <% end %>
-  <div class="field full"><%= form.label :name, "Nombre y apellido *" %><%= form.text_field :name, required: true, maxlength: 255, autocomplete: "name", autofocus: true %></div>
-  <div class="field"><%= form.label :email_address, "Email de acceso *" %><%= form.email_field :email_address, required: true, maxlength: 255, autocomplete: "off" %></div>
-  <div class="field"><%= form.label :phone, "Teléfono" %><%= form.telephone_field :phone, maxlength: 255, placeholder: "+54 11...", autocomplete: "tel" %></div>
-  <div class="field"><%= form.label :password, driver.persisted? ? "Nueva contraseña" : "Contraseña *" %><%= form.password_field :password, required: driver.new_record?, minlength: 12, maxlength: 72, autocomplete: "new-password" %></div>
-  <div class="field"><%= form.label :password_confirmation, "Confirmar contraseña" %><%= form.password_field :password_confirmation, required: driver.new_record?, minlength: 12, maxlength: 72, autocomplete: "new-password" %></div>
-  <p class="hint full">Usá al menos 12 caracteres.<%= " Dejá ambos campos vacíos para conservar la contraseña actual." if driver.persisted? %></p>
-  <div class="field full"><%= form.label :status, "Estado" %><%= form.select :status, [["Activo", "active"], ["Inactivo", "inactive"]] %><span class="hint">Un repartidor inactivo conserva su historial, pero no puede ingresar ni recibir nuevos repartos.</span></div>
-  <div class="field full"><div class="form-actions"><%= link_to "Cancelar", drivers_path, class: "btn btn-white", data: { action: "modal#close" } %><%= form.button class: "btn btn-dark", data: { turbo_submits_with: "Guardando..." } do %><%= icon("check") %><%= driver.persisted? ? "Guardar cambios" : "Guardar repartidor" %><% end %></div></div>
+  <div class="field full">
+    <%= form.label :name, "Nombre y apellido" %>
+    <%= form.text_field :name, required: true, maxlength: 255, autocomplete: "name", autofocus: creating && driver.errors.empty?, aria: { invalid: driver.errors[:name].any?, describedby: ("driver_name_error" if driver.errors[:name].any?) } %>
+    <% if driver.errors[:name].any? %><p class="driver-field-error" id="driver_name_error"><%= driver.errors[:name].first %></p><% end %>
+  </div>
+  <div class="field full">
+    <%= form.label :phone do %>Teléfono <span class="driver-optional">(opcional)</span><% end %>
+    <%= form.telephone_field :phone, maxlength: 255, autocomplete: "tel", aria: { invalid: driver.errors[:phone].any?, describedby: ("driver_phone_error" if driver.errors[:phone].any?) } %>
+    <% if driver.errors[:phone].any? %><p class="driver-field-error" id="driver_phone_error"><%= driver.errors[:phone].first %></p><% end %>
+  </div>
+  <div class="field full">
+    <%= form.label :email_address, "Email de acceso" %>
+    <%= form.email_field :email_address, required: true, maxlength: 255, autocomplete: "off", aria: { invalid: email_error.present?, describedby: ("driver_email_error" if email_error.present?) } %>
+    <% if email_error.present? %><p class="driver-field-error" id="driver_email_error"><%= email_error %><% if creating && @inactive_duplicate %> <%= link_to "Revisar ficha", edit_driver_path(@inactive_duplicate), data: { turbo_frame: "modal" } %><% end %></p><% end %>
+  </div>
+  <% if creating %>
+    <div class="field full">
+      <%= form.label :password, "Contraseña inicial" %>
+      <div class="driver-password-control">
+        <%= form.password_field :password, required: true, minlength: 12, maxlength: 72, autocomplete: "new-password", aria: { invalid: password_error.present?, describedby: [ "driver_password_hint", ("driver_password_error" if password_error.present?) ].compact.join(" ") }, data: { driver_form_target: "password" } %>
+        <button type="button" class="driver-reveal" data-action="driver-form#togglePassword" data-driver-form-target="reveal" aria-label="Mostrar contraseña">Mostrar</button>
+      </div>
+      <p class="hint" id="driver_password_hint">Mínimo 12 caracteres. Después de guardar, no se vuelve a mostrar.</p>
+      <% if password_error.present? %><p class="driver-field-error" id="driver_password_error"><%= password_error %></p><% end %>
+    </div>
+  <% else %>
+    <div class="field full">
+      <%= form.label :status, "Estado" %>
+      <%= form.select :status, [["Activo", "active"], ["Inactivo", "inactive"]], {}, aria: { invalid: driver.errors[:status].any?, describedby: [ "driver_status_hint", ("driver_status_error" if driver.errors[:status].any?) ].compact.join(" ") } %>
+      <p class="hint" id="driver_status_hint">Un repartidor inactivo conserva su historial, pero no puede ingresar ni recibir nuevos repartos.</p>
+      <% if driver.errors[:status].any? %><p class="driver-field-error" id="driver_status_error"><%= driver.errors[:status].first %></p><% end %>
+    </div>
+    <details class="driver-password-section field full" data-action="toggle->driver-form#passwordSection" <%= "open" if driver.errors[:password].any? || driver.errors[:password_confirmation].any? %>>
+      <summary>Cambiar contraseña</summary>
+      <div class="field">
+        <%= form.label :password, "Nueva contraseña" %>
+        <%= form.password_field :password, minlength: 12, maxlength: 72, autocomplete: "new-password", aria: { invalid: driver.errors[:password].any?, describedby: [ "driver_password_hint", ("driver_password_error" if driver.errors[:password].any?) ].compact.join(" ") }, data: { driver_form_target: "password" } %>
+        <p class="hint" id="driver_password_hint">Mínimo 12 caracteres. Dejá ambos campos vacíos para conservar la contraseña actual.</p>
+        <% if driver.errors[:password].any? %><p class="driver-field-error" id="driver_password_error"><%= driver.errors[:password].first %></p><% end %>
+      </div>
+      <div class="field">
+        <%= form.label :password_confirmation, "Confirmar contraseña" %>
+        <%= form.password_field :password_confirmation, minlength: 12, maxlength: 72, autocomplete: "new-password", aria: { invalid: driver.errors[:password_confirmation].any?, describedby: ("driver_password_confirmation_error" if driver.errors[:password_confirmation].any?) }, data: { driver_form_target: "confirmation" } %>
+        <% if driver.errors[:password_confirmation].any? %><p class="driver-field-error" id="driver_password_confirmation_error"><%= driver.errors[:password_confirmation].first %></p><% end %>
+      </div>
+    </details>
+  <% end %>
+  <div class="field full driver-form-footer"><div class="form-actions">
+    <%= link_to "Cancelar", drivers_path, class: "btn btn-white", data: { action: "modal#close" } %>
+    <%= form.button creating ? "Crear repartidor" : "Guardar cambios", class: "btn btn-dark", data: { turbo_submits_with: creating ? "Creando…" : "Guardando…", driver_form_target: "submit" } %>
+  </div></div>
 <% end %>

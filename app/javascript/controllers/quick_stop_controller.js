@@ -12,6 +12,7 @@ export default class extends Controller {
     this.draftDate = this.dateTarget.value
     this.itemIndex = 0
     this.addItem()
+    this.kindChanged()
     this.initialState = this.formState()
   }
 
@@ -57,6 +58,7 @@ export default class extends Controller {
     this.newCustomerFieldsTarget.hidden = true
     this.recurrenceFieldsTarget.hidden = true
     this.merchandiseTarget.hidden = false
+    this.saveTarget.textContent = "Agregar entrega"
     this.draftChoicesTarget.replaceChildren(...this.initialDraftChoices.map(row => row.cloneNode(true)))
     this.draftDate = this.dateTarget.value
     this.draftNoticeTarget.textContent = ""
@@ -87,7 +89,10 @@ export default class extends Controller {
 
   fail(message, field = null) { this.errorTarget.textContent = message; this.errorTarget.hidden = false; (field || this.errorTarget).scrollIntoView({ block: "center" }); field?.focus(); return false }
   kind() { return this.formTarget.querySelector("[name='quick_stop[operation_kind]']:checked")?.value }
-  kindChanged() { this.merchandiseTarget.hidden = this.kind() === "visit" }
+  kindChanged() {
+    this.merchandiseTarget.hidden = this.kind() === "visit"
+    this.saveTarget.textContent = this.kind() === "visit" ? "Agregar visita" : "Agregar entrega"
+  }
   recurrenceChanged() {
     this.recurrenceFieldsTarget.hidden = !this.recurringTarget.checked
     this.dateChanged()
@@ -315,6 +320,6 @@ export default class extends Controller {
       }
       this.initialState = this.formState()
       Turbo.visit(result.redirect_url)
-    } catch (error) { this.fail(error.message || "Sin conexión. Reintentá cuando vuelva la conexión."); this.saveTarget.disabled = false; this.saveTarget.textContent = "Guardar parada" }
+    } catch (error) { this.fail(error.message || "Sin conexión. Reintentá cuando vuelva la conexión."); this.saveTarget.disabled = false; this.kindChanged() }
   }
 }

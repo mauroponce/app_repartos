@@ -1,11 +1,11 @@
         <div id="daily-planning-runs-list" class="daily-planning-scroll" data-pending="<%= @snapshot.planning_runs.any? { |run| run.manual_route_calculation&.state.in?(%w[queued processing]) || run.route_optimization_proposals.any? { |proposal| proposal.status.in?(%w[queued processing]) } } %>">
           <% @snapshot.planning_runs.each do |run| %>
             <% counts = @snapshot.visit_counts(run) %>
-            <article class="daily-planning-run" data-daily-planning-target="run" data-run-id="<%= run.id %>" data-revision="<%= run.updated_at.iso8601(6) %>" data-reorder-url="<%= daily_planning_reorder_path(run_id: run.id) %>">
+            <article class="daily-planning-run" data-controller="route-comparison" data-daily-planning-target="run" data-run-id="<%= run.id %>" data-editable="<%= run.draft? || (run.routing_blocked? && run.editable?) %>" data-revision="<%= run.updated_at.iso8601(6) %>" data-reorder-url="<%= daily_planning_reorder_path(run_id: run.id) %>">
               <% delivery_orders = run.visits.flat_map(&:delivery_orders); deliveries = delivery_orders.count(&:delivery_kind?); visits = delivery_orders.count(&:visit_kind?) %>
               <% quantities = delivery_orders.flat_map(&:delivery_order_items).group_by(&:unit).map do |unit, items|
-                   amount = items.sum(&:quantity); label = DeliveryUnits::LABELS.fetch(unit, unit)
-                   "#{quantity_text(amount)} #{amount == 1 ? label : label == 'unidad' ? 'unidades' : "#{label}s"}"
+                   amount = items.sum(&:quantity)
+                   "#{quantity_text(amount)} #{quantity_unit(unit, amount)}"
                  end %>
               <button type="button" class="daily-planning-run-focus" data-action="daily-planning#focusRun" data-run-id="<%= run.id %>" aria-label="Abrir ruta <%= run.name %>"><strong><%= run.name %></strong><span aria-hidden="true">›</span></button>
               <p class="planning-run-short"><%= counts[:total] %> <%= counts[:total] == 1 ? 'parada' : 'paradas' %><% if deliveries.positive? %> · <%= deliveries %> <%= deliveries == 1 ? 'entrega' : 'entregas' %><% end %><% if visits.positive? %> · <%= visits %> <%= visits == 1 ? 'visita' : 'visitas' %><% end %><% if quantities.any? %> · <%= quantities.join(' · ') %><% end %><% if run.driver && run.driver.name != run.name %> · <%= run.driver.name %><% elsif run.driver.nil? %> · Sin repartidor<% end %></p><button type="button" class="planning-add-here" data-action="daily-planning#assignToDraft" data-draft-id="<%= run.id %>">Agregar pedidos</button><p class="planning-run-risk"><%= @snapshot.run_risk(run) %></p>
@@ -14,12 +14,13 @@
               <details class="daily-planning-run-detail"><summary>Orden de las paradas</summary><button type="button" class="planning-sheet-close" data-action="daily-planning#closeRunDetail" aria-label="Cerrar ficha">×</button>
               <ol class="daily-planning-stops"><% run.visits.each_with_index do |visit, index| %>
                 <% stop_orders = visit.delivery_orders.to_a; stop_quantities = stop_orders.flat_map(&:delivery_order_items).group_by(&:unit).map do |unit, items|
-                     amount = items.sum(&:quantity); label = DeliveryUnits::LABELS.fetch(unit, unit)
-                     "#{quantity_text(amount)} #{amount == 1 ? label : label == 'unidad' ? 'unidades' : "#{label}s"}"
+                     amount = items.sum(&:quantity)
+                     "#{quantity_text(amount)} #{quantity_unit(unit, amount)}"
                    end %>
                 <li data-visit-id="<%= visit.id %>">
                   <button type="button" data-action="daily-planning#focusStop" data-run-id="<%= run.id %>" data-stop-id="<%= visit.id %>"><%= visit.position %>. <%= visit.customer_name %></button>
                   <small><%= visit.customer&.city.presence || 'Localidad sin informar' %> · <%= stop_quantities.any? ? stop_quantities.join(' · ') : 'Visita sin mercadería' %><% if stop_orders.size > 1 %> · <%= stop_orders.size %> pedidos<% end %><% unless visit.pending? %> · <%= operation_status(visit.status) %><% end %></small>
+                  <% stop_orders.each do |order| %><small class="planning-stop-order"><%= order.visit_kind? ? 'Visita' : 'Entrega' %> #<%= order.id %><% if order.preferred_time %> · Horario preferido <%= order.preferred_time.strftime('%H:%M') %><% end %></small><% end %>
                   <% if run.draft? %><span class="daily-planning-order-controls"><%= button_tag "↑", type: "button", data: { action: "daily-planning#moveStop", direction: "up" }, aria: { label: "Subir parada #{visit.position}" }, disabled: index.zero? %><%= button_tag "↓", type: "button", data: { action: "daily-planning#moveStop", direction: "down" }, aria: { label: "Bajar parada #{visit.position}" }, disabled: index == run.visits.size - 1 %></span>
                     <% visit.delivery_orders.each do |order| %><button type="button" class="text-action" data-action="daily-planning#removeOrder" data-url="<%= daily_planning_remove_path(run_id: run.id, order_id: order.id) %>">Quitar pedido #<%= order.id %></button><% end %>
                   <% end %>
@@ -28,39 +29,53 @@
               <% if run.draft? %>
                 <%= form_with url: daily_planning_update_run_path(run_id: run.id), method: :patch, scope: :delivery_run, class: "daily-planning-run-form", data: { action: "submit->daily-planning#submitRunAction" } do |form| %>
                   <%= hidden_field_tag :run_revision, run.updated_at.iso8601(6) %>
-                  <label>Nombre <%= form.text_field :name, value: run.name, required: true, maxlength: 255 %></label>
-                  <label>Repartidor <%= form.select :driver_id, (@driver_options + [run.driver]).compact.uniq(&:id).map { |driver| [driver.name, driver.id] }, { include_blank: "Sin repartidor", selected: run.driver_id } %></label>
-                  <label>Vehículo <%= form.select :vehicle_id, (@vehicle_options + [run.vehicle]).compact.uniq(&:id).map { |vehicle| [vehicle.label, vehicle.id] }, { include_blank: "Sin vehículo", selected: run.vehicle_id } %></label>
-                  <label>Salida <%= form.time_field :planning_departure, value: run.planning_departure || Current.company.routing_departure %></label>
-                  <button type="submit" class="btn btn-white btn-sm">Guardar datos</button>
+                  <label>Repartidor <%= form.select :driver_id, (@driver_options + [run.driver]).compact.uniq(&:id).map { |driver| [driver.name, driver.id, { data: { active: driver.active? } }] }, { include_blank: "Sin repartidor", selected: run.driver_id } %></label>
+                  <% if @driver_options.empty? %><p class="planner-warning planning-driver-warning">Podés guardar el borrador. Para publicarlo, <%= link_to "agregá un repartidor activo", drivers_path %>.</p><% end %>
+                  <details class="planning-run-options" open><summary>Nombre, vehículo y salida (opcional)</summary><div>
+                    <label>Nombre <%= form.text_field :name, value: run.name, required: true, maxlength: 255 %></label>
+                    <label>Vehículo <%= form.select :vehicle_id, (@vehicle_options + [run.vehicle]).compact.uniq(&:id).map { |vehicle| [vehicle.label, vehicle.id] }, { include_blank: "Sin vehículo", selected: run.vehicle_id } %></label>
+                    <label>Salida <%= form.time_field :planning_departure, value: run.planning_departure || Current.company.routing_departure %></label>
+                    <label>Origen <%= form.select :routing_origin, [["Depósito", "company"], ["Primer cliente", "open"]], { selected: Current.company.depot_latitude ? run.routing_origin : 'open', disabled: (['company'] if Current.company.depot_latitude.nil?) }, data: { action: "change->daily-planning#routingOriginChanged" } %></label>
+                    <label><%= form.check_box :routing_return_to_depot, { checked: run.routing_origin != 'open' && Current.company.depot_latitude.present? && (run.routing_return_to_depot.nil? ? Current.company.routing_return_to_depot : run.routing_return_to_depot), disabled: run.routing_origin == 'open' || Current.company.depot_latitude.nil? }, "1", "0" %> Regresar al depósito</label>
+                  </div></details>
+                  <button type="submit" class="btn btn-white btn-sm">Guardar borrador</button>
                 <% end %>
+                <p class="planning-draft-explainer">El repartidor verá esta ruta después de publicarla y sincronizar la app.</p>
+                <button type="button" class="btn btn-primary planning-review-button" data-action="daily-planning#reviewRun">Revisar y publicar</button>
                 <% calculation = run.manual_route_calculation %>
                 <% current_calculation = calculation&.current_for?(run) %>
-                <% proposal = run.route_optimization_proposals.select { |item| item.status == 'ready' && item.expires_at > Time.current }.max_by(&:id) %>
                 <% latest_proposal = run.route_optimization_proposals.max_by(&:id) %>
+                <% proposal = latest_proposal if latest_proposal&.status == 'ready' && latest_proposal.expires_at > Time.current %>
                 <% readiness = RouteOptimization::Readiness.new(run: run, proposal: proposal) %>
                 <div class="daily-planning-review" role="status">
                   <p><strong>Recorrido manual:</strong> <% if current_calculation %><%= (calculation.result['distance'].to_f / 1000).round(1) %> km · <%= (calculation.result['driving'].to_f / 60).ceil %> min de conducción · fin <%= route_clock(run, calculation.result['finish']) %> (estimado OSRM). <%= calculation.risk_message_for(run) %>.<% elsif calculation && !calculation.inputs_current_for?(run) %>Cálculo desactualizado; recalculá.<% elsif calculation&.state == 'failed' %>No calculado: <%= calculation.error_message %><% elsif calculation&.state.in?(%w[queued processing]) %>Calculando orden actual…<% else %>No calculado.<% end %></p>
-                  <p><strong>Propuesta:</strong> <%= proposal ? "#{readiness.state} · #{readiness.message}" : latest_proposal&.status == 'failed' ? "No calculada: #{latest_proposal.error_message}" : latest_proposal&.status.in?(%w[queued processing]) ? 'Calculando propuesta…' : latest_proposal && (latest_proposal.status == 'expired' || latest_proposal.status == 'ready' && latest_proposal.expires_at <= Time.current) ? 'Desactualizada; solicitá otro cálculo.' : 'No hay propuesta vigente.' %></p>
+                  <p><strong>Propuesta<%= " ##{latest_proposal.id}" if latest_proposal %>:</strong> <%= proposal ? "#{readiness.state} · #{readiness.message}" : latest_proposal&.status == 'failed' ? "Fallida: #{latest_proposal.error_message}" : latest_proposal&.status.in?(%w[queued processing]) ? "#{latest_proposal.status == 'queued' ? 'En cola' : 'Calculando'} hasta #{l(latest_proposal.expires_at, format: :short)}" : latest_proposal && (latest_proposal.status == 'expired' || latest_proposal.status == 'ready' && latest_proposal.expires_at <= Time.current) ? 'Vencida o desactualizada; solicitá otro cálculo.' : 'No hay propuesta vigente.' %></p>
                   <p>Jornada máxima: <%= Current.company.routing_workday_minutes ? "#{Current.company.routing_workday_minutes} min" : 'No configurada' %>. Ventanas: <%= run.delivery_orders.count { |order| order.window_end.present? } %> con límite.</p>
                 </div>
                 <div class="daily-planning-run-actions">
-                  <%= button_to "Calcular recorrido", daily_planning_calculate_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6) }, class: "btn btn-white btn-sm", form: { data: { action: "submit->daily-planning#submitRunAction" } } %>
-                  <%= button_to "Optimizar orden", daily_planning_optimize_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6) }, class: "btn btn-soft btn-sm", form: { data: { action: "submit->daily-planning#submitRunAction" } } %>
+                  <%= button_to "Calcular en este orden", daily_planning_calculate_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6) }, class: "btn btn-white btn-sm", form: { data: { action: "submit->daily-planning#submitRunAction", prepare_run: true, command: "calculate" } } %>
+                  <%= button_to "Optimizar ruta", daily_planning_optimize_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6) }, class: "btn btn-soft btn-sm", form: { data: { action: "submit->daily-planning#submitRunAction", prepare_run: true, command: "optimize" } } %>
                 </div>
+                <%= render "route_comparison", run: run, proposal: proposal, readiness: readiness if proposal && readiness.current? %>
                 <details class="daily-planning-publication"><summary>Revisar publicación</summary>
+                  <p><strong>Fecha:</strong> <%= l(run.scheduled_date, format: '%-d/%-m/%Y') %> · <strong>Repartidor:</strong> <%= run.driver&.name || 'Sin repartidor' %><% if run.vehicle %> · <strong>Vehículo:</strong> <%= run.vehicle.label %><% end %> · <strong><%= run.routing_origin == 'open' ? 'Inicio de atención' : 'Salida' %>:</strong> <%= run.planning_departure || Current.company.routing_departure %> · <strong>Origen:</strong> <%= run.routing_origin == 'open' ? 'Primer cliente' : 'Depósito' %> · <strong>Regreso:</strong> <%= (run.routing_origin != 'open' && (run.routing_return_to_depot.nil? ? Current.company.routing_return_to_depot : run.routing_return_to_depot)) ? 'Sí' : 'No' %></p>
+                  <% pending_for_driver = @snapshot.orders.select { |order| order.pending? && order.visit_id.nil? && order.driver_profile&.user_id == run.driver_id } %>
+                  <p><strong>Incluidas:</strong> <%= deliveries %> entregas · <%= visits %> visitas · <%= run.visits.size %> paradas. <strong>Pendientes para este repartidor:</strong> <%= pending_for_driver.size %> sin incluir.<% if pending_for_driver.any? %> Volvé a «Por repartidor» para sumarlas y recalcular, o dejalas pendientes de forma explícita.<% end %></p>
+                  <p><strong>Orden actual:</strong> <%= run.visits.map { |visit| "#{visit.position}. #{visit.customer_name}" }.join(' → ') %>.</p>
+                  <p><strong>Cantidades:</strong> <%= quantities.any? ? quantities.join(' · ') : 'Sin mercadería' %>. <%= @snapshot.run_risk(run) %></p>
                   <p>Publicar el orden actual envía la hoja al repartidor. El cálculo vial no cambia el orden. Sin OSRM podés publicar manualmente sin distancia ni ETA.</p>
+                  <button type="button" class="text-action" data-action="daily-planning#editRun">Volver a editar</button>
                   <% if proposal && readiness.current? && proposal.result.dig('proposed', 'feasible') %>
                     <p>Orden propuesto: <%= proposal.result.dig('proposed', 'visit_ids').map { |id| run.visits.find { |visit| visit.id == id }&.customer_name }.compact.join(' → ') %>. Fin <%= route_clock(run, proposal.result.dig('proposed', 'finish')) %> estimado.</p>
-                    <%= button_to "Confirmar publicación optimizada", daily_planning_publish_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), proposal_id: proposal.id, proposal_fingerprint: proposal.fingerprint }, class: "btn btn-dark btn-sm", disabled: !run.driver&.active?, data: { turbo_confirm: '¿Publicar esta propuesta y cambiar el orden de las paradas?' }, form: { data: { action: "submit->daily-planning#submitRunAction" } } %>
+                    <%= button_to "Publicar ruta con orden optimizado", daily_planning_publish_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), proposal_id: proposal.id, proposal_fingerprint: proposal.fingerprint }, class: "btn btn-dark btn-sm", disabled: !run.driver&.active?, data: { turbo_confirm: readiness.state == 'Riesgo por ventana/jornada' ? 'La propuesta excede la jornada configurada. ¿Revisaste el riesgo y querés publicar esta ruta?' : '¿Publicar esta propuesta y cambiar el orden de las paradas?' }, form: { data: { action: "submit->daily-planning#submitRunAction", route_publish: "proposed" } } %>
                   <% end %>
-                  <%= button_to "Confirmar publicación manual", daily_planning_publish_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), review_key: RoutePublication.review_key(run) }, class: "btn btn-white btn-sm", disabled: !run.driver&.active?, data: { turbo_confirm: '¿Publicar la hoja con el orden actual?' }, form: { data: { action: "submit->daily-planning#submitRunAction" } } %>
+                  <%= button_to "Publicar ruta con orden actual", daily_planning_publish_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), review_key: RoutePublication.review_key(run) }, class: "btn btn-primary btn-sm", disabled: !run.driver&.active?, data: { turbo_confirm: current_calculation && calculation.workday_risk_for?(run) ? 'El orden actual excede la jornada configurada. ¿Revisaste el riesgo y querés publicar manualmente?' : '¿Publicar la hoja con el orden actual?' }, form: { data: { action: "submit->daily-planning#submitRunAction" }.merge(proposal && readiness.current? ? { route_publish: "current" } : {}) } %>
                   <% unless run.driver&.active? %><p class="planner-warning">Asigná un repartidor activo antes de publicar.</p><% end %>
                 </details>
               <% elsif run.routing_blocked? && run.editable? %>
                 <details class="daily-planning-publication"><summary>Revisar publicación pendiente</summary>
                   <p>Esta hoja todavía no está disponible para el repartidor. Revisá el orden, el chofer y los pedidos antes de confirmar la publicación manual.</p>
-                  <%= button_to "Confirmar publicación manual", daily_planning_publish_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), review_key: RoutePublication.review_key(run) }, class: "btn btn-dark btn-sm", data: { turbo_confirm: '¿Publicar esta hoja con el orden actual?' }, form: { data: { action: "submit->daily-planning#submitRunAction" } } %>
+                  <%= button_to "Publicar ruta con orden actual", daily_planning_publish_path(run_id: run.id), params: { run_revision: run.updated_at.iso8601(6), review_key: RoutePublication.review_key(run) }, class: "btn btn-dark btn-sm", data: { turbo_confirm: '¿Publicar esta hoja con el orden actual?' }, form: { data: { action: "submit->daily-planning#submitRunAction" } } %>
                 </details>
               <% end %>
               <% load_rows = DeliveryRunLoadPlan.new(run: run).rows %>
@@ -73,5 +88,5 @@
               </details>
             </article>
           <% end %>
-          <% if @snapshot.planning_runs.empty? %><p class="daily-planning-empty">Todavía no hay borradores para esta fecha. Seleccioná pedidos y creá una ruta.</p><% end %>
+          <% if @snapshot.planning_runs.empty? %><p class="daily-planning-empty"><%= @unassigned.one? ? 'Armá la ruta para elegir repartidor, revisar la parada y publicar cuando esté lista.' : 'Todavía no hay borradores para esta fecha. Seleccioná pedidos y armá una ruta.' %></p><% end %>
         </div>

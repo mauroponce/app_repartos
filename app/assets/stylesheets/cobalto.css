@@ -73,7 +73,8 @@ body[data-app-surface="driver"] .header .theme-choice span{display:none}
 .appearance-example--dark{--ex-paper:#12151C;--ex-wash:#1A1F2B;--ex-stroke:#283040;--ex-text:#F4F6FB;--ex-sub:#B0B9C9;--ex-link:#60A5FA;--ex-tint:#1E293B;--ex-progress:#3B82F6;--ex-warning:#FDB16C}
 .appearance-example--light{--ex-paper:#FFFFFF;--ex-wash:#F2F6FC;--ex-stroke:#D6DDEA;--ex-text:#171D2B;--ex-sub:#535D72;--ex-link:#235ABB;--ex-tint:#E9F1FE;--ex-progress:#2F71DA;--ex-warning:#A23B08}
 .appearance-example-side{display:flex;flex-direction:column;align-items:center;gap:13px;padding:13px 0;background:var(--ex-wash);border-right:1px solid var(--ex-stroke)}
-.appearance-example-logo{display:grid;place-items:center;width:25px;height:25px;border-radius:7px;background:#3B82F6;color:#0B1120;font-weight:800}
+.appearance-example-logo{display:grid;place-items:center;width:25px;height:25px}
+.appearance-example-logo .brand-logo-symbol{width:23px;height:auto}
 .appearance-example-nav{width:22px;height:7px;border-radius:4px;background:var(--ex-sub);opacity:.6}
 .appearance-example-nav.active{background:var(--ex-link);opacity:1;outline:6px solid var(--ex-tint)}
 .appearance-example-main{display:flex;flex-direction:column;justify-content:center;gap:12px;padding:15px;min-width:0}
@@ -93,7 +94,22 @@ body[data-app-surface="admin"],body[data-app-surface="authentication"],body[data
 :is(.sidebar,.topbar,.profile-menu,.panel,.entity-card,.management-panel,.customer-dialog,.drawer,.modal,.auth-card,.daily-planning-pane,.operations-sidebar,.operations-detail,.operations-map-panel,.operations-stats,.operations-run){box-shadow:none}
 .sidebar{background:var(--surface-secondary);border-right-color:var(--stroke)}
 .topbar{background:var(--canvas);border-bottom-color:var(--stroke)}
-.brand-symbol,.app-brand-mark{background:var(--brand);color:#0B1120}
+.brand-logo-symbol,.brand-logo-name{display:block;max-width:100%;height:auto}
+.brand-symbol .brand-logo-symbol{width:31px}
+.brand-words{flex:1;min-width:0}
+.brand-words .brand-name{display:block;max-width:100%}
+.brand-words .brand-logo-name{width:108px}
+.brand-words small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.auth-brand .brand-words{flex:none}
+.auth-brand .brand-logo-name{width:138px}
+.top-brand-mark .brand-logo-symbol{width:28px}
+.brand-accessible{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.app-brand-mark .brand-logo-symbol{width:31px}
+.app-brand-name .brand-logo-name{width:112px}
+.offline-brand{display:flex;align-items:center;gap:10px}
+.offline-brand .brand-logo-symbol{width:38px}
+.offline-brand .brand-logo-name{width:150px}
+@media(max-width:475px){.app-brand-name{display:none}}
 .brand-words small,.profile-name small,.heading p,.panel-sub,.breadcrumb,.data-table td,.subline,.hint,.footer-note{color:var(--text-secondary)}
 .nav-link{color:var(--text-secondary)}
 .nav-link:hover,.nav-link.active,.nav-link[aria-current="page"]{background:var(--selection);color:var(--link)}
@@ -158,10 +174,10 @@ body[data-app-surface="driver"] :is(.summary-card,.activity-hero,.profile-card){
 body[data-app-surface="driver"] :is(.summary-card .eyebrow,.route-code,.sum-stat small,.progress-meta span,.activity-hero p,.profile-card p){color:var(--text-secondary)}
 body[data-app-surface="driver"] :is(.progress-track,.bar,.switch){background:var(--stroke)}
 body[data-app-surface="driver"] :is(.progress-fill,.bar.today,.switch.on){background:var(--progress)}
-body[data-app-surface="driver"] :is(.btn-primary,.stop-pin,.app-brand-mark){background:var(--primary);color:var(--on-primary)}
+body[data-app-surface="driver"] :is(.btn-primary,.stop-pin){background:var(--primary);color:var(--on-primary)}
 body[data-app-surface="driver"] :is(.btn-primary:hover,.stop-pin.current){background:var(--primary-hover);color:var(--on-primary)}
 body[data-app-surface="driver"] :is(.btn-secondary,.nav-item.active,.map-tabs button.active,.choice.selected,.option-button.selected,.stop-number,.mini-stop-n){background:var(--selection);color:var(--link)}
-body[data-app-surface="driver"] :is(.text-link,.status-kicker,.app-logo i,.setting-row-icon,.eta-pill .icon){color:var(--link)}
+body[data-app-surface="driver"] :is(.text-link,.status-kicker,.setting-row-icon,.eta-pill .icon){color:var(--link)}
 body[data-app-surface="driver"] :is(.header-status,.state-done,.delivery-pin.done,.eta-chip,.history-icon){background:var(--success-bg);color:var(--success)}
 body[data-app-surface="driver"] :is(.state-issue,.delivery-pin.issue,.low-connectivity,.header-status.paused){background:var(--warning-bg);color:var(--warning);border-color:var(--warning)}
 body[data-app-surface="driver"] :is(.signoff-btn,.validation-errors){background:var(--danger-bg);color:var(--danger);border-color:var(--danger)}

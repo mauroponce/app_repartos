@@ -63,8 +63,12 @@ class Customer < ApplicationRecord
     return unless validation_context == :geocoded
     if !located?
       self.location_verification = "pending"
-    elsif new_record? || ActiveModel::Type::Boolean.new.cast(location_confirmed)
+    elsif ActiveModel::Type::Boolean.new.cast(location_confirmed)
       self.location_verification = "manual"
+    elsif new_record?
+      self.latitude = nil
+      self.longitude = nil
+      self.location_verification = "pending"
     end
   end
 

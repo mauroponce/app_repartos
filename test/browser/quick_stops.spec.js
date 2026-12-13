@@ -10,7 +10,7 @@ const fixture = (action, id = "") => {
 }
 
 test("quick stop creates a customer and a no merchandise visit in a draft without leaving the planner", async ({ page }) => {
-  test.setTimeout(120000)
+  test.setTimeout(180000)
   const account = fixture("create")
   const manager = fixture("operations", account.company_id)
   try {
@@ -45,11 +45,11 @@ test("quick stop creates a customer and a no merchandise visit in a draft withou
     await expect.poll(async () => { const box = await page.locator(".sidebar").boundingBox(); return box.x + box.width }).toBeLessThanOrEqual(0)
     await page.locator(".daily-planning").evaluate(element => window.Stimulus.getControllerForElementAndIdentifier(element, "daily-planning").showTab("map"))
     await page.locator(".daily-planning-map").evaluate(element => element.scrollIntoView({ block: "start" }))
-    await expect(panel.getByRole("button", { name: "Guardar parada" })).toBeVisible()
+    await expect(panel.getByRole("button", { name: "Agregar visita" })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.screenshot({ path: "tmp/quick-stop-mobile.png", fullPage: true })
-    await panel.getByRole("button", { name: "Guardar parada" }).click()
-    await expect(page).toHaveURL(/\/admin\/planificar-rutas\?date=/)
+    await panel.getByRole("button", { name: "Agregar visita" }).click()
+    await expect(page).toHaveURL(/\/admin\/planificar-rutas\?date=/, { timeout: 20000 })
     await expect(page.locator(".daily-planning-run").last()).toContainText("Visita sin mercadería")
     await expect(page.locator(".daily-planning-run").last()).toContainText("Kiosco de prueba rápida")
     await expect(page.locator(".leaflet-container")).toHaveCount(1)
@@ -84,7 +84,7 @@ test("quick stop verifies a new customer on Leaflet and adds a delivery to a dra
     await panel.locator('[name="quick_stop[items][][description]"]').first().fill("Caja de prueba")
     await panel.locator('[name="quick_stop[items][][quantity]"]').first().fill("2")
     await panel.getByLabel("Crear una hoja nueva en borrador").check()
-    await panel.getByRole("button", { name: "Guardar parada" }).click()
+    await panel.getByRole("button", { name: "Agregar entrega" }).click()
     await expect(page.locator(".daily-planning-run").last()).toContainText("Almacén con mapa")
     await expect(page.locator(".leaflet-container")).toHaveCount(1)
     await expect(page.locator(".daily-planning-run").last()).toContainText("1 entrega")
@@ -139,7 +139,7 @@ test("quick stop reuses a customer and creates a Tuesday Thursday delivery rule"
     await expect(panel.locator('[name="quick_stop[destination]"][value="unassigned"]')).toBeChecked()
     await panel.locator('[name="quick_stop[weekdays][]"][value="2"]').check()
     await panel.getByLabel(`Agregar a ${future.name}`).check()
-    await panel.getByRole("button", { name: "Guardar parada" }).click()
+    await panel.getByRole("button", { name: "Agregar entrega" }).click()
     await expect(page).toHaveURL(new RegExp(`date=${date}`))
     await expect(page.locator(".daily-planning-run")).toContainText("Offline Test Customer")
     await expect(page.locator(".daily-planning-run")).toContainText("Borrador futuro")

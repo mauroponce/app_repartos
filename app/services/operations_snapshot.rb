@@ -7,7 +7,7 @@ class OperationsSnapshot
       .includes(:company, :driver, :vehicle, :route_publication, :manual_route_calculation, :route_optimization_proposals, :delivery_run_driver_changes,
         visits: [ :customer, :delivery_schedule, :delivery_items, { delivery_orders: { delivery_order_items: :delivery_item } } ]).order(:id).to_a
     @orders = company.delivery_orders.where(scheduled_date: date).where.not(status: :cancelled)
-      .includes(:customer, :rescheduled_order, { delivery_order_items: :delivery_item }, visit: [ :delivery_items, :delivery_orders, { delivery_run: :driver } ]).order(:id).to_a
+      .includes(:customer, :rescheduled_order, { driver_profile: :user }, { delivery_order_items: :delivery_item }, visit: [ :delivery_items, :delivery_orders, { delivery_run: :driver } ]).order(:id).to_a
     @applied_proposals = company.route_optimization_proposals.where(delivery_run_id: runs.map(&:id), status: "applied")
       .order(applied_at: :desc, id: :desc).to_a.group_by(&:delivery_run_id).transform_values(&:first)
     active_driver_ids = runs.select { |run| run.published_for_follow_up? && run.status.in?(%w[assigned in_progress]) && run.driver&.active? }.map(&:driver_id)

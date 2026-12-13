@@ -21,6 +21,41 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_select ".planning-date-strip a", count: 8
   end
 
+  test "empty date starts from a bounded list of active customers" do
+    @first.update!(scheduled_date: @date + 1)
+    @second.update!(scheduled_date: @date + 1)
+    sign_in_as users(:one)
+    get daily_planning_path(date: @date)
+    assert_response :success
+    assert_select "#daily-planning-summary[data-state=initial]"
+    assert_select ".planning-first h2", text: /¿A quién vas a visitar\?/
+    assert_select ".planning-first-customer[data-customer-id='#{customers(:one).id}']", count: 1
+    assert_select ".planning-first-customer[data-customer-id='#{customers(:inactive).id}']", count: 0
+    assert_operator css_select(".planning-first-customer").size, :<=, 8
+    assert_select ".daily-planning-run", count: 0
+  end
+
+  test "exactly one unassigned order offers its own direct route action" do
+    @second.update!(scheduled_date: @date + 1)
+    sign_in_as users(:one)
+    get daily_planning_path(date: @date)
+    assert_select ".planning-single-actions button[data-single-order-id='#{@first.id}']", text: /Armar ruta para/
+    create_order
+    get daily_planning_path(date: @date)
+    assert_select ".planning-single-actions", count: 0
+  end
+
+  test "a 60 order date keeps the list and bulk assignment controls" do
+    58.times { create_order }
+    sign_in_as users(:one)
+    get daily_planning_path(date: @date)
+    assert_response :success
+    assert_select ".daily-planning-order", count: 60
+    assert_select ".planning-single-actions", count: 0
+    assert_select "button[data-action='daily-planning#selectVisible']"
+    assert_select ".planning-new-route", text: /Armar ruta/
+  end
+
   test "reopening a date with missing recurrences does not enqueue redundant preparation" do
     sign_in_as users(:one)
     date = @date + 7.days

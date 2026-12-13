@@ -13,7 +13,7 @@ async function login(page,email,password) {
   await page.getByRole("button",{name:"Ingresar",exact:true}).click()
   await page.waitForURL(url=>url.pathname.startsWith("/admin")||url.pathname.startsWith("/repartidor"))
 }
-test("review a road proposal on mobile, apply only positions and download the confirmed order in the driver PWA", async ({page,browser})=>{
+test("review a road proposal on mobile and download the confirmed order in the driver PWA", async ({page,browser})=>{
   test.setTimeout(180000)
   const data = fixture("create")
   let driverContext
@@ -24,8 +24,8 @@ test("review a road proposal on mobile, apply only positions and download the co
     await expect(card).toBeVisible()
     const details = card.locator(".daily-planning-run-detail")
     if (!(await details.evaluate(element=>element.open))) await card.locator(".daily-planning-run-focus").click()
-    await card.getByRole("button",{name:"Optimizar orden",exact:true}).click()
-    await expect(card.locator(".daily-planning-review")).toContainText("Calculando propuesta",{timeout:30000})
+    await card.getByRole("button",{name:"Optimizar ruta",exact:true}).click()
+    await expect(card.locator(".daily-planning-review")).toContainText(/Propuesta #\d+:/,{timeout:30000})
     expect(fixture("inspect_run",data.company_id).status).toBe("draft")
     driverContext = await browser.newContext({viewport:{width:390,height:844}})
     const driver = await driverContext.newPage()
@@ -74,7 +74,7 @@ test("manual publication sends the original order to the driver without requesti
     if (!(await details.evaluate(element=>element.open))) await card.locator(".daily-planning-run-focus").click()
     await card.locator(".daily-planning-publication summary").click()
     page.once("dialog", dialog => dialog.accept())
-    await card.getByRole("button",{name:"Confirmar publicación manual",exact:true}).click()
+    await card.getByRole("button",{name:"Publicar ruta con orden actual",exact:true}).click()
     await expect(card).toHaveCount(0,{timeout:30000})
     await expect(page.locator(".planning-publication-success")).toContainText("Ver seguimiento")
     const published = fixture("inspect_run",data.company_id)
@@ -90,4 +90,39 @@ test("manual publication sends the original order to the driver without requesti
     const ids = await driver.locator(".delivery-item[data-visit-id]").evaluateAll(nodes=>nodes.map(node=>Number(node.dataset.visitId)))
     expect(ids).toEqual(published.actual_ids)
   } finally { await driverContext?.close(); fixture("cleanup",data.company_id) }
+})
+
+test("optimizing saves the visible driver and departure before requesting the proposal", async ({page})=>{
+  test.setTimeout(180000)
+  const data = fixture("create")
+  try {
+    await login(page,data.manager_email,data.password)
+    await page.goto(`/admin/planificar-rutas?date=${data.date}`)
+    const card = page.locator(`.daily-planning-run[data-run-id="${data.run_id}"]`)
+    await card.locator(".daily-planning-run-focus").click()
+    await card.locator('select[name="delivery_run[driver_id]"]').selectOption(String(data.second_driver_id))
+    await card.locator('input[name="delivery_run[planning_departure]"]').fill("09:00")
+    await page.screenshot({path:"tmp/ruta-preparacion-planificador.png",fullPage:true})
+    await card.getByRole("button",{name:"Optimizar ruta",exact:true}).click()
+    await expect(card.locator(".daily-planning-review")).toContainText(/Propuesta #\d+:/, {timeout:30000})
+    expect(fixture("inspect_run",data.company_id)).toMatchObject({driver_id:data.second_driver_id,planning_departure:"09:00",proposals:1,status:"draft"})
+    fixture("calculate",data.company_id)
+    await page.reload()
+    await card.locator(".daily-planning-run-focus").click()
+    await expect(card.getByRole("button",{name:"Propuesta",exact:true})).toBeVisible()
+    await card.getByRole("button",{name:"Actual",exact:true}).click()
+    await expect(card.locator('[data-route-panel="current"]')).toBeVisible()
+    await expect(card.locator('[data-route-panel="current"] .leaflet-overlay-pane path')).toHaveCount(1)
+    await card.getByRole("button",{name:"Propuesta",exact:true}).click()
+    await expect(card.locator('[data-route-panel="proposed"]')).toBeVisible()
+    await expect(card.locator('[data-route-panel="proposed"] .leaflet-overlay-pane path')).toHaveCount(1)
+    await page.screenshot({path:"tmp/ruta-propuesta-planificador.png",fullPage:true})
+    await card.locator('input[name="delivery_run[planning_departure]"]').fill("10:00")
+    await card.getByRole("button",{name:"Guardar borrador"}).click()
+    await expect(card.locator(".daily-planning-review")).toContainText("desactualizada")
+    await expect(card.getByRole("button",{name:"Publicar ruta con orden optimizado"})).toHaveCount(0)
+    expect(fixture("inspect_run",data.company_id).status).toBe("draft")
+    await card.locator(".daily-planning-review").scrollIntoViewIfNeeded()
+    await page.screenshot({path:"tmp/ruta-conflicto-planificador.png",fullPage:true})
+  } finally { fixture("cleanup",data.company_id) }
 })

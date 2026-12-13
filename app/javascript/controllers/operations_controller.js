@@ -15,6 +15,7 @@ export default class extends Controller {
     this.runLayers = new Map()
     this.unassignedMarkers = new Map()
     this.selectedRunId = Number(new URLSearchParams(window.location.search).get("run_id")) || null
+    this.initialRunId = this.selectedRunId
     this.selectedStopId = null
     this.selectedOrderId = null
     this.orderDetails = new Map()
@@ -94,9 +95,9 @@ export default class extends Controller {
     this.element.querySelectorAll('input[form="operations-bulk-transfer-form"]:checked').forEach(input => { input.checked = false })
     this.element.querySelectorAll("dialog[open]").forEach(dialog => dialog.close())
     this.confirmationMessage = null
-    this.selectedRunId = null; this.selectedStopId = null; this.selectedOrderId = null; this.fitted = false
+    this.selectedRunId = null; this.selectedStopId = null; this.selectedOrderId = null; this.fitted = false; this.initialRunId = null
     this.element.dataset.toolPanel = ""; this.element.dataset.detailOpen = "false"; this.preSelectionView = null
-    this.detailAbort.abort(); this.detailAbort = new AbortController(); this.orderDetails.clear(); this.pendingDetails.clear()
+    this.detailAbort.abort(); this.detailAbort = new AbortController(); this.orderDetails.clear(); this.pendingDetails.clear(); this.failedDetails?.clear()
     this.mapEtag = null; this.snapshotData = null
     this.zoneFilterTarget.replaceChildren(new Option("Todas", ""))
     this.request?.abort(); this.mapRequest?.abort(); this.loading = false
@@ -234,10 +235,17 @@ export default class extends Controller {
       if (!response.ok) throw new Error("Mapa sin actualizar")
       const data = await response.json()
       if (!this.connected || data.date !== this.dateTarget.value) return
+      // Keep the old ETag when an editor opened while this request was in flight.
+      if (this.hasUnsavedEdits() || this.hasActiveTransfer() || this.element.querySelector("dialog[open]")) {
+        this.statusTarget.textContent = "Hay datos nuevos. Terminá o cancelá la edición para actualizar."
+        return
+      }
       this.mapEtag = response.headers.get("ETag")
       this.detailAbort.abort(); this.detailAbort = new AbortController(); this.pendingDetails.clear(); this.orderDetails.clear()
       this.snapshotData = data; this.updateZones(); this.renderMap(); this.loadSelectedDetails()
-      if (this.selectedRunId && !this.initialRunFocused) { this.initialRunFocused = true; this.chooseRun(this.selectedRunId, true) }
+      const initialRunId = this.initialRunId
+      this.initialRunId = null
+      if (initialRunId && this.selectedRunId === initialRunId) this.chooseRun(initialRunId, true)
     } catch (error) {
       if (this.connected && error.name !== "AbortError") {
         console.error("Operations map update failed", error)
@@ -334,6 +342,7 @@ export default class extends Controller {
     this.locationsLayer.clearLayers()
     this.snapshotData.locations.forEach(point => {
       if (this.selectedRunId && this.snapshotData.runs.find(run => run.id === this.selectedRunId)?.driver_id !== point.id) return
+      if (!this.selectedRunId && !this.snapshotData.runs.some(run => run.driver_id === point.id && this.runLayers.get(run.id)?.visible)) return
       if (!validPoint(point.latitude, point.longitude)) return
       const recent = point.fresh && performance.now() - this.boardSeenAt < point.fresh_for_ms
       const label = document.createElement("span")
@@ -352,7 +361,7 @@ export default class extends Controller {
       if (left <= 0) label.textContent = label.textContent.replace("Ubicación reciente", "Ubicación sin actualizar")
       else remaining.push(left)
     })
-    if (this.snapshotData) this.renderMap()
+    if (this.snapshotData && !this.hasUnsavedEdits() && !this.hasActiveTransfer() && !this.element.querySelector("dialog[open]")) this.renderMap()
     if (remaining.length) this.locationExpiry = setTimeout(() => this.expireLocations(), Math.min(...remaining) + 10)
   }
   filter() { this.applyFilters(); this.saveView() }
@@ -409,8 +418,9 @@ export default class extends Controller {
   selectRun(event) { this.chooseRun(Number(event.currentTarget.dataset.runId), true) }
   chooseRun(id, focus = false) {
     if (!this.confirmLeaveDetail()) return false
+    this.initialRunId = null
     const sameRun = this.selectedRunId === id
-    if (sameRun && this.selectedStopId == null && !focus) return true
+    if (sameRun && this.selectedStopId == null && !focus && !this.incidentListOpen && !this.element.dataset.toolPanel) return true
     if (!this.selectedRunId && this.map) {
       this.preSelectionView = { center: this.map.getCenter(), zoom: this.map.getZoom() }
       this.preSelectionScroll = this.element.querySelector(".operations-sidebar").scrollTop
@@ -431,7 +441,10 @@ export default class extends Controller {
     return true
   }
   chooseStop(runId, stopId) {
-    if (this.selectedRunId === runId && this.selectedStopId === stopId) return
+    if (this.selectedRunId === runId && this.selectedStopId === stopId && !this.incidentListOpen && !this.element.dataset.toolPanel) {
+      this.loadSelectedDetails()
+      return
+    }
     if (!this.chooseRun(runId)) return
     this.selectedStopId = stopId; this.renderDetail()
     this.loadSelectedDetails()
@@ -457,8 +470,16 @@ export default class extends Controller {
   }
   fitVisible(event) {
     if (event?.type === "click") this.element.querySelector(".operations-top-tools")?.removeAttribute("open")
-    const points = [...this.runLayers.values()].flatMap(row => row.visible ? row.markers.map(marker => marker.getLatLng()) : [])
-    if (points.length) this.map.fitBounds(points, { padding: [35, 35], maxZoom: 13 })
+    const bounds = this.L.latLngBounds([])
+    this.runLayers.forEach((row, id) => {
+      if (!row.visible || (this.selectedRunId && id !== this.selectedRunId)) return
+      if (row.line && this.map.hasLayer(this.routesLayer)) bounds.extend(row.line.getBounds())
+      if (this.map.hasLayer(this.stopsLayer)) row.markers.forEach(marker => bounds.extend(marker.getLatLng()))
+    })
+    if (this.map.hasLayer(this.locationsLayer)) this.locationsLayer.eachLayer(marker => bounds.extend(marker.getLatLng()))
+    if (bounds.isValid()) this.map.fitBounds(bounds, { padding: [35, 35], maxZoom: 13, animate: false })
+    else if (this.snapshotData?.depot && validPoint(this.snapshotData.depot.latitude, this.snapshotData.depot.longitude))
+      this.map.setView([this.snapshotData.depot.latitude, this.snapshotData.depot.longitude], 13, { animate: false })
   }
   toggleLayer(event) {
     const layer = this[`${event.currentTarget.dataset.layer}Layer`]
@@ -487,9 +508,14 @@ export default class extends Controller {
       if (data.id !== id) throw new Error("Detalle inesperado")
       if (signal.aborted) return
       this.orderDetails.set(id, data)
+      if (this.failedDetails?.delete(id)) this.renderStatus()
       if (this.connected && !this.hasUnsavedEdits() && (this.selectedOrderId === id || this.selectedStopId)) this.renderDetail()
     } catch (error) {
-      if (this.connected && error.name !== "AbortError") this.statusTarget.textContent = "El detalle de la entrega no se pudo actualizar. Elegí la parada nuevamente para reintentar."
+      if (this.connected && error.name !== "AbortError") {
+        this.failedDetails ||= new Set()
+        this.failedDetails.add(id)
+        this.statusTarget.textContent = "El detalle de la entrega no se pudo actualizar. Elegí la parada nuevamente para reintentar."
+      }
     } finally { if (!signal.aborted) this.pendingDetails.delete(id) }
   }
   formSignature(form) { return JSON.stringify([...new FormData(form).entries()]) }

@@ -3,6 +3,12 @@ class DriversController < ManagementController
   before_action :set_driver, only: [ :show, :edit, :update, :destroy ]
 
   def index
+    created_id = flash[:driver_created_id]
+    flash.delete(:driver_created_id)
+    @created_driver = Current.company.users.driver.active.find_by(id: created_id) if created_id
+    @driver_access_url = if @created_driver
+      Rails.env.production? ? repartidor_root_url(host: ENV.fetch("APP_HOST"), protocol: "https") : repartidor_root_url
+    end
     directory = Current.company.users.driver
     @total = directory.count
     @active = directory.active.count
@@ -35,12 +41,24 @@ class DriversController < ManagementController
   end
 
   def create
-    @driver = Current.company.users.new(driver_params.merge(role: :driver))
-    if @driver.save
-      redirect_to drivers_path, notice: "Repartidor creado correctamente.", status: :see_other
-    else
-      render :new, status: :unprocessable_entity
+    attributes = driver_params
+    invalid_status = attributes.key?(:status) && attributes[:status] != "active"
+    @driver = Current.company.users.new(attributes.except(:status).merge(role: :driver, status: :active))
+    if invalid_status
+      @driver.errors.add(:status, "debe ser Activo")
+      return render_create_errors
     end
+    if @driver.save
+      flash[:driver_created_id] = @driver.id
+      redirect_to drivers_path, status: :see_other
+    else
+      render_create_errors
+    end
+  rescue ActiveRecord::RecordNotUnique
+    raise unless User.exists?(email_address: @driver.email_address)
+
+    @driver.errors.add(:email_address, :taken)
+    render_create_errors
   end
 
   def show
@@ -94,5 +112,12 @@ class DriversController < ManagementController
 
   def driver_params
     params.expect(driver: [ :name, :email_address, :phone, :status, :password, :password_confirmation ])
+  end
+
+  def render_create_errors
+    @inactive_duplicate = Current.company.users.driver.inactive.find_by(email_address: @driver.email_address) if @driver.errors.of_kind?(:email_address, :taken)
+    @driver.password = nil
+    @driver.password_confirmation = nil
+    render :new, status: :unprocessable_entity
   end
 end

@@ -110,7 +110,9 @@ elsif action == "operations_unassigned"
 elsif action == "follow_up_incident"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
-  customer = company.customers.create!(name: "Mercado Sur", address: "Mitre 321", city: "Adrogué")
+  incident_index = company.incidents.count
+  customer = company.customers.create!(name: "Mercado Sur", address: "Mitre 321", city: "Adrogué",
+    latitude: -34.8 - incident_index * 0.1, longitude: -58.4, location_verification: "manual")
   order = company.delivery_orders.create!(customer: customer, scheduled_date: company.local_date,
     delivery_order_items_attributes: [ { description: "Cajas", unit: "box", quantity: 9 } ])
   driver = company.users.active.driver.order(:id).first
@@ -145,6 +147,16 @@ elsif action == "daily_planning"
     company.delivery_orders.create!(attributes)
   end
   puts({ order_ids: orders.map(&:id), date: company.local_date }.to_json)
+elsif action == "planning_last_draft"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
+  customer = company.customers.create!(name: "Última entrega", address: "Mitre 450", city: "Adrogué",
+    latitude: -34.81, longitude: -58.37, location_verification: "manual")
+  order = company.delivery_orders.create!(customer: customer, scheduled_date: company.local_date,
+    delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 1 } ])
+  run = company.delivery_runs.new(name: "Último borrador", scheduled_date: company.local_date, status: :draft)
+  DeliveryRunPlanner.call(company: company, delivery_run: run, order_ids: [ order.id ])
+  puts({ run_id: run.id, date: company.local_date.iso8601 }.to_json)
 elsif action == "planning_filtered_group"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
@@ -272,6 +284,20 @@ elsif action == "operations_map"
     run.id
   end
   puts({ run_ids: ids, date: company.local_date }.to_json)
+elsif action == "operations_map_update"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
+  run = company.delivery_runs.find_by!(name: "Mapa 1")
+  run.update!(name: "Mapa 1 actualizado")
+  puts({ run_id: run.id, name: run.name }.to_json)
+elsif action == "operations_map_far"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
+  run = company.delivery_runs.find_by!(name: "Mapa 2")
+  run.visits.includes(:customer).each_with_index do |visit, index|
+    visit.customer.update!(latitude: -35.5 - index * 0.0005, longitude: -57.9)
+  end
+  puts({ run_id: run.id }.to_json)
 elsif action == "operations_unlocated_route"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
@@ -290,6 +316,13 @@ elsif action == "operations_unlocated_route"
     run.id
   end
   puts({ run_ids: runs, date: company.local_date.iso8601 }.to_json)
+elsif action == "operations_unlocated_gps"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
+  driver = company.users.active.driver.first
+  driver.update!(location_sharing_enabled: true, location_consent_id: SecureRandom.uuid, location_activated_at: Time.current)
+  company.driver_locations.create!(user: driver, latitude: -34.9, longitude: -58.5, accuracy: 15, captured_at: Time.current)
+  puts({ driver_id: driver.id, latitude: -34.9, longitude: -58.5 }.to_json)
 elsif action == "operations_long_route"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
@@ -337,6 +370,7 @@ elsif action == "cleanup"
   company.incident_photos.each { |photo| photo.file.purge }
   company.delivery_evidences.each { |evidence| evidence.file.purge; evidence.destroy! }
   [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, ManualRouteCalculation, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, Incident, DeliveryStatusEvent, DeliveryDispatchChange, DeliveryRunDriverChange, DeliveryRunVehicleChange, DriverLocation, DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun, Vehicle, DeliveryScheduleException, DeliveryScheduleItem, DeliverySchedule ].each { |model| model.where(company: company).delete_all }
+  DriverProfile.where(company: company).delete_all
   Session.where(user_id: company.users.select(:id)).delete_all
   company.customers.delete_all(:delete_all)
   Product.where(company: company).delete_all

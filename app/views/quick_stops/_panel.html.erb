@@ -1,5 +1,5 @@
 <aside class="quick-stop-panel" hidden data-controller="quick-stop" data-action="quick-stop:location-adjusted->quick-stop#locationAdjusted keydown->quick-stop#escape" data-quick-stop-customers-url-value="<%= quick_stop_customers_path %>" data-quick-stop-products-url-value="<%= quick_stop_products_path %>" data-quick-stop-duplicates-url-value="<%= quick_stop_duplicates_path %>" data-quick-stop-drafts-url-value="<%= quick_stop_drafts_path %>" data-quick-stop-photon-url-value="<%= ENV['PHOTON_URL'].presence || 'https://photon.komoot.io/api/' %>" aria-labelledby="quick-stop-title" role="region" data-daily-planning-target="quickPanel">
-  <div class="quick-stop-head"><div><span class="eyebrow">Planificar rutas</span><h2 id="quick-stop-title">Agregar parada</h2><p>Cliente, trabajo, fecha y destino en un formulario.</p></div><button type="button" class="icon-btn" aria-label="Cerrar alta rápida" data-action="quick-stop#close">×</button></div>
+  <div class="quick-stop-head"><div><span class="eyebrow">Planificar rutas</span><h2 id="quick-stop-title">Agregar entrega o visita</h2><p>Elegí un cliente y el trabajo para esta fecha. Quedará sin ruta hasta que lo asignes.</p></div><button type="button" class="icon-btn" aria-label="Cerrar alta rápida" data-action="quick-stop#close">×</button></div>
   <form action="<%= quick_stops_path %>" method="post" data-action="submit->quick-stop#submit input->quick-stop#markDirty change->quick-stop#markDirty" data-quick-stop-target="form">
     <%= hidden_field_tag :authenticity_token, form_authenticity_token %>
     <%= hidden_field_tag :operation_id, SecureRandom.uuid, data: { quick_stop_target: "operationId" } %>
@@ -55,6 +55,6 @@
       <p class="hint">Si elegís una hoja, solo esta parada se agrega ahora. Las próximas ocurrencias habituales aparecerán al preparar sus fechas. El repartidor verá la hoja después de publicarla.</p>
     </section>
     </div>
-    <div class="quick-stop-actions"><button type="button" class="btn btn-white" data-action="quick-stop#close">Cancelar</button><button type="submit" class="btn btn-dark" data-quick-stop-target="save">Guardar parada</button></div>
+    <div class="quick-stop-actions"><button type="button" class="btn btn-white" data-action="quick-stop#close">Cancelar</button><button type="submit" class="btn btn-dark" data-quick-stop-target="save">Agregar entrega</button></div>
   </form>
 </aside>

@@ -30,6 +30,13 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     assert_select ".heading p", text: /2 comercios · 1 activo · 1 inactivo/
   end
 
+  test "an unfiltered Turbo request returns HTML for a successful form redirect" do
+    get customers_path, headers: { "Accept" => "text/vnd.turbo-stream.html" }
+    assert_response :success
+    assert_equal "text/html", response.media_type
+    assert_select "turbo-frame#directory"
+  end
+
   test "another company sees only its own directory" do
     sign_in_as users(:two)
     get customers_path
@@ -137,6 +144,35 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "turbo-frame#modal dialog"
     assert_select "input[name='customer[company_id]']", count: 0
+    assert_select "input[name='customer[address]'][data-location-target~='query']"
+    assert_select ".client-point [data-location-target=panel][hidden]"
+    assert_select "input[name='customer[status]'], select[name='customer[status]']", count: 0
+    assert_select ".client-options details:not([open])", count: 2
+  end
+
+  test "invalid extra data reopens its section and preserves the address" do
+    post customers_path, params: { customer: valid_attributes.merge(latitude: "", longitude: "", email: "invalid") }
+    assert_response :unprocessable_entity
+    assert_select ".client-options details[open] input[name='customer[email]'][value=invalid]"
+    assert_select "input[name='customer[address]'][value='Mitre 100']"
+  end
+
+  test "editing an inactive customer preserves status and clears old receiving hours" do
+    customer = customers(:inactive)
+    customer.update!(usual_preferred_time: "10:00")
+    get edit_customer_path(customer), headers: { "Turbo-Frame" => "modal" }
+    assert_response :success
+    assert_select "select[name='customer[status]'] option[value=inactive][selected]"
+    assert_select "select#customer-hours-choice option[value=preferred][selected]"
+
+    patch customer_path(customer), params: { customer: {
+      usual_preferred_time: "", usual_window_start: "11:00", usual_window_end: "12:00"
+    } }
+    assert_redirected_to customer_path(customer)
+    customer.reload
+    assert customer.inactive?
+    assert_nil customer.usual_preferred_time
+    assert_equal "11:00", customer.usual_window_start.strftime("%H:%M")
   end
 
   test "creates a customer in the authenticated company despite forged tenant attributes" do
@@ -163,6 +199,23 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     assert_difference "Customer.count", 1 do
       post customers_path, params: { customer: valid_attributes.merge(name: customers(:other_company).name,
         address: customers(:other_company).address, city: customers(:other_company).city) }
+      assert_redirected_to customers_path
+    end
+  end
+
+  test "an inactive duplicate is linked while another commerce at the same address is allowed" do
+    inactive = customers(:inactive)
+    assert_no_difference "Customer.count" do
+      post customers_path, params: { customer: valid_attributes.merge(
+        name: inactive.name, address: inactive.address, city: inactive.city, latitude: "", longitude: ""
+      ) }
+      assert_response :unprocessable_entity
+      assert_select "a[href='#{customer_path(inactive)}']", text: inactive.name
+    end
+    assert_difference "Customer.count", 1 do
+      post customers_path, params: { customer: valid_attributes.merge(
+        name: "Otro comercio", address: inactive.address, city: inactive.city, latitude: "", longitude: ""
+      ) }
       assert_redirected_to customers_path
     end
   end
@@ -226,6 +279,15 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     assert_not customer.routing_location?
   end
 
+  test "an unconfirmed coordinate pair cannot create a manual customer location" do
+    post customers_path, params: { customer: valid_attributes.merge(name: "Sin punto confirmado", location_confirmed: "false") }
+    assert_redirected_to customers_path
+    customer = companies(:one).customers.find_by!(name: "Sin punto confirmado")
+    assert_nil customer.latitude
+    assert_nil customer.longitude
+    assert_equal "pending", customer.location_verification
+  end
+
   test "persists geographic coordinates and displays the saved map" do
     post customers_path, params: { customer: valid_attributes }
     customer = companies(:one).customers.find_by!(name: "Nuevo Comercio")
@@ -251,6 +313,17 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     assert_equal BigDecimal("-34.8012345"), customer.latitude
     follow_redirect!
     assert_select ".flash", text: "Cliente actualizado correctamente."
+  end
+
+  test "address correction from planning returns to the same date" do
+    customer = customers(:one)
+    date = companies(:one).local_date + 1
+    get edit_customer_path(customer, planning_date: date.iso8601)
+    assert_response :success
+    assert_select "form[action=?]", customer_path(customer, planning_date: date.iso8601)
+    assert_select "a[href=?]", daily_planning_path(date: date)
+    patch customer_path(customer, planning_date: date.iso8601), params: { customer: { address: customer.address } }
+    assert_redirected_to daily_planning_path(date: date)
   end
 
   test "cannot edit or update another company's customer" do
@@ -303,6 +376,6 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
   private
 
   def valid_attributes
-    { name: "Nuevo Comercio", contact: "Ana", phone: "+54 11 5555-1234", email: "hola@nuevo.test", address: "Mitre 100", city: "Adrogué", status: "active", latitude: "-34.8003128", longitude: "-58.3370290" }
+    { name: "Nuevo Comercio", contact: "Ana", phone: "+54 11 5555-1234", email: "hola@nuevo.test", address: "Mitre 100", city: "Adrogué", status: "active", latitude: "-34.8003128", longitude: "-58.3370290", location_confirmed: "true" }
   end
 end

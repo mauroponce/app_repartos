@@ -12,8 +12,14 @@ module RouteOptimization
       @finish = nil
       return unless proposal && proposal.status == "ready" && proposal.expires_at > Time.current
       return unless proposal.delivery_run_id == run.id
-      return unless proposal.result["dataset_identity"].blank? || proposal.result["dataset_identity"] == Dataset.identity
-      return unless Problem.new(run, settings: proposal.settings).fingerprint == proposal.fingerprint
+      unless proposal.result["dataset_identity"].blank? || proposal.result["dataset_identity"] == Dataset.identity
+        @message = "El mapa cambió; la propuesta quedó desactualizada. Solicitá un nuevo cálculo."
+        return
+      end
+      unless Problem.new(run, settings: proposal.settings).fingerprint == proposal.fingerprint
+        @message = "La propuesta quedó desactualizada por cambios en la hoja. Solicitá un nuevo cálculo."
+        return
+      end
       @current = true
 
       metrics = proposal.result.dig("proposed")

@@ -181,6 +181,8 @@ class RepartidorControllerTest < ActionDispatch::IntegrationTest
     manifest = JSON.parse(response.body) unless manifest.is_a?(Hash)
     assert_equal "/repartidor", manifest["start_url"]
     assert_equal "/repartidor", manifest["scope"]
+    assert_equal "RutaHoy · Repartidor", manifest["name"]
+    assert_equal "RutaHoy", manifest["short_name"]
     assert_equal "#12151C", manifest["theme_color"]
     assert_equal [ "192x192", "512x512" ], manifest["icons"].map { |icon| icon["sizes"] }
     get repartidor_service_worker_path
@@ -189,6 +191,24 @@ class RepartidorControllerTest < ActionDispatch::IntegrationTest
     assert_includes response.body, 'event.request.method !== "GET"'
     assert_match(/cobalto-[^" ]+\.css/, response.body)
     assert_match(/theme_boot-[^" ]+\.js/, response.body)
+    assert_includes response.body, '"/repartidor/apple-touch-icon.png"'
+    assets = JSON.parse(response.body[/const ASSETS = (\[[^\n]+\])/, 1])
+    versioned_files = %w[
+      app/views/pwa/shell.html.erb
+      app/views/pwa/manifest.json.erb
+      app/views/pwa/service-worker.js.erb
+      app/views/layouts/repartidor.html.erb
+      app/views/shared/_brand_logo.html.erb
+      public/repartidor/icon-192.png
+      public/repartidor/icon-512.png
+      public/repartidor/apple-touch-icon.png
+    ]
+    expected_version = Digest::SHA256.hexdigest((assets + versioned_files.map { |path| Rails.root.join(path).binread }).join)[0, 16]
+    assert_includes response.body, "repartidor-offline-#{expected_version}"
+    get repartidor_shell_path
+    assert_response :success
+    assert_select "h1.offline-brand .brand-logo-symbol", count: 1
+    assert_select "h1.offline-brand .brand-logo-name", count: 1
   end
 
   test "unpublished and past routes cannot record visits from a stale screen" do

@@ -37,6 +37,16 @@ class QuickStopsControllerTest < ActionDispatch::IntegrationTest
     assert_response :forbidden
   end
 
+  test "blank customer search returns only a small active company sample" do
+    get quick_stop_customers_path(q: ""), as: :json
+    assert_response :success
+    ids = response.parsed_body.map { |row| row.fetch("id") }
+    assert_includes ids, customers(:one).id
+    assert_not_includes ids, customers(:inactive).id
+    assert_not_includes ids, customers(:other_company).id
+    assert_operator ids.size, :<=, CustomerLookup::MAX_RESULTS
+  end
+
   test "a stale draft cannot receive a newly created obligation" do
     run = @company.delivery_runs.create!(name: "Borrador", scheduled_date: @date, status: :draft)
     initial = run.updated_at.iso8601(6)

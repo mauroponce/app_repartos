@@ -5,7 +5,7 @@
     <% [["light", "Claro"], ["dark", "Oscuro"]].each do |mode, label| %>
       <button type="button" class="appearance-option" data-theme-choice="<%= mode %>" aria-pressed="<%= mode == 'dark' %>" aria-label="Elegir modo <%= label.downcase %>">
         <span class="appearance-example appearance-example--<%= mode %>" aria-hidden="true">
-          <span class="appearance-example-side"><span class="appearance-example-logo">R</span><span class="appearance-example-nav"></span><span class="appearance-example-nav active"></span><span class="appearance-example-nav"></span></span>
+          <span class="appearance-example-side"><span class="appearance-example-logo"><%= render "shared/brand_logo", part: :symbol %></span><span class="appearance-example-nav"></span><span class="appearance-example-nav active"></span><span class="appearance-example-nav"></span></span>
           <span class="appearance-example-main"><strong>Seguimiento</strong><span class="appearance-example-line"></span><span class="appearance-example-row">3 rutas publicadas <i>En curso</i></span><span class="appearance-example-progress"><span></span></span><span class="appearance-example-warning">⚠ 1 incidencia por resolver</span></span>
         </span>
         <span class="appearance-option-label"><strong><%= label %></strong><span aria-hidden="true">✓</span></span>

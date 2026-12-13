@@ -1,48 +1,63 @@
-<%= form_with model: customer, class: "field-grid", data: customer_location_data(customer).merge(turbo_frame: "_top", location_customer_form_value: true) do |form| %>
-  <% if customer.errors.any? %>
-    <div class="validation-errors field full" role="alert"><strong>Revisá los datos del cliente</strong><ul><% customer.errors.full_messages.each do |message| %><li><%= message %></li><% end %></ul></div>
-  <% end %>
-  <% if @duplicate_customer %><p class="hint field full">Posible cliente existente: <%= link_to @duplicate_customer.name, customer_path(@duplicate_customer), data: { turbo_frame: "_top" } %><%= @duplicate_customer.inactive? ? " · inactivo; podés reactivarlo desde su ficha" : "" %>.</p><% end %>
-  <div class="field full"><%= form.label :name, "Nombre del cliente / comercio *" %><%= form.text_field :name, required: true, maxlength: 90, placeholder: "Ej. Almacén San Martín", autocomplete: "organization", autofocus: true, data: { location_target: "name" } %></div>
-  <div class="field"><%= form.label :contact, "Persona de contacto" %><%= form.text_field :contact, maxlength: 255, autocomplete: "name" %></div>
-  <div class="field"><%= form.label :phone, "Teléfono" %><%= form.telephone_field :phone, maxlength: 255, placeholder: "+54 11...", autocomplete: "tel" %></div>
-  <div class="field"><%= form.label :email, "Email" %><%= form.email_field :email, maxlength: 255, placeholder: "pedidos@comercio.com", autocomplete: "email" %></div>
-  <div class="field"><%= form.label :external_code, "Código externo" %><%= form.text_field :external_code, maxlength: 255 %></div>
-  <div class="field full"><%= form.label :notes, "Observaciones" %><%= form.text_area :notes, maxlength: 4000, rows: 2 %></div>
-
-  <div class="location-picker field full">
-    <div class="location-search">
-      <label for="customer-location-query" class="location-search-label">Buscar dirección</label>
-      <div class="location-search-row">
-        <input id="customer-location-query" type="search" maxlength="255" placeholder="Ej. Av. Espora 821, Adrogué" autocomplete="off" aria-describedby="location-instructions" role="combobox" aria-autocomplete="list" aria-controls="customer-location-results" aria-expanded="false" data-location-target="query" data-action="input->location#scheduleSearch keydown->location#keydown">
+<% hours_error = customer.errors.attribute_names.intersect?(%i[usual_preferred_time usual_window_start usual_window_end]) %>
+<% extra_error = customer.errors.attribute_names.intersect?(%i[contact email external_code notes status]) %>
+<% hours_mode = customer.usual_preferred_time.present? ? "preferred" : customer.usual_window_start.present? || customer.usual_window_end.present? ? "window" : "none" %>
+<%= form_with model: customer, url: (customer.persisted? && @planning_return ? customer_path(customer, planning_date: params[:planning_date]) : polymorphic_path(customer)), class: "client-entry", data: customer_location_data(customer).merge(turbo_frame: "_top", location_customer_form_value: true, action: "submit->location#submit") do |form| %>
+  <div class="client-body">
+    <% if customer.errors.any? %><div class="validation-errors" role="alert"><strong>Revisá los datos del cliente</strong><ul><% customer.errors.full_messages.each do |message| %><li><%= message %></li><% end %></ul></div><% end %>
+    <% if @duplicate_customer %><p class="hint">Posible cliente existente: <%= link_to @duplicate_customer.name, customer_path(@duplicate_customer), data: { turbo_frame: "_top" } %><%= @duplicate_customer.inactive? ? " · inactivo; podés reactivarlo desde su ficha" : "" %>.</p><% end %>
+    <div class="client-pair">
+      <div class="field"><%= form.label :name, "Nombre del cliente *" %><%= form.text_field :name, required: true, maxlength: 90, placeholder: "Ej. Almacén San Martín", autocomplete: "organization", autofocus: true %></div>
+      <div class="field"><%= form.label :phone, "Teléfono (opcional)" %><%= form.telephone_field :phone, maxlength: 255, placeholder: "Ej. 11 5555 1234", autocomplete: "tel" %></div>
+    </div>
+    <div class="client-address">
+      <div class="client-pair">
+        <div class="field"><%= form.label :address, "Calle y altura *" %><%= form.text_field :address, required: true, maxlength: 255, placeholder: "Ej. Av. Espora 821", autocomplete: "off", role: "combobox", aria: { autocomplete: "list", controls: "customer-location-results", expanded: "false" }, data: { location_target: "address query", action: "input->location#addressChanged keydown->location#keydown blur->location#dismissSuggestions" } %></div>
+        <div class="field"><%= form.label :city, "Localidad *" %><%= form.text_field :city, required: true, maxlength: 255, placeholder: "Ej. Adrogué", autocomplete: "off", role: "combobox", aria: { autocomplete: "list", controls: "customer-location-results", expanded: "false" }, data: { location_target: "city", action: "input->location#addressChanged keydown->location#keydown blur->location#dismissSuggestions" } %></div>
       </div>
       <ul id="customer-location-results" class="location-results" role="listbox" aria-label="Direcciones sugeridas" data-location-target="results" hidden></ul>
+      <p class="location-message" data-location-target="searchMessage" role="status" aria-live="polite"></p>
     </div>
-    <p id="location-instructions" class="hint">Buscá una dirección y arrastrá el marcador para ajustar el punto de entrega.</p>
+    <div class="client-point" data-location-target="point" data-review-needed="<%= customer.located? && !customer.routing_location? %>" hidden>
+      <div class="client-point-row"><span role="status" data-location-target="pointLabel"></span><button type="button" class="text-action" data-action="location#toggleMap" data-location-target="mapButton" aria-controls="customer-map-panel" aria-expanded="false">Ver o ajustar en el mapa</button></div>
+      <div id="customer-map-panel" data-location-target="panel" hidden>
+        <div class="customer-map" data-location-target="map" role="region" aria-label="Mapa de ubicación del cliente" tabindex="0"></div>
+        <div class="client-point-row"><p class="location-message" data-location-target="positionMessage" role="status" aria-live="polite"></p><button type="button" data-action="location#useCenter" class="text-action">Marcar el centro del mapa</button></div>
+      </div>
+    </div>
     <% if customer.geocoding_review.present? && customer.geocoding_review["original"] == { "address" => customer.address, "city" => customer.city } %>
-      <div class="management-panel">
+      <div class="management-panel" data-location-target="review">
         <strong>Candidatos para revisar · <%= customer.geocoding_review["precision"] %></strong>
         <% Array(customer.geocoding_review["warnings"]).each do |warning| %><p><%= warning %></p><% end %>
         <% Array(customer.geocoding_review["candidates"]).each do |candidate| %>
           <% if Geocoding::Address.valid_point?(candidate["latitude"], candidate["longitude"], country: "Argentina") %>
-            <p><%= button_tag "Elegir #{candidate['label'].presence || candidate['provider']} (#{candidate['precision']})", type: "button",
-              data: { action: "click->location#selectCandidate", latitude: candidate["latitude"], longitude: candidate["longitude"] }, class: "btn btn-white" %>
-              <%= Array(candidate["rejections"]).join("; ") %></p>
+            <p><%= button_tag "Elegir #{candidate['label'].presence || candidate['provider']} (#{candidate['precision']})", type: "button", data: { action: "click->location#selectCandidate", latitude: candidate["latitude"], longitude: candidate["longitude"] }, class: "btn btn-white" %> <%= Array(candidate["rejections"]).join("; ") %></p>
           <% end %>
         <% end %>
       </div>
     <% end %>
-    <p class="location-message" data-location-target="searchMessage" role="status" aria-live="polite"></p>
-    <div class="customer-map" data-location-target="map" role="region" aria-label="Mapa de ubicación del cliente"></div>
-    <p class="location-message" data-location-target="positionMessage" role="status" aria-live="polite"><%= customer.located? ? "Ubicación guardada. Podés ajustar el marcador." : "Todavía no seleccionaste una ubicación." %></p>
     <%= form.hidden_field :latitude, data: { location_target: "latitude" } %>
     <%= form.hidden_field :longitude, data: { location_target: "longitude" } %>
     <%= form.hidden_field :location_confirmed, value: customer.location_confirmed || "false", data: { location_target: "confirmed" } %>
+    <div class="client-options" data-controller="customer-options">
+      <details class="client-hours" <%= "open" if hours_error %>>
+        <summary>Horario de recepción <span data-customer-options-target="summary"></span></summary>
+        <div class="client-extra">
+          <div class="field"><label for="customer-hours-choice">Horario habitual</label><select id="customer-hours-choice" data-customer-options-target="mode" data-action="change->customer-options#change"><option value="none" <%= "selected" if hours_mode == "none" %>>Sin horario fijo</option><option value="preferred" <%= "selected" if hours_mode == "preferred" %>>Hora preferida</option><option value="window" <%= "selected" if hours_mode == "window" %>>Franja obligatoria</option></select></div>
+          <div class="field" data-customer-options-target="preferred"><%= form.label :usual_preferred_time, "Hora preferida" %><%= form.time_field :usual_preferred_time, data: { action: "input->customer-options#refresh" } %></div>
+          <div class="client-pair" data-customer-options-target="window"><div class="field"><%= form.label :usual_window_start, "Desde" %><%= form.time_field :usual_window_start, data: { action: "input->customer-options#refresh" } %></div><div class="field"><%= form.label :usual_window_end, "Hasta" %><%= form.time_field :usual_window_end, data: { action: "input->customer-options#refresh" } %></div></div>
+          <p class="hint">Se propone en nuevas entregas. Podés cambiarlo en cada pedido.</p>
+        </div>
+      </details>
+      <details <%= "open" if extra_error || customer.inactive? || [customer.contact, customer.email, customer.external_code, customer.notes].any?(&:present?) %>>
+        <summary>Más datos <span>Contacto, email, código y observaciones</span></summary>
+        <div class="client-extra">
+          <div class="client-pair"><div class="field"><%= form.label :contact, "Persona de contacto" %><%= form.text_field :contact, maxlength: 255, autocomplete: "name" %></div><div class="field"><%= form.label :email, "Email" %><%= form.email_field :email, maxlength: 255, autocomplete: "email" %></div></div>
+          <div class="field"><%= form.label :external_code, "Código externo" %><%= form.text_field :external_code, maxlength: 255 %></div>
+          <div class="field"><%= form.label :notes, "Observaciones" %><%= form.text_area :notes, maxlength: 4000, rows: 2 %></div>
+          <% if customer.persisted? %><div class="field"><%= form.label :status, "Estado" %><%= form.select :status, [["Activo", "active"], ["Inactivo", "inactive"]] %></div><% end %>
+        </div>
+      </details>
+    </div>
   </div>
-
-  <div class="field"><%= form.label :address, "Calle *" %><%= form.text_field :address, required: true, maxlength: 255, placeholder: "Calle y número", autocomplete: "street-address", data: { location_target: "address" } %></div>
-  <div class="field"><%= form.label :city, "Ciudad / zona *" %><%= form.text_field :city, required: true, maxlength: 255, placeholder: "Ej. Adrogué", autocomplete: "address-level2", data: { location_target: "city" } %></div>
-  <details class="field full"><summary>Horarios habituales de recepción</summary><p class="hint">Se proponen en nuevas entregas; podés cambiarlos en cada pedido. No alteran visitas anteriores.</p><div class="field-grid"><div class="field"><%= form.label :usual_preferred_time, "Horario preferido" %><%= form.time_field :usual_preferred_time %></div><div class="field"><%= form.label :usual_window_start, "Ventana obligatoria desde" %><%= form.time_field :usual_window_start %></div><div class="field"><%= form.label :usual_window_end, "Hasta" %><%= form.time_field :usual_window_end %></div></div></details>
-  <div class="field full"><%= form.label :status, "Estado" %><%= form.select :status, [["Activo", "active"], ["Inactivo", "inactive"]] %><span class="hint">Los campos con * son obligatorios.</span></div>
-  <div class="field full"><div class="form-actions"><%= link_to "Cancelar", customers_path, class: "btn btn-white", data: { action: "modal#close" } %><%= form.button class: "btn btn-dark", data: { turbo_submits_with: "Guardando..." } do %><%= icon("check") %><%= customer.persisted? ? "Guardar cambios" : "Guardar cliente" %><% end %></div></div>
+  <div class="form-actions"><%= link_to "Cancelar", @planning_return || customers_path, class: "btn btn-white", data: { action: "modal#close" } %><%= form.button class: "btn btn-dark", data: { turbo_submits_with: "Guardando..." } do %><%= icon("check") %><%= customer.persisted? ? "Guardar cambios" : "Guardar cliente" %><% end %></div>
 <% end %>

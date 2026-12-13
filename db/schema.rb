@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_12_013000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_13_101000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1104,6 +1104,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_12_013000) do
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "companies", "users", column: "primary_administrator_id"
+  add_foreign_key "companies", "users", column: ["id", "primary_administrator_id"], primary_key: ["company_id", "id"], name: "companies_primary_admin_tenant"
   add_foreign_key "customer_import_rows", "companies"
   add_foreign_key "customer_import_rows", "customer_imports", column: ["company_id", "customer_import_id"], primary_key: ["company_id", "id"], name: "customer_import_row_tenant"
   add_foreign_key "customer_import_rows", "customers", column: ["company_id", "customer_id"], primary_key: ["company_id", "id"], name: "customer_import_row_customer_tenant"
@@ -1135,9 +1136,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_12_013000) do
   add_foreign_key "delivery_orders", "visits", column: ["company_id", "customer_id", "visit_id"], primary_key: ["company_id", "customer_id", "id"], name: "orders_visit_customer_tenant"
   add_foreign_key "delivery_run_driver_changes", "companies"
   add_foreign_key "delivery_run_driver_changes", "delivery_runs"
+  add_foreign_key "delivery_run_driver_changes", "delivery_runs", column: ["company_id", "delivery_run_id"], primary_key: ["company_id", "id"], name: "driver_changes_run_tenant"
   add_foreign_key "delivery_run_driver_changes", "users"
   add_foreign_key "delivery_run_driver_changes", "users", column: "from_driver_id"
   add_foreign_key "delivery_run_driver_changes", "users", column: "to_driver_id"
+  add_foreign_key "delivery_run_driver_changes", "users", column: ["company_id", "from_driver_id"], primary_key: ["company_id", "id"], name: "driver_changes_from_driver_tenant"
+  add_foreign_key "delivery_run_driver_changes", "users", column: ["company_id", "to_driver_id"], primary_key: ["company_id", "id"], name: "driver_changes_to_driver_tenant"
+  add_foreign_key "delivery_run_driver_changes", "users", column: ["company_id", "user_id"], primary_key: ["company_id", "id"], name: "driver_changes_actor_tenant"
   add_foreign_key "delivery_run_vehicle_changes", "companies"
   add_foreign_key "delivery_run_vehicle_changes", "delivery_runs"
   add_foreign_key "delivery_run_vehicle_changes", "delivery_runs", column: ["company_id", "delivery_run_id"], primary_key: ["company_id", "id"], name: "vehicle_changes_run_tenant"
@@ -1174,6 +1179,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_12_013000) do
   add_foreign_key "driver_profiles", "users", column: ["company_id", "user_id"], primary_key: ["company_id", "id"], name: "driver_profiles_user_tenant"
   add_foreign_key "driver_sync_operations", "companies"
   add_foreign_key "driver_sync_operations", "delivery_runs"
+  add_foreign_key "driver_sync_operations", "delivery_runs", column: ["company_id", "delivery_run_id"], primary_key: ["company_id", "id"], name: "driver_sync_run_tenant"
   add_foreign_key "driver_sync_operations", "users", column: ["company_id", "user_id"], primary_key: ["company_id", "id"], name: "driver_sync_user_tenant"
   add_foreign_key "geocoding_cache_entries", "companies"
   add_foreign_key "incident_photos", "companies"
@@ -1192,6 +1198,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_12_013000) do
   add_foreign_key "internal_notices", "workflow_tasks", column: ["company_id", "workflow_task_id"], primary_key: ["company_id", "id"], name: "internal_notices_workflow_task_tenant"
   add_foreign_key "manual_route_calculations", "companies"
   add_foreign_key "manual_route_calculations", "delivery_runs"
+  add_foreign_key "manual_route_calculations", "delivery_runs", column: ["company_id", "delivery_run_id"], primary_key: ["company_id", "id"], name: "manual_calculation_run_tenant"
   add_foreign_key "operation_import_groups", "companies"
   add_foreign_key "operation_import_groups", "customers"
   add_foreign_key "operation_import_groups", "customers", column: ["company_id", "customer_id"], primary_key: ["company_id", "id"], name: "operation_groups_customer_tenant"

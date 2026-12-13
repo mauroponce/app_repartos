@@ -3,7 +3,20 @@ import { Turbo } from "@hotwired/turbo-rails"
 import { createRouteMap, numberedIcon, validLineGeometry, validPoint } from "route_map"
 
 export default class extends Controller {
-  static targets = ["date", "search", "zone", "timeFilter", "unlocated", "order", "orderCheck", "selectionCount", "draft", "revision", "targetRun", "targetRevision", "map", "mapStatus", "run", "transferCheck", "actionError", "publicationSuccess", "liveStatus", "applyUpdates", "quickPanel"]
+  static targets = ["date", "search", "zone", "timeFilter", "unlocated", "order", "orderCheck", "selectionCount", "draft", "revision", "targetRun", "targetRevision", "map", "mapStatus", "run", "transferCheck", "actionError", "publicationSuccess", "liveStatus", "applyUpdates", "quickPanel", "summary", "initialCustomerSearch", "initialCustomerResults"]
+
+  summaryTargetConnected() { this.linkPublishedRun() }
+
+  linkPublishedRun() {
+    const summary = this.element.querySelector("#daily-planning-summary")
+    if (!this.lastPublishedRunUrl || this.lastPublishedDate !== this.dateTarget.value || summary?.dataset.state !== "assigned") return false
+    const follow = summary.querySelector(".planning-general-follow")
+    if (!follow) return false
+    follow.href = this.lastPublishedRunUrl
+    this.publicationSuccessTarget.hidden = true
+    this.element.dataset.publicationSuccess = "false"
+    return true
+  }
   static values = { mapUrl: String, statusUrl: String, statusEtag: String, tiles: String }
 
   connect() {
@@ -27,7 +40,12 @@ export default class extends Controller {
     this.syncWorkspace()
     this.formBaselines = new WeakMap()
     this.captureFormBaselines()
-    this.beforeUnload = event => { if (this.hasUnsavedChanges()) { event.preventDefault(); event.returnValue = "" } }
+    this.driverWorkBaseline = this.formState(this.element.querySelector(".planning-driver-optimization"))
+    this.driverSelectionChanged()
+    if (requestedRun && this.runTargets.some(row => Number(row.dataset.runId) === requestedRun && row.dataset.editable === "true")) {
+      this.openRunDetail(requestedRun, true)
+    }
+    this.beforeUnload = event => { if (!this.driverSubmitting && this.hasUnsavedChanges()) { event.preventDefault(); event.returnValue = "" } }
     window.addEventListener("beforeunload", this.beforeUnload)
     this.pollTimer = setInterval(() => {
       const pending = this.element.querySelector("#daily-planning-runs-list")?.dataset.pending === "true" ||
@@ -40,6 +58,8 @@ export default class extends Controller {
     if (!this.skipSave) this.saveView()
     this.connected = false
     clearInterval(this.pollTimer); clearTimeout(this.refreshTimer)
+    clearTimeout(this.initialCustomerTimer)
+    this.initialCustomerRequest?.abort()
     this.request?.abort()
     this.statusRequest?.abort()
     this.routeMap?.destroy()
@@ -129,6 +149,10 @@ export default class extends Controller {
       this.map.setView([this.savedMapView.latitude, this.savedMapView.longitude], this.savedMapView.zoom)
     }
     const locatedOrders = data.unassigned.filter(order => validPoint(order.latitude, order.longitude)).length
+    const missing = data.unassigned.length - locatedOrders
+    const missingNotice = this.element.querySelector("[data-map-missing]")
+    missingNotice.hidden = missing === 0
+    missingNotice.querySelector("span").textContent = `${missing} ${missing === 1 ? "pedido sin ubicación" : "pedidos sin ubicación"} no aparecen en el mapa.`
     this.mapStatusTarget.textContent = this.tileFailed ? "Teselas no disponibles. La lista sigue disponible." : !locatedOrders && data.unassigned.length ? "Ubicación pendiente: los pedidos siguen en Lista hasta verificar sus direcciones." : ""
     if (this.selectedRunId) {
       this.runTargets.forEach(row => row.classList.toggle("selected", row.dataset.runId === String(this.selectedRunId)))
@@ -156,7 +180,12 @@ export default class extends Controller {
   }
 
   async refreshStatus() {
-    if (!this.connected || this.refreshing || document.visibilityState === "hidden") return
+    if (!this.connected || document.visibilityState === "hidden") return false
+    if (this.refreshing) {
+      const deadline = Date.now() + 15000
+      while (this.refreshing && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50))
+      if (this.refreshing) return false
+    }
     this.refreshing = true
     this.lastStatusCheck = Date.now()
     const request = new AbortController()
@@ -165,13 +194,15 @@ export default class extends Controller {
     try {
       const url = new URL(this.statusUrlValue, window.location.origin)
       url.searchParams.set("date", date)
+      const driverId = this.element.querySelector("#planning-driver-work")?.dataset.driverId
+      if (driverId) url.searchParams.set("driver_id", driverId)
       const dateStrip = this.element.querySelector("#daily-planning-date-strip")
       const response = await fetch(url, { credentials: "same-origin", cache: "no-store", redirect: "error",
         headers: { Accept: "text/vnd.turbo-stream.html", "X-Date-Counts-Key": dateStrip?.dataset.countsKey || "",
           ...(this.statusEtag ? { "If-None-Match": this.statusEtag } : {}) }, signal: AbortSignal.any([request.signal, AbortSignal.timeout(12000)]) })
-      if (response.status === 304) return
+      if (response.status === 304) return true
       if (!response.ok || !response.headers.get("content-type")?.includes("turbo-stream")) throw new Error("Estado no disponible")
-      const stream = await response.text()
+      let stream = await response.text()
       if (!this.connected || this.dateTarget.value !== date) return
       if (this.hasEditedForms()) {
         const fragment = document.createElement("template")
@@ -187,6 +218,14 @@ export default class extends Controller {
         return
       }
       this.statusEtag = response.headers.get("ETag")
+      const driverPanel = this.element.querySelector("#planning-driver-work")
+      const driverGenerationKey = driverPanel?.querySelector('[name="generation_key"]')?.value
+      if (this.driverWorkEdited()) {
+        const fragment = document.createElement("template")
+        fragment.innerHTML = stream
+        fragment.content.querySelector('turbo-stream[target="planning-driver-work"]')?.remove()
+        stream = fragment.innerHTML
+      }
       const orderList = this.element.querySelector("#daily-planning-orders-list")
       const orderScroll = orderList?.scrollTop || 0
       const dateScroll = dateStrip?.scrollLeft || 0
@@ -206,15 +245,25 @@ export default class extends Controller {
       const lostTransfers = [...this.selectedTransferNames].filter(name => !this.transferCheckTargets.some(check => check.name === name))
       this.transferChanged()
       this.captureFormBaselines()
+      if (this.element.querySelector("#planning-driver-work") !== driverPanel) {
+        const updatedPanel = this.element.querySelector("#planning-driver-work")
+        if (driverGenerationKey && updatedPanel?.dataset.driverId === driverPanel?.dataset.driverId) {
+          updatedPanel.querySelector('[name="generation_key"]')?.setAttribute("value", driverGenerationKey)
+        }
+        this.driverWorkBaseline = this.formState(this.element.querySelector(".planning-driver-optimization"))
+      }
       this.applyUpdatesTarget.hidden = true
       this.syncWorkspace()
       await this.refreshMapData(date)
+      this.linkPublishedRun()
       if (updatedOrders.dataset.preparing !== "true") this.preparingUntil = 0
       this.liveStatusTarget.textContent = unavailable.length || lostTransfers.length || !draftAvailable ?
         `${unavailable.length} pedido(s) seleccionado(s) y ${lostTransfers.length} transferencia(s) dejaron de estar disponibles.${draftAvailable ? "" : " La hoja de destino cambió o ya no está disponible."} Revisá el plan antes de guardar.` :
         "Resultados actualizados. Revisá la hoja antes de publicar."
+      return true
     } catch (error) {
       if (this.connected && error.name !== "AbortError") this.liveStatusTarget.textContent = "Sin actualización del cálculo. Se conserva el borrador y se reintentará con conexión."
+      return false
     } finally { this.refreshing = false }
   }
 
@@ -238,6 +287,10 @@ export default class extends Controller {
         try {
           const current = this.element.querySelector("#daily-planning-runs-list")
           const open = new Map([...current.querySelectorAll(".daily-planning-run details")].map(detail => [this.detailKey(detail), detail.open]))
+          const routeModes = new Map([...current.querySelectorAll(".daily-planning-run[data-route-mode]")].map(row => [row.dataset.runId, row.dataset.routeMode]))
+          const focusedChoice = current.contains(document.activeElement) ? document.activeElement.closest("[data-route-choice]") : null
+          const focusedRunId = focusedChoice?.closest(".daily-planning-run")?.dataset.runId
+          const focusedMode = focusedChoice?.dataset.routeChoice
           const scroll = current.scrollTop
           await render(streamElement)
           const updated = this.element.querySelector("#daily-planning-runs-list")
@@ -247,6 +300,18 @@ export default class extends Controller {
             if (this.closedRunDetails.has(key)) detail.open = false
             else if (open.has(key)) detail.open = open.get(key)
           })
+          updated.querySelectorAll(".daily-planning-run").forEach(row => {
+            const mode = routeModes.get(row.dataset.runId)
+            if (!mode || !row.querySelector(`[data-route-choice="${mode}"]`)) return
+            row.querySelectorAll("[data-route-choice]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.routeChoice === mode)))
+            row.querySelectorAll("[data-route-panel]").forEach(panel => { panel.hidden = panel.dataset.routePanel !== mode })
+            row.querySelectorAll("[data-route-publish]").forEach(button => { button.hidden = button.dataset.routePublish !== mode })
+            row.dataset.routeMode = mode
+          })
+          if (focusedRunId && focusedMode) {
+            const row = updated.querySelector(`.daily-planning-run[data-run-id="${focusedRunId}"]`)
+            ;(row?.querySelector(`[data-route-choice="${focusedMode}"]`) || row?.querySelector(".daily-planning-run-detail summary"))?.focus({ preventScroll: true })
+          }
           this.detailOpen = new Map([...updated.querySelectorAll(".daily-planning-run details")].map(detail => [this.detailKey(detail), detail.open]))
           this.syncWorkspace()
           resolveRunRender()
@@ -310,6 +375,54 @@ export default class extends Controller {
     requestAnimationFrame(() => this.map?.invalidateSize({ pan: false }))
   }
 
+  openCustomerStop(event) {
+    const data = event.currentTarget.dataset
+    const quick = this.application.getControllerForElementAndIdentifier(this.quickPanelTarget, "quick-stop")
+    quick?.open(event)
+    quick?.chooseCustomer({ id: data.customerId, name: data.customerName, address: data.customerAddress, city: data.customerCity,
+      located: data.customerLocated === "true", active: true, usual_preferred_time: data.customerPreferredTime,
+      usual_window_start: data.customerWindowStart, usual_window_end: data.customerWindowEnd })
+  }
+
+  openNewCustomerStop(event) {
+    const quick = this.application.getControllerForElementAndIdentifier(this.quickPanelTarget, "quick-stop")
+    quick?.open(event)
+    quick?.newCustomer()
+  }
+
+  searchInitialCustomers() {
+    clearTimeout(this.initialCustomerTimer)
+    this.initialCustomerRequest?.abort()
+    const query = this.initialCustomerSearchTarget.value.trim()
+    this.initialCustomerTimer = setTimeout(async () => {
+      const request = new AbortController(); this.initialCustomerRequest = request
+      try {
+        const quick = this.application.getControllerForElementAndIdentifier(this.quickPanelTarget, "quick-stop")
+        const response = await fetch(`${quick.customersUrlValue}?${new URLSearchParams({ q: query })}`, { credentials: "same-origin", signal: request.signal })
+        if (!response.ok) throw new Error("Clientes no disponibles")
+        const rows = await response.json()
+        if (!this.hasInitialCustomerResultsTarget || this.initialCustomerSearchTarget.value.trim() !== query) return
+        this.initialCustomerResultsTarget.replaceChildren()
+        rows.filter(row => row.active).forEach(row => {
+          const button = document.createElement("button")
+          button.type = "button"; button.className = "planning-first-customer"
+          button.dataset.action = "daily-planning#openCustomerStop"
+          Object.assign(button.dataset, { customerId: row.id, customerName: row.name, customerAddress: row.address,
+            customerCity: row.city, customerLocated: row.located, customerPreferredTime: row.usual_preferred_time || "",
+            customerWindowStart: row.usual_window_start || "", customerWindowEnd: row.usual_window_end || "" })
+          const name = document.createElement("strong"); name.textContent = row.name
+          const address = document.createElement("span"); address.textContent = `${row.address}, ${row.city}`
+          const action = document.createElement("b"); action.textContent = "+ Agregar"
+          button.append(name, address, action)
+          this.initialCustomerResultsTarget.append(button)
+        })
+        if (!this.initialCustomerResultsTarget.children.length) this.initialCustomerResultsTarget.textContent = "No encontramos clientes activos con esa búsqueda."
+      } catch (error) {
+        if (error.name !== "AbortError" && this.hasInitialCustomerResultsTarget) this.initialCustomerResultsTarget.textContent = "No pudimos buscar clientes. Reintentá con conexión."
+      }
+    }, 200)
+  }
+
   quickLocation(event) {
     if (event.detail.clear) {
       this.previewPoint = null
@@ -354,7 +467,7 @@ export default class extends Controller {
 
   chooseRun(id, stopId = null) {
     this.selectedRunId = id
-    this.showDraftMapLayers(id)
+    if (this.linesLayer) this.showDraftMapLayers(id)
     this.runTargets.forEach(row => row.classList.toggle("selected", row.dataset.runId === String(id)))
     this.lines.forEach((line, key) => line.setStyle({ weight: key === id ? 6 : 3, opacity: key === id ? 1 : .3 }))
     const card = this.runTargets.find(row => row.dataset.runId === String(id))
@@ -364,9 +477,18 @@ export default class extends Controller {
 
   focusRun(event) {
     const id = Number(event.currentTarget.dataset.runId)
+    this.runDetailOpener = event.currentTarget
+    this.openRunDetail(id)
+  }
+
+  openRunDetail(id, focusDriver = false) {
     this.chooseRun(id)
     const detail = this.runTargets.find(row => Number(row.dataset.runId) === id)?.querySelector(".daily-planning-run-detail")
-    if (detail) { this.closedRunDetails.delete(this.detailKey(detail)); detail.open = true; this.element.dataset.editorOpen = "true"; detail.querySelector("summary")?.focus() }
+    if (detail) {
+      this.closedRunDetails.delete(this.detailKey(detail)); detail.open = true; this.element.dataset.editorOpen = "true"
+      const focus = focusDriver ? detail.querySelector('[name="delivery_run[driver_id]"]') : detail.querySelector("summary")
+      focus?.focus()
+    }
     if (!this.map) return
     const line = this.lines.get(id)
     if (line) this.map.fitBounds(line.getBounds(), { padding: [35, 35], maxZoom: 14 })
@@ -410,6 +532,8 @@ export default class extends Controller {
     })
     const list = this.element.querySelector("#daily-planning-orders-list")
     if (list) {
+      const singleActions = list.querySelector(".planning-single-actions")
+      if (singleActions) singleActions.hidden = this.orderTargets.length !== 1 || this.orderTargets[0].hidden
       list.querySelector(".planning-no-matches")?.remove()
       if (this.orderTargets.length && !this.orderTargets.some(row => !row.hidden)) {
         const empty = document.createElement("p"); empty.className = "planning-no-matches"; empty.textContent = "No hay pedidos con estos filtros. "
@@ -424,21 +548,44 @@ export default class extends Controller {
   showSelected() { this.clearFilters(); this.showTab("orders"); this.element.querySelector(".planning-filters").open = false; this.orderTargets.find(row => row.querySelector("input[type=checkbox]").checked)?.scrollIntoView({ block: "nearest" }) }
 
   selectVisible() { this.orderTargets.filter(row => !row.hidden).forEach(row => { row.querySelector("input[type=checkbox]").checked = true }); this.selectionChanged() }
+  assignSingle(event) {
+    if (this.orderTargets.length !== 1 || this.orderTargets[0].hidden || this.orderTargets[0].dataset.orderId !== event.currentTarget.dataset.singleOrderId) return
+    this.orderCheckTargets[0].checked = true
+    this.selectionChanged()
+    this.assignToNew()
+  }
   showDestinations() { this.element.querySelector(".daily-planning-runs")?.scrollIntoView({ block: "start", behavior: "smooth" }) }
   clearSelection() { this.orderCheckTargets.forEach(check => { check.checked = false }); this.selectionChanged() }
   selectionChanged() {
     this.selectedOrderIds = new Set(this.orderCheckTargets.filter(check => check.checked).map(check => check.value))
+    if (this.driverMapMode) {
+      this.element.querySelectorAll('.planning-driver-optimization input[name="order_ids[]"]').forEach(check => {
+        check.checked = this.selectedOrderIds.has(check.value)
+      })
+      this.driverSelectionChanged()
+    }
     this.paintSelection()
   }
+  driverMapSelect() {
+    const selected = new Set([...this.element.querySelectorAll('.planning-driver-optimization input[name="order_ids[]"]:checked')].map(check => check.value))
+    this.driverMapMode = true
+    this.orderCheckTargets.forEach(check => { check.checked = selected.has(check.value) })
+    this.selectionChanged()
+    this.showTab("map")
+    this.mapTarget.scrollIntoView({ block: "nearest" })
+  }
+  submitDriverOptimization() { this.allowNextVisit = true; this.driverSubmitting = true }
   paintSelection() {
     const count = this.orderCheckTargets.filter(check => check.checked).length
     this.element.dataset.hasSelection = String(count > 0)
+    const singleVisible = this.orderTargets.length === 1 && !this.orderTargets[0].hidden
+    this.element.dataset.hasSingle = String(singleVisible)
     const hiddenCount = this.orderTargets.filter(row => row.hidden && row.querySelector("input[type=checkbox]").checked).length
     this.selectionCountTarget.textContent = `${count} ${count === 1 ? "pedido seleccionado" : "pedidos seleccionados"}${hiddenCount ? ` · ${hiddenCount} fuera del filtro` : ""}`
     this.element.querySelectorAll("[data-show-selected]").forEach(button => { button.hidden = hiddenCount === 0 })
     const heading = this.element.querySelector("[data-draft-heading]")
-    if (heading) heading.textContent = count ? "Agregar a…" : "Borradores"
-    this.element.querySelectorAll(".planning-add-here").forEach(button => { button.textContent = `+ Agregar ${count} ${count === 1 ? "pedido" : "pedidos"}` })
+    if (heading) heading.textContent = count ? "Agregar a…" : singleVisible && this.runTargets.length === 0 ? "Siguiente paso" : "Borradores"
+    this.element.querySelectorAll(".planning-add-here").forEach(button => { const total = count || (singleVisible ? 1 : 0); button.textContent = `Agregar a esta ruta · ${total} ${total === 1 ? "pedido" : "pedidos"}` })
     const mapCount = this.element.querySelector("[data-map-selection-count]")
     if (mapCount) mapCount.textContent = this.selectionCountTarget.textContent
     this.orderTargets.forEach(row => row.classList.toggle("selected", row.querySelector("input[type=checkbox]").checked))
@@ -478,6 +625,8 @@ export default class extends Controller {
     openDetails.forEach(detail => { this.closedRunDetails.add(this.detailKey(detail)); detail.open = false; detail.querySelector("form")?.reset() })
     this.captureFormBaselines()
     this.element.dataset.editorOpen = "false"
+    const opener = this.runDetailOpener?.isConnected ? this.runDetailOpener : this.runTargets.find(row => row.dataset.runId === String(this.selectedRunId))?.querySelector(".daily-planning-run-focus")
+    opener?.focus()
   }
   escapeDetail(event) { if (this.element.dataset.editorOpen === "true") { event.preventDefault(); this.closeRunDetail() } }
   showReview() { const panel = this.element.querySelector("#planning-review"); if (panel) { panel.open = true; panel.scrollIntoView({ block: "nearest" }) } }
@@ -487,12 +636,18 @@ export default class extends Controller {
     const drafts = this.runTargets.length
     const draftCount = this.element.querySelector("[data-draft-count]")
     if (draftCount) draftCount.textContent = drafts
+    const newRoute = this.element.querySelector(".planning-new-route")
+    if (newRoute) newRoute.textContent = drafts ? "Armar otra ruta" : "Armar ruta"
     this.element.dataset.editorOpen = String(!!this.element.querySelector(".daily-planning-run-detail[open]"))
     this.paintSelection()
   }
   assignToDraft(event) {
     const select = this.draftTarget
     const id = event.currentTarget.dataset.draftId
+    if (!this.orderCheckTargets.some(check => check.checked) && this.orderTargets.length === 1 && !this.orderTargets[0].hidden) {
+      this.orderCheckTargets[0].checked = true
+      this.selectionChanged()
+    }
     if (![...select.options].some(option => option.value === id)) { this.actionErrorTarget.textContent = "El borrador cambió. Actualizá antes de agregar pedidos."; return }
     select.value = id; this.draftChanged(); this.element.querySelector("#daily-planning-assign-form")?.requestSubmit()
   }
@@ -500,6 +655,7 @@ export default class extends Controller {
   transferChanged() { this.selectedTransferNames = new Set(this.transferCheckTargets.filter(check => check.checked).map(check => check.name)) }
 
   formState(form) {
+    if (!form) return ""
     return JSON.stringify([...new FormData(form)].filter(([name]) => !["authenticity_token", "run_revision"].includes(name) && !/^orders\[.+\]\[(selected|revision)\]$/.test(name)))
   }
   captureFormBaselines() {
@@ -517,9 +673,12 @@ export default class extends Controller {
     return this.formBaselines.get(form) !== this.formState(form)
   }
   hasUnsavedChanges() {
-    return this.hasEditedForms() || this.orderCheckTargets.some(check => check.checked) ||
+    return this.hasEditedForms() || this.driverWorkEdited() || this.orderCheckTargets.some(check => check.checked) ||
       this.transferCheckTargets.some(check => check.checked) ||
       this.application.getControllerForElementAndIdentifier(this.quickPanelTarget, "quick-stop")?.hasUnsavedChanges()
+  }
+  driverWorkEdited() {
+    return this.formState(this.element.querySelector(".planning-driver-optimization")) !== this.driverWorkBaseline
   }
   discardEdits() {
     if (!window.confirm("Tenés cambios sin guardar. ¿Querés descartarlos y actualizar?")) return
@@ -536,6 +695,77 @@ export default class extends Controller {
   }
 
   draftChanged() { this.revisionTarget.value = this.draftTarget.selectedOptions[0]?.dataset.revision || "" }
+  driverRunChanged(event) {
+    const form = event.currentTarget.form
+    const option = event.currentTarget.selectedOptions[0]
+    form.querySelector('[name="run_revision"]').value = option?.dataset.revision || ""
+    form.querySelector('[name="optimization[departure]"]').value = option.dataset.departure
+    form.querySelector('[name="optimization[origin]"]').value = option.dataset.origin
+    form.querySelector('[name="optimization[return_to_depot]"][type=checkbox]').checked = option.dataset.return === "true"
+    this.driverSelectionChanged()
+  }
+  routingOriginChanged(event) {
+    const check = event.currentTarget.form.querySelector('[name="delivery_run[routing_return_to_depot]"][type=checkbox]')
+    if (!check) return
+    check.disabled = event.currentTarget.value === "open"
+    if (check.disabled) check.checked = false
+  }
+  driverSelectionChanged() {
+    const form = this.element.querySelector(".planning-driver-optimization")
+    if (!form) return
+    const option = form.querySelector('[name="run_id"]').selectedOptions[0]
+    const checks = [...form.querySelectorAll('input[name="order_ids[]"]:checked')]
+    if (this.driverMapMode) {
+      const ids = new Set(checks.map(check => check.value))
+      this.orderCheckTargets.forEach(check => { check.checked = ids.has(check.value) })
+      this.selectedOrderIds = ids
+      this.paintSelection()
+    }
+    const keys = new Set(JSON.parse(option.dataset.keys || "[]").map(key => JSON.stringify(key)))
+    const newKeys = new Set(checks.map(check => check.dataset.planningKey).filter(key => !keys.has(key)))
+    const deliveries = Number(option.dataset.deliveries || 0) + checks.filter(check => check.dataset.kind === "delivery").length
+    const visits = Number(option.dataset.visits || 0) + checks.filter(check => check.dataset.kind === "visit").length
+    const stops = Number(option.dataset.stops || 0) + newKeys.size
+    const origin = form.querySelector('[name="optimization[origin]"]').value
+    const returnCheck = form.querySelector('[name="optimization[return_to_depot]"][type=checkbox]')
+    returnCheck.disabled = origin === "open" || !form.querySelector('[name="optimization[origin]"] option[value="depot"]:not(:disabled)')
+    if (returnCheck.disabled) returnCheck.checked = false
+    const button = form.querySelector('button[type="submit"]')
+    const limit = form.querySelector("[data-driver-limit]")
+    button.textContent = stops === 1 ? (origin === "open" ? "Revisar sin calcular" : "Calcular recorrido") : "Optimizar ruta"
+    button.disabled = form.dataset.past === "true" || stops === 0 || stops > 100
+    limit.hidden = stops <= 100
+    if (stops > 100) limit.textContent = `Son ${stops} paradas. Separá la selección en vueltas de hasta 100; no se recortó ningún pedido.`
+    this.element.querySelector("[data-driver-work-summary]").innerHTML = `<strong>${deliveries} entregas · ${visits} visitas · ${stops} ${stops === 1 ? "parada" : "paradas"}</strong><br>${Number(option.dataset.deliveries || 0) + Number(option.dataset.visits || 0)} en el borrador · ${checks.length} para sumar.`
+  }
+  async reviewRun(event) {
+    const id = event.currentTarget.closest(".daily-planning-run")?.dataset.runId
+    if (this.runActionPending) await this.runActionDone
+    const card = this.runTargets.find(row => row.dataset.runId === id)
+    const form = card?.querySelector(".daily-planning-run-form")
+    const driver = form?.querySelector('[name="delivery_run[driver_id]"]')
+    if (!driver?.value || driver.selectedOptions[0]?.dataset.active !== "true") {
+      this.actionErrorTarget.textContent = "Elegí un repartidor activo para revisar y publicar esta ruta. Podés guardar el borrador sin repartidor."
+      driver?.focus()
+      return
+    }
+    if (this.formEdited(form)) {
+      const save = form.querySelector('button[type="submit"]')
+      const saved = await this.submitRunAction({ preventDefault() {}, currentTarget: form, submitter: save })
+      if (!saved) return
+    }
+    const current = this.runTargets.find(row => row.dataset.runId === card.dataset.runId)
+    const publication = current?.querySelector(".daily-planning-publication")
+    if (!publication) return
+    publication.open = true
+    publication.querySelector("summary")?.focus()
+    publication.scrollIntoView({ block: "nearest" })
+  }
+  editRun(event) {
+    const publication = event.currentTarget.closest(".daily-planning-publication")
+    publication.open = false
+    publication.closest(".daily-planning-run-detail")?.querySelector('[name="delivery_run[driver_id]"]')?.focus()
+  }
   targetChanged() { this.targetRevisionTarget.value = this.targetRunTarget.selectedOptions[0]?.dataset.revision || "" }
   async moveStop(event) {
     const card = event.currentTarget.closest(".daily-planning-run")
@@ -579,9 +809,25 @@ export default class extends Controller {
   }
   async submitRunAction(event) {
     event.preventDefault()
+    if (this.runActionPending) return false
     const form = event.currentTarget
+    if (form.dataset.prepareRun === "true") {
+      const card = form.closest(".daily-planning-run")
+      const editor = card?.querySelector(".daily-planning-run-form")
+      if (editor && this.formEdited(editor)) {
+        const saved = await this.submitRunAction({ preventDefault() {}, currentTarget: editor, submitter: editor.querySelector('button[type="submit"]') })
+        if (!saved) return false
+        const current = this.runTargets.find(row => row.dataset.runId === card.dataset.runId)
+        const updatedAction = current?.querySelector(`form[data-prepare-run="true"][data-command="${form.dataset.command}"]`)
+        if (!updatedAction) return false
+        return this.submitRunAction({ preventDefault() {}, currentTarget: updatedAction, submitter: updatedAction.querySelector("button") })
+      }
+    }
     const prompt = event.submitter?.dataset.turboConfirm
-    if (prompt && !window.confirm(prompt)) return
+    if (prompt && !window.confirm(prompt)) return false
+    this.runActionPending = true
+    const actionDate = this.dateTarget.value
+    this.runActionDone = new Promise(resolve => { this.finishRunAction = resolve })
     const button = event.submitter
     if (button) button.disabled = true
     this.publicationSuccessTarget.hidden = true
@@ -591,22 +837,36 @@ export default class extends Controller {
       const response = await fetch(form.action, { method: "POST", credentials: "same-origin", redirect: "error", body: new FormData(form),
         headers: { Accept: "application/json", "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || "" } })
       const result = await response.json()
+      if (!this.connected || this.dateTarget.value !== actionDate) return false
       if (!response.ok || result.ok !== true) throw new Error(result.error || "No se pudo confirmar el cambio")
       button?.blur()
       this.formBaselines.set(form, this.formState(form))
       this.statusEtag = null
       this.actionErrorTarget.textContent = result.message
-      await this.refreshStatus()
+      this.lastPublishedRunUrl = result.follow_up_url || null
+      this.lastPublishedDate = this.dateTarget.value
+      const refreshed = await this.refreshStatus()
+      if (!refreshed) {
+        this.actionErrorTarget.textContent = "El cambio se guardó, pero no pudimos actualizar la revisión. Reintentá al recuperar la conexión."
+        return false
+      }
       if (result.follow_up_url) {
         this.actionErrorTarget.textContent = ""
-        this.publicationSuccessTarget.querySelector("span").textContent = result.message
-        this.publicationSuccessTarget.querySelector("a").href = result.follow_up_url
-        this.publicationSuccessTarget.hidden = false
-        this.element.dataset.publicationSuccess = "true"
+        if (!this.linkPublishedRun()) {
+          this.publicationSuccessTarget.querySelector("span").textContent = result.message
+          this.publicationSuccessTarget.querySelector("a").href = result.follow_up_url
+          this.publicationSuccessTarget.hidden = false
+          this.element.dataset.publicationSuccess = "true"
+        }
       }
+      return true
     } catch (error) {
       this.actionErrorTarget.textContent = error instanceof TypeError ? "Sin conexión. El servidor no confirmó el cambio." : error.message
       if (button) button.disabled = false
+      return false
+    } finally {
+      this.runActionPending = false
+      this.finishRunAction?.()
     }
   }
   stateKey(date = this.dateTarget.value) { return `daily-planning:${this.element.dataset.companyId}:${this.element.dataset.userId}:${date}` }

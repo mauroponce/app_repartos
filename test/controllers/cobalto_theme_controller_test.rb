@@ -9,11 +9,15 @@ class CobaltoThemeControllerTest < ActionDispatch::IntegrationTest
     assert_select "meta[name='theme-color'][content='#12151C']"
     assert_select "[data-theme-choice='light']", count: 1
     assert_select "[data-theme-choice='dark']", count: 1
+    assert_select ".auth-brand .brand-logo-symbol path[fill='var(--brand)']", count: 1
+    assert_select ".auth-brand .brand-logo-name g[fill='var(--text)']", count: 1
+    assert_select ".auth-brand .brand-accessible", text: "RutaHoy"
 
     get new_platform_session_path
     assert_response :success
     assert_select "[data-theme-choice='light']", count: 1
     assert_select "[data-theme-choice='dark']", count: 1
+    assert_select ".auth-brand .brand-logo-symbol", count: 1
   end
 
   test "administration has one switch in navigation and selectable appearance previews" do
@@ -21,6 +25,9 @@ class CobaltoThemeControllerTest < ActionDispatch::IntegrationTest
     get edit_company_settings_path
     assert_response :success
     assert_select "aside.sidebar [data-theme-choice]", count: 2
+    assert_select "aside.sidebar a.brand-symbol[aria-label='RutaHoy, Seguimiento'] svg[aria-hidden='true']", count: 1
+    assert_select "aside.sidebar .brand-words .brand-logo-name", count: 1
+    assert_select ".appearance-example-logo .brand-logo-symbol", count: 2
     assert_select ".appearance-option[data-theme-choice]", count: 2
     assert_select ".appearance-example--light", count: 1
     assert_select ".appearance-example--dark", count: 1
@@ -33,6 +40,8 @@ class CobaltoThemeControllerTest < ActionDispatch::IntegrationTest
     get repartidor_root_path
     assert_response :success
     assert_select "body[data-app-surface='driver'] .header [data-theme-choice]", count: 2
+    assert_select ".header-left .brand-logo-symbol", count: 1
+    assert_select ".header-left .brand-logo-name", count: 1
     get edit_company_settings_path
     assert_response :forbidden
   end

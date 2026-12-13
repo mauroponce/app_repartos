@@ -85,7 +85,7 @@ test("los estados visuales de Seguimiento y Planificar conservan composición, d
     await page.locator(".daily-planning-order input[type=checkbox]").nth(0).check()
     await page.locator(".daily-planning-order input[type=checkbox]").nth(1).check()
     await expect(page.locator(".planning-add-here")).toHaveCount(2)
-    await expect(page.getByRole("button", { name: "+ Nueva ruta" })).toBeVisible()
+    await expect(page.getByRole("button", { name: /Armar.*ruta/ })).toBeVisible()
     await capture(page, "plan_selected_desktop")
     await page.getByRole("button", { name: "Mapa", exact: true }).click()
     await expect(page.locator(".leaflet-container")).toBeVisible()

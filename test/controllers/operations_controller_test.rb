@@ -233,7 +233,7 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     publication.update!(state: "failed", error_message: "OSRM no respondió")
     get daily_planning_path(date: @company.local_date)
     assert_select ".daily-planning-run", text: /OSRM no respondió/
-    assert_select ".daily-planning-publication", text: /Confirmar publicación manual/
+    assert_select ".daily-planning-publication", text: /Publicar ruta con orden actual/
     RoutePublication.use_manual!(user: users(:one), run: @run, review_key: RoutePublication.review_key(@run.reload))
     get operations_path
     assert_select ".operations-run", count: 1

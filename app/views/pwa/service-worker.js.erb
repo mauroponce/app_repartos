@@ -1,7 +1,7 @@
 const CACHE = "repartidor-offline-<%= @cache_version %>"
 const SHELL = "/repartidor/shell"
 const ASSETS = <%= raw @asset_urls.to_json %>
-const ALLOWED = new Set([...ASSETS, SHELL, "/repartidor/manifest.webmanifest", "/repartidor/icon-192.png", "/repartidor/icon-512.png"])
+const ALLOWED = new Set([...ASSETS, SHELL, "/repartidor/manifest.webmanifest", "/repartidor/icon-192.png", "/repartidor/icon-512.png", "/repartidor/apple-touch-icon.png"])
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll([...ALLOWED])).then(() => self.skipWaiting()))
 })

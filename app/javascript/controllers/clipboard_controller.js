@@ -1,15 +1,26 @@
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
-  static targets = [ "status" ]
-  static values = { value: String }
+  static targets = [ "status", "manual" ]
+  static values = { value: String, successMessage: { type: String, default: "Enlace copiado" } }
 
   async copy() {
     try {
       await navigator.clipboard.writeText(this.valueValue)
-      this.statusTarget.textContent = "Enlace copiado"
+      this.statusTarget.textContent = this.successMessageValue
+      if (this.hasManualTarget) this.manualTarget.hidden = true
     } catch {
-      this.statusTarget.textContent = "No se pudo copiar. Seleccioná el enlace y copialo manualmente."
+      this.statusTarget.textContent = this.hasManualTarget ?
+        "No se pudo copiar. Seleccioná el texto y copialo manualmente." :
+        "No se pudo copiar. Seleccioná el enlace y copialo manualmente."
+      if (this.hasManualTarget) {
+        this.manualTarget.hidden = false
+        this.manualTarget.select()
+      }
     }
+  }
+
+  dismiss() {
+    this.element.remove()
   }
 }

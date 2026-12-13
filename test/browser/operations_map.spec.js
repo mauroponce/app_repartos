@@ -9,6 +9,30 @@ const fixture = (action, id = "") => {
   return output.trim() ? JSON.parse(output.trim().split("\n").at(-1)) : null
 }
 
+async function loginManager(page, email, password) {
+  await page.goto("/session/new")
+  await page.locator('[name="email_address"]').fill(email)
+  await page.locator('[name="password"]').fill(password)
+  await page.getByRole("button", { name: "Ingresar" }).click()
+  await page.waitForURL(url => url.pathname === "/admin")
+}
+
+async function holdMapResponse(page) {
+  let arrived, release
+  const received = new Promise(resolve => { arrived = resolve })
+  const held = new Promise(resolve => { release = resolve })
+  const handler = async route => {
+    const headers = route.request().headers()
+    delete headers["if-none-match"]
+    const response = await route.fetch({ headers })
+    arrived(response.status())
+    await held
+    await route.fulfill({ response })
+  }
+  await page.route("**/admin/operaciones/mapa?**", handler)
+  return { received, release, stop: () => page.unroute("**/admin/operaciones/mapa?**", handler) }
+}
+
 test("operations map shows two 30-stop routes without GPS and keeps one Leaflet map through updates", async ({ page }) => {
   test.setTimeout(150000)
   const account = fixture("create")
@@ -67,7 +91,7 @@ test("operations map shows two 30-stop routes without GPS and keeps one Leaflet 
     await page.locator('[data-operations-edit="vehicle"] select').selectOption(String(operations.vehicle_id))
     await page.locator('[data-operations-edit="vehicle"] textarea').fill("Asignación confirmada")
     await page.locator('[data-operations-edit="vehicle"]').getByRole("button", { name: "Confirmar vehículo" }).click()
-    await expect(page.locator('[data-operations-target="detail"]')).toContainText("Unidad de prueba")
+    await expect(page.locator(".ops-route-summary")).toContainText("Unidad de prueba")
     await expect.poll(() => page.evaluate(() => {
       const root = document.querySelector('[data-controller="operations"]')
       const controller = window.Stimulus.getControllerForElementAndIdentifier(root, "operations")
@@ -85,6 +109,8 @@ test("operations map shows two 30-stop routes without GPS and keeps one Leaflet 
     await expect(page.locator('.ops-stop-pin[title^="1. Parada 0-0"]')).toBeVisible()
     await page.locator('.ops-stop-pin[title^="1. Parada 0-0"]').click()
     await expect(page.locator(".ops-detail-stops li.selected")).toHaveCount(1)
+    await expect(page.locator(".ops-detail-stops li.selected")).toContainText("Parada 0-0")
+    await expect(page.locator(".ops-detail-stops li.selected .ops-stop-detail")).toBeVisible()
     await page.locator(".operations-top-tools > summary").click()
     await page.getByRole("button", { name: "Actualizar" }).click()
     await expect(page.locator(".leaflet-container")).toHaveCount(1)
@@ -161,6 +187,258 @@ test("operations map shows two 30-stop routes without GPS and keeps one Leaflet 
   } finally { fixture("cleanup", account.company_id) }
 })
 
+test("a delayed map response keeps a manually selected stop and its focus", async ({ page }) => {
+  test.setTimeout(150000)
+  const account = fixture("create")
+  const manager = fixture("operations", account.company_id)
+  const map = fixture("operations_map", account.company_id)
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await loginManager(page, manager.manager_email, account.password)
+    await page.goto(`/admin/operaciones?date=${map.date}`)
+    await expect(page.locator(`.operations-run[data-run-id="${map.run_ids[0]}"]`)).toBeVisible()
+    await expect(page.locator(".ops-cluster").first()).toBeVisible()
+    const held = await holdMapResponse(page)
+    const request = page.evaluate(() => {
+      const root = document.querySelector('[data-controller="operations"]')
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(root, "operations")
+      clearInterval(controller.timer)
+      return controller.fetchMapData()
+    })
+    expect(await held.received).toBe(200)
+    await page.locator(`.operations-run-select[data-run-id="${map.run_ids[0]}"]`).click()
+    const stop = page.locator(".ops-detail-stops li").first()
+    const stopId = await stop.getAttribute("data-stop-id")
+    await stop.locator("button").click()
+    await expect(stop).toHaveClass(/selected/)
+    const before = await page.evaluate(() => {
+      const root = document.querySelector('[data-controller="operations"]')
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(root, "operations")
+      return { center: controller.map.getCenter(), zoom: controller.map.getZoom() }
+    })
+    held.release()
+    await request
+    await held.stop()
+    await expect(page.locator(`.ops-detail-stops li.selected[data-stop-id="${stopId}"]`)).toContainText("Parada 0-0")
+    await expect(page.locator(`.ops-stop-detail[data-stop-id="${stopId}"]`)).toBeVisible()
+    const after = await page.evaluate(() => {
+      const root = document.querySelector('[data-controller="operations"]')
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(root, "operations")
+      return { id: controller.selectedStopId, center: controller.map.getCenter(), zoom: controller.map.getZoom() }
+    })
+    expect(after.id).toBe(Number(stopId))
+    expect(after.zoom).toBe(before.zoom)
+    expect(after.center.lat).toBeCloseTo(before.center.lat, 5)
+    expect(after.center.lng).toBeCloseTo(before.center.lng, 5)
+  } finally { fixture("cleanup", account.company_id) }
+})
+
+test("a delayed changed map snapshot waits for an open edit and is applied after cancel", async ({ page }) => {
+  test.setTimeout(150000)
+  const account = fixture("create")
+  const manager = fixture("operations", account.company_id)
+  const map = fixture("operations_map", account.company_id)
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await loginManager(page, manager.manager_email, account.password)
+    await page.goto(`/admin/operaciones?date=${map.date}`)
+    await expect(page.locator(`.operations-run[data-run-id="${map.run_ids[0]}"]`)).toBeVisible()
+    await expect(page.locator(".ops-cluster").first()).toBeVisible()
+    await page.locator(`.operations-run-select[data-run-id="${map.run_ids[0]}"]`).click()
+    const oldEtag = await page.evaluate(() => {
+      const root = document.querySelector('[data-controller="operations"]')
+      return window.Stimulus.getControllerForElementAndIdentifier(root, "operations").mapEtag
+    })
+    fixture("operations_map_update", account.company_id)
+    const held = await holdMapResponse(page)
+    let dialogs = 0
+    page.on("dialog", dialog => { dialogs++; dialog.dismiss() })
+    const request = page.evaluate(() => {
+      const root = document.querySelector('[data-controller="operations"]')
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(root, "operations")
+      clearInterval(controller.timer)
+      return controller.fetchMapData()
+    })
+    expect(await held.received).toBe(200)
+    await page.getByText("Cambiar repartidor o vehículo", { exact: true }).click()
+    const form = page.locator('[data-operations-edit="vehicle"]')
+    await form.locator("select").selectOption(String(manager.vehicle_id))
+    await form.locator("textarea").fill("Motivo protegido")
+    await form.locator("textarea").focus()
+    held.release()
+    await request
+    await held.stop()
+    await expect(form.locator("select")).toHaveValue(String(manager.vehicle_id))
+    await expect(form.locator("textarea")).toHaveValue("Motivo protegido")
+    expect(await form.locator("textarea").evaluate(element => document.activeElement === element)).toBe(true)
+    expect(dialogs).toBe(0)
+    expect(await page.evaluate(() => {
+      const root = document.querySelector('[data-controller="operations"]')
+      return window.Stimulus.getControllerForElementAndIdentifier(root, "operations").mapEtag
+    })).toBe(oldEtag)
+    await form.getByRole("button", { name: "Cancelar" }).click()
+    await expect(page.locator(".ops-route-name")).toHaveText("Mapa 1 actualizado")
+    await expect(page.locator(".ops-route-summary")).toContainText("Sin vehículo")
+    await page.getByText("Cambiar repartidor o vehículo", { exact: true }).click()
+    await page.locator('[data-operations-edit="vehicle"] textarea').fill("Conservar al volver")
+    await page.getByRole("button", { name: /Todas las rutas/ }).click()
+    await expect(page.locator('[data-operations-edit="vehicle"] textarea')).toHaveValue("Conservar al volver")
+    page.removeAllListeners("dialog")
+    page.once("dialog", dialog => dialog.accept())
+    await page.getByRole("button", { name: /Todas las rutas/ }).click()
+    await expect(page.locator(`.operations-run[data-run-id="${map.run_ids[0]}"]`)).toContainText("Mapa 1 actualizado")
+  } finally { fixture("cleanup", account.company_id) }
+})
+
+test("incidents open the requested stop from the same or another selected route", async ({ page }) => {
+  test.setTimeout(150000)
+  const account = fixture("create")
+  const manager = fixture("operations", account.company_id)
+  const first = fixture("follow_up_incident", account.company_id)
+  const second = fixture("follow_up_incident", account.company_id)
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await loginManager(page, manager.manager_email, account.password)
+    await page.goto(`/admin/operaciones?date=${first.date}`)
+    await expect(page.locator(".operations-incident-link")).toContainText("2 incidencias")
+    await expect(page.locator(".leaflet-container")).toBeVisible()
+    await expect(page.locator(".ops-stop-pin").first()).toBeVisible()
+    const initial = await page.evaluate(() => {
+      const root = document.querySelector('[data-controller="operations"]')
+      const map = window.Stimulus.getControllerForElementAndIdentifier(root, "operations").map
+      return { center: map.getCenter(), zoom: map.getZoom() }
+    })
+    await page.locator(`.operations-run-select[data-run-id="${account.run_id}"]`).click()
+    await page.getByText("Cambiar repartidor o vehículo", { exact: true }).click()
+    await page.locator('[data-operations-edit="vehicle"] textarea').fill("Selección protegida")
+    page.once("dialog", dialog => dialog.dismiss())
+    await page.locator(".operations-incident-link").click()
+    await expect(page.locator(".ops-route-name")).toHaveText("Prueba PWA offline")
+    await expect(page.locator('[data-operations-edit="vehicle"] textarea')).toHaveValue("Selección protegida")
+    await page.locator('[data-operations-edit="vehicle"]').getByRole("button", { name: "Cancelar" }).click()
+    await page.getByRole("button", { name: /Todas las rutas/ }).click()
+    await page.locator(`.operations-run-select[data-run-id="${first.run_id}"]`).click()
+    await expect(page.locator(".ops-detail-stops li.selected")).toHaveCount(0)
+    await page.locator(".operations-incident-link").click()
+    await expect(page.getByRole("heading", { name: "Incidencias para resolver" })).toBeVisible()
+    await page.locator(`.ops-incident-list button[data-stop-id="${first.visit_id}"]`).click()
+    await expect(page.locator(`.ops-detail-stops li.selected[data-stop-id="${first.visit_id}"]`)).toBeVisible()
+    await expect(page.locator(`.ops-stop-detail[data-stop-id="${first.visit_id}"]`)).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Incidencias para resolver" })).toHaveCount(0)
+    await page.locator(".operations-incident-link").click()
+    await page.locator(`.ops-incident-list button[data-stop-id="${first.visit_id}"]`).click()
+    await expect(page.locator(`.ops-detail-stops li.selected[data-stop-id="${first.visit_id}"]`)).toBeVisible()
+    await page.locator(".operations-incident-link").click()
+    await page.locator(`.ops-incident-list button[data-stop-id="${second.visit_id}"]`).click()
+    await expect(page.locator(`.ops-detail-stops li.selected[data-stop-id="${second.visit_id}"]`)).toBeVisible()
+    const selected = await page.evaluate(() => {
+      const root = document.querySelector('[data-controller="operations"]')
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(root, "operations")
+      return { run: controller.selectedRunId, stop: controller.selectedStopId, center: controller.map.getCenter() }
+    })
+    expect(selected.run).toBe(second.run_id)
+    expect(selected.stop).toBe(second.visit_id)
+    expect(selected.center.lat).toBeCloseTo(-34.9, 2)
+    await page.getByRole("button", { name: /Todas las rutas/ }).click()
+    const restored = await page.evaluate(() => {
+      const root = document.querySelector('[data-controller="operations"]')
+      const map = window.Stimulus.getControllerForElementAndIdentifier(root, "operations").map
+      return { center: map.getCenter(), zoom: map.getZoom() }
+    })
+    expect(restored.zoom).toBe(initial.zoom)
+    expect(restored.center.lat).toBeCloseTo(initial.center.lat, 3)
+    expect(restored.center.lng).toBeCloseTo(initial.center.lng, 3)
+  } finally { fixture("cleanup", account.company_id) }
+})
+
+test("a failed order detail retries from the already open stop", async ({ page }) => {
+  test.setTimeout(150000)
+  const account = fixture("create")
+  const manager = fixture("operations", account.company_id)
+  let requests = 0
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await loginManager(page, manager.manager_email, account.password)
+    await page.goto(`/admin/operaciones?date=${manager.date}`)
+    await expect(page.locator(`.operations-run[data-run-id="${account.run_id}"]`)).toBeVisible()
+    await page.route(`**/admin/operaciones/entregas/${manager.order_ids[0]}/detalle`, route => {
+      requests++
+      if (requests === 1) route.fulfill({ status: 503, contentType: "application/json", body: "{}" })
+      else route.continue()
+    })
+    await page.locator(`.operations-run-select[data-run-id="${account.run_id}"]`).click()
+    const stop = page.locator(".ops-detail-stops li").first()
+    await stop.locator("button").click()
+    await expect(page.locator('[data-operations-target="status"]')).toContainText("Elegí la parada nuevamente")
+    await expect(stop).toHaveClass(/selected/)
+    await stop.locator("button").click()
+    await expect(page.locator(".ops-stop-detail")).toContainText("Pan 0")
+    await expect(page.locator('[data-operations-target="status"]')).not.toContainText("Elegí la parada nuevamente")
+    expect(requests).toBe(2)
+  } finally { fixture("cleanup", account.company_id) }
+})
+
+test("centering uses visible route layers and selected route GPS", async ({ page }) => {
+  test.setTimeout(150000)
+  const account = fixture("create")
+  const manager = fixture("operations", account.company_id)
+  const map = fixture("operations_map", account.company_id)
+  fixture("operations_map_far", account.company_id)
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await loginManager(page, manager.manager_email, account.password)
+    await page.goto(`/admin/operaciones?date=${map.date}`)
+    await expect(page.locator(".ops-cluster").first()).toBeVisible()
+    await page.locator(`.operations-run-select[data-run-id="${map.run_ids[0]}"]`).click()
+    await page.locator(".operations-top-tools > summary").click()
+    await page.getByRole("button", { name: "Centrar visibles" }).click()
+    await expect.poll(() => page.evaluate(() => {
+      const root = document.querySelector('[data-controller="operations"]')
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(root, "operations")
+      return { a: controller.map.getBounds().contains([-34.78, -58.34]), b: controller.map.getBounds().contains([-35.5, -57.9]) }
+    })).toEqual({ a: true, b: false })
+    await page.getByRole("button", { name: /Todas las rutas/ }).click()
+    await page.locator(".operations-top-tools > summary").click()
+    await page.getByRole("button", { name: "Filtros" }).click()
+    await page.locator('[data-operations-target="zoneFilter"]').selectOption("Claypole")
+    await page.locator(".operations-top-tools > summary").click()
+    await page.getByRole("button", { name: "Centrar visibles" }).click()
+    await expect.poll(() => page.evaluate(() => {
+      const root = document.querySelector('[data-controller="operations"]')
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(root, "operations")
+      return { a: controller.map.getBounds().contains([-34.78, -58.34]), b: controller.map.getBounds().contains([-35.5, -57.9]) }
+    })).toEqual({ a: false, b: true })
+  } finally { fixture("cleanup", account.company_id) }
+})
+
+test("a route without located stops centers its shared GPS position", async ({ page }) => {
+  test.setTimeout(150000)
+  const account = fixture("create")
+  const manager = fixture("operations", account.company_id)
+  const routes = fixture("operations_unlocated_route", account.company_id)
+  const gps = fixture("operations_unlocated_gps", account.company_id)
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await loginManager(page, manager.manager_email, account.password)
+    await page.goto(`/admin/operaciones?date=${routes.date}`)
+    await expect(page.locator(`.operations-run[data-run-id="${routes.run_ids[0]}"]`)).toBeVisible()
+    await page.locator(`.operations-run-select[data-run-id="${routes.run_ids[0]}"]`).click()
+    await expect(page.locator(".ops-route-coverage")).toContainText("0 de 2 paradas ubicadas")
+    await page.locator(".operations-top-tools > summary").click()
+    await page.getByRole("button", { name: "Centrar visibles" }).click()
+    await expect.poll(() => page.evaluate(() => {
+      const root = document.querySelector('[data-controller="operations"]')
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(root, "operations")
+      return controller.map.getCenter().lat
+    })).toBeCloseTo(gps.latitude, 2)
+    expect(await page.evaluate(() => {
+      const root = document.querySelector('[data-controller="operations"]')
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(root, "operations")
+      return controller.map.getBounds().contains([-34.9, -58.5])
+    })).toBe(true)
+  } finally { fixture("cleanup", account.company_id) }
+})
+
 test("unassigned orders stay in Planificar rutas and retain selection across Lista and Mapa", async ({ page }) => {
   const account = fixture("create")
   const operations = fixture("operations", account.company_id)
@@ -187,7 +465,7 @@ test("unassigned orders stay in Planificar rutas and retain selection across Lis
     await page.getByRole("button", { name: "Lista", exact: true }).click()
     await page.locator(`[data-order-id="${extra.order_ids[1]}"] input`).check()
     await expect(page.locator('.daily-planning-order input:checked')).toHaveCount(2)
-    await page.getByRole("button", { name: /Nueva ruta/ }).click()
+    await page.getByRole("button", { name: /Armar.*ruta/ }).click()
     await expect(page.locator(".daily-planning-run")).toHaveCount(1)
     await expect(page.locator(".daily-planning-run")).toContainText("2 paradas · 2 entregas")
   } finally { fixture("cleanup", account.company_id) }

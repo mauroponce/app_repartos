@@ -6,7 +6,7 @@
     <main class="auth-stage">
       <div class="auth-theme"><%= render "shared/theme_switch" %></div>
       <section class="auth-card">
-        <div class="brand auth-brand"><span class="brand-symbol"><%= icon("package") %></span><div class="brand-words"><strong>RutaHoy</strong><small>Seguimiento</small></div></div>
+        <div class="brand auth-brand"><span class="brand-symbol"><%= render "shared/brand_logo", part: :symbol %></span><div class="brand-words"><span class="brand-name" aria-hidden="true"><%= render "shared/brand_logo", part: :name %></span><span class="brand-accessible">RutaHoy</span><small>Seguimiento</small></div></div>
         <%= render "shared/flash" %>
         <%= yield %>
       </section>

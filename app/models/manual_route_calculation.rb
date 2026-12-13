@@ -28,13 +28,14 @@ class ManualRouteCalculation < ApplicationRecord
     finish > departure + limit * 60
   end
 
-  def self.request!(user:, run:)
+  def self.request!(user:, run:, expected_revision: nil)
     enqueue = false
     calculation = nil
     user.company.with_lock do
       user.reload
       raise ArgumentError, "No tenés permiso para calcular esta hoja" unless user.active? && user.manages_customers? && user.company_id == run.company_id
       run = user.company.delivery_runs.find(run.id)
+      raise ArgumentError, "La hoja cambió; revisá y solicitá otro cálculo" if expected_revision && run.updated_at.iso8601(6) != expected_revision
       raise ArgumentError, "La hoja no admite cambios" unless run.editable?
       RouteOptimization::Problem.new(run)
       fingerprint = RouteGeometryFingerprint.for(run)

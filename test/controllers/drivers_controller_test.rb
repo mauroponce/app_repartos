@@ -87,28 +87,107 @@ class DriversControllerTest < ActionDispatch::IntegrationTest
     assert_select "turbo-frame#modal"
     assert_select "form[action=?]", drivers_path
     assert_select "input[name='driver[password]'][required]"
+    assert_select "input[name='driver[password_confirmation]']", count: 0
+    assert_select "select[name='driver[status]']", count: 0
+    assert_select "input[name='driver[name]'][required][autofocus]"
+    assert_select "input[name='driver[email_address]'][required]"
+    assert_select "input[name='driver[phone]'][required]", count: 0
+    assert_select "button[type=submit]", text: "Crear repartidor"
     assert_difference "User.count" do
       post drivers_path, params: { driver: valid_attributes.merge(company_id: companies(:two).id, role: "administrator") }
     end
     assert_redirected_to drivers_path
     driver = User.find_by!(email_address: valid_attributes[:email_address])
     assert driver.driver?
+    assert driver.active?
     assert_equal companies(:one), driver.company
+    assert_nil driver.phone
     assert driver.authenticate(valid_attributes[:password])
     assert_includes companies(:one).users.active.driver, driver
     assert_not_includes companies(:one).users.active.driver, users(:inactive_driver)
+    follow_redirect!
+    assert_response :success
+    assert_select ".driver-created-notice h2", text: "Ya podés asignarle rutas a María Nueva."
+    assert_select ".driver-created-notice[data-clipboard-value-value]" do |notice|
+      message = notice.first["data-clipboard-value-value"]
+      assert_includes message, "/repartidor"
+      assert_includes message, "new-driver@example.test"
+      assert_not_includes message, valid_attributes[:password]
+    end
+    assert_select ".flash", count: 0
+    assert_no_match(/driver_created_id/, response.body)
+    assert_no_match(/Repartos-test-2026/, response.body)
+    get drivers_path
+    assert_select ".driver-created-notice", count: 0
   end
 
   test "invalid creation returns errors and keeps safe input values" do
-    [ { name: " " }, { email_address: "invalid" }, { email_address: users(:one).email_address.upcase }, { password: "short" }, { password_confirmation: "Different-password" }, { status: "invalid" } ].each do |invalid|
+    [ { name: " " }, { email_address: "invalid" }, { email_address: users(:one).email_address.upcase }, { password: "short" }, { password_confirmation: "Different-password" }, { status: "invalid" }, { status: "inactive" } ].each do |invalid|
       assert_no_difference "User.count" do
         post drivers_path, params: { driver: valid_attributes.merge(invalid) }
       end
       assert_response :unprocessable_entity
       assert_select "turbo-frame#modal"
       assert_select "[role=alert]"
+      assert_select "[role=alert][tabindex='-1']"
       assert_select "input[name='driver[password]'][value]", count: 0
+      assert_select "input[name='driver[password_confirmation]']", count: 0
     end
+  end
+
+  test "explicit mismatched confirmation is rejected and points to the password field" do
+    assert_no_difference "User.count" do
+      post drivers_path, params: { driver: valid_attributes.merge(password_confirmation: "No-coincide-2026") }
+    end
+    assert_response :unprocessable_entity
+    assert_select "#driver_password[aria-invalid=true][aria-describedby*='driver_password_error']"
+    assert_select "#driver_password_error", text: "La confirmación de la contraseña no coincide."
+    assert_select "#driver_password[value]", count: 0
+  end
+
+  test "duplicate email has generic error and only same-company inactive drivers get a review link" do
+    [ [ users(:inactive_driver).email_address.upcase, true ],
+      [ users(:driver).email_address, false ],
+      [ users(:other_driver).email_address, false ],
+      [ users(:one).email_address, false ] ].each do |email, review|
+      assert_no_difference "User.count" do
+        post drivers_path, params: { driver: valid_attributes.merge(email_address: email, name: "Otra persona", phone: "12345") }
+      end
+      assert_response :unprocessable_entity
+      assert_select "#driver_email_address[value=?]", email
+      assert_select "#driver_phone[value='12345']"
+      assert_select "#driver_email_error", text: /Este email ya está en uso. Probá con otro/
+      assert_select "a", text: "Revisar ficha", count: review ? 1 : 0
+      assert_no_match(/#{Regexp.escape(users(:other_driver).name)}/, response.body)
+    end
+    assert users(:inactive_driver).reload.inactive?
+  end
+
+  test "creation notice stays visible when new driver is after the first page" do
+    25.times do |index|
+      companies(:one).users.create!(name: "Antes #{index}", role: :driver, email_address: "before-#{index}@example.test", password: "Repartos-test-2026")
+    end
+    post drivers_path, params: { driver: valid_attributes.merge(name: "Zzz Nueva") }
+    follow_redirect!
+    assert_select ".driver-created-notice h2", text: "Ya podés asignarle rutas a Zzz Nueva."
+    assert_select ".driver-row .customer-name", text: "Zzz Nueva", count: 0
+  end
+
+  test "notice never resolves a driver from another company" do
+    post drivers_path, params: { driver: valid_attributes }
+    sign_in_as users(:two)
+    follow_redirect!
+    assert_select ".driver-created-notice", count: 0
+    assert_no_match(/María Nueva/, response.body)
+  end
+
+  test "ephemeral notice id is never rendered on another page" do
+    post drivers_path, params: { driver: valid_attributes }
+    id = User.find_by!(email_address: valid_attributes[:email_address]).id
+    get customers_path
+    assert_response :success
+    assert_no_match(/driver_created_id/, response.body)
+    assert_select ".flash", text: id.to_s, count: 0
   end
 
   test "show and edit use modal and blank password preserves credentials" do
@@ -121,6 +200,8 @@ class DriversControllerTest < ActionDispatch::IntegrationTest
     assert_select "h1", text: driver.name
     get edit_driver_path(driver)
     assert_response :success
+    assert_select "select[name='driver[status]']"
+    assert_select "details.driver-password-section:not([open])"
     digest = driver.password_digest
     patch driver_path(driver), params: { driver: { name: "Juan Actualizado", phone: "12345", password: "", password_confirmation: "", role: "administrator", company_id: companies(:two).id } }
     assert_redirected_to driver_path(driver)
@@ -223,6 +304,6 @@ class DriversControllerTest < ActionDispatch::IntegrationTest
   private
 
   def valid_attributes
-    { name: "María Nueva", email_address: "new-driver@example.test", phone: "+54 11 5555-0101", status: "active", password: "Repartos-test-2026", password_confirmation: "Repartos-test-2026" }
+    { name: "María Nueva", email_address: "new-driver@example.test", password: "Repartos-test-2026" }
   end
 end

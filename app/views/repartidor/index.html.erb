@@ -7,7 +7,7 @@
      data-action="online@window->repartidor#connection offline@window->repartidor#connection focus@window->repartidor#resume visibilitychange@document->repartidor#resume workflow:changed@document->driver-workflow#schedule online@window->driver-workflow#schedule beforeinstallprompt@window->repartidor#prepareInstall input->repartidor#markDraft change->repartidor#markDraft pointerdown->repartidor#markDraft">
   <script type="application/json" data-repartidor-target="routeData"><%= raw json_escape({ stops: @markers, geometry: @route_geometry }.to_json) %></script>
   <header class="header">
-    <div class="header-left"><span class="app-brand-mark"><%= icon("route") %></span><span class="app-logo">RutaHoy</span></div>
+    <div class="header-left"><span class="app-brand-mark"><%= render "shared/brand_logo", part: :symbol %></span><span class="app-brand-name" aria-hidden="true"><%= render "shared/brand_logo", part: :name %></span><span class="brand-accessible">RutaHoy</span></div>
     <div class="header-right">
       <%= render "shared/theme_switch" %>
       <button class="header-status" type="button" data-action="repartidor#pause" data-repartidor-target="pauseStatus" aria-pressed="false">ACTIVO LOCAL</button>

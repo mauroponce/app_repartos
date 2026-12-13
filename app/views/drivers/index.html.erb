@@ -4,6 +4,19 @@
   <div><div class="eyebrow">Equipo</div><h1>Repartidores</h1><p><%= pluralize(@active, "repartidor activo", "repartidores activos") %> · <%= @assigned %> con reparto en curso · <%= pluralize(@inactive, "inactivo", "inactivos") %></p></div>
   <div class="heading-actions"><%= link_to new_driver_path, class: "btn btn-dark", data: { turbo_frame: "modal" } do %><%= icon("plus") %> Nuevo repartidor<% end %></div>
 </div>
+<% if @created_driver %>
+  <% access_message = "¡Hola! Para ver tus repartos, entrá desde el celular a #{@driver_access_url} con tu email #{@created_driver.email_address}. Te paso la contraseña por separado." %>
+  <section class="driver-created-notice" data-controller="clipboard" data-clipboard-value-value="<%= access_message %>" data-clipboard-success-message-value="Mensaje copiado" aria-labelledby="driver-created-title">
+    <div class="driver-created-copy">
+      <h2 id="driver-created-title">Ya podés asignarle rutas a <%= @created_driver.name %>.</h2>
+      <p>Copiá el mensaje con el enlace y el email. Pasale la contraseña por separado.</p>
+      <span role="status" data-clipboard-target="status"></span>
+      <textarea class="driver-manual-copy" aria-label="Mensaje para copiar manualmente" data-clipboard-target="manual" readonly hidden><%= access_message %></textarea>
+    </div>
+    <button type="button" class="btn btn-white" data-action="clipboard#copy">Copiar mensaje</button>
+    <button type="button" class="icon-btn" data-action="clipboard#dismiss" aria-label="Descartar aviso"><%= icon("close") %></button>
+  </section>
+<% end %>
 <nav class="flota-tabs" aria-label="Secciones de repartidores y vehículos"><%= link_to "Repartidores", drivers_path, class: "btn btn-dark", aria: { current: "page" } %><%= link_to "Vehículos", vehicles_path, class: "btn btn-white" %></nav>
 <div data-controller="product-filter">
   <section class="panel table-panel readable-directory" aria-labelledby="driver-list-title">

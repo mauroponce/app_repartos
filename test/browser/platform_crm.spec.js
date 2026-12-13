@@ -8,6 +8,12 @@ const fixture = (action, id = "") => {
   return output.trim() ? JSON.parse(output.trim().split("\n").at(-1)) : null
 }
 
+async function submitCommercial(page, name) {
+  const response = page.waitForResponse(row => row.url().includes("/plataforma/prospectos/") && row.request().method() === "POST" && row.status() === 303)
+  await page.getByRole("button", { name }).click()
+  await response
+}
+
 test("commercial pilot becomes paid, cancels and reactivates without another company", async ({ page }) => {
   test.skip(process.env.PWA_TEST_SERVER !== "1", "Uses an isolated Rails test server")
   test.setTimeout(180000)
@@ -50,7 +56,9 @@ test("commercial pilot becomes paid, cancels and reactivates without another com
     await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "Empresa cliente" }) }).getByText("En piloto", { exact: true })).toBeVisible()
     await page.getByLabel("Propuesta mensual").fill("200")
     await page.locator("form").filter({ has: page.getByRole("button", { name: "Registrar propuesta" }) }).getByLabel("Moneda").selectOption("USD")
-    await page.getByRole("button", { name: "Registrar propuesta" }).click()
+    await submitCommercial(page, "Registrar propuesta")
+    await expect(page.locator(".heading + p")).toContainText("Propuesta enviada")
+    await expect(page.getByRole("heading", { name: "Piloto y propuesta" }).locator("..") ).toContainText(/Precio propuesto: USD 200(?:\.0+)?/)
     await page.goto("/plataforma/inicio")
     await expect(page.getByText(/Propuestas abiertas: USD 200/)).toBeVisible()
     await expect(page.getByText(/MRR confirmado y activo: USD 0/)).toBeVisible()
@@ -58,7 +66,8 @@ test("commercial pilot becomes paid, cancels and reactivates without another com
     await page.getByLabel("Precio mensual contratado").fill("180")
     await page.locator("form").filter({ has: page.getByRole("button", { name: "Confirmar contratación" }) }).getByLabel("Moneda").selectOption("USD")
     await page.getByLabel("Fecha de contratación").fill(today)
-    await page.getByRole("button", { name: "Confirmar contratación" }).click()
+    await submitCommercial(page, "Confirmar contratación")
+    await expect(page.getByText("Cliente pago activo")).toBeVisible()
     await page.goto("/plataforma/inicio")
     await expect(page.getByText(/MRR confirmado y activo: USD 180/)).toBeVisible()
     await page.goto(prospectUrl)
@@ -71,7 +80,8 @@ test("commercial pilot becomes paid, cancels and reactivates without another com
     await page.goto(prospectUrl)
     await page.getByLabel("Fecha de cancelación").fill(today)
     await page.getByLabel("Confirmo la cancelación comercial").check()
-    await page.getByRole("button", { name: "Cancelar contratación" }).click()
+    await submitCommercial(page, "Cancelar contratación")
+    await expect(page.getByText("Cliente cancelado")).toBeVisible()
     await page.goto("/plataforma/inicio")
     await expect(page.getByText(/MRR confirmado y activo: USD 0/)).toBeVisible()
     await page.goto(prospectUrl)
@@ -81,7 +91,8 @@ test("commercial pilot becomes paid, cancels and reactivates without another com
     await page.getByRole("link", { name: `Empresa piloto ${data.token}` }).click()
     await expect(page.getByText(`company-${data.token}@example.test`)).toBeVisible()
     await page.goto(prospectUrl)
-    await page.getByRole("button", { name: "Reactivar contratación" }).click()
+    await submitCommercial(page, "Reactivar contratación")
+    await expect(page.getByText("Cliente pago activo")).toBeVisible()
     await page.goto("/plataforma/inicio")
     await expect(page.getByText(/MRR confirmado y activo: USD 180/)).toBeVisible()
   } finally {

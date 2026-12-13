@@ -21,7 +21,13 @@ class CustomersController < ApplicationController
     @customers = filtered.limit(25).offset((@page - 1) * 25)
     respond_to do |format|
       format.html
-      format.turbo_stream { render :index, formats: (request.query_parameters.empty? ? :html : :turbo_stream) }
+      format.turbo_stream do
+        if request.query_parameters.empty?
+          render :index, formats: :html, content_type: "text/html"
+        else
+          render :index, formats: :turbo_stream
+        end
+      end
     end
   end
 
@@ -60,19 +66,29 @@ class CustomersController < ApplicationController
   end
 
   def edit
+    @planning_return = planning_return_path
   end
 
   def update
+    @planning_return = planning_return_path
     @customer.assign_attributes(customer_params)
     context = @customer.location_verification == "pending" && !@customer.located? ? nil : :geocoded
     if @customer.save(context: context)
-      redirect_to customer_path(@customer), notice: "Cliente actualizado correctamente.", status: :see_other
+      redirect_to @planning_return || customer_path(@customer), notice: "Cliente actualizado correctamente.", status: :see_other
     else
       render :edit, status: :unprocessable_entity
     end
   end
 
   private
+
+  def planning_return_path
+    return if params[:planning_date].blank?
+
+    daily_planning_path(date: Date.iso8601(params[:planning_date].to_s))
+  rescue Date::Error
+    nil
+  end
 
   def set_filters
     @query = params[:q].to_s.strip.first(120)

@@ -8,8 +8,8 @@
 end %>
 <aside class="sidebar" id="sidebar" aria-label="Navegación principal">
   <div class="brand">
-    <%= link_to operations_path, class: "brand-symbol", aria: { label: "RutaHoy, Seguimiento" } do %><%= icon("package") %><% end %>
-    <div class="brand-words"><strong>RutaHoy</strong><small><%= Current.company.name %></small></div>
+    <%= link_to operations_path, class: "brand-symbol", aria: { label: "RutaHoy, Seguimiento" } do %><%= render "shared/brand_logo", part: :symbol %><% end %>
+    <div class="brand-words"><span class="brand-name" aria-hidden="true"><%= render "shared/brand_logo", part: :name %></span><small title="<%= Current.company.name %>"><%= Current.company.name %></small></div>
     <button type="button" class="collapse" data-action="shell#toggle" aria-label="Contraer o expandir menú" title="Contraer o expandir menú"><%= icon("chevron-left", "sm") %></button>
   </div>
   <nav class="side-nav" aria-label="Secciones">

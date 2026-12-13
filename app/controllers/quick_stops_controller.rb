@@ -3,8 +3,11 @@ class QuickStopsController < ManagementController
 
   def customers
     query = params[:q].to_s.strip.first(120)
-    return render json: [] if query.length < 2
-    rows = CustomerLookup.results(company: Current.company, query: query)
+    rows = if query.length < 2
+      CustomerLookup.scope(company: Current.company, query: query, active_only: true).order(:name, :id).limit(CustomerLookup::MAX_RESULTS)
+    else
+      CustomerLookup.results(company: Current.company, query: query)
+    end
     render json: rows.map { |row| customer_data(row) }
   end
 

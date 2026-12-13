@@ -11,8 +11,7 @@ a{color:inherit;text-decoration:none}svg{display:block}button{border:0}button:di
 #sprite{position:absolute;width:0;height:0;overflow:hidden}
 .app{height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
 .header{height:81px;flex:0 0 auto;display:flex;align-items:flex-end;justify-content:space-between;padding:26px 23px 14px;background:rgba(247,249,253,.96);border-bottom:1px solid transparent;z-index:10}
-.header-left{display:flex;align-items:center;gap:9px}.app-brand-mark{width:28px;height:28px;border-radius:10px;background:var(--blue);color:var(--on-dark);display:grid;place-items:center}
-.app-brand-mark .icon{width:16px;height:16px;stroke-width:2.6}.app-logo{letter-spacing:-1.2px;font-size:22px;font-weight:800;line-height:1}.app-logo i{color:var(--blue);font-style:normal}
+.header-left{display:flex;align-items:center;gap:9px;min-width:0}.app-brand-mark{width:32px;height:32px;flex:none;display:grid;place-items:center}
 .header-right{display:flex;align-items:center;gap:9px}.header-status{display:flex;align-items:center;gap:6px;font-size:11px;letter-spacing:.5px;font-weight:800;color:var(--success);background:var(--success-bg);padding:9px 10px;border-radius:999px}
 .header-status:before{content:'';width:6px;height:6px;background:var(--success);border-radius:50%;box-shadow:0 0 0 3px var(--shadow-color)}.header-status.paused{color:var(--amber);background:var(--amber-bg)}.header-status.paused:before{background:var(--warning);box-shadow:0 0 0 3px var(--shadow-color)}
 .icon-button{width:35px;height:35px;display:grid;place-items:center;position:relative;background:var(--surface);border:1px solid var(--line);border-radius:12px;color:var(--link)}

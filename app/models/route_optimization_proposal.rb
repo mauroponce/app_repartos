@@ -9,7 +9,7 @@ class RouteOptimizationProposal < ApplicationRecord
   before_destroy { errors.add(:base, "La propuesta conserva su trazabilidad"); throw :abort }
   after_commit :notify_result
 
-  def self.request!(user:, run:, settings: {})
+  def self.request!(user:, run:, settings: {}, expected_revision: nil, expected_driver_id: nil)
     raise ArgumentError, "Requiere administración o supervisión" unless user.active? && user.manages_customers? && run.company_id == user.company_id
     proposal = nil
     fresh = false
@@ -17,6 +17,10 @@ class RouteOptimizationProposal < ApplicationRecord
       user.reload
       raise ArgumentError, "Requiere administración o supervisión" unless user.active? && user.manages_customers? && user.company_id == run.company_id
       current = user.company.delivery_runs.find(run.id)
+      raise ArgumentError, "La hoja cambió; revisá y solicitá otra propuesta" if expected_revision && current.updated_at.iso8601(6) != expected_revision
+      if expected_driver_id && (current.driver_id != expected_driver_id || !current.driver&.active?)
+        raise ArgumentError, "El repartidor cambió o ya no está activo; revisá la hoja"
+      end
       problem = RouteOptimization::Problem.new(current, settings: settings)
       fingerprint = problem.fingerprint
       key = Digest::SHA256.hexdigest([ fingerprint, problem.settings ].to_json)
@@ -52,6 +56,8 @@ class RouteOptimizationProposal < ApplicationRecord
         company.route_publications.find_by(delivery_run_id: current.id)&.use_manual!
       end
       Current.set(applying_route_optimization: true) do
+        current.update!(planning_departure: settings.fetch("departure"), routing_origin: settings.fetch("origin") == "open" ? "open" : "company",
+          routing_return_to_depot: settings.fetch("return_to_depot"))
         DeliveryRunReorderer.call(company: company, delivery_run: current, visit_ids: ids)
       end
       update!(status: "applied", applied_by: user, applied_at: Time.current,
