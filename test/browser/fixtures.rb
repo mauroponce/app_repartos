@@ -128,6 +128,54 @@ elsif action == "quick_review_inspect"
   puts({ orders: orders.map { |order| { customer: order.customer.name, kind: order.operation_kind, notes: order.notes,
     items: order.delivery_order_items.map { |item| [ item.description, item.quantity.to_i ] } } },
     template_items: schedule.delivery_schedule_items.map { |item| [ item.description, item.quantity.to_i ] } }.to_json)
+elsif action == "quick_switch"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
+  date = company.local_date + 1
+  first = company.customers.create!(name: "Cliente A revisión", address: "Mitre 301", city: "Adrogué")
+  second = company.customers.create!(name: "Cliente B asignado", address: "Mitre 302", city: "Adrogué")
+  free = company.customers.create!(name: "Cliente C libre", address: "Mitre 303", city: "Adrogué")
+  first_order = company.delivery_orders.create!(customer: first, scheduled_date: date, operation_kind: "delivery",
+    notes: "Ingresar por el portón", delivery_order_items_attributes: [
+      { description: "Agua", unit: "box", quantity: 3 }, { description: "Leche", unit: "box", quantity: 2 } ])
+  assigned = company.delivery_orders.create!(customer: second, scheduled_date: date, operation_kind: "visit", load_units: 0)
+  driver = company.users.active.driver.first
+  run = company.delivery_runs.create!(name: "Ruta asignada de B", scheduled_date: date, status: :draft, driver: driver)
+  DeliveryRunPlanner.call(company: company, delivery_run: run, order_ids: [ assigned.id ])
+  puts({ date: date.iso8601, next_date: (date + 1).iso8601, another_date: (date + 2).iso8601,
+    first_id: first.id, second_id: second.id, free_id: free.id, first_order_id: first_order.id }.to_json)
+elsif action == "quick_switch_inspect"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
+  orders = company.delivery_orders.joins(:customer).where(customers: { name: [ "Cliente A revisión", "Cliente B asignado", "Cliente C libre" ] }).order(:id)
+  puts({ orders: orders.map { |order| { customer: order.customer.name, date: order.scheduled_date.iso8601,
+    kind: order.operation_kind, notes: order.notes, items: order.delivery_order_items.map { |item| [ item.description, item.quantity.to_i ] } } } }.to_json)
+elsif action == "weekly_omit_choice"
+  token = "pwa-test-#{SecureRandom.hex(6)}"
+  company = Company.create!(name: "Omisión puntual elegida")
+  manager = company.users.create!(name: "Administración", email_address: "#{token}@example.test", role: :administrator, password: "Visual-test-2026")
+  driver = company.users.create!(name: "Camila", email_address: "#{token}-driver@example.test", role: :driver, password: "Visual-test-2026")
+  date = company.local_date + ((8 - company.local_date.cwday) % 7).days
+  customers = [ "Visita A guardada", "Visita B libre" ].map.with_index do |name, index|
+    company.customers.create!(name: name, address: "Mitre #{401 + index}", city: "Adrogué")
+  end
+  schedules = customers.map do |customer|
+    company.delivery_schedules.create!(customer: customer, weekday: date.cwday, starts_on: date, operation_kind: "visita_semanal")
+  end
+  orders = DeliveryOrderGenerator.call(company: company, date: date).index_by(&:delivery_schedule_id)
+  run = company.delivery_runs.create!(name: "Ruta puntual de Camila", scheduled_date: date, status: :draft, driver: driver,
+    planning_departure: "08:30", routing_origin: "open", routing_return_to_depot: false)
+  DeliveryRunPlanner.call(company: company, delivery_run: run, order_ids: [ orders.fetch(schedules.first.id).id ])
+  puts({ company_id: company.id, email: manager.email_address, password: "Visual-test-2026", date: date.iso8601,
+    run_id: run.id, driver_id: driver.id, first_id: orders.fetch(schedules.first.id).id, second_id: orders.fetch(schedules.last.id).id }.to_json)
+elsif action == "weekly_omit_choice_inspect"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
+  runs = company.delivery_runs.order(:id).map { |run| { id: run.id, status: run.status, date: run.scheduled_date.iso8601,
+    weekly: run.weekly_route_template_id.present?, driver_id: run.driver_id, departure: run.planning_departure,
+    origin: run.routing_origin, order_ids: run.delivery_orders.pluck(:id) } }
+  puts({ runs: runs, templates: company.weekly_route_templates.count,
+    exceptions: company.delivery_schedule_exceptions.count }.to_json)
 elsif action == "weekly_omit_concurrent"
   token = "pwa-test-#{SecureRandom.hex(6)}"
   company = Company.create!(name: "Omisión concurrente")

@@ -26,7 +26,7 @@
         <input type="hidden" name="quick_stop[customer][latitude]" data-quick-stop-target="latitude"><input type="hidden" name="quick_stop[customer][longitude]" data-quick-stop-target="longitude"><input type="hidden" name="quick_stop[customer][location_confirmed]" value="false" data-quick-stop-target="locationConfirmed">
       </div>
     </section>
-    <section class="quick-stop-step" data-step="1" aria-labelledby="quick-stop-work-title">
+    <section class="quick-stop-step" data-step="1" aria-labelledby="quick-stop-work-title" data-quick-stop-target="workSection">
       <h3 id="quick-stop-work-title" class="visually-hidden">Trabajo</h3>
       <label>Tipo de parada<select data-action="change->quick-stop#selectKind" data-quick-stop-target="kindSelect"><option value="delivery">Entrega con mercadería</option><option value="visit">Visita sin mercadería</option></select></label>
       <div class="quick-stop-kind-radios"><label><input type="radio" name="quick_stop[operation_kind]" value="delivery" checked data-action="change->quick-stop#kindChanged"> Entrega con mercadería</label><label><input type="radio" name="quick_stop[operation_kind]" value="visit" data-action="change->quick-stop#kindChanged"> Visita sin mercadería</label></div>
@@ -40,6 +40,7 @@
       <h3 id="quick-stop-date-title" class="visually-hidden">Fecha y horario</h3>
       <label>Fecha<input type="date" name="quick_stop[scheduled_date]" value="<%= @date.iso8601 %>" min="<%= Current.company.local_date.iso8601 %>" required data-quick-stop-target="date" data-action="change->quick-stop#dateChanged"></label>
       <p class="quick-stop-day-notice" role="status" hidden data-quick-stop-target="dayNotice"></p>
+      <% if local_assigns[:context] == :customers %><div class="quick-stop-day-actions"><button type="button" class="text-action" hidden data-quick-stop-target="dayRetry" data-action="quick-stop#retryDay">Reintentar</button><a class="text-action" hidden data-quick-stop-target="dayPlanningLink">Abrir en Planificar rutas</a></div><% end %>
       <label <%= 'hidden' if local_assigns[:context] == :customers %>><input type="checkbox" name="quick_stop[recurring]" value="1" data-action="change->quick-stop#recurrenceChanged" data-quick-stop-target="recurring"> Repetir todas las semanas</label>
       <div hidden data-quick-stop-target="recurrenceFields"><fieldset><legend>Días habituales</legend><% DeliverySchedule::WEEKDAYS.each do |day, label| %><label><input type="checkbox" name="quick_stop[weekdays][]" value="<%= day %>" data-quick-stop-target="weekday" data-action="change->quick-stop#dateChanged"> <%= label %></label><% end %></fieldset>
         <label>Hasta (opcional)<input type="date" name="quick_stop[ends_on]" data-action="change->quick-stop#previewRecurrence"></label>
@@ -61,4 +62,5 @@
     </div>
     <div class="quick-stop-actions"><button type="button" class="btn btn-white" data-action="quick-stop#close">Cancelar</button><button type="submit" class="btn btn-dark" data-quick-stop-target="save">Agregar parada</button></div>
   </form>
+  <% if local_assigns[:context] == :customers %><dialog class="quick-stop-switch-dialog" data-quick-stop-target="switchDialog" aria-labelledby="quick-stop-switch-title"><h3 id="quick-stop-switch-title">Cambios sin guardar</h3><p data-quick-stop-target="switchText">La carga actual tiene cambios sin guardar.</p><div><button type="button" class="btn btn-white" data-action="quick-stop#keepEditing">Seguir editando</button><button type="button" class="btn btn-dark" data-quick-stop-target="switchConfirm" data-action="quick-stop#discardAndSwitch">Descartar cambios y cambiar de fecha</button></div></dialog><% end %>
 </aside>

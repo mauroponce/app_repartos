@@ -3,7 +3,7 @@ import { Turbo } from "@hotwired/turbo-rails"
 import { photonPlaces } from "photon_places"
 
 export default class extends Controller {
-  static targets = ["form", "title", "operationId", "error", "customerQuery", "customerResults", "customerStatus", "chosenCustomer", "locationWarning", "customerId", "newCustomerFields", "name", "address", "city", "externalCode", "duplicates", "addressQuery", "addressResults", "locationStatus", "latitude", "longitude", "locationConfirmed", "merchandise", "itemRows", "date", "recurring", "recurrenceFields", "weekday", "firstOccurrence", "draftChoices", "draftNotice", "runRevision", "save", "kindSelect", "timingSelect", "timingFields", "dayNotice", "existingOrderId", "existingScheduleId", "existingRevision", "existingItemsRevision"]
+  static targets = ["form", "title", "operationId", "error", "customerQuery", "customerResults", "customerStatus", "chosenCustomer", "locationWarning", "customerId", "newCustomerFields", "name", "address", "city", "externalCode", "duplicates", "addressQuery", "addressResults", "locationStatus", "latitude", "longitude", "locationConfirmed", "merchandise", "itemRows", "workSection", "date", "recurring", "recurrenceFields", "weekday", "firstOccurrence", "draftChoices", "draftNotice", "runRevision", "save", "kindSelect", "timingSelect", "timingFields", "dayNotice", "dayRetry", "dayPlanningLink", "switchDialog", "switchText", "switchConfirm", "existingOrderId", "existingScheduleId", "existingRevision", "existingItemsRevision"]
   static values = { customersUrl: String, productsUrl: String, duplicatesUrl: String, draftsUrl: String, dayUrl: String, newCustomerUrl: String, photonUrl: String, context: String }
 
   connect() {
@@ -12,13 +12,13 @@ export default class extends Controller {
     this.initialDraftChoices = [...this.draftChoicesTarget.children].map(row => row.cloneNode(true))
     this.draftDate = this.dateTarget.value
     this.itemIndex = 0
-    this.customerRows = []; this.customerEpoch = 0; this.selectedCustomer = null; this.suggestedTiming = null; this.manualTiming = false; this.removedItemIds = new Set()
+    this.customerRows = []; this.customerEpoch = 0; this.selectedCustomer = null; this.suggestedTiming = null; this.manualTiming = false; this.removedItemIds = new Set(); this.dayContext = null
     this.addItem()
     this.kindChanged()
     this.selectTiming()
     this.manualTiming = false
     this.initialState = this.formState()
-    this.outsideCustomerClick = event => { if (!this.customerResultsTarget.hidden && !this.opener?.contains(event.target) && !this.customerResultsTarget.contains(event.target) && !this.customerQueryTarget.parentElement.contains(event.target)) this.closeCustomerChoices(false) }
+    this.outsideCustomerClick = event => { if (!this.customerResultsTarget.hidden && !this.opener?.contains(event.target) && !this.customerResultsTarget.contains(event.target) && !this.customerQueryTarget.parentElement.contains(event.target)) this.closeCustomerChoices(this.customerMode && !!this.dayContext) }
     document.addEventListener("click", this.outsideCustomerClick)
   }
 
@@ -28,6 +28,7 @@ export default class extends Controller {
     this.addressAbort?.abort()
     this.draftsAbort?.abort()
     this.dayAbort?.abort()
+    if (this.switchResolver) this.keepEditing()
     this.customerEpoch++
     document.removeEventListener("click", this.outsideCustomerClick)
   }
@@ -42,6 +43,7 @@ export default class extends Controller {
   }
 
   close() {
+    if (this.customerMode && this.switchResolver) return
     const changed = this.hasUnsavedChanges()
     if (changed && !window.confirm("Tenés cambios sin guardar. ¿Querés descartarlos y continuar?")) return
     this.element.hidden = true
@@ -51,7 +53,7 @@ export default class extends Controller {
     this.opener?.focus()
   }
 
-  escape(event) { if (event.key === "Escape" && !this.element.hidden) { event.preventDefault(); if (!this.customerResultsTarget.hidden) this.closeCustomerChoices(true); else this.close() } }
+  escape(event) { if (event.key === "Escape" && !this.element.hidden) { event.preventDefault(); if (this.switchResolver) this.keepEditing(); else if (!this.customerResultsTarget.hidden) this.closeCustomerChoices(true); else this.close() } }
   formState() {
     return JSON.stringify({ fields: [...new FormData(this.formTarget)].filter(([key]) => !["authenticity_token", "operation_id"].includes(key)),
       searches: [...this.formTarget.querySelectorAll("input:not([name])")].map(input => input.value) })
@@ -94,9 +96,12 @@ export default class extends Controller {
     this.firstOccurrenceTarget.textContent = ""
     if (this.customerMode) {
       this.existingOrderIdTarget.value = ""; this.existingScheduleIdTarget.value = ""; this.existingRevisionTarget.value = ""; this.existingItemsRevisionTarget.value = ""
-      this.dayItemsCount = 0
+      this.dayItemsCount = 0; this.dayContext = null
+      this.workSectionTarget.hidden = false
       this.formTarget.querySelector("[name='quick_stop[notes]']").value = ""
       this.dayNoticeTarget.hidden = true; this.dayNoticeTarget.textContent = ""
+      this.dayNoticeTarget.dataset.state = ""
+      this.dayRetryTarget.hidden = true; this.dayPlanningLinkTarget.hidden = true
       this.updateCustomerSaveLabel()
     }
     this.initialState = this.formState()
@@ -218,17 +223,61 @@ export default class extends Controller {
     this.saveTarget.textContent = `Guardar para el ${short}`
   }
 
+  workState() {
+    const field = name => this.formTarget.querySelector(`[name='quick_stop[${name}]']`)?.value || ""
+    const items = [...(this.itemRowsTarget.children || [])].map(row => ["id", "product_id", "description", "quantity", "unit"]
+      .map(name => row.querySelector(`[name$='[${name}]']`)?.value || "").concat(row.querySelector("input[type=search]")?.value || ""))
+    return JSON.stringify({ kind: this.kind(), notes: field("notes"), timing: this.timingSelectTarget.value,
+      preferred: field("preferred_time"), from: field("window_start"), to: field("window_end"), items,
+      removed: [...this.removedItemIds].sort() })
+  }
+
+  hasWorkEdits() { return !!this.dayContext && this.workState() !== this.dayContext.baselineWork }
+
+  confirmSwitch(kind) {
+    if (!this.hasSwitchDialogTarget) return Promise.resolve(window.confirm("Tenés cambios sin guardar. ¿Querés descartarlos y continuar?"))
+    if (this.switchResolver) return Promise.resolve(false)
+    this.switchTextTarget.textContent = `La carga actual tiene cambios sin guardar. Si cambiás de ${kind}, se descartarán.`
+    this.switchConfirmTarget.textContent = `Descartar cambios y cambiar de ${kind}`
+    this.switchDialogTarget.oncancel = event => { event.preventDefault(); this.keepEditing() }
+    this.switchDialogTarget.showModal()
+    return new Promise(resolve => { this.switchResolver = resolve })
+  }
+
+  finishSwitch(confirmed) {
+    if (!this.switchResolver) return
+    const resolve = this.switchResolver; this.switchResolver = null
+    this.switchDialogTarget.close()
+    resolve(confirmed)
+  }
+  keepEditing() { this.finishSwitch(false) }
+  discardAndSwitch() { this.finishSwitch(true) }
+
+  clearDayWork() {
+    this.existingOrderIdTarget.value = ""; this.existingScheduleIdTarget.value = ""; this.existingRevisionTarget.value = ""; this.existingItemsRevisionTarget.value = ""
+    this.formTarget.querySelector("[name='quick_stop[notes]']").value = ""
+    this.formTarget.querySelector("[name='quick_stop[operation_kind]'][value='delivery']").checked = true
+    this.kindChanged()
+    if (this.itemRowsTarget.replaceChildren) { this.itemRowsTarget.replaceChildren(); this.itemIndex = 0; this.addItem() }
+    this.removedItemIds.clear(); this.dayItemsCount = 0
+    this.timingSelectTarget.value = "none"; this.selectTiming(); this.manualTiming = false
+    this.dayPlanningLinkTarget.hidden = true
+  }
+
+  retryDay() { return this.refreshDay() }
+
   async refreshDay() {
     if (!this.customerMode) return
     this.dayAbort?.abort()
-    this.existingOrderIdTarget.value = ""; this.existingScheduleIdTarget.value = ""; this.existingRevisionTarget.value = ""; this.existingItemsRevisionTarget.value = ""
+    const previous = this.dayContext
     this.dayNoticeTarget.hidden = true; this.dayNoticeTarget.textContent = ""
     this.dayNoticeTarget.dataset.state = "loading"
     this.removedItemIds ||= new Set()
     this.saveTarget.disabled = true
+    this.dayRetryTarget.hidden = true; this.dayPlanningLinkTarget.hidden = true
     const customerId = this.customerIdTarget.value, date = this.dateTarget.value
     if (!customerId || !date) return
-    const before = this.formState(), pristine = this.initialState === before
+    const before = this.formState(), edited = this.hasWorkEdits()
     const request = new AbortController(); this.dayAbort = request
     try {
       const response = await fetch(`${this.dayUrlValue}?${new URLSearchParams({ customer_id: customerId, date })}`, { credentials: "same-origin", signal: request.signal })
@@ -236,6 +285,29 @@ export default class extends Controller {
       const day = await response.json()
       if (request.signal.aborted || this.customerIdTarget.value !== customerId || this.dateTarget.value !== date) return
       if (this.formState() !== before) throw new Error("El formulario cambió mientras se consultaba la fecha. Volvé a elegirla para revisar la parada.")
+      const sameDay = previous?.customerId === customerId && previous.date === date
+      const carryNew = edited && previous?.customerId === customerId && previous.state === "new" && day.state === "new"
+      const keepSame = edited && sameDay && previous.state === day.state &&
+        this.existingRevisionTarget.value === (day.revision || "") && this.existingItemsRevisionTarget.value === (day.items_revision || "")
+      if (edited && !carryNew && !keepSame) {
+        if (!await this.confirmSwitch(previous?.customerId === customerId ? "fecha" : "cliente")) {
+          if (previous) {
+            this.dateTarget.value = previous.date
+            this.customerIdTarget.value = previous.customerId
+            this.updateCustomerSaveLabel()
+          }
+          this.dayNoticeTarget.textContent = previous?.notice || ""
+          this.dayNoticeTarget.dataset.state = previous?.state || ""
+          this.dayNoticeTarget.hidden = !previous?.notice
+          this.dayPlanningLinkTarget.hidden = !["assigned", "multiple", "cancelled"].includes(previous?.state)
+          if (!this.dayPlanningLinkTarget.hidden) this.dayPlanningLinkTarget.href = `/admin/planificar-rutas?date=${encodeURIComponent(previous.date)}`
+          this.saveTarget.disabled = !previous || ["assigned", "multiple", "cancelled"].includes(previous.state)
+          this.dateTarget.focus()
+          return
+        }
+      }
+      if (request.signal.aborted || this.customerIdTarget.value !== customerId || this.dateTarget.value !== date) return
+      if (!carryNew && !keepSame) this.clearDayWork()
       this.existingOrderIdTarget.value = day.order_id || ""
       this.existingScheduleIdTarget.value = day.schedule_id || ""
       this.existingRevisionTarget.value = day.revision || ""
@@ -251,12 +323,15 @@ export default class extends Controller {
       this.dayNoticeTarget.textContent = messages[day.state] || ""
       this.dayNoticeTarget.hidden = !messages[day.state]
       this.dayNoticeTarget.dataset.state = day.state
+      this.dayRetryTarget.hidden = true
+      this.dayPlanningLinkTarget.hidden = !["assigned", "multiple", "cancelled"].includes(day.state)
+      if (!this.dayPlanningLinkTarget.hidden) this.dayPlanningLinkTarget.href = `/admin/planificar-rutas?date=${encodeURIComponent(date)}`
       if (this.hasTitleTarget) {
         const weekday = new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`)).replace(",", "")
         this.titleTarget.textContent = ["existing", "scheduled"].includes(day.state) ? `Editar ${day.operation_kind === "visit" ? "visita" : "pedido"} del ${weekday}` : "Agregar entrega o visita"
       }
       this.saveTarget.disabled = ["assigned", "multiple", "cancelled"].includes(day.state)
-      if (["existing", "scheduled", "new"].includes(day.state)) {
+      if (["existing", "scheduled", "new"].includes(day.state) && !carryNew && !keepSame) {
         this.dayItemsCount = day.items?.length || 0
         this.formTarget.querySelector("[name='quick_stop[notes]']").value = day.notes || ""
         this.formTarget.querySelector(`[name='quick_stop[operation_kind]'][value='${day.operation_kind || "delivery"}']`).checked = true
@@ -276,12 +351,15 @@ export default class extends Controller {
         }
         this.manualTiming = false
       }
-      if (pristine && this.formState() !== before) this.initialState = this.formState()
+      this.dayContext = { customerId, date, state: day.state, notice: this.dayNoticeTarget.textContent,
+        baselineWork: carryNew || keepSame ? previous.baselineWork : this.workState() }
+      if (!carryNew && !keepSame) this.initialState = this.formState()
     } catch (error) {
       if (error.name !== "AbortError" && !request.signal.aborted && this.customerIdTarget.value === customerId && this.dateTarget.value === date) {
-        this.dayNoticeTarget.textContent = error.message || "No pudimos revisar esta fecha. Reintentá cambiando la fecha antes de guardar."
+        this.dayNoticeTarget.textContent = error.message || "No pudimos revisar esta fecha. Reintentá antes de guardar."
         this.dayNoticeTarget.hidden = false
         this.dayNoticeTarget.dataset.state = "error"
+        this.dayRetryTarget.hidden = false
         this.saveTarget.disabled = true
       }
     } finally {
@@ -324,12 +402,21 @@ export default class extends Controller {
     this.customerResultsTarget.hidden = true
     this.customerQueryTarget.setAttribute("aria-expanded", "false")
     this.customerQueryTarget.removeAttribute("aria-activedescendant")
-    if (restore) { this.customerQueryTarget.value = this.selectedCustomer?.name || ""; this.customerIdTarget.value = this.selectedCustomer?.id || ""; this.chosenCustomerTarget.textContent = this.selectedCustomer ? `${this.selectedCustomer.address}, ${this.selectedCustomer.city}` : ""; this.locationWarningTarget.hidden = !this.selectedCustomer || this.selectedCustomer.located }
+    if (restore) {
+      this.customerQueryTarget.value = this.selectedCustomer?.name || ""; this.customerIdTarget.value = this.selectedCustomer?.id || ""
+      this.chosenCustomerTarget.textContent = this.selectedCustomer ? `${this.selectedCustomer.address}, ${this.selectedCustomer.city}` : ""
+      this.locationWarningTarget.hidden = !this.selectedCustomer || this.selectedCustomer.located
+      if (this.customerMode && this.dayContext?.customerId === String(this.customerIdTarget.value))
+        this.saveTarget.disabled = ["assigned", "multiple", "cancelled", "error"].includes(this.dayNoticeTarget.dataset.state)
+    }
+    if (this.customerMode) this.workSectionTarget.hidden = false
     this.activeCustomerIndex = -1
   }
 
   searchCustomers() {
+    if (this.customerMode) this.dayAbort?.abort()
     this.customerIdTarget.value = ""; this.chosenCustomerTarget.textContent = ""
+    if (this.customerMode && this.dayContext) { this.workSectionTarget.hidden = true; this.saveTarget.disabled = true }
     clearTimeout(this.searchTimer); this.abort?.abort(); this.customerEpoch++
     this.customerRows = []; this.nextCustomerPage = null; this.activeCustomerIndex = -1
     this.customerResultsTarget.replaceChildren(); this.customerStatusTarget.textContent = "Buscando clientes…"
@@ -386,7 +473,7 @@ export default class extends Controller {
       event.preventDefault(); if (this.activeCustomerIndex >= 0) this.chooseCustomer(this.customerRows[this.activeCustomerIndex])
     } else if (event.key === "Escape" && !this.customerResultsTarget.hidden) {
       event.preventDefault(); event.stopPropagation(); this.closeCustomerChoices(true)
-    } else if (event.key === "Tab") this.closeCustomerChoices(false)
+    } else if (event.key === "Tab") this.closeCustomerChoices(this.customerMode && !!this.dayContext)
   }
   setActiveCustomer(index) {
     if (index < 0 || index >= this.customerRows.length) return
@@ -395,7 +482,9 @@ export default class extends Controller {
     this.customerQueryTarget.setAttribute("aria-activedescendant", option.id)
     option.scrollIntoView({ block: "nearest" })
   }
-  clearCustomer() {
+  async clearCustomer() {
+    if (this.customerMode && this.customerIdTarget.value && this.hasWorkEdits() && !await this.confirmSwitch("cliente")) return
+    if (this.customerMode) { this.dayAbort?.abort(); this.clearDayWork(); this.dayContext = null; this.dayNoticeTarget.hidden = true; this.workSectionTarget.hidden = false; this.saveTarget.disabled = true }
     this.customerIdTarget.value = ""; this.selectedCustomer = null; this.customerQueryTarget.value = ""; this.chosenCustomerTarget.textContent = ""
     this.locationWarningTarget.hidden = true
     this.newCustomerFieldsTarget.hidden = true
@@ -405,8 +494,12 @@ export default class extends Controller {
     if (this.customerMode) this.refreshDay()
   }
 
-  chooseCustomer(row, { focusProduct = true, initial = false } = {}) {
+  async chooseCustomer(row, { focusProduct = true, initial = false } = {}) {
     if (!row.active) return this.fail("El cliente está inactivo. Reactivalo desde Clientes antes de agregar una parada.")
+    if (this.customerMode && this.dayContext && this.dayContext.customerId !== String(row.id)) {
+      if (this.hasWorkEdits() && !await this.confirmSwitch("cliente")) { this.closeCustomerChoices(true); this.customerQueryTarget.focus(); return }
+      this.dayAbort?.abort(); this.clearDayWork(); this.dayContext = null
+    }
     this.presetting = initial
     this.dirty = true
     this.customerIdTarget.value = row.id
@@ -416,6 +509,7 @@ export default class extends Controller {
     this.locationWarningTarget.hidden = !!row.located
     this.newCustomerFieldsTarget.hidden = true
     this.closeCustomerChoices(false)
+    if (this.customerMode) this.workSectionTarget.hidden = false
     this.customerStatusTarget.textContent = ""
     const timing = ["preferred_time", "window_start", "window_end"]
     const suggested = Object.fromEntries(timing.map(field => [field, row[`usual_${field}`] || ""]))

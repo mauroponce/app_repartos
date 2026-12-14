@@ -46,6 +46,7 @@ class PlanningWorkspace
 
   def run_data(run)
     orders = run.visits.flat_map { |visit| visit.delivery_orders.map { |order| order.id.to_s } }
+    next_occurrence = next_weekly_occurrence(run)
     planning = !run.published_for_follow_up?
     proposal = run.route_optimization_proposals.max_by(&:id) if planning
     readiness = RouteOptimization::Readiness.new(run: run, proposal: proposal)
@@ -55,7 +56,8 @@ class PlanningWorkspace
       weeklyEffectiveFrom: run.weekly_route_template&.effective_from&.iso8601,
       weeklyEffectiveUntil: run.weekly_route_template&.effective_until&.iso8601,
       weeklyTemplateRevision: run.weekly_route_template&.updated_at&.iso8601(6),
-      nextWeeklyDate: next_weekly_date(run)&.iso8601,
+      nextWeeklyDate: next_occurrence&.fetch(:date)&.iso8601,
+      nextWeeklyUrl: next_occurrence&.fetch(:url), nextWeeklyPublished: next_occurrence&.fetch(:published),
       weeklyWarning: run.weekly_route_warning,
       vehicleId: run.vehicle_id&.to_s, departure: run.planning_departure || @company.routing_departure,
       origin: run.routing_origin == "open" || @company.depot_latitude.nil? ? "open" : "company", returnToDepot: run.effective_return_to_depot,
@@ -75,7 +77,7 @@ class PlanningWorkspace
       stopWeeklyUrl: daily_planning_stop_weekly_route_path(run_id: run.id) }
   end
 
-  def next_weekly_date(run)
+  def next_weekly_occurrence(run)
     template = run.weekly_route_template
     return unless template
     key = [ template.series_key, run.scheduled_date ]
@@ -89,7 +91,9 @@ class PlanningWorkspace
       .includes(:weekly_route_members).order(:effective_from).to_a
     ids = versions.flat_map { |version| version.weekly_route_members.map(&:delivery_schedule_id) }.uniq
     schedules = @company.delivery_schedules.active.joins(:customer).merge(Customer.active).where(id: ids).index_by(&:id)
-    return @next_weekly_cache[key] = nil if schedules.empty?
+    existing_runs = @company.delivery_runs.joins(:weekly_route_template)
+      .where(weekly_route_templates: { series_key: template.series_key }, scheduled_date: first..last)
+      .where.not(status: :cancelled).includes(:route_publication).order(:id).to_a.index_by(&:scheduled_date)
 
     exceptions = @company.weekly_route_exceptions.where(series_key: template.series_key, scheduled_date: ..last).to_a
     stop_date = exceptions.select { |row| row.kind == "stop" }.map(&:scheduled_date).min
@@ -101,16 +105,26 @@ class PlanningWorkspace
 
     dates = (0...52).map { |week| first + week.weeks }
     dates = dates.take_while { |date| date < stop_date } if stop_date
-    result = dates.find do |date|
-      next false if skips.include?(date)
+    result = nil
+    dates.each do |date|
+      next if skips.include?(date)
       version = versions.reverse.find { |row| row.effective_from <= date && (row.effective_until.nil? || row.effective_until >= date) }
-      next false unless version
-      version.weekly_route_members.any? do |member|
+      next unless version
+      if (existing = existing_runs[date])
+        published = existing.published_for_follow_up?
+        result = { date: date, url: published ? operations_path(date: date, run_id: existing.id) : daily_planning_path(date: date, run_id: existing.id), published: published }
+        break
+      end
+      available = version.weekly_route_members.any? do |member|
         schedule = schedules[member.delivery_schedule_id]
         next false unless schedule && schedule.weekday == date.cwday && schedule.starts_on <= date && (schedule.ends_on.nil? || schedule.ends_on >= date)
         next false if omissions.include?([ schedule.id, date ])
         order = orders[[ schedule.id, date ]]
         order.nil? || order[2] == "pending" && order[3].nil?
+      end
+      if available
+        result = { date: date, url: daily_planning_path(date: date), published: false }
+        break
       end
     end
     @next_weekly_cache[key] = result

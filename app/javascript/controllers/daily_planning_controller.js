@@ -236,7 +236,7 @@ export default class extends Controller {
     if (!this.frequencyExplicit && !this.run) this.frequency = recurrent ? "weekly" : "once"
     this.frequencyWeeklyTarget.disabled = !recurrent && !this.run?.weekly
     this.frequencyTarget.querySelectorAll('input[name="planning-frequency"]').forEach(input => { input.checked = input.value === this.frequency; input.disabled = !!this.run?.weekly || input.value === "weekly" && !recurrent })
-    this.nextWeekLabelTarget.textContent = this.run?.weekly ? (this.run.nextWeeklyDate ? `Próximo borrador · ${this.dateLabel(this.run.nextWeeklyDate)}` : "Sin próxima hoja programada") : `Próximo borrador · ${this.dateLabel(this.addDays(this.workspace.date, 7))}`
+    this.nextWeekLabelTarget.textContent = this.run?.weekly ? (this.run.nextWeeklyDate ? `${this.run.nextWeeklyPublished ? "Próxima hoja publicada" : "Próximo borrador"} · ${this.dateLabel(this.run.nextWeeklyDate)}` : "Sin próxima hoja programada") : `Próximo borrador · ${this.dateLabel(this.addDays(this.workspace.date, 7))}`
     this.frequencyHintTarget.textContent = this.run?.weekly ? "" : recurrent && this.selectedOrders.some(order => !order.scheduleId) ? "Los pedidos puntuales quedan solo en esta hoja; la próxima incluye únicamente las obligaciones semanales." : !recurrent ? "Seleccioná una obligación semanal para repetir la ruta." : ""
     this.renderRoutes()
     this.renderCalculation()
@@ -407,8 +407,8 @@ export default class extends Controller {
       card.append(detail)
       if (run.nextWeeklyDate) {
         const link = document.createElement("a")
-        link.className = "text-action"; link.href = `/admin/planificar-rutas?date=${encodeURIComponent(run.nextWeeklyDate)}`
-        link.textContent = `Ver próxima hoja · ${this.dateLabel(run.nextWeeklyDate)}`
+        link.className = "text-action"; link.href = run.nextWeeklyUrl || `/admin/planificar-rutas?date=${encodeURIComponent(run.nextWeeklyDate)}`
+        link.textContent = `${run.nextWeeklyPublished ? "Ver en Seguimiento" : "Ver próxima hoja"} · ${this.dateLabel(run.nextWeeklyDate)}`
         card.append(link)
       }
     })
@@ -432,6 +432,8 @@ export default class extends Controller {
     const order = this.orderIndex.get(event.currentTarget.dataset.id)
     if (!order?.scheduleId || this.busy || this.readonly) return
     const wasDirty = this.dirty, previousRunId = this.runId
+    const local = { settings: this.settings, driverId: this.driverId, frequency: this.frequency,
+      frequencyExplicit: this.frequencyExplicit, baseline: this.baseline }
     this.busy = true; this.render()
     try {
       const result = await this.request(`/admin/planificar-rutas/obligaciones/${order.id}/omitir`, "POST", {
@@ -439,12 +441,18 @@ export default class extends Controller {
         run_id: order.runId, run_revision: order.runId === this.runId ? this.revision : null,
         review_key: order.runId === this.runId ? this.run?.reviewKey : null })
       this.selectedIds.delete(order.id)
-      await this.refreshStatus(true)
+      await this.refreshStatus(true, false, result.empty ? previousRunId : null)
       if (previousRunId && result.empty) {
         const retained = [...this.selectedIds]
-        const settings = this.settings, driverId = this.driverId, frequency = this.frequency
-        this.loadDestination(null, driverId, retained)
-        if (wasDirty && retained.length) { this.settings = settings; this.frequency = frequency }
+        const conflict = this.conflicted
+        this.loadDestination(null, local.driverId, retained)
+        this.explicitNew = true
+        if (retained.length) {
+          this.settings = local.settings; this.frequency = local.frequency; this.frequencyExplicit = local.frequencyExplicit
+          if (wasDirty) this.baseline = local.baseline
+        }
+        this.conflicted = conflict; this.conflictTarget.hidden = !conflict
+        this.updateUrl(); this.saveView()
       } else if (previousRunId && this.run?.revision === result.run_revision) {
         this.revision = this.run.revision; this.confirmedIds = new Set(this.run.orderIds)
         this.baseline = this.serverBaseline(this.run); this.conflicted = false; this.conflictTarget.hidden = true
@@ -661,7 +669,7 @@ export default class extends Controller {
   }
 
   scheduleRefresh() { clearTimeout(this.refreshTimer); this.refreshTimer = setTimeout(() => this.refreshStatus(), 300) }
-  async refreshStatus(force = false, afterSave = false) {
+  async refreshStatus(force = false, afterSave = false, expectedClosedRunId = null) {
     if (!this.connected) return false
     if (this.savingDraft && !afterSave) return false
     if ((this.pendingSaved || this.pendingUnknown) && !afterSave) return false
@@ -688,7 +696,7 @@ export default class extends Controller {
           const missing = [...this.selectedIds].filter(id => !allowed.has(id))
           missing.forEach(id => this.selectedIds.delete(id))
           if (missing.length) this.notice(`${plural(missing.length, "pedido dejó", "pedidos dejaron")} de estar disponible: ${missing.map(id => `#${id}`).join(", ")}. Revisá la selección; no se volvieron a incluir.`)
-          if (this.runId && (!this.run || this.run.revision !== previousRevision)) {
+          if (this.runId && (!this.run || this.run.revision !== previousRevision) && !(expectedClosedRunId === this.runId && !this.run && !missing.length)) {
             if (edited || missing.length) { this.conflicted = true; this.conflictTarget.hidden = false; this.conflictTarget.querySelector("span").textContent = "Esta vuelta cambió en otra sesión. Se conserva tu edición; revisá el estado antes de guardar." }
             else if (this.run && !this.run.published) this.loadDestination(this.runId)
             else this.loadDestination(null)

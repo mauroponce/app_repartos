@@ -146,6 +146,12 @@ body[data-app-surface="admin"] .quick-stop-location-warning{margin:9px 0 0;paddi
 body[data-app-surface="admin"] .quick-stop-day-notice{margin:10px 0 0;padding:12px;border-radius:9px;background:var(--selection);color:var(--text);font-size:12px;line-height:1.5}
 body[data-app-surface="admin"] .quick-stop-day-notice[data-state="new"]{background:var(--surface-secondary);color:var(--text-secondary)}
 body[data-app-surface="admin"] .quick-stop-day-notice:is([data-state="assigned"],[data-state="cancelled"],[data-state="multiple"],[data-state="error"]){background:var(--warning-bg);color:var(--warning)}
+body[data-app-surface="admin"] .quick-stop-day-actions{display:flex;gap:12px;flex-wrap:wrap}
+body[data-app-surface="admin"] .quick-stop-switch-dialog{width:min(410px,calc(100vw - 32px));max-width:100%;border:1px solid var(--stroke);border-radius:12px;padding:20px;background:var(--surface-raised);color:var(--text);box-shadow:0 16px 48px var(--shadow-color)}
+body[data-app-surface="admin"] .quick-stop-switch-dialog::backdrop{background:#0d224580}
+body[data-app-surface="admin"] .quick-stop-switch-dialog h3{margin:0 0 8px;font-size:18px}
+body[data-app-surface="admin"] .quick-stop-switch-dialog p{margin:0 0 18px;color:var(--text-secondary);line-height:1.5}
+body[data-app-surface="admin"] .quick-stop-switch-dialog>div{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 body[data-app-surface="admin"] .quick-stop-customer-options:not([hidden]){position:absolute;top:93px;left:0;right:0;z-index:6;display:block;max-height:346px;overflow-y:auto;border:1px solid var(--stroke);border-radius:10px;background:var(--surface);box-shadow:0 15px 26px #0c245c24}
 body[data-app-surface="admin"] .quick-stop-customer-options::before{content:attr(data-total);display:block;position:sticky;top:0;z-index:1;height:43px;padding:13px 12px;border-bottom:1px solid var(--stroke);background:var(--surface-secondary);color:var(--text-secondary);font-size:12px;font-weight:700}
 body[data-app-surface="admin"] .quick-stop-customer-option{display:flex;align-items:center;justify-content:space-between;gap:9px;min-height:61px;padding:10px 13px;border:0;border-radius:0;background:var(--surface)}

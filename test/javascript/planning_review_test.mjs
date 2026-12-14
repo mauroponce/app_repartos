@@ -146,6 +146,41 @@ for(const status of ['failed','expired','discarded']){
   assert.equal(request.data.review_key,ruta.reviewKey)
   assert.equal(resultados.some(row=>row.url===p.saveUrlValue),false)
 }
+for (const frequency of ['once', 'weekly']) {
+  const {p,ruta,estado}=entorno()
+  Object.assign(ruta,{weekly:false,orderIds:['10'],stopIds:['110']})
+  Object.assign(estado.orders[1],{runId:null,visitId:null,scheduleId:'9',kind:'visit',items:[]})
+  p.workspace=structuredClone(estado);p.loadDestination('7');p.conflictTarget.hidden=true;p.render()
+  p.toggleOrder({target:{value:'20',checked:true}})
+  p.settings={...p.settings,vehicleId:'25',departure:'09:15',origin:'open',returnToDepot:false}
+  p.driverId='1'
+  p.frequencyChanged({currentTarget:{value:'weekly'}})
+  if (frequency === 'once') p.frequencyChanged({currentTarget:{value:'once'}})
+  const requests=[]
+  p.saveUrlValue='/simulado/guardar'
+  p.request=async(url,method,data)=>{
+    requests.push({url,method,data})
+    if (!url.endsWith('/omitir')) throw new Error('La carga simulada se detuvo antes del guardado')
+    estado.orders=estado.orders.filter(order=>order.id!=='10');estado.runs=[]
+    return {empty:true,run_revision:'v2',message:'El borrador quedó sin paradas y se cerró.'}
+  }
+  await p.omitWeekly({currentTarget:{dataset:{id:'10'}}})
+  assert.equal(p.runId,null)
+  assert.deepEqual([...p.selectedIds],['20'])
+  assert.equal(p.frequency,frequency)
+  assert.equal(p.frequencyExplicit,true)
+  assert.equal(p.driverId,'1')
+  assert.equal(p.settings.vehicleId,'25')
+  assert.equal(p.settings.departure,'09:15')
+  assert.equal(p.settings.origin,'open')
+  assert.equal(p.settings.returnToDepot,false)
+  assert.equal(p.conflicted,false)
+  assert.equal(p.conflictTarget.hidden,true)
+  assert.equal(p.dirty,true)
+  assert.equal(requests.length,1)
+  await p.saveDraft()
+  assert.equal(requests.find(row=>row.url===p.saveUrlValue).data.repeat_weekly,frequency==='weekly')
+}
 {
   const {p,ruta,resultados}=entorno()
   await p.startReview(false)
