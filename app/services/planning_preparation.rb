@@ -1,5 +1,5 @@
 class PlanningPreparation
-  def self.call(user:, date:, run_id:, revision:, generation_key:, order_ids:, attributes:)
+  def self.call(user:, date:, run_id:, revision:, generation_key:, order_ids:, attributes:, repeat_weekly: false, change_scope: nil)
     company = user.company
     company.with_lock do
       user.reload
@@ -57,6 +57,8 @@ class PlanningPreparation
       run.reload
       by_key = run.visits.includes(:delivery_orders).index_by { |visit| visit.delivery_orders.first&.planning_key }
       DeliveryRunReorderer.call(company: company, delivery_run: run, visit_ids: stop_keys.map { |key| by_key.fetch(key).id })
+      run.reload
+      WeeklyRouteManagement.save!(company: company, run: run, order_ids: ids, repeat_weekly: ActiveModel::Type::Boolean.new.cast(repeat_weekly), change_scope: change_scope)
       run.reload
     end
   end

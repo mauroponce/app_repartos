@@ -14,6 +14,9 @@
     document.querySelectorAll("[data-theme-choice]").forEach(button => {
       button.setAttribute("aria-pressed", String(button.dataset.themeChoice === current))
     })
+    document.querySelectorAll("[data-theme-toggle-label]").forEach(label => {
+      label.textContent = current === "dark" ? "Modo claro" : "Modo oscuro"
+    })
   }
 
   const apply = (value, persist = false) => {
@@ -35,6 +38,10 @@
   apply(current)
 
   document.addEventListener("click", event => {
+    if (event.target.closest("[data-theme-toggle]")) {
+      apply(current === "dark" ? "light" : "dark", true)
+      return
+    }
     const button = event.target.closest("[data-theme-choice]")
     if (button && valid(button.dataset.themeChoice)) apply(button.dataset.themeChoice, true)
   })

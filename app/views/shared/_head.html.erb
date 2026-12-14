@@ -6,7 +6,7 @@
 <%= javascript_include_tag "theme_boot", defer: false, "data-turbo-track": "reload" %>
 <link rel="icon" href="/icon.svg?v=mapa" type="image/svg+xml">
 <link rel="alternate icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
-<%= stylesheet_link_tag "tailwind", "leaflet", "application", "cobalto", "workspaces", "data-turbo-track": "reload" %>
+<%= stylesheet_link_tag "tailwind", "leaflet", "application", "cobalto", "workspaces", "admin_reference", "data-turbo-track": "reload" %>
 <%= javascript_importmap_tags %>
 <%= yield :head %>
 <meta name="offline-account" content="<%= Current.user ? "#{Current.company.id}:#{Current.user.id}" : "locked" %>">

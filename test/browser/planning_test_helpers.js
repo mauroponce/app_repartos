@@ -20,7 +20,11 @@ export async function refresh(page) {
     return window.Stimulus.getControllerForElementAndIdentifier(root, "daily-planning").refreshStatus(true)
   })
 }
-export async function available(page) { await page.locator('[data-daily-planning-target="availableButton"]').click(); await expect(page.locator('[data-daily-planning-target="available"]')).toBeVisible() }
+export async function available(page) {
+  const picker = page.locator('[data-daily-planning-target="available"]')
+  if (!await picker.isVisible()) await page.locator('[data-daily-planning-target="availableButton"]').click()
+  await expect(picker).toBeVisible()
+}
 export async function chooseOrders(page, ids) {
   await expect(page.locator('[data-daily-planning-target="editor"]')).toHaveAttribute("aria-busy", "false")
   const selected = await page.locator(".planning-stop[data-order-ids]").evaluateAll(rows => rows.flatMap(row => JSON.parse(row.dataset.orderIds)))
@@ -28,9 +32,10 @@ export async function chooseOrders(page, ids) {
   if (!missing.length) return
   await available(page)
   for (const id of missing) await page.locator(`[data-order-id="${id}"] input`).check()
-  await page.getByRole("button", { name: "Volver a las paradas" }).click()
+  await page.getByRole("button", { name: /Armar ruta/ }).click()
 }
 export async function save(page) { const response = page.waitForResponse(response => response.url().includes("/preparacion") && response.request().method() === "POST"); await page.getByRole("button", { name: "Guardar borrador", exact: true }).click(); await response; await expect(page.getByRole("button", { name: "Guardar borrador", exact: true })).toBeEnabled(); await expect(page.locator('[data-daily-planning-target="notice"]')).toContainText("Borrador guardado") }
+export async function requestOptimization(page) { const response = page.waitForResponse(response => response.url().includes("/optimizar") && response.request().method() === "POST"); await page.locator('[data-daily-planning-target="primary"]').click(); await response; await expect(page.locator('[data-daily-planning-target="editor"]')).toHaveAttribute("aria-busy", "false") }
 export async function review(page) { await page.locator('[data-daily-planning-target="primary"]').click(); await expect(page.locator('[data-daily-planning-target="review"]')).toBeVisible() }
-export async function publish(page) { page.once("dialog", dialog => dialog.accept()); await page.getByRole("button", { name: "Publicar ruta", exact: true }).click(); await expect(page.locator('[data-daily-planning-target="notice"]')).toContainText("Ruta publicada") }
+export async function publish(page) { await page.getByRole("button", { name: "Publicar ruta", exact: true }).click(); await expect(page.locator(".planning-publish-dialog")).toBeVisible(); await page.getByRole("button", { name: "Confirmar publicación" }).click(); await expect(page.locator(".planning-published")).toBeVisible({ timeout: 30000 }) }
 export const editor = page => page.locator(".planning-editor")

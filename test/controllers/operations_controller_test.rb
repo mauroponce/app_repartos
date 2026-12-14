@@ -136,35 +136,19 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "draft", draft.reload.status
   end
 
-  test "a new company sees a short setup guide that disappears when ready" do
+  test "a new company finds setup in planning while follow-up keeps its published-route empty state" do
     company = Company.create!(name: "Nueva")
     admin = company.users.create!(name: "Administración", email_address: "nueva-#{SecureRandom.hex(4)}@test.local",
       password: "Password-2026", role: :administrator)
     company.update!(primary_administrator: admin)
     sign_in_as admin
     get operations_path
-    assert_select ".operations-start-guide", text: /Agregar repartidor/
-    company.update!(depot_latitude: -34.8, depot_longitude: -58.35)
-    get operations_path
-    assert_select ".operations-start-guide", text: /Agregar repartidor/
-    company.customers.create!(name: "Cliente", address: "Calle 1", city: "Adrogué")
-    get operations_path
-    assert_select ".operations-start-guide", text: /Agregar repartidor/
-    company.users.create!(name: "Chofer", email_address: "chofer-#{SecureRandom.hex(4)}@test.local",
-      password: "Password-2026", role: :driver)
-    get operations_path
-    assert_select ".operations-start-guide", text: /Prepará tu primera jornada/
-    company.delivery_orders.create!(customer: company.customers.first, scheduled_date: company.local_date + 1,
-      delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 1 } ])
-    company.update!(depot_latitude: nil, depot_longitude: nil)
-    get operations_path
-    assert_select ".operations-start-guide", text: /Planificar primera ruta/
-    assert_select ".operations-start-guide", text: /Configurar depósito/, count: 0
-    run = company.delivery_runs.create!(name: "Recorrido abierto", scheduled_date: company.local_date + 1)
-    assert run.persisted?
-    get operations_path
     assert_select ".operations-start-guide", count: 0
-    assert_select "a", text: "Planificar rutas"
+    assert_select ".operations-empty-state", text: /Sin rutas publicadas/
+    get daily_planning_path
+    assert_select ".planning-onboarding"
+    assert_select ".planning-onboarding-step", text: /Agregar repartidor/
+    assert_select ".planning-onboarding-step", text: /Agregar cliente/
   end
 
   test "vehicle change is audited without invalidating offline visit proof" do
@@ -238,7 +222,7 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     publication = @company.route_publications.create!(delivery_run: @run, requested_by: users(:one), state: "pending")
     get operations_path
     assert_select ".operations-run", count: 0
-    assert_select ".operations-empty-state", text: /Todavía no hay rutas publicadas/
+    assert_select ".operations-empty-state", text: /Sin rutas publicadas/
     get operations_map_data_path
     assert_empty response.parsed_body.fetch("runs")
     get operations_map_data_path(screen: "planning")
@@ -324,7 +308,7 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     sign_in_as users(:one)
     date = @company.local_date + 10
     get operations_path(date: date)
-    assert_select ".operations-empty-state", text: /Todavía no hay rutas publicadas/
+    assert_select ".operations-empty-state", text: /Sin rutas publicadas/
     assert_select ".operations-alerts", count: 0
     assert_select ".operations-incident-link", count: 0
     assert_select "a[href='#{daily_planning_path(date: date)}']"

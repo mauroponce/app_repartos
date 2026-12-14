@@ -58,6 +58,8 @@ class DriverRouteMapData
   def visit_time(visit)
     schedule = visit.delivery_orders.first || visit.delivery_schedule
     return "Sin horario indicado" unless schedule
+    return "Por la mañana" if schedule.time_preference == "morning"
+    return "Por la tarde" if schedule.time_preference == "afternoon"
     [ schedule.try(:window_start), schedule.try(:window_end) ].compact.map { |time| time.strftime("%H:%M") }.join("–").presence ||
       schedule.try(:preferred_time)&.strftime("%H:%M") || "Sin horario indicado"
   end

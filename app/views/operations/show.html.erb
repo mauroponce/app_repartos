@@ -1,42 +1,29 @@
 <% content_for :title, "Seguimiento · RutaHoy" %>
 <% content_for :head do %><meta name="turbo-cache-control" content="no-cache"><% end %>
 <%= turbo_stream_from Current.company, :operations, channel: OperationsChannel %>
-<div class="operations-center" data-controller="operations" data-mobile-tab="map" data-tool-panel="<%= 'pending' if @transfer_error || params[:panel] == 'pending' %>" data-has-runs="<%= @snapshot.published_runs.any? %>" data-date-state="ready" data-company-id="<%= Current.company.id %>" data-user-id="<%= Current.user.id %>"
+<div class="operations-center" data-controller="operations" data-mobile-tab="<%= @snapshot.published_runs.any? ? 'map' : 'list' %>" data-tool-panel="<%= 'pending' if @transfer_error || params[:panel] == 'pending' %>" data-has-runs="<%= @snapshot.published_runs.any? %>" data-date-state="ready" data-company-id="<%= Current.company.id %>" data-user-id="<%= Current.user.id %>"
      data-operations-url-value="<%= operations_snapshot_path %>" data-operations-map-url-value="<%= operations_map_data_path %>"
      data-operations-order-detail-url-value="<%= operations_order_detail_path(order_id: ":id") %>"
      data-operations-tiles-value="<%= ENV['OSM_TILES_URL'].presence || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' %>"
      data-action="operations:changed@document->operations#schedule visibilitychange@document->operations#refresh online@window->operations#refresh turbo:before-stream-render@document->operations#guardUpdate">
-  <%= render "shared/workspace_mobile_nav", active: :follow_up %>
-  <div class="operations-topbar">
-    <div class="operations-title"><h1>Seguimiento</h1><p class="operations-connection" data-operations-target="status" role="status">Consultando la última actualización confirmada…</p></div>
+  <div class="operations-topbar" data-rh-ui="cabecera">
+    <div class="operations-title"><h1>Seguimiento</h1><div class="operations-day-control" data-rh-ui="fecha"><%= link_to "‹", operations_path(date: @snapshot.date - 1), aria: { label: "Día anterior" } %><label class="operations-date"><%= icon("calendar", "sm") %><span data-date-label><%= l(@snapshot.date, format: '%a %-d %b') %></span><input type="date" value="<%= @snapshot.date.iso8601 %>" aria-label="Fecha de Seguimiento" data-today="<%= Current.company.local_date.iso8601 %>" data-operations-target="date" data-action="change->operations#dateChanged"></label><%= link_to "›", operations_path(date: @snapshot.date + 1), aria: { label: "Día siguiente" } %></div><p class="operations-connection" data-operations-target="status" role="status">Consultando la última actualización confirmada…</p></div>
     <div class="operations-top-actions">
+      <button type="button" class="btn btn-white operations-all-routes" data-action="operations#allRoutes">Rutas del día</button>
       <details class="operations-top-tools"><summary>Herramientas</summary><div><button type="button" class="btn btn-secondary btn-sm" data-action="operations#refresh">Actualizar</button><button type="button" class="btn btn-secondary btn-sm" data-action="operations#showPending">Transferir pendientes</button><button type="button" class="btn btn-secondary btn-sm" data-action="operations#showClosure">Revisar cierre</button><button type="button" class="btn btn-secondary btn-sm" data-action="operations#showNews">Novedades</button><button type="button" class="btn btn-secondary btn-sm" data-action="operations#showBreakdown">Desglose de paradas</button><button type="button" class="btn btn-secondary btn-sm" data-action="operations#showFilters">Filtros</button><button type="button" class="btn btn-secondary btn-sm" data-action="operations#fitVisible">Centrar visibles</button><button type="button" class="btn btn-secondary btn-sm" data-layer="routes" aria-pressed="true" data-action="operations#toggleLayer">Recorridos</button><button type="button" class="btn btn-secondary btn-sm" data-layer="locations" aria-pressed="true" data-action="operations#toggleLayer">GPS</button><%= link_to "Planificar rutas", daily_planning_path(date: @snapshot.date), class: "btn btn-secondary btn-sm", data: { operations_planning_link: true } %></div></details>
-      <label class="operations-date"><%= icon("calendar", "sm") %><span data-date-label><%= @snapshot.date == Current.company.local_date ? 'Hoy' : @snapshot.date == Current.company.local_date + 1 ? 'Mañana' : l(@snapshot.date, format: '%a') %> · <%= l(@snapshot.date, format: '%-d %b') %></span><span aria-hidden="true">⌄</span><input type="date" value="<%= @snapshot.date.iso8601 %>" aria-label="Fecha de Seguimiento" data-today="<%= Current.company.local_date.iso8601 %>" data-operations-target="date" data-action="change->operations#dateChanged"></label>
     </div>
   </div>
+  <%= render "shared/workspace_mobile_nav", active: :follow_up %>
   <div class="operations-date-transition" role="status" aria-live="polite" hidden data-operations-target="dateTransition">
     <strong data-operations-date-message></strong>
     <div class="operations-date-recovery" hidden data-operations-date-recovery><button type="button" class="btn btn-primary btn-sm" data-action="operations#retryDate">Reintentar</button><button type="button" class="btn btn-secondary btn-sm" data-action="operations#returnToConfirmedDate" data-operations-return-date></button></div>
   </div>
   <% if @reprogrammed_order %><p class="operations-next-step">La entrega reprogramada quedó para <%= l(@reprogrammed_order.scheduled_date) %>. <%= link_to "Ver pedido →", delivery_order_path(@reprogrammed_order) %><% if @reprogrammed_order.visit_id.nil? %> · <%= link_to "Planificar esa fecha →", daily_planning_path(date: @reprogrammed_order.scheduled_date) %><% end %></p><% end %>
-  <% if @show_start_guide %>
-    <section class="operations-start-guide" aria-label="Preparar la primera jornada">
-      <div><strong>Prepará tu primera jornada</strong><p>Seguí el primer paso pendiente. En tu próximo ingreso vas directo al trabajo del día.</p></div>
-      <ol>
-        <li><%= @getting_started[:driver] ? '✓' : '1.' %> Repartidores</li>
-        <li><%= @getting_started[:customer] ? '✓' : '2.' %> Clientes</li>
-        <li><%= @getting_started[:orders] ? '✓' : '3.' %> Planificar rutas · agregá una entrega o visita con fecha, revisá la vuelta y publicala</li>
-        <li>4. Seguimiento · aparece al publicar la ruta para el repartidor</li>
-      </ol>
-      <p><% if @getting_started[:depot] %>Podés salir desde el depósito configurado.<% else %>La primera vuelta puede empezar en el primer cliente; el traslado hasta allí queda fuera del cálculo. Si vas a salir desde un depósito, <%= link_to "configuralo", edit_company_settings_path %> cuando lo necesites.<% end %> Vehículo y GPS son opcionales.</p>
-      <%= link_to(@getting_started[:driver] ? (@getting_started[:customer] ? 'Planificar rutas →' : 'Cargar clientes →') : 'Agregar repartidor →', @getting_started[:driver] ? (@getting_started[:customer] ? daily_planning_path(date: @first_route_date || Current.company.local_date) : new_customer_path) : new_driver_path, class: "btn btn-primary btn-sm") %>
-    </section>
-  <% end %>
-  <% if @show_first_route && !@show_start_guide %><section class="operations-start-guide"><strong>Ya tenés entregas para organizar</strong> · <%= link_to "Planificar primera ruta", daily_planning_path(date: @first_route_date), class: "btn btn-primary btn-sm" %></section><% end %>
   <%= render "stats", snapshot: @snapshot %>
-  <section class="operations-empty-state"><%= icon("calendar", "lg") %><h2>Todavía no hay rutas publicadas</h2><p>Las rutas aparecen acá cuando están disponibles para el repartidor.</p><%= link_to "Planificar rutas →", daily_planning_path(date: @snapshot.date), class: "btn btn-primary" %></section>
-  <div class="operations-workspace">
-    <aside class="operations-sidebar" aria-label="Rutas publicadas de la jornada">
+  <div class="operations-workspace" data-rh-ui="area">
+    <button type="button" class="operations-mobile-map-toggle" data-action="operations#toggleMobileMap"><span class="operations-map-open-label">♧ Ver mapa</span><span class="operations-map-close-label">← Volver a la lista</span></button>
+    <aside class="operations-sidebar" aria-label="Rutas publicadas de la jornada" data-rh-ui="panel">
+      <section class="operations-empty-state"><%= icon("pin", "lg") %><h2>Sin rutas publicadas</h2><p>Las hojas aparecerán acá después de publicarlas.</p><%= link_to "Planificar rutas", daily_planning_path(date: @snapshot.date), class: "btn btn-primary" %></section>
       <div class="operations-rail-head"><h2>Rutas publicadas <span><%= @snapshot.published_runs.size %></span></h2><button type="button" class="text-action operations-back" data-action="operations#allRoutes">← Todas las rutas</button></div>
       <details class="operations-filter-tools"><summary>Filtrar rutas</summary>
       <div class="operations-filterbar">
@@ -51,12 +38,14 @@
       <%= render "board", snapshot: @snapshot %>
       <div class="operations-detail" aria-label="Detalle de la hoja" data-operations-target="detail"></div>
     </aside>
-    <section class="operations-map-panel" aria-label="Mapa de la jornada">
+    <section class="operations-map-panel" aria-label="Mapa de la jornada" data-rh-ui="fondoMapa">
       <div class="operations-map-tools">
         <div class="operations-map-legend"><span><i class="legend-done"></i>Realizada</span><span><i class="legend-pending"></i>Sin confirmar</span><span><i class="legend-issue"></i>Fallida</span></div>
         <label hidden><input type="checkbox" data-operations-target="unassignedToggle" data-action="change->operations#filter"> Sin asignar</label>
       </div>
-      <div class="operations-map" data-operations-target="map" role="application" aria-label="Mapa OpenStreetMap de rutas y paradas"></div>
+      <div class="operations-map" data-operations-target="map" data-rh-ui="mapa" role="application" aria-label="Mapa OpenStreetMap de rutas y paradas"></div>
+      <button type="button" class="operations-map-fit" data-action="operations#fitVisible" data-rh-ui="centrar" aria-label="Centrar paradas"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-LocateFixed"/></svg></button>
+      <button type="button" class="operations-mobile-back" data-action="operations#toggleMobileMap">← Volver a las rutas</button>
       <p class="operations-map-status" data-operations-target="mapStatus" role="status">Cargando paradas verificadas…</p>
     </section>
   </div>

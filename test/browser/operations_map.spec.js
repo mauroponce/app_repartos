@@ -1,5 +1,6 @@
-import { test, expect } from "@playwright/test"
+import { test, expect } from "./playwright_test.js"
 import { execFileSync } from "node:child_process"
+import { available } from "./planning_test_helpers.js"
 
 const fixture = (action, id = "") => {
   const command = process.env.PWA_TEST_SERVER === "1" ? ["bin/rails"] : ["docker", "compose", "exec", "-T", "web", "bin/rails"]
@@ -168,17 +169,16 @@ test("operations map shows two 30-stop routes without GPS and keeps one Leaflet 
     await page.getByText("Cambiar repartidor o vehículo", { exact: true }).click()
     await page.locator('[data-operations-edit="vehicle"] textarea').fill("Motivo que se descarta al cambiar de día")
     page.once("dialog", dialog => dialog.accept())
-    await page.locator('.operations-top-actions input[type="date"]').fill(nextDate.toISOString().slice(0, 10))
+    await page.locator('.operations-day-control input[type="date"]').fill(nextDate.toISOString().slice(0, 10))
     await expect(page.locator("[data-operations-planning-link]")).toHaveAttribute("href", new RegExp(`date=${nextDate.toISOString().slice(0, 10)}`))
     await expect(page.locator(".operations-empty-state")).toBeVisible()
     await expect(page.locator(".ops-detail-stops li")).toHaveCount(0)
     await expect(page.locator(".leaflet-container")).toHaveCount(1)
-    await page.locator(".operations-top-tools > summary").click()
-    await page.locator("[data-operations-planning-link]").click()
+    await page.locator(".operations-empty-state").getByRole("link", { name: "Planificar rutas" }).click()
     await expect(page).toHaveURL(new RegExp(`/admin/planificar-rutas\\?date=${nextDate.toISOString().slice(0, 10)}`))
     await page.goBack()
     await expect(page.locator(".operations-empty-state")).toBeVisible()
-    await page.locator('.operations-top-actions input[type="date"]').fill(mapData.date)
+    await page.locator('.operations-day-control input[type="date"]').fill(mapData.date)
     await expect(page.locator("[data-operations-planning-link]")).toHaveAttribute("href", new RegExp(`date=${mapData.date}`))
     await expect(page.locator(".operations-run")).toHaveCount(4)
     await page.locator(".operations-top-tools > summary").click()
@@ -457,16 +457,16 @@ test("unassigned orders stay in Planificar rutas and retain selection across Lis
     expect(planning.unassigned.map(row => row.id).sort()).toEqual([...extra.order_ids].sort())
     expect(planning.unassigned.find(row => row.id === extra.order_ids[0]).items).toBeUndefined()
     await page.goto("/admin/planificar-rutas")
-    await page.locator('[data-daily-planning-target="availableButton"]').click()
+    await available(page)
     await expect(page.locator(".planning-available-order")).toHaveCount(2)
     await expect(page.locator(".planning-map")).toBeVisible()
     await expect(page.locator(".planning-editor")).toBeVisible()
     await expect(page.locator(`[data-order-id="${extra.order_ids[1]}"]`)).toContainText("Falta marcar el punto")
-    await page.locator(".daily-unassigned-pin").click()
-    await expect(page.locator('[data-daily-planning-target="selectionCount"]')).toContainText("1 pedido seleccionado")
+    await page.locator(".realPin:has(.markerBall.available)").click()
+    await expect(page.locator('[data-daily-planning-target="selectionCount"]')).toContainText("1 cliente seleccionado")
     await page.locator(`[data-order-id="${extra.order_ids[1]}"] input`).check()
     await expect(page.locator('.planning-available-order input:checked')).toHaveCount(2)
-    await page.getByRole("button", { name: "Volver a las paradas" }).click()
+    await page.getByRole("button", { name: /Armar ruta/ }).click()
     await page.getByRole("button", { name: "Guardar borrador", exact: true }).click()
     await expect(page.locator('[data-daily-planning-target="notice"]')).toContainText("Borrador guardado")
     await expect(page.locator(".planning-stop")).toHaveCount(2)
@@ -502,7 +502,7 @@ test("la ruta sin puntos explica la cobertura y abre el detalle dentro de la par
     await page.screenshot({ path: "tmp/ux-unlocated-desktop-light.png" })
     await page.setViewportSize({ width: 390, height: 844 })
     await expect.poll(async () => { const sidebar = await page.locator(".sidebar").boundingBox(); return sidebar.x + sidebar.width }).toBeLessThanOrEqual(0)
-    await expect.poll(async () => Math.round((await page.locator(".topbar").boundingBox()).x)).toBe(0)
+    await expect.poll(async () => Math.round((await page.locator(".operations-topbar").boundingBox()).x)).toBe(0)
     await expect.poll(async () => Math.round((await page.locator(".operations-center").boundingBox()).x)).toBe(0)
     await page.evaluate(() => window.scrollTo(0, 0))
     await expect.poll(() => page.evaluate(() => window.scrollX)).toBe(0)

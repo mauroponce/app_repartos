@@ -1,7 +1,87 @@
 # Runs only via the browser test harness against local development/test data.
 raise "Browser fixtures cannot run in production" if Rails.env.production?
 action, identifier = ARGV
-if action == "create"
+if action == "visual_weekly"
+  token = "pwa-test-#{SecureRandom.hex(6)}"
+  company = Company.create!(name: "Distribuidora Sur", depot_latitude: -34.7583, depot_longitude: -58.4148)
+  manager = company.users.create!(name: "Administración Sur", email_address: "#{token}@example.test", role: :administrator, password: "Visual-test-2026")
+  [ "Camila Acosta", "Lucas Giménez", "Marcos Díaz", "Florencia Molina", "Diego Fernández" ].each_with_index do |name, index|
+    company.users.create!(name: name, email_address: "#{token}-driver-#{index}@example.test", role: :driver, password: "Visual-test-2026")
+  end
+  [ "Agua mineral", "Gaseosa", "Harina", "Leche", "Pan de campo" ].each_with_index do |name, index|
+    company.products.create!(name: name, unit: index == 2 ? "bag" : "box")
+  end
+  rows = [
+    [ "Almacén San José", "Maipú 380", "Banfield", -34.7437, -58.3901, "morning", "visit" ],
+    [ "Autoservicio del Barrio", "Alsina 420", "Banfield", -34.7496, -58.3962, "preferred", "fixed" ],
+    [ "Panadería San Martín", "French 215", "Banfield", -34.7433, -58.4027, "window", "fixed" ],
+    [ "Kiosco Central", "Vergara 1415", "Banfield", -34.7410, -58.3967, "none", "visit" ],
+    [ "Casa del Sur", "Av. Hipólito Yrigoyen 8560", "Lomas de Zamora", -34.7585, -58.4076, "preferred", "fixed" ],
+    [ "Mercado Las Heras", "Laprida 302", "Lomas de Zamora", -34.7603, -58.4034, "morning", "visit" ],
+    [ "Almacén Sol", "Italia 130", "Lomas de Zamora", -34.7594, -58.3982, "none", "fixed" ],
+    [ "Café Oliva", "Colombres 256", "Lomas de Zamora", -34.7645, -58.4058, "window", "visit" ],
+    [ "Lima Market", "Meeks 1350", "Temperley", -34.7743, -58.4024, "preferred", "fixed" ],
+    [ "Panadería La Espiga", "Av. Almirante Brown 780", "Temperley", -34.7747, -58.3918, "window", "fixed" ],
+    [ "Distribuidora Paz", "Gral. Paz 212", "Temperley", -34.7816, -58.3999, "afternoon", "visit" ],
+    [ "El Buen Pan", "Eva Perón 740", "Temperley", -34.778, -58.3844, "none", "visit" ],
+    [ "La Esquina", "Av. Espora 750", "Adrogué", -34.7976, -58.3906, "morning", "visit" ],
+    [ "Almacén Sol", "Alsina 116", "Banfield", -34.7465, -58.398, "preferred", "fixed" ],
+    [ "Despensa Roma", "Meeks 726", "Temperley", -34.7704, -58.4005, "window", "fixed" ],
+    [ "Bazar Luz", "Belgrano 148", "Banfield", -34.7509, -58.399, "none", "order" ],
+    [ "Mercado Álvarez", "Mitre 701", "Adrogué", -34.796, -58.3854, "none", "order" ]
+  ]
+  rows.each_with_index do |(name, address, city, latitude, longitude, mode, kind), index|
+    customer = company.customers.create!(name: name, address: address, city: city, latitude: latitude, longitude: longitude,
+      location_verification: "manual", external_code: "C-#{101 + index}")
+    next if kind == "order"
+    rule = ->(choice, at = "10:30", from = "07:00", to = "10:00") { { "selected" => "1", "mode" => choice, "at" => at, "from" => from, "to" => to } }
+    days = {}
+    days["1"] = rule.call(mode, index == 4 ? "11:15" : "10:30", index == 7 ? "11:00" : "07:00", index == 7 ? "13:00" : "10:00") if index < 12
+    days["3"] = rule.call("morning") if [ 0, 3, 12 ].include?(index)
+    days["4"] = rule.call("preferred") if [ 13, 5 ].include?(index)
+    days["5"] = rule.call("window", "10:30", "18:00", "20:00") if [ 14, 10 ].include?(index)
+    days["2"] = rule.call("morning") if [ 6, 7 ].include?(index)
+    items = if kind == "fixed"
+      product_name = index == 9 ? "Harina" : [ "Agua mineral", "Gaseosa", "Harina", "Leche" ][index % 4]
+      { "0" => { "description" => product_name, "quantity" => (index == 9 ? 6 : 2 + index % 5).to_s, "unit" => (index == 9 ? "bag" : "box") } }
+    else
+      {}
+    end
+    CustomerWeeklySettings.new(company: company, customer: customer, data: { "kind" => kind, "days" => days, "items" => items }).apply!
+  end
+  { "2026-12-14" => 12, "2026-12-15" => 2, "2026-12-16" => 3, "2026-12-17" => 2, "2026-12-18" => 2 }.each do |day, count|
+    date = Date.iso8601(day)
+    generated = DeliveryOrderGenerator.call(company: company, date: date)
+    raise "Wrong reference count #{day}: #{generated.size} != #{count}" unless generated.size == count
+  end
+  puts({ company_id: company.id, email: manager.email_address, password: "Visual-test-2026", date: "2026-12-14", customers: company.customers.count, drivers: company.users.driver.count,
+    driver_email: company.users.driver.find_by!(name: "Camila Acosta").email_address }.to_json)
+elsif action == "visual_scale"
+  token = "pwa-test-#{SecureRandom.hex(6)}"
+  date = Date.iso8601("2026-12-14")
+  company = Company.create!(name: "Distribuidora de prueba 60", depot_latitude: -34.7583, depot_longitude: -58.4148)
+  manager = company.users.create!(name: "Administración", email_address: "#{token}@example.test", role: :administrator, password: "Visual-test-2026")
+  5.times do |index|
+    driver = company.users.create!(name: "Repartidor #{index + 1}", email_address: "#{token}-driver-#{index}@example.test", role: :driver, password: "Visual-test-2026")
+    company.vehicles.create!(name: "Camioneta #{index + 1}", kind: "van", status: "active", usual_driver: driver)
+  end
+  60.times do |index|
+    customer = company.customers.create!(name: "Comercio #{format('%02d', index + 1)}", address: "Calle #{index + 100}", city: "Banfield",
+      latitude: -34.74 - (index / 10) * 0.006, longitude: -58.39 - (index % 10) * 0.004, location_verification: "manual")
+    company.delivery_orders.create!(customer: customer, scheduled_date: date, operation_kind: "delivery",
+      delivery_order_items_attributes: [ { description: "Caja de prueba", unit: "box", quantity: 1 } ])
+  end
+  puts({ company_id: company.id, email: manager.email_address, password: "Visual-test-2026", date: date.iso8601 }.to_json)
+elsif action == "visual_weekly_inspect"
+  company = Company.find(identifier)
+  puts({ runs: company.delivery_runs.order(:scheduled_date, :id).map { |run| { id: run.id, date: run.scheduled_date.iso8601, status: run.status,
+    order_ids: run.visits.order(:position, :id).flat_map { |visit| visit.delivery_orders.order(:id).pluck(:id) }, visit_ids: run.visits.order(:position, :id).pluck(:id) } } }.to_json)
+elsif action == "visual_empty"
+  token = "pwa-test-#{SecureRandom.hex(6)}"
+  company = Company.create!(name: "Distribuidora Sur")
+  manager = company.users.create!(name: "Administración Sur", email_address: "#{token}@example.test", role: :administrator, password: "Visual-test-2026")
+  puts({ company_id: company.id, email: manager.email_address, password: "Visual-test-2026", date: "2026-12-14" }.to_json)
+elsif action == "create"
   token = "pwa-test-#{SecureRandom.hex(6)}"
   company = Company.create!(name: "PWA Browser Test")
   driver = company.users.create!(name: "Offline Test Driver", email_address: "#{token}@example.test", role: :driver, password: "Offline-test-2026")
@@ -12,7 +92,7 @@ if action == "create"
       delivery_order_items_attributes: [ { description: "Pan #{index}", unit: "pack", quantity: 20 } ])
   end
   DeliveryRunPlanner.call(company: company, delivery_run: run, order_ids: orders.map(&:id))
-  puts({ company_id: company.id, user_id: driver.id, email: driver.email_address, password: "Offline-test-2026", run_id: run.id,
+  puts({ company_id: company.id, customer_id: customer.id, user_id: driver.id, email: driver.email_address, password: "Offline-test-2026", run_id: run.id,
     visit_ids: run.visits.pluck(:id), item_ids: run.visits.map { |visit| visit.delivery_items.first.id } }.to_json)
 elsif action == "visual_reference"
   token = "pwa-test-#{SecureRandom.hex(6)}"
@@ -81,6 +161,20 @@ elsif action == "customer_directory"
     { company_id: company.id, name: "Comercio #{format('%02d', index)}", address: "Calle #{index}", city: "Adrogué",
       status: "active", created_at: now, updated_at: now }
   end)
+elsif action == "quick_customer_picker"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
+  35.times do |index|
+    company.customers.create!(name: "Almacén #{format('%02d', index)}", address: "Calle #{index + 1}", city: "Adrogué")
+  end
+  selected = company.customers.create!(name: "Autoservicio del Barrio", address: "Alsina 420", city: "Banfield")
+  company.customers.create!(name: "Autoservicio del Barrio", address: "Alsina 421", city: "Banfield")
+  company.customers.create!(name: "Almacén inactivo", address: "Alsina 99", city: "Banfield", status: :inactive)
+  puts({ selected_id: selected.id }.to_json)
+elsif action == "quick_customer_orders"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
+  puts({ customer_ids: company.delivery_orders.order(:id).pluck(:customer_id) }.to_json)
 elsif action == "admin_directories"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
@@ -365,11 +459,15 @@ elsif action == "revoke"
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
   Session.where(user_id: company.users.select(:id)).delete_all
 elsif action == "cleanup"
-  company = Company.find(identifier)
+  company = Company.find_by(id: identifier)
+  unless company
+    puts({ cleanup: "already removed" }.to_json)
+    exit
+  end
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
   company.incident_photos.each { |photo| photo.file.purge }
   company.delivery_evidences.each { |evidence| evidence.file.purge; evidence.destroy! }
-  [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, ManualRouteCalculation, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, Incident, DeliveryStatusEvent, DeliveryDispatchChange, DeliveryRunDriverChange, DeliveryRunVehicleChange, DriverProfileLinkEvent, DriverLocation, DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun, Vehicle, DeliveryScheduleException, DeliveryScheduleItem, DeliverySchedule ].each { |model| model.where(company: company).delete_all }
+  [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, ManualRouteCalculation, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, Incident, DeliveryStatusEvent, DeliveryDispatchChange, DeliveryRunDriverChange, DeliveryRunVehicleChange, DriverProfileLinkEvent, DriverLocation, DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun, WeeklyRouteMember, WeeklyRouteException, WeeklyRouteTemplate, Vehicle, DeliveryScheduleException, DeliveryScheduleItem, DeliverySchedule ].each { |model| model.where(company: company).delete_all }
   DriverProfile.where(company: company).delete_all
   Session.where(user_id: company.users.select(:id)).delete_all
   company.customers.delete_all(:delete_all)

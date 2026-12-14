@@ -1,4 +1,4 @@
-<% title = customer.persisted? ? "Editar cliente" : "Nuevo cliente" %>
+<% title = customer.persisted? ? "Editar cliente" : "Agregar cliente" %>
 <% content_for :title, "#{title} · RutaHoy" %>
 <% content_for :modal_page, "true" %>
 <%= turbo_frame_tag "modal", target: "_top" do %>

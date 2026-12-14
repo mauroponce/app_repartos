@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es-AR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hoja de ruta · <%= @delivery_run.name %> · RutaHoy</title>
+    <%= stylesheet_link_tag "print_sheet", media: "all" %>
+    <%= javascript_importmap_tags %>
+  </head>
+  <body data-controller="print">
+    <main class="sheet">
+      <header class="sheet-header">
+        <div><span class="sheet-brand">RutaHoy</span><h1>Hoja de ruta</h1><p><%= @delivery_run.name %></p></div>
+        <button type="button" data-action="print#page">Imprimir hoja</button>
+      </header>
+      <% if @delivery_run.draft? %><p class="sheet-draft">BORRADOR · Solo la publicación deja esta hoja disponible para el repartidor.</p><% end %>
+      <dl class="sheet-meta">
+        <div><dt>Fecha</dt><dd><%= l(@delivery_run.scheduled_date, format: "%A %-d de %B de %Y") %></dd></div>
+        <div><dt>Repartidor</dt><dd><%= @delivery_run.driver&.name || "Sin asignar" %> · Vuelta <%= @round %></dd></div>
+        <div><dt>Salida</dt><dd><%= @delivery_run.planning_departure.presence || Current.company.routing_departure %></dd></div>
+        <div><dt>Origen y regreso</dt><dd><%= @delivery_run.routing_origin == "open" ? "Primer cliente" : "Depósito" %> · <%= @delivery_run.effective_return_to_depot ? "Con regreso" : "Sin regreso" %></dd></div>
+      </dl>
+      <h2>Paradas <span><%= @visits.size %></span></h2>
+      <div class="sheet-stops">
+        <% @visits.each do |visit| %>
+          <article class="sheet-stop" data-stop-id="<%= visit.id %>">
+            <div class="sheet-stop-heading"><strong><%= visit.position %>. <%= visit.customer_name %></strong><span><%= visit.delivery_orders.any?(&:delivery_kind?) ? "Entrega" : "Visita" %></span></div>
+            <p><%= visit.customer_address %><% if visit.customer&.phone.present? %> · Tel. <%= visit.customer.phone %><% end %></p>
+            <% visit.delivery_orders.order(:id).each do |order| %>
+              <p class="sheet-order"><strong>Pedido #<%= order.id %></strong> · <%= schedule_time(order) %><% if order.notes.present? %> · <%= order.notes %><% end %></p>
+              <% if order.delivery_order_items.any? %><ul><% order.delivery_order_items.each do |item| %><li><%= quantity_text(item.quantity) %> <%= quantity_unit(item.unit, item.quantity) %> · <%= item.description %></li><% end %></ul><% end %>
+            <% end %>
+            <% if visit.notes.present? %><p class="sheet-notes">Indicaciones: <%= visit.notes %></p><% end %>
+          </article>
+        <% end %>
+      </div>
+      <h2>Carga total</h2>
+      <% if @load_rows.any? %><ul class="sheet-load"><% @load_rows.each do |row| %><li><strong><%= quantity_text(row.quantity) %> <%= quantity_unit(row.unit, row.quantity) %></strong> · <%= row.description %></li><% end %></ul><% else %><p>Solo visitas sin mercadería.</p><% end %>
+    </main>
+  </body>
+</html>

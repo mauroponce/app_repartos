@@ -2,6 +2,7 @@ class CustomersController < ApplicationController
   before_action :require_customer_management
   before_action :set_filters, only: [ :index, :autocomplete ]
   before_action :set_customer, only: [ :show, :edit, :update ]
+  before_action :load_products, only: [ :new, :create, :edit, :update ]
 
   def index
     directory = Current.company.customers
@@ -18,7 +19,7 @@ class CustomersController < ApplicationController
     @filtered_count = filtered.count
     @pages = [ (@filtered_count / 25.0).ceil, 1 ].max
     @page = params[:page].to_i.clamp(1, @pages)
-    @customers = filtered.limit(25).offset((@page - 1) * 25)
+    @customers = filtered.includes(:delivery_schedules).limit(25).offset((@page - 1) * 25)
     respond_to do |format|
       format.html
       format.turbo_stream do
@@ -40,22 +41,32 @@ class CustomersController < ApplicationController
   def new
     @customer = Current.company.customers.new
     @planning_return = planning_return_path
+    @weekly = CustomerWeeklySettings.form_data(customer: @customer, date: planning_date)
   end
 
   def create
     @planning_return = planning_return_path
     @customer = Current.company.customers.new(customer_params)
-    created = Current.company.with_lock do
-      if (duplicate = QuickStopCreator.duplicate_candidates(company: Current.company, attributes: customer_params.to_h).first)
-        @duplicate_customer = duplicate
-        @customer.errors.add(:base, "Ya existe un cliente parecido. Revisalo antes de crear otro.")
-        false
-      else
-        @customer.save(context: :geocoded)
+    @weekly = weekly_payload || CustomerWeeklySettings.form_data(customer: @customer, date: planning_date)
+    created = begin
+      Current.company.with_lock do
+        if (duplicate = QuickStopCreator.duplicate_candidates(company: Current.company, attributes: customer_params.to_h).first)
+          @duplicate_customer = duplicate
+          @customer.errors.add(:base, "Ya existe un cliente parecido. Revisalo antes de crear otro.")
+          false
+        elsif @customer.save(context: :geocoded)
+          CustomerWeeklySettings.new(company: Current.company, customer: @customer, data: @weekly).apply! if weekly_payload
+          true
+        else
+          false
+        end
       end
+    rescue ArgumentError, ActiveRecord::RecordInvalid => error
+      @customer.errors.add(:base, error.message)
+      false
     end
     if created
-      redirect_to customer_path(@customer, created: "1", planning_date: params[:planning_date], planning_driver_id: params[:planning_driver_id]),
+      redirect_to @planning_return || customer_path(@customer, created: "1", planning_date: params[:planning_date], planning_driver_id: params[:planning_driver_id]),
         notice: (@customer.routing_location? ? "Cliente guardado." : "Cliente guardado · Falta marcar el punto para calcular el recorrido."), status: :see_other
     else
       render :new, status: :unprocessable_entity
@@ -77,13 +88,28 @@ class CustomersController < ApplicationController
 
   def edit
     @planning_return = planning_return_path
+    @weekly = CustomerWeeklySettings.form_data(customer: @customer, date: planning_date)
   end
 
   def update
     @planning_return = planning_return_path
+    @weekly = weekly_payload || CustomerWeeklySettings.form_data(customer: @customer, date: planning_date)
     @customer.assign_attributes(customer_params)
     context = @customer.location_verification == "pending" && !@customer.located? ? nil : :geocoded
-    if @customer.save(context: context)
+    saved = begin
+      Current.company.with_lock do
+        if @customer.save(context: context)
+          CustomerWeeklySettings.new(company: Current.company, customer: @customer, data: @weekly).apply! if weekly_payload
+          true
+        else
+          false
+        end
+      end
+    rescue ArgumentError, ActiveRecord::RecordInvalid => error
+      @customer.errors.add(:base, error.message)
+      false
+    end
+    if saved
       redirect_to @planning_return || customer_path(@customer), notice: "Cliente actualizado correctamente.", status: :see_other
     else
       render :edit, status: :unprocessable_entity
@@ -91,6 +117,21 @@ class CustomersController < ApplicationController
   end
 
   private
+
+  def load_products
+    @products = Current.company.products.active.alphabetical
+  end
+
+  def planning_date
+    Date.iso8601(params[:planning_date].to_s)
+  rescue Date::Error
+    Current.company.local_date
+  end
+
+  def weekly_payload
+    return unless params.key?(:weekly)
+    params[:weekly].is_a?(ActionController::Parameters) ? params[:weekly].to_unsafe_h : nil
+  end
 
   def planning_return_path
     return if params[:planning_date].blank?

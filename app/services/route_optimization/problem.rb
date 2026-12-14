@@ -30,6 +30,7 @@ module RouteOptimization
         finishes = schedules.filter_map { |order| seconds(order.window_end) }
         preferred = schedules.filter_map { |order| seconds(order.preferred_time) }
         { id: visit.id, index: index, window_start: starts.max, window_end: finishes.min, preferred: preferred.first,
+          soft_periods: schedules.filter_map { |order| order.time_preference if order.time_preference.in?(%w[morning afternoon]) },
           service: orders.any? ? orders.sum(&:service_minutes) * 60 : company.routing_service_minutes * 60 }
       end
       Dataset.validate_coverage!(coordinates)

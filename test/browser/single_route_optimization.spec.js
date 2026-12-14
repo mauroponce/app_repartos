@@ -1,6 +1,9 @@
-import { test, expect } from "@playwright/test"
+import { test, expect } from "./playwright_test.js"
 import { execFileSync } from "node:child_process"
-import { refresh, save, review, publish } from "./planning_test_helpers.js"
+import { mkdirSync } from "node:fs"
+import { refresh, save, publish, requestOptimization } from "./planning_test_helpers.js"
+const captureDir = `${process.env.PWA_TEST_OUTPUT_DIR || "tmp"}/planning-redesign`
+mkdirSync(captureDir, { recursive: true })
 
 const fixture = (action,id="") => {
   const command = process.env.PWA_TEST_SERVER === "1" ? ["bin/rails"] : ["docker","compose","exec","-T","web","bin/rails"]
@@ -21,8 +24,7 @@ test("review a road proposal on mobile and download the confirmed order in the d
   try {
     await login(page,data.manager_email,data.password)
     await page.goto(`/admin/planificar-rutas?date=${data.date}`)
-    await review(page)
-    await expect(page.locator('[data-daily-planning-target="calculation"]')).toContainText("Calculando propuesta")
+    await requestOptimization(page)
     expect(fixture("inspect_run",data.company_id).status).toBe("draft")
     driverContext = await browser.newContext({viewport:{width:390,height:844}})
     const driver = await driverContext.newPage()
@@ -93,29 +95,32 @@ test("optimizing saves the visible driver and departure before requesting the pr
     await page.getByRole("button", { name: "Editar", exact: true }).click()
     await page.locator('[name="departure"]').fill("09:00")
     await page.getByRole("button", { name: "Aplicar opciones" }).click()
-    await review(page)
+    await requestOptimization(page)
     expect(fixture("inspect_run",data.company_id)).toMatchObject({driver_id:data.second_driver_id,planning_departure:"09:00",proposals:1,status:"draft"})
     fixture("calculate",data.company_id)
     await refresh(page)
+    if (await page.locator('[data-daily-planning-target="review"]').isHidden()) await page.locator('[data-daily-planning-target="primary"]').click()
+    await expect(page.locator('[data-daily-planning-target="review"]')).toBeVisible()
     const result = fixture("inspect", data.company_id)
     const visibleIds = () => page.locator('.planning-stop').evaluateAll(rows => rows.flatMap(row => JSON.parse(row.dataset.orderIds)))
     const orderedIds = visitIds => visitIds.map(id => String(result.orders.find(order => order.visit_id === id).id))
     await expect(page.getByRole("button",{name:"Propuesta",exact:true})).toBeVisible()
-    await page.getByRole("button",{name:"Orden actual",exact:true}).click()
+    await page.getByRole("button",{name:"Orden actual",exact:true}).focus()
+    await page.keyboard.press("Enter")
     await expect(page.locator('.planning-map .leaflet-overlay-pane path')).toHaveCount(1)
     const original = await visibleIds()
     expect(original).toEqual(orderedIds(result.actual_ids))
-    await expect(page.locator('[data-review-metrics]')).toContainText(`viaje ${Math.ceil(result.metrics.original.driving / 60)} min`)
+    await expect(page.locator('[data-review-notice]')).toContainText(`viaje ${Math.ceil(result.metrics.original.driving / 60)} min`)
     await page.getByRole("button",{name:"Propuesta",exact:true}).click()
     await expect(page.locator('.planning-map .leaflet-overlay-pane path')).toHaveCount(1)
     const proposed = await visibleIds()
     expect(proposed).toEqual(orderedIds(result.proposed_ids))
     expect(proposed).not.toEqual(original)
-    const titles = await page.locator('.planning-selected-pin').evaluateAll(markers => markers.map(marker => marker.title))
+    const titles = await page.locator('.realPin:has(.markerBall.numbered)').evaluateAll(markers => markers.map(marker => marker.title))
     expect(titles).toEqual(result.proposed_ids.map((id, index) => `${index + 1}. ${result.orders.find(order => order.visit_id === id).customer_name}`))
-    await expect(page.locator('[data-review-metrics]')).toContainText(`viaje ${Math.ceil(result.metrics.proposed.driving / 60)} min`)
-    await page.screenshot({ path: "tmp/planning-redesign/revision-propuesta-390-dark.png", animations: "disabled" })
-    await page.getByRole("button",{name:"Volver a editar"}).click()
+    await expect(page.locator('[data-review-notice]')).toContainText(`viaje ${Math.ceil(result.metrics.proposed.driving / 60)} min`)
+    await page.screenshot({ path: `${captureDir}/revision-propuesta-390-dark.png`, animations: "disabled" })
+    await page.getByRole("button", { name: /Editar ruta/ }).click()
     await page.getByRole("button",{name:"Editar",exact:true}).click()
     await page.locator('[name="departure"]').fill("10:00")
     await page.getByRole("button",{name:"Aplicar opciones"}).click()

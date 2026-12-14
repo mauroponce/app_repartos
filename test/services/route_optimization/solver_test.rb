@@ -105,6 +105,19 @@ class RouteOptimizationSolverTest < ActiveSupport::TestCase
     assert_equal 0, solver.call[:proposed][:preference_penalty]
   end
 
+  test "morning and afternoon stay soft preferences around local noon" do
+    morning = build(1, departure: 13 * 3600)
+    morning.stops.first[:soft_periods] = [ "morning" ]
+    result = morning.call[:proposed]
+    assert result[:feasible]
+    assert_equal 0, result[:violations]
+    assert_operator result[:preference_penalty], :>, 0
+    afternoon = build(1, departure: 11 * 3600)
+    afternoon.stops.first[:soft_periods] = [ "afternoon" ]
+    assert afternoon.call[:proposed][:feasible]
+    assert_operator afternoon.call[:proposed][:preference_penalty], :>, 0
+  end
+
   test "service durations contribute to subsequent arrivals" do
     solver = build(2, departure: 0)
     value = solver.evaluate(solver.stops)

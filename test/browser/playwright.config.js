@@ -36,6 +36,6 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 120000
   }] : undefined,
-  use: { baseURL: (managedServer ? undefined : process.env.PWA_TEST_URL) || `http://127.0.0.1:${testPort}`, viewport: { width: 390, height: 844 }, trace: "retain-on-failure",
+  use: { baseURL: (managedServer ? undefined : process.env.PWA_TEST_URL) || `http://127.0.0.1:${testPort}`, viewport: { width: 390, height: 844 }, actionTimeout: 15000, trace: "retain-on-failure",
     launchOptions }
 })

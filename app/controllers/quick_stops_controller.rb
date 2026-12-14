@@ -3,6 +3,14 @@ class QuickStopsController < ManagementController
 
   def customers
     query = params[:q].to_s.strip.first(120)
+    if params[:picker] == "1"
+      page = params[:page].to_i.clamp(1, 10_000)
+      scope = CustomerLookup.scope(company: Current.company, query: query, active_only: true).reorder(:name, :address, :city, :id)
+      total = scope.count
+      rows = scope.limit(30).offset((page - 1) * 30)
+      return render json: { customers: rows.map { |row| customer_data(row).except(:phone) }, total: total,
+        next_page: page * 30 < total ? page + 1 : nil }
+    end
     rows = if query.length < 2
       CustomerLookup.scope(company: Current.company, query: query, active_only: true).order(:name, :id).limit(CustomerLookup::MAX_RESULTS)
     else
@@ -54,7 +62,7 @@ class QuickStopsController < ManagementController
 
   def stop_params
     params.expect(quick_stop: [ :customer_id, :scheduled_date, :operation_kind, :recurring, :starts_on, :ends_on,
-      :preferred_time, :window_start, :window_end, :notes, :destination, :run_revision,
+      :time_preference, :preferred_time, :window_start, :window_end, :notes, :destination, :run_revision,
       { weekdays: [], customer: [ :name, :address, :city, :phone, :contact, :external_code, :notes, :latitude, :longitude, :location_confirmed ],
         items: [ [ :product_id, :description, :unit, :quantity ] ] } ])
   end

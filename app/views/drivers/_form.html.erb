@@ -1,7 +1,8 @@
 <% creating = driver.new_record? %>
 <% email_error = driver.errors.of_kind?(:email_address, :taken) ? "Este email ya está en uso. Probá con otro" : driver.errors[:email_address].first %>
 <% password_error = driver.errors[:password].first || (creating && driver.errors[:password_confirmation].any? ? "La confirmación de la contraseña no coincide." : nil) %>
-<%= form_with model: driver, scope: :driver, url: creating ? drivers_path : driver_path(driver), class: "driver-form field-grid", data: { turbo_frame: "_top", turbo: !creating, action: "submit->driver-form#submit" } do |form| %>
+<%= form_with model: driver, scope: :driver, url: creating ? (@planning_return ? drivers_path(planning_date: params[:planning_date]) : drivers_path) : driver_path(driver), class: "driver-form field-grid", data: { turbo_frame: "_top", turbo: !creating, action: "submit->driver-form#submit" } do |form| %>
+  <div class="driver-form-body">
   <% if driver.errors.any? %>
     <div class="validation-errors field full" role="alert" tabindex="-1">Revisá los campos marcados.<%= " Volvé a ingresar la contraseña." if creating %><%= " El estado debe ser Activo." if driver.errors[:status].any? && creating %></div>
   <% end %>
@@ -52,6 +53,7 @@
       </div>
     </details>
   <% end %>
+  </div>
   <div class="field full driver-form-footer"><div class="form-actions">
     <%= link_to "Cancelar", drivers_path, class: "btn btn-white", data: { action: "modal#close" } %>
     <%= form.button creating ? "Crear repartidor" : "Guardar cambios", class: "btn btn-dark", data: { turbo_submits_with: creating ? "Creando…" : "Guardando…", driver_form_target: "submit" } %>

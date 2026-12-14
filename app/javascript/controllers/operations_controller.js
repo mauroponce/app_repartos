@@ -36,7 +36,7 @@ export default class extends Controller {
     this.saveView()
     this.connected = false
     clearInterval(this.timer); clearTimeout(this.debounce); clearTimeout(this.locationExpiry)
-    this.request?.abort(); this.mapRequest?.abort(); this.detailAbort.abort(); this.routeMap?.destroy()
+    this.request?.abort(); this.mapRequest?.abort(); this.detailAbort.abort(); this.mapResize?.disconnect(); cancelAnimationFrame(this.resizeFrame); this.routeMap?.destroy()
   }
   boardTargetConnected() {
     if (this.connected && this.boardTarget.dataset.snapshotDate !== this.currentDate) return
@@ -76,12 +76,10 @@ export default class extends Controller {
   schedule() { clearTimeout(this.debounce); this.debounce = setTimeout(() => this.refresh(), 250) }
   renderDateLabel() {
     const value = this.dateTarget.value
-    const today = this.dateTarget.dataset.today
-    const next = new Date(`${today}T12:00:00`)
-    next.setDate(next.getDate() + 1)
-    const prefix = value === today ? "Hoy" : value === `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}` ? "Mañana" : new Intl.DateTimeFormat("es-AR", { weekday: "short" }).format(new Date(`${value}T12:00:00`))
-    const day = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short" }).format(new Date(`${value}T12:00:00`)).replace(".", "")
-    this.element.querySelector("[data-date-label]").textContent = `${prefix} · ${day}`
+    const day = new Date(`${value}T12:00:00`)
+    const weekday = new Intl.DateTimeFormat("es-AR", { weekday: "short" }).format(day).replace(".", "")
+    const date = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short" }).format(day).replace(".", "")
+    this.element.querySelector("[data-date-label]").textContent = `${weekday[0].toUpperCase()}${weekday.slice(1)} ${date}`
   }
   dateChanged() {
     if (!this.dateTarget.value) { this.dateTarget.value = this.currentDate; return }
@@ -310,6 +308,12 @@ export default class extends Controller {
       if (!this.routeMap || !this.connected) return
       this.L = this.routeMap.L; this.map = this.routeMap.map
       this.map.zoomControl?.setPosition("bottomleft")
+      this.mapResize = new ResizeObserver(() => {
+        if (!this.mapTarget.clientWidth || !this.mapTarget.clientHeight) return
+        cancelAnimationFrame(this.resizeFrame)
+        this.resizeFrame = requestAnimationFrame(() => { if (this.connected) this.map.invalidateSize({ pan: false }) })
+      })
+      this.mapResize.observe(this.mapTarget)
       this.depotLayer = this.L.layerGroup().addTo(this.map)
       this.routesLayer = this.L.layerGroup().addTo(this.map)
       this.stopsLayer = this.L.layerGroup().addTo(this.map)
@@ -375,6 +379,11 @@ export default class extends Controller {
     if (row.fulfillment === "full") return "Entrega completa"
     return ({ pending: "Entrega pendiente", needs_attention: "Entrega pendiente", completed: "Entrega completa", cancelled: "Cancelada" })[row.status] || "Resultado por revisar"
   }
+  referencePin(label, kind, extraClass = "") {
+    const contents = kind === "depot" ? '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-Store"></use></svg>' : String(label)
+    return this.L.divIcon({ className: `realPin ${extraClass}`, iconSize: [34, 42], iconAnchor: [17, 38], tooltipAnchor: [0, -31],
+      html: `<div class="markerBall ${kind}"><span>${contents}</span></div>` })
+  }
   renderMap() {
     if (!this.snapshotData || !this.map) return
     const active = new Set(this.snapshotData.runs.map(run => run.id))
@@ -397,7 +406,7 @@ export default class extends Controller {
           if (!validPoint(stop.latitude, stop.longitude)) return
           const outcome = stop.outcome || stop.status
           const label = ["full", "no_merchandise", "completed"].includes(outcome) ? "✓" : ["partial", "attention", "closed", "not_attended", "rejected"].includes(outcome) ? "!" : stop.position
-          const marker = this.L.marker([stop.latitude, stop.longitude], { icon: numberedIcon(this.L, label, `ops-stop-pin ${outcome}`), title: `${stop.position}. ${stop.name} · ${this.stopLabel(stop)}` })
+          const marker = this.L.marker([stop.latitude, stop.longitude], { icon: this.referencePin(label, `numbered ${outcome}`, "ops-stop-pin"), title: `${stop.position}. ${stop.name} · ${this.stopLabel(stop)}` })
           marker.runId = run.id
           const tip = document.createElement("span")
           tip.textContent = `${stop.position}. ${stop.name} · ${this.stopLabel(stop)}${stop.deadline_at ? ` · límite ${this.clock(stop.deadline_at)}` : ""}${stop.routing_coverage === "fuera_de_cobertura" ? " · fuera de cobertura OSRM" : ""}`
@@ -412,7 +421,7 @@ export default class extends Controller {
     this.depotLayer.clearLayers()
     if (this.snapshotData.depot && validPoint(this.snapshotData.depot.latitude, this.snapshotData.depot.longitude)) {
       const depot = this.snapshotData.depot
-      this.L.marker([depot.latitude, depot.longitude], { icon: numberedIcon(this.L, "D", "depot"), title: "Depósito" }).addTo(this.depotLayer)
+      this.L.marker([depot.latitude, depot.longitude], { icon: this.referencePin("", "depot", "ops-depot-pin"), title: "Depósito" }).addTo(this.depotLayer)
       bounds.push([depot.latitude, depot.longitude])
     }
     const activeOrders = new Set(this.snapshotData.unassigned.map(order => order.id))
@@ -600,6 +609,7 @@ export default class extends Controller {
     event.currentTarget.setAttribute("aria-pressed", String(this.map.hasLayer(layer)))
   }
   showTab(tab) { this.element.dataset.mobileTab = tab; this.map?.invalidateSize({ pan: false }); this.saveView() }
+  toggleMobileMap() { this.showTab(this.element.dataset.mobileTab === "map" ? "list" : "map") }
   tab(event) { this.showTab(event.currentTarget.dataset.tab) }
   closeDetail() { if (!this.confirmLeaveDetail()) return false; this.selectedRunId = null; this.selectedStopId = null; this.selectedOrderId = null; this.incidentListOpen = false; this.renderDetail(); this.applyFilters(); this.map?.invalidateSize({ pan: false }); return true }
   loadSelectedDetails() {
@@ -853,6 +863,7 @@ export default class extends Controller {
     }
     const riskDetail = document.createElement("p"); riskDetail.textContent = run.risk_detail
     const link = document.createElement("a"); link.href = `/admin/repartos/${run.id}`; link.className = "text-action"; link.textContent = "Abrir hoja"
+    const print = document.createElement("a"); print.href = `/admin/repartos/${run.id}/imprimir`; print.className = "text-action ops-print-link"; print.textContent = "Imprimir hoja"; print.target = "_blank"; print.rel = "noopener"
     const list = document.createElement("ol"); list.className = "ops-detail-stops"
     run.stops.forEach(stop => {
       const item = document.createElement("li"); item.dataset.stopId = stop.id
@@ -867,7 +878,7 @@ export default class extends Controller {
       text.append(name, label); button.append(number, text)
       item.append(button); if (stop.id === this.selectedStopId) item.classList.add("selected"); list.append(item)
     })
-    const elements = [heading, routeName, summary, coverage, list]
+    const elements = [heading, routeName, summary, coverage, list, print]
     let routeActions = null
     if (["assigned", "in_progress"].includes(run.status)) {
       const actions = document.createElement("details"); const title = document.createElement("summary"); title.textContent = "Cambiar repartidor o vehículo"; actions.append(title)

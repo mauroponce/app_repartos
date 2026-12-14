@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test"
+import { test, expect } from "./playwright_test.js"
 import { execFileSync } from "node:child_process"
 import { mkdirSync } from "node:fs"
 import { chooseOrders, save, review, publish } from "./planning_test_helpers.js"
@@ -27,9 +27,9 @@ test("el editor y Mapa comparten selección; publicar abre la ruta en Seguimient
     await login(page, manager.manager_email, account.password)
     await page.goto(`/admin/planificar-rutas?date=${planning.date}`)
     await chooseOrders(page, [planning.order_ids[0], planning.order_ids[2]])
-    await page.getByRole("button", { name: "Ver mapa", exact: true }).click()
+    await page.locator(".planning-mobile-map-toggle").click()
     await expect(page.locator(".leaflet-container")).toHaveCount(1)
-    await page.getByRole("button", { name: /Volver a la ruta/ }).click()
+    await page.locator(".planning-mobile-back").click()
     await expect(page.locator(".planning-stop")).toHaveCount(2)
     await page.locator("#planning-driver").selectOption(String(account.user_id))
     await save(page)
@@ -39,7 +39,7 @@ test("el editor y Mapa comparten selección; publicar abre la ruta en Seguimient
     await expect(page.locator(".planning-stop").first()).toContainText("Sin coordenadas")
     await review(page)
     await publish(page)
-    const follow = page.getByRole("link", { name: /Ver seguimiento/ })
+    const follow = page.locator(".planning-published").getByRole("link", { name: /Ver seguimiento/ })
     await expect(follow).toHaveCount(1)
     await follow.click()
     await expect(page).toHaveURL(new RegExp(`/admin/operaciones\\?date=.*run_id=${runId}`))
@@ -112,7 +112,7 @@ test("publicar el último borrador deja un solo enlace a la ruta recién publica
     await save(page)
     await review(page)
     await publish(page)
-    await expect(page.getByRole("heading", { name: "Todo está asignado" })).toBeVisible()
+    await expect(page.locator(".planning-published").getByRole("heading", { name: "Ruta publicada" })).toBeVisible()
     await expect(page.getByRole("link", { name: /^Ver seguimiento/ })).toHaveCount(1)
     await page.getByRole("link", { name: /^Ver seguimiento/ }).click()
     await expect(page).toHaveURL(new RegExp(`/admin/operaciones\\?date=${draft.date}.*run_id=${draft.run_id}`))

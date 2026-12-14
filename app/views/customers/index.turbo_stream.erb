@@ -1,6 +1,7 @@
 <%= turbo_stream.update "customers" do %>
   <%= render @customers %>
 <% end %>
+<%= turbo_stream.update "directory-count" do %><%= @filtered_count %> <%= @filtered_count == 1 ? "cliente" : "clientes" %><% end %>
 <%= turbo_stream.update "customer-empty" do %>
   <%= render "empty" if @customers.empty? %>
 <% end %>

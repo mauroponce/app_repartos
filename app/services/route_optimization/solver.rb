@@ -77,6 +77,10 @@ module RouteOptimization
         end
         preference = stop[:preferred] ? [ (clock - stop[:preferred]).abs - @tolerance, 0 ].max : 0
         penalty += preference * 2
+        Array(stop[:soft_periods]).each do |period|
+          penalty += [ clock - 43_200, 0 ].max * 1.25 if period == "morning"
+          penalty += [ 43_200 - clock, 0 ].max * 1.25 if period == "afternoon"
+        end
         finish = clock + stop.fetch(:service, 0)
         arrivals << { id: stop[:id], arrival: arrival.round(2), service_start: clock.round(2), finish: finish.round(2), waiting: wait.round(2), late: late.round(2), preference_deviation: preference.round(2) }
         service += stop.fetch(:service, 0)

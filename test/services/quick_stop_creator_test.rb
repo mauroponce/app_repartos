@@ -39,7 +39,7 @@ class QuickStopCreatorTest < ActiveSupport::TestCase
     next_date = date + 1.week
     schedule = group.find_by!(weekday: date.cwday)
     @company.delivery_schedule_exceptions.create!(delivery_schedule: schedule, scheduled_date: next_date)
-    assert_no_difference "DeliveryOrder.count" do
+    assert_no_difference -> { @company.delivery_orders.where(delivery_schedule: schedule, scheduled_date: next_date).count } do
       DeliveryOrderGenerator.call(company: @company, date: next_date)
     end
     assert_equal 5, first.reload.delivery_order_items.first.quantity

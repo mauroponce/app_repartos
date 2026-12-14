@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test"
+import { test, expect } from "./playwright_test.js"
 import { execFileSync } from "node:child_process"
 import { mkdirSync } from "node:fs"
 import { available, review } from "./planning_test_helpers.js"
@@ -11,14 +11,15 @@ const fixture = (action, id = "") => {
   return output.trim() ? JSON.parse(output.trim().split("\n").at(-1)) : null
 }
 
-const capture = async (page, name) => page.screenshot({ path: `tmp/interface_comparison/rails_visual_${name}.png` })
+const comparisonDir = process.env.RUTAHOY_CAPTURE_DIR || "tmp/interface_comparison"
+const capture = async (page, name) => page.screenshot({ path: `${comparisonDir}/rails_visual_${name}.png` })
 const settleSidebar = async (page, mobile) => {
   await expect.poll(async () => { const box = await page.locator(".sidebar").boundingBox(); return mobile ? box.x + box.width : box.x }).toBeLessThanOrEqual(mobile ? 0 : 1)
 }
 
 test("los estados visuales de Seguimiento y Planificar conservan composición, datos reales y acciones", async ({ page }) => {
   test.setTimeout(240000)
-  mkdirSync("tmp/interface_comparison", { recursive: true })
+  mkdirSync(comparisonDir, { recursive: true })
   const data = fixture("visual_reference")
   try {
     await page.setViewportSize({ width: 1366, height: 768 })
@@ -86,21 +87,22 @@ test("los estados visuales de Seguimiento y Planificar conservan composición, d
     await capture(page, "plan_desktop_light")
     await page.evaluate(() => window.RutaHoyTheme.set("dark"))
     await available(page)
-    await expect(page.locator(".planning-available-order")).toHaveCount(5)
+    await expect(page.locator(".planning-available-order")).toHaveCount(7)
     await page.locator(".planning-available-order input").nth(0).check()
     await page.locator(".planning-available-order input").nth(1).check()
-    await expect(page.locator(".planning-available-order input:checked")).toHaveCount(2)
-    await page.getByRole("button", { name: "Volver a las paradas" }).click()
+    await expect(page.locator(".planning-available-order input:checked")).toHaveCount(4)
+    await page.getByRole("button", { name: /Armar ruta/ }).click()
     await capture(page, "plan_selected_desktop")
-    await review(page)
+    await page.getByRole("button", { name: "Revisar orden manual" }).click()
+    await expect(page.locator('[data-daily-planning-target="review"]')).toBeVisible()
     await capture(page, "plan_review_desktop")
-    await page.getByRole("button", { name: "Volver a editar" }).click()
+    await page.getByRole("button", { name: /Editar ruta/ }).click()
     await page.setViewportSize({ width: 390, height: 844 })
     await settleSidebar(page, true)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await expect(page.getByRole("button", { name: "Guardar borrador", exact: true })).toBeInViewport()
     await capture(page, "plan_mobile")
-    await page.getByRole("button", { name: "Ver mapa", exact: true }).click()
+    await page.locator(".planning-mobile-map-toggle").click()
     await expect(page.locator(".leaflet-container")).toBeVisible()
     await capture(page, "plan_map_mobile")
     await page.getByRole("button", { name: /Volver a la ruta/ }).click()
@@ -114,5 +116,61 @@ test("los estados visuales de Seguimiento y Planificar conservan composición, d
     await expect(page.getByRole("link", { name: /^Ver seguimiento/ })).toHaveCount(1)
     await capture(page, "plan_assigned_desktop")
 
+  } finally { fixture("cleanup", data.company_id) }
+})
+
+test("los dos espacios de trabajo comparten la geometría real del editor y mapa", async ({ page }) => {
+  test.setTimeout(360000)
+  mkdirSync("tmp/interface_comparison", { recursive: true })
+  const data = fixture("visual_reference")
+  const boxes = async selectors => {
+    await page.evaluate(() => document.fonts.ready)
+    await page.evaluate(() => Promise.all(document.querySelector(".shell").getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))))
+    return Promise.all(selectors.map(async selector => {
+      const element = page.locator(selector)
+      await expect(element).toBeVisible()
+      const box = await element.boundingBox()
+      expect(box).not.toBeNull()
+      return box
+    }))
+  }
+  try {
+    await page.goto("/session/new")
+    await page.locator('[name="email_address"]').fill(data.email)
+    await page.locator('[name="password"]').fill(data.password)
+    await page.getByRole("button", { name: "Ingresar" }).click()
+    await page.waitForURL(url => url.pathname === "/admin")
+    for (const [width, height] of [[1877, 825], [1691, 929], [1366, 768], [1024, 768], [820, 820]]) {
+      for (const collapsed of [false, true]) {
+        for (const theme of ["dark", "light"]) {
+          await page.setViewportSize({ width, height })
+          await page.goto(`/admin/planificar-rutas?date=${data.today}`)
+          await page.evaluate(([compact, mode]) => { document.querySelector(".shell").classList.toggle("collapsed", compact); window.RutaHoyTheme.set(mode) }, [collapsed, theme])
+          const planning = await boxes([".planning-editor", ".planning-map"])
+          if (width === 1691 && !collapsed) await capture(page, `plan_geometry_${theme}`)
+          await page.goto(`/admin/operaciones?date=${data.today}`)
+          await page.evaluate(([compact, mode]) => { document.querySelector(".shell").classList.toggle("collapsed", compact); window.RutaHoyTheme.set(mode) }, [collapsed, theme])
+          const operations = await boxes([".operations-sidebar", ".operations-map"])
+          console.log(`geometry ${width}x${height} ${theme} ${collapsed ? "compact" : "normal"} editor=${JSON.stringify(planning[0])} map=${JSON.stringify(planning[1])} seguimiento=${JSON.stringify(operations[0])} mapa_seguimiento=${JSON.stringify(operations[1])}`)
+          if (width === 1691 && !collapsed) await capture(page, `watch_geometry_${theme}`)
+          for (const index of [0, 1]) for (const key of ["x", "y", "width", "height"]) {
+            expect(Math.abs(planning[index][key] - operations[index][key]), `${width}×${height}, ${theme}, collapsed=${collapsed}, ${key}`).toBeLessThanOrEqual(1)
+          }
+          expect(planning[0].width).toBeGreaterThanOrEqual(309)
+          expect(planning[0].width).toBeLessThanOrEqual(336)
+        }
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`/admin/planificar-rutas?date=${data.tomorrow}`)
+    await page.getByRole("button", { name: /^Rutas del día/ }).click()
+    await page.getByRole("button", { name: "Retomar esta vuelta" }).first().click()
+    await page.getByRole("button", { name: "Ver mapa" }).click()
+    const mobilePlan = await boxes([".planning-map"])
+    await page.goto(`/admin/operaciones?date=${data.today}`)
+    const mobileOps = await boxes([".operations-map"])
+    expect(mobilePlan[0].width).toBeGreaterThan(300)
+    expect(mobileOps[0].width).toBeGreaterThan(300)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   } finally { fixture("cleanup", data.company_id) }
 })

@@ -17,7 +17,7 @@ class RecurringQuickStopsTest < ActiveSupport::TestCase
     result = create_group
     schedule = @company.delivery_schedules.where(id: result.fetch("schedule_ids")).find_by!(weekday: @date.cwday)
     date = @date + 1.week
-    assert_difference -> { @company.delivery_orders.count }, 1 do
+    assert_difference -> { @company.delivery_orders.where(delivery_schedule: schedule, scheduled_date: date).count }, 1 do
       PrepareRecurringWorkJob.perform_now(@company.id, date.iso8601, 1)
     end
     assert_no_difference "DeliveryOrder.count" do

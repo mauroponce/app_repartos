@@ -1,17 +1,23 @@
 <% content_for :title, "Configuración · RutaHoy" %>
 <% content_for :head do %><meta name="turbo-cache-control" content="no-cache"><% end %>
-<div class="heading"><div><div class="eyebrow">Configuración</div><h1>Configuración</h1><p>Elegí la apariencia y administrá los datos de operación, depósito y planificación.</p></div><%= link_to "Volver a Seguimiento", operations_path, class: "btn btn-white" %></div>
-<nav class="settings-section-tabs" aria-label="Secciones de configuración"><a href="#apariencia">Apariencia</a><a href="#empresa-y-rutas">Empresa y rutas</a></nav>
-<div id="apariencia"><%= render "company_settings/appearance" %></div>
-<section class="management-panel" id="empresa-y-rutas">
-  <h2>Empresa</h2>
-  <%= form_with model: @company, url: company_settings_path, method: :patch, class: "field-grid" do |form| %>
-    <% if @company.errors.any? %><div class="field full validation-errors" role="alert"><%= @company.errors.full_messages.to_sentence %></div><% end %>
-    <div class="field"><%= form.label :name, "Nombre" %><%= form.text_field :name, required: true, maxlength: 255 %></div>
-    <div class="field"><%= form.label :province, "Provincia de operación" %><%= form.select :province, Geocoding::ProvinceBoundary.names, required: true %></div>
-    <div class="field"><%= form.label :time_zone, "Zona horaria" %><%= form.time_zone_select :time_zone, ActiveSupport::TimeZone.all, {}, required: true %></div>
-    <p class="hint full">La provincia no puede cambiarse mientras haya importaciones pendientes.</p>
-    <div class="form-actions full"><%= form.submit "Guardar empresa", class: "btn btn-dark" %></div>
-  <% end %>
-</section>
-<%= render "routing_settings/form" %>
+<div class="admin-directory directory-settings">
+  <header class="directory-header"><h1>Configuración</h1><div class="directory-header-actions"><%= link_to "Volver a Seguimiento", operations_path, class: "directory-extra-link" %></div></header>
+  <%= render "shared/workspace_mobile_nav", active: :settings %>
+  <div class="directory-body"><div class="directory-box settings-card">
+    <h2>Preparación de rutas</h2><p>Estos valores se usan para calcular y preparar las rutas de tu empresa.</p>
+    <nav class="settings-section-tabs" aria-label="Secciones de configuración"><a href="#empresa-y-rutas">Empresa y rutas</a><a href="#apariencia">Apariencia</a></nav>
+    <section class="management-panel" id="empresa-y-rutas">
+      <h2>Empresa</h2>
+      <%= form_with model: @company, url: company_settings_path, method: :patch, class: "field-grid" do |form| %>
+        <% if @company.errors.any? %><div class="field full validation-errors" role="alert"><%= @company.errors.full_messages.to_sentence %></div><% end %>
+        <div class="field"><%= form.label :name, "Nombre" %><%= form.text_field :name, required: true, maxlength: 255 %></div>
+        <div class="field"><%= form.label :province, "Provincia de operación" %><%= form.select :province, Geocoding::ProvinceBoundary.names, required: true %></div>
+        <div class="field"><%= form.label :time_zone, "Zona horaria" %><%= form.time_zone_select :time_zone, ActiveSupport::TimeZone.all, {}, required: true %></div>
+        <p class="hint full">La provincia no puede cambiarse mientras haya importaciones pendientes.</p>
+        <div class="form-actions full"><%= form.submit "Guardar empresa", class: "btn btn-primary" %></div>
+      <% end %>
+    </section>
+    <%= render "routing_settings/form" %>
+    <div id="apariencia"><%= render "company_settings/appearance" %></div>
+  </div></div>
+</div>

@@ -44,6 +44,9 @@ class Company < ApplicationRecord
   has_many :delivery_status_events, dependent: :restrict_with_error
   has_many :products, dependent: :restrict_with_error
   has_many :delivery_schedules, dependent: :restrict_with_error
+  has_many :weekly_route_templates, dependent: :restrict_with_error
+  has_many :weekly_route_members, dependent: :restrict_with_error
+  has_many :weekly_route_exceptions, dependent: :restrict_with_error
   has_many :delivery_schedule_exceptions, dependent: :restrict_with_error
   has_many :delivery_orders, dependent: :restrict_with_error
   has_many :delivery_items, dependent: :restrict_with_error

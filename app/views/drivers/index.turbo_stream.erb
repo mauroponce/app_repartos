@@ -1,6 +1,7 @@
 <%= turbo_stream.update "drivers" do %>
   <%= render partial: "driver", collection: @drivers %>
 <% end %>
+<%= turbo_stream.update "directory-count" do %><%= @filtered_count %> <%= @filtered_count == 1 ? "repartidor" : "repartidores" %><% end %>
 <%= turbo_stream.update "driver-empty" do %>
   <%= render "empty" if @drivers.empty? %>
 <% end %>

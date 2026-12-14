@@ -1,11 +1,9 @@
-import { test, expect } from "@playwright/test"
-import { execFileSync } from "node:child_process"
+import { test, expect } from "./playwright_test.js"
 import { mkdirSync } from "node:fs"
+import { railsRunner } from "./rails_runner.js"
 
-const fixture = (action, id = "") => {
-  const output = execFileSync("bin/rails", ["runner", "test/browser/fixtures.rb", action, String(id)], { encoding: "utf8", env: { ...process.env, RAILS_ENV: "test" } }).trim()
-  return output ? JSON.parse(output.split("\n").at(-1)) : null
-}
+const fixture = (action, id = "") => railsRunner("test/browser/fixtures.rb", action, id)
+const brandDir = `${process.env.PWA_TEST_OUTPUT_DIR || "tmp"}/brand`
 
 async function login(page, email, password) {
   await page.goto("/session/new")
@@ -23,9 +21,9 @@ async function fitsInside(child, parent) {
   }, parent)
 }
 
-test("la marca Mapa conserva proporción y espacio en acceso, administración y reparto", async ({ browser }) => {
+test("la marca RutaHoy conserva proporción y espacio en acceso, administración y reparto", async ({ browser }) => {
   test.setTimeout(120000)
-  mkdirSync("tmp/brand", { recursive: true })
+  mkdirSync(brandDir, { recursive: true })
   const data = fixture("create")
   const manager = fixture("operations", data.company_id)
   const adminContext = await browser.newContext({ viewport: { width: 1280, height: 800 } })
@@ -38,28 +36,25 @@ test("la marca Mapa conserva proporción y espacio en acceso, administración y 
       await expect(admin.locator(".auth-brand .brand-logo-symbol")).toBeVisible()
       await expect(admin.locator(".auth-brand .brand-logo-name")).toBeVisible()
       await expect(admin.locator(".auth-brand .brand-logo-symbol path")).toHaveCSS("fill", "rgb(59, 130, 246)")
-      await admin.screenshot({ path: `tmp/brand/access-${mode}.png` })
+      await admin.screenshot({ path: `${brandDir}/access-${mode}.png` })
     }
     await login(admin, manager.manager_email, data.password)
     await admin.goto("/admin/operaciones")
     await expect(admin.locator(".sidebar .brand-logo-name")).toBeVisible()
-    await expect(admin.locator(".sidebar .brand-symbol")).toHaveAttribute("aria-label", "RutaHoy, Seguimiento")
-    await admin.locator(".brand-words small").evaluate(node => { node.textContent = "Distribuidora Mayorista del Sur con nombre especialmente largo" })
-    for (const width of [245, 194]) {
-      await admin.addStyleTag({ content: `.shell:not(.collapsed){--side:${width}px}` })
-      await expect.poll(() => fitsInside(admin.locator(".brand-words"), ".brand")).toBe(true)
-    }
+    await expect(admin.locator(".sidebar .sidebar-logo")).toHaveAttribute("aria-label", "RutaHoy, Planificar rutas")
+    await expect(admin.locator(".sidebar .branding .brand-logo-symbol")).toHaveCSS("width", "29px")
+    await expect(admin.locator(".sidebar .branding .brand-logo-name")).toHaveCSS("width", "91px")
+    await expect(admin.locator(".sidebar .branding small")).toHaveCount(0)
     await admin.getByRole("button", { name: "Contraer menú" }).click()
-    await expect(admin.locator(".sidebar .brand-logo-symbol")).toBeVisible()
+    await expect(admin.locator(".sidebar .panel-open")).toBeVisible()
     await expect(admin.locator(".sidebar .brand-logo-name")).toBeHidden()
     await admin.getByRole("button", { name: "Expandir menú" }).click()
     for (const mode of ["dark", "light"]) {
       await admin.evaluate(value => window.RutaHoyTheme.set(value), mode)
-      await admin.screenshot({ path: `tmp/brand/admin-${mode}.png` })
+      await admin.screenshot({ path: `${brandDir}/admin-${mode}.png` })
     }
     for (const width of [320, 360, 390]) {
       await admin.setViewportSize({ width, height: 844 })
-      await expect(admin.locator(".workspace-topbar .brand-logo-symbol")).toBeVisible()
       await admin.getByRole("button", { name: "Abrir menú" }).click()
       await expect(admin.locator(".sidebar .brand-logo-symbol")).toBeVisible()
       await admin.locator(".mobile-scrim").click({ position: { x: width - 8, y: 100 } })
@@ -80,7 +75,7 @@ test("la marca Mapa conserva proporción y espacio en acceso, administración y 
     }
     for (const mode of ["dark", "light"]) {
       await driver.evaluate(value => window.RutaHoyTheme.set(value), mode)
-      await driver.screenshot({ path: `tmp/brand/driver-${mode}.png` })
+      await driver.screenshot({ path: `${brandDir}/driver-${mode}.png` })
     }
     await expect(driver.locator("link[rel='apple-touch-icon']")).toHaveAttribute("href", "/repartidor/apple-touch-icon.png")
     await expect.poll(async () => driver.evaluate(async () => (await caches.keys()).some(key => key.startsWith("repartidor-offline-")))).toBe(true)

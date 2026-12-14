@@ -1,0 +1,6 @@
+<div class="customer-weekly-item">
+  <div class="field"><label for="weekly-product-<%= index %>">Producto</label><select id="weekly-product-<%= index %>" name="weekly[items][<%= index %>][product_id]" data-action="change->customer-weekly#chooseProduct"><%= options_for_select([["Ítem manual", ""]] + @products.map { |product| [product.name, product.id, { "data-name" => product.name, "data-unit" => product.unit }] }, item["product_id"]) %></select></div>
+  <div class="field"><label for="weekly-description-<%= index %>">Descripción</label><input id="weekly-description-<%= index %>" name="weekly[items][<%= index %>][description]" maxlength="255" value="<%= item["description"] %>" placeholder="Ej. Agua mineral"></div>
+  <div class="client-pair"><div class="field"><label for="weekly-quantity-<%= index %>">Cantidad</label><input id="weekly-quantity-<%= index %>" type="number" min="0.001" step="0.001" name="weekly[items][<%= index %>][quantity]" value="<%= item["quantity"] || 1 %>"></div><div class="field"><label for="weekly-unit-<%= index %>">Unidad</label><select id="weekly-unit-<%= index %>" name="weekly[items][<%= index %>][unit]"><%= options_for_select(DeliveryUnits.options, item["unit"] || "unit") %></select></div></div>
+  <button type="button" class="text-action" data-action="customer-weekly#removeItem">Quitar producto</button>
+</div>

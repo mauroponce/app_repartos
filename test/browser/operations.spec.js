@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test"
+import { test, expect } from "./playwright_test.js"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 

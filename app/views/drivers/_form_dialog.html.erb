@@ -1,8 +1,8 @@
-<% title = driver.persisted? ? "Editar repartidor" : "Nuevo repartidor" %>
+<% title = driver.persisted? ? "Editar repartidor" : "Agregar repartidor" %>
 <% content_for :title, "#{title} · RutaHoy" %>
 <% content_for :modal_page, "true" %>
 <%= turbo_frame_tag "modal", target: "_top" do %>
-  <dialog class="customer-dialog driver-form-dialog" data-controller="modal driver-form" data-modal-return-url-value="<%= drivers_path %>" data-action="click->modal#backdrop close->modal#closed close->driver-form#clear turbo:before-cache@document->driver-form#clear turbo:submit-end->driver-form#submitted" aria-labelledby="driver-form-title">
+  <dialog class="customer-dialog driver-form-dialog" data-controller="modal driver-form" data-modal-return-url-value="<%= @planning_return || drivers_path %>" data-action="click->modal#backdrop close->modal#closed close->driver-form#clear turbo:before-cache@document->driver-form#clear turbo:submit-end->driver-form#submitted" aria-labelledby="driver-form-title">
     <div class="modal-title"><div><h1 id="driver-form-title"><%= title %></h1><p><%= driver.new_record? ? "Vas a poder asignarle rutas de inmediato" : "Datos de contacto y acceso del repartidor." %></p></div><%= link_to drivers_path, class: "icon-btn", aria: { label: "Cerrar formulario" }, data: { action: "modal#close" } do %><%= icon("close") %><% end %></div>
     <%= render "form", driver: driver %>
   </dialog>

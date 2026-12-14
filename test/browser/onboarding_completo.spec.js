@@ -1,5 +1,5 @@
 import { chooseOrders, save as savePlanning, review as reviewPlanning, publish as publishPlanning } from "./planning_test_helpers.js"
-import { test, expect } from "@playwright/test"
+import { test, expect } from "./playwright_test.js"
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import path from "node:path"
@@ -27,7 +27,10 @@ async function logout(page) {
   if (new URL(page.url()).pathname.startsWith("/repartidor")) {
     await page.locator('[data-repartidor-target="nav"][data-tab="profile"]').click()
   } else {
-    await page.getByRole("button", { name: /Menú de usuario:/ }).click()
+    if (await page.locator(".shell").evaluate(shell => !shell.classList.contains("menu-open"))) {
+      await page.getByRole("button", { name: "Abrir menú" }).click()
+    }
+    await page.locator(".workspace-account > summary").click()
   }
   await page.getByRole("button", { name: "Cerrar sesión", exact: true }).click()
   await expect(page).toHaveURL(/\/session\/new$/)
@@ -66,6 +69,7 @@ async function importCustomers(page, data, filename) {
 }
 async function importProducts(page) {
   await page.goto("/admin/productos")
+  await page.getByRole("button", { name: "Abrir menú" }).click()
   await page.getByRole("link", { name: "Importar CSV / Excel" }).click()
   await page.locator('input[type="file"]').setInputFiles(path.join(examples, "productos_demo.xlsx"))
   await page.getByRole("button", { name: /Cargar|Previsualizar/ }).click()
@@ -127,7 +131,7 @@ async function createRun(page, date, name, driver, orderIds) {
   await expect(page.locator(".planning-stop")).toHaveCount(orderIds.length)
   await reviewPlanning(page)
   await publishPlanning(page)
-  await expect(page.getByRole("link", { name: /Ver seguimiento/ })).toHaveAttribute("href", /\/admin\/operaciones\?date=.*run_id=/)
+  await expect(page.locator(".planning-published").getByRole("link", { name: /Ver seguimiento/ })).toHaveAttribute("href", /\/admin\/operaciones\?date=.*run_id=/)
 
 }
 

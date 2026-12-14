@@ -9,7 +9,7 @@ const units = { unit: ["unidad", "unidades"], pack: ["paquete", "paquetes"], bag
 
 export default class extends Controller {
   static values = { state: Object, statusUrl: String, saveUrl: String, statusEtag: String, tiles: String }
-  static targets = ["date", "stage", "editor", "editorScroll", "driver", "destinationLabel", "settingsSummary", "preparing", "stopsSection", "stops", "stopCount", "available", "availableButton", "availableOrders", "search", "linkFilter", "timeFilter", "unlocated", "selectionCount", "empty", "customerSearch", "customerResults", "complete", "followLink", "routeChoice", "calculation", "load", "footer", "footerHint", "save", "primary", "review", "map", "mapPane", "mapStatus", "mapSelection", "mapIssues", "location", "routesDialog", "routes", "runCount", "settingsDialog", "driverDialog", "orderDialog", "notice", "conflict", "actionError", "quickPanel"]
+  static targets = ["date", "daySummary", "stage", "editor", "editorScroll", "driver", "destinationLabel", "settingsSummary", "preparing", "stopsSection", "stops", "stopCount", "reviewLoad", "available", "availableButton", "availableOrders", "search", "cityFilter", "linkFilter", "timeFilter", "unlocated", "selectionCount", "pickFooter", "editFooter", "manualReview", "seeRoute", "frequency", "frequencyWeekly", "frequencyHint", "nextWeekLabel", "empty", "customerSearch", "customerResults", "complete", "published", "publishedFollow", "publishedNext", "onboarding", "driverStep", "driverStepTitle", "driverStepHelp", "customerStep", "customerStepTitle", "customerStepHelp", "followLink", "routeChoice", "calculation", "load", "footer", "footerHint", "save", "primary", "review", "map", "mapPane", "mapStatus", "mapSelection", "mapIssues", "location", "routesDialog", "routes", "runCount", "settingsDialog", "removeDraftAction", "stopWeeklyAction", "scopeDialog", "stopDialog", "stopFrom", "publishDialog", "driverDialog", "orderDialog", "notice", "conflict", "actionError", "quickPanel"]
 
   connect() {
     this.connected = true
@@ -17,7 +17,11 @@ export default class extends Controller {
     this.etag = this.statusEtagValue
     this.selectedIds = new Set()
     this.generationKey = crypto.randomUUID()
-    this.filterState = { query: "", link: "", time: "", unlocated: false }
+    this.filterState = { query: "", city: "", link: "", time: "", unlocated: false }
+    this.areaMode = false
+    this.areaStart = null
+    this.areaKeydown = event => { if (event.key === "Escape" && this.areaMode) this.cancelArea() }
+    document.addEventListener("keydown", this.areaKeydown)
     this.mode = "edit"
     this.choice = "current"
     this.loadDestination(this.element.dataset.initialRun || null, this.element.dataset.initialDriver || "", JSON.parse(this.element.dataset.initialIds || "[]"))
@@ -49,6 +53,7 @@ export default class extends Controller {
     this.statusRequest?.abort(); this.customerRequest?.abort()
     this.mapResize?.disconnect(); cancelAnimationFrame(this.resizeFrame)
     this.routeMap?.destroy()
+    document.removeEventListener("keydown", this.areaKeydown)
     window.removeEventListener("beforeunload", this.beforeUnload)
   }
 
@@ -65,10 +70,36 @@ export default class extends Controller {
   get driverValid() { return this.workspace.drivers.some(driver => driver.id === this.driverId) }
 
   serialize() {
-    return JSON.stringify({ ids: [...this.selectedIds], runId: this.runId, driverId: this.driverId, ...this.settings })
+    return JSON.stringify({ ids: [...this.selectedIds], runId: this.runId, driverId: this.driverId, frequency: this.frequency, ...this.settings })
   }
 
-  serverBaseline(run) { return JSON.stringify({ ids: run.orderIds, runId: run.id, driverId: run.driverId || "", name: run.name, vehicleId: run.vehicleId || "", departure: run.departure, origin: run.origin, returnToDepot: run.returnToDepot }) }
+  serverBaseline(run) { return JSON.stringify({ ids: run.orderIds, runId: run.id, driverId: run.driverId || "", frequency: run.weekly ? "weekly" : "once", name: run.name, vehicleId: run.vehicleId || "", departure: run.departure, origin: run.origin, returnToDepot: run.returnToDepot }) }
+
+  // A visit may contain several compatible orders. Their internal order is not part of the visible route.
+  routeLayout(ids) {
+    const index = this.orderIndex, groups = new Map()
+    ids.forEach(id => { const key = index.get(id)?.key; if (!key) return; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(id) })
+    return JSON.stringify([...groups].map(([key, members]) => [key, members.sort()]))
+  }
+
+  matchesServer(run) {
+    return !!run && run.id === this.runId && run.revision === this.revision &&
+      this.sameContents(run)
+  }
+
+  sameContents(run, compareName = true) {
+    return !!run && JSON.stringify([...this.selectedIds].sort()) === JSON.stringify([...run.orderIds].sort()) &&
+      this.routeLayout([...this.selectedIds]) === this.routeLayout(run.orderIds) &&
+      this.driverId === (run.driverId || "") && this.frequency === (run.weekly ? "weekly" : "once") && (!compareName || this.settings.name === run.name) &&
+      this.settings.vehicleId === (run.vehicleId || "") && this.settings.departure === run.departure &&
+      this.settings.origin === run.origin && this.settings.returnToDepot === run.returnToDepot
+  }
+
+  showConflict(message) {
+    this.conflicted = true; this.conflictTarget.hidden = false
+    this.conflictTarget.querySelector("span").textContent = message
+    this.fail(message)
+  }
 
   loadDestination(id, driverId = "", selected = null) {
     const run = this.workspace.runs.find(row => row.id === id && !row.published)
@@ -81,9 +112,14 @@ export default class extends Controller {
       { name: "", vehicleId: "", departure: this.workspace.defaults.departure, origin: this.workspace.defaults.origin, returnToDepot: !!this.workspace.depot && this.workspace.defaults.returnToDepot }
     this.selectedIds = new Set(selected || run?.orderIds || [])
     this.confirmedIds = new Set(run?.orderIds || [])
+    this.frequency = run?.weekly ? "weekly" : "once"
+    this.frequencyExplicit = false
+    this.changeScope = null
     this.explicitNew = this.element.dataset.explicitNew === "true"
-    this.baseline = this.serialize()
-    this.mode = "edit"; this.choice = "current"; this.picker = false; this.conflicted = false
+    this.baseline = run ? this.serverBaseline(run) : this.serialize()
+    this.mode = "edit"; this.choice = "current"; this.picker = !run && !this.selectedIds.size && this.freeOrders.length > 0; this.conflicted = false
+    this.publishedUrl = null; this.publishedSnapshot = null
+    this.choiceExplicit = false; this.reviewIntent = null; this.pendingOptimize = null; this.needsAlternativeReview = false; this.pendingSaved = null; this.pendingUnknown = false
   }
 
   groups(orders = this.selectedOrders) {
@@ -105,18 +141,37 @@ export default class extends Controller {
     return descriptions.join(" · ") || "Visita sin mercadería"
   }
 
+  addDays(iso, days) { const date = new Date(`${iso}T12:00:00Z`); date.setUTCDate(date.getUTCDate() + days); return date.toISOString().slice(0, 10) }
+  dateLabel(iso) { return new Intl.DateTimeFormat("es-AR", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`)).replaceAll(",", "").replaceAll(".", "") }
+
   render() {
     if (!this.connected) return
-    if (this.choice === "proposed" && !this.run?.proposal?.current) this.choice = "current"
+    if (this.choice === "proposed" && !this.run?.proposal?.current) { this.choice = "current"; this.needsAlternativeReview = true }
     const groups = this.groups()
+    const success = this.mode === "success"
     const complete = !this.freeOrders.length && !this.workspace.runs.some(run => !run.published) && this.workspace.runs.some(run => run.published) && !this.workspace.preparing && !this.explicitNew
-    this.editorTarget.querySelector(".planning-editor-head").hidden = complete
-    this.completeTarget.hidden = !complete
-    this.routeChoiceTarget.hidden = complete || !this.runChoiceRequired
-    this.stopsSectionTarget.hidden = complete || this.runChoiceRequired || this.picker
-    this.availableTarget.hidden = !this.picker || complete
-    this.emptyTarget.hidden = complete || this.picker || this.runChoiceRequired || groups.length > 0 || this.freeOrders.length > 0 || this.past
-    this.footerTarget.hidden = complete || this.runChoiceRequired
+    const onboarding = !this.workspace.drivers.length || !this.workspace.customersCount
+    this.onboardingTarget.hidden = !onboarding || success
+    this.publishedTarget.hidden = !success
+    if (success) { this.publishedFollowTarget.href = this.publishedUrl; this.publishedNextTarget.href = `${location.pathname}?date=${this.addDays(this.workspace.date, 7)}` }
+    this.driverStepTarget.textContent = this.workspace.drivers.length ? "✓" : "1"
+    this.driverStepTarget.classList.toggle("done", !!this.workspace.drivers.length)
+    this.driverStepTitleTarget.textContent = this.workspace.drivers.length ? `${this.workspace.drivers.length} repartidor${this.workspace.drivers.length === 1 ? "" : "es"}` : "Agregar repartidor"
+    this.driverStepHelpTarget.textContent = this.workspace.drivers.length ? "Agregar otro" : "Quién hace el reparto"
+    this.customerStepTarget.textContent = this.workspace.customersCount ? "✓" : "2"
+    this.customerStepTarget.classList.toggle("done", !!this.workspace.customersCount)
+    this.customerStepTitleTarget.textContent = this.workspace.customersCount ? `${this.workspace.customersCount} cliente${this.workspace.customersCount === 1 ? "" : "s"}` : "Agregar cliente"
+    this.customerStepHelpTarget.textContent = this.workspace.customersCount ? "Agregar otro" : "Días, horario y tipo de visita"
+    this.editorTarget.querySelector(".planning-editor-head").hidden = complete || onboarding || success || this.mode === "review"
+    this.completeTarget.hidden = !complete || success
+    this.routeChoiceTarget.hidden = complete || onboarding || success || !this.runChoiceRequired
+    this.stopsSectionTarget.hidden = complete || onboarding || success || this.runChoiceRequired || this.picker
+    this.availableTarget.hidden = !this.picker || complete || onboarding || success
+    this.frequencyTarget.hidden = complete || onboarding || success || this.picker || this.runChoiceRequired || this.mode === "review" || !groups.length
+    this.emptyTarget.hidden = complete || onboarding || success || this.picker || this.runChoiceRequired || groups.length > 0 || this.freeOrders.length > 0 || this.past
+    this.footerTarget.hidden = complete || onboarding || success || this.runChoiceRequired
+    this.pickFooterTarget.hidden = !this.picker
+    this.editFooterTarget.hidden = this.picker
     this.driverTarget.value = this.driverId
     this.driverTarget.disabled = !!this.readonly || !!this.busy || this.runChoiceRequired
     this.editorTarget.setAttribute("aria-busy", String(!!this.busy))
@@ -130,29 +185,40 @@ export default class extends Controller {
     this.settingsSummaryTarget.textContent = `${this.settings.origin === "open" ? "Primer cliente" : "Depósito"} · ${this.settings.departure}${this.settings.returnToDepot && this.settings.origin !== "open" ? " · con regreso" : ""}`
     this.preparingTarget.hidden = !this.workspace.preparing
     this.stopCountTarget.textContent = groups.length
+    this.reviewLoadTarget.hidden = this.mode !== "review" || !this.run
+    if (this.run) this.reviewLoadTarget.href = this.run.loadUrl
     this.runCountTarget.textContent = this.workspace.runs.length
+    const counts = this.workspace.dateCounts || {}, date = this.workspace.date
+    const parts = [[counts.customers?.[date] ?? counts.orders?.[date], "cliente del día", "clientes del día"], [counts.unassigned?.[date], "sin ruta", "sin ruta"], [counts.drafts?.[date], "borrador", "borradores"], [counts.published?.[date], "publicada", "publicadas"]]
+    this.daySummaryTarget.innerHTML = `<span class="planning-summary-counts">${parts.map(([number, one, many], index) => `<${index === 0 ? "strong" : "span"}>${esc(plural(Number(number || 0), one, many))}</${index === 0 ? "strong" : "span"}>`).join("")}</span><a class="planning-next-week" href="${esc(`${location.pathname}?date=${this.addDays(this.workspace.date, 7)}`)}" data-action="daily-planning#navigateDate">→ Próxima semana</a>`
     this.element.querySelectorAll(".planning-date-strip a").forEach(link => {
       const date = new URL(link.href).searchParams.get("date"), counts = this.workspace.dateCounts
       if (!counts) return
       link.querySelector("span").textContent = `${counts.orders[date] || 0} pedidos · ${counts.unassigned[date] || 0} sin ruta`
       link.querySelector("small").textContent = `${counts.drafts[date] || 0} borradores · ${counts.published[date] || 0} publicadas`
     })
-    this.availableButtonTarget.textContent = `${plural(this.freeOrders.filter(order => !this.selectedIds.has(order.id)).length, "pedido disponible", "pedidos disponibles")} para sumar`
-    this.availableButtonTarget.hidden = !this.freeOrders.length || this.mode === "review" || !!this.readonly || this.freeOrders.length === 1 && this.selectedIds.has(this.freeOrders[0].id)
-    this.reviewTarget.hidden = complete || this.mode !== "review"
+    this.availableButtonTarget.textContent = `${plural(this.freeOrders.filter(order => !this.selectedIds.has(order.id)).length, "cliente disponible", "clientes disponibles")} · Editar selección`
+    this.availableButtonTarget.hidden = this.mode === "review" || !!this.readonly
+    this.reviewTarget.hidden = complete || onboarding || success || this.mode !== "review"
     this.renderStops(groups)
     this.renderAvailable()
+    const recurrent = this.selectedOrders.some(order => order.scheduleId)
+    if (!this.frequencyExplicit && !this.run) this.frequency = recurrent ? "weekly" : "once"
+    this.frequencyWeeklyTarget.disabled = !recurrent && !this.run?.weekly
+    this.frequencyTarget.querySelectorAll('input[name="planning-frequency"]').forEach(input => { input.checked = input.value === this.frequency; input.disabled = !!this.run?.weekly || input.value === "weekly" && !recurrent })
+    this.frequencyHintTarget.textContent = this.run?.weekly ? "" : recurrent && this.selectedOrders.some(order => !order.scheduleId) ? "Los pedidos puntuales quedan solo en esta hoja; la próxima incluye únicamente las obligaciones semanales." : !recurrent ? "Seleccioná una obligación semanal para repetir la ruta." : ""
     this.renderRoutes()
     this.renderCalculation()
     this.renderReview()
     this.loadTarget.hidden = !this.run
-    if (this.run) this.loadTarget.innerHTML = `${this.dirty ? "<p>El plan de carga corresponde al último borrador guardado.</p>" : ""}<a class="text-action" href="${esc(this.run.loadUrl)}">Plan de carga · imprimir o descargar CSV</a> · <a class="text-action" href="${esc(this.run.url)}">Ver hoja e historial</a>`
+    if (this.run) this.loadTarget.innerHTML = `${this.dirty ? "<p>El plan de carga corresponde al último borrador guardado.</p>" : ""}<a class="text-action" href="${esc(this.run.loadUrl)}">Plan de carga · imprimir o descargar CSV</a> · <a class="text-action" href="${esc(this.run.printUrl)}" target="_blank" rel="noopener">Imprimir hoja</a> · <a class="text-action" href="${esc(this.run.url)}">Ver hoja e historial</a>`
     const overLimit = groups.length > 100
     this.saveTarget.hidden = this.mode === "review" || !!this.readonly
     this.saveTarget.disabled = this.busy || !groups.length || overLimit || this.conflicted || this.past
-    this.primaryTarget.disabled = this.busy || !groups.length || overLimit || this.conflicted || this.past || (this.mode === "review" && !this.driverValid)
-    this.primaryTarget.textContent = this.busy ? "Esperá…" : this.mode === "review" ? "Publicar ruta" : this.canOptimize() ? "Optimizar y revisar →" : "Revisar ruta →"
-    this.footerHintTarget.textContent = overLimit ? `Son ${groups.length} paradas. El límite es 100 por vuelta; no se recortó ningún pedido.` : this.mode === "review" ? "Confirmá el orden visible. El repartidor lo recibirá al sincronizar." : groups.some(orders => orders[0].issue) ? "Podés publicar sin calcular el recorrido." : "El repartidor verá la ruta cuando la publiques."
+    this.primaryTarget.disabled = this.busy || !!this.pendingOptimize || !!this.pendingSaved || !!this.pendingUnknown || this.needsAlternativeReview || !groups.length || overLimit || this.conflicted || this.past || (this.mode === "review" && !this.driverValid)
+    this.manualReviewTarget.hidden = this.mode === "review" || groups.length < 2 || !this.canOptimize() || this.past || !!this.readonly
+    this.primaryTarget.textContent = this.busy ? "Esperá…" : this.pendingOptimize ? "Calculando recorrido…" : this.mode === "review" ? "Publicar ruta" : this.canOptimize() ? "Optimizar y revisar →" : "Revisar ruta →"
+    this.footerHintTarget.textContent = overLimit ? `Son ${groups.length} paradas. El límite es 100 por vuelta; no se recortó ningún pedido.` : this.mode === "review" ? `Se publica únicamente la hoja del ${this.dateLabel(this.workspace.date)}.` : groups.some(orders => orders[0].issue) ? "Podés continuar con el orden manual." : this.canOptimize() ? "Optimizar envía las coordenadas a OSRM." : "El repartidor verá la ruta cuando la publiques."
     this.renderMap()
     this.saveView()
     if (!this.emptyTarget.hidden && !this.customerResultsTarget.childElementCount) this.searchCustomers()
@@ -174,7 +240,7 @@ export default class extends Controller {
     this.stopsTarget.innerHTML = groups.map((orders, index) => {
       const order = orders[0]
       const editable = this.mode !== "review" && !this.readonly
-      return `<li class="planning-stop" data-stop-key="${esc(order.key)}" data-order-ids="${esc(JSON.stringify(orders.map(row => row.id)))}"><span class="planning-stop-number">${index + 1}</span><div class="planning-stop-body"><div class="planning-row"><strong>${esc(order.name)}</strong>${order.time ? `<small class="planning-stop-time">${esc(order.time)}</small>` : ""}</div><p>${esc(order.address)}</p><div class="planning-payload">${esc(this.payload(orders))}</div>${this.stopTiming(order) ? `<small>${esc(this.stopTiming(order))}</small>` : ""}${order.issue ? `<div class="planning-row-warning"><span>${order.issueKind === "history" ? "Dirección histórica distinta" : order.issueKind === "coverage" ? "Fuera de cobertura vial" : "Ubicación pendiente"}</span>${editable ? `<button type="button" class="text-action" data-id="${order.id}" data-focus-key="locate-${order.id}" data-action="daily-planning#locate">${order.issueKind === "missing" ? "Ubicar" : "Revisar"}</button>` : ""}</div>` : ""}${orders.length > 1 ? `<small>${plural(orders.length, "pedido")} en esta parada</small>` : ""}</div>${editable ? `<details class="planning-stop-menu"><summary aria-label="Opciones de ${esc(order.name)}" data-focus-key="options-${order.id}">···</summary><div><button type="button" data-id="${order.id}" data-action="daily-planning#orderDetails">Ver detalle y pedidos</button><button type="button" data-id="${order.id}" data-direction="-1" data-focus-key="up-${order.id}" data-action="daily-planning#moveStop" ${index === 0 ? "disabled" : ""}>Subir parada ${index + 1}</button><button type="button" data-id="${order.id}" data-direction="1" data-focus-key="down-${order.id}" data-action="daily-planning#moveStop" ${index === groups.length - 1 ? "disabled" : ""}>Bajar parada ${index + 1}</button><button type="button" data-id="${order.id}" data-action="daily-planning#removeStop">Quitar de la preparación</button></div></details>` : ""}</li>`
+      return `<li class="planning-stop" data-stop-key="${esc(order.key)}" data-order-ids="${esc(JSON.stringify(orders.map(row => row.id)))}"><span class="planning-stop-number">${index + 1}</span><div class="planning-stop-body"><strong>${esc(order.name)}</strong><p>${esc(order.address)}</p><div class="planning-stop-meta">${order.time ? `<small class="planning-stop-time">${esc(order.time)}</small>` : ""}<span class="planning-payload">${esc(this.payload(orders))}</span></div>${this.stopTiming(order) ? `<small>${esc(this.stopTiming(order))}</small>` : ""}${order.issue ? `<div class="planning-row-warning"><span>${order.issueKind === "history" ? "Dirección histórica distinta" : order.issueKind === "coverage" ? "Fuera de cobertura vial" : "Ubicación pendiente"}</span>${editable ? `<button type="button" class="text-action" data-id="${order.id}" data-focus-key="locate-${order.id}" data-action="daily-planning#locate">${order.issueKind === "missing" ? "Ubicar" : "Revisar"}</button>` : ""}</div>` : ""}${orders.length > 1 ? `<small>${plural(orders.length, "pedido")} en esta parada</small>` : ""}</div>${editable ? `<details class="planning-stop-menu"><summary aria-label="Opciones de ${esc(order.name)}" data-focus-key="options-${order.id}">···</summary><div><button type="button" data-id="${order.id}" data-action="daily-planning#orderDetails">Ver detalle y pedidos</button><button type="button" data-id="${order.id}" data-direction="-1" data-focus-key="up-${order.id}" data-action="daily-planning#moveStop" ${index === 0 ? "disabled" : ""}>Subir parada ${index + 1}</button><button type="button" data-id="${order.id}" data-direction="1" data-focus-key="down-${order.id}" data-action="daily-planning#moveStop" ${index === groups.length - 1 ? "disabled" : ""}>Bajar parada ${index + 1}</button><button type="button" data-id="${order.id}" data-action="daily-planning#removeStop">Quitar de la preparación</button></div></details>` : ""}</li>`
     }).join("") || '<li class="planning-no-stops">Todavía no hay paradas. Elegí un repartidor para ver sus sugerencias o sumá pedidos disponibles.</li>'
     this.stopsTarget.querySelectorAll("details summary").forEach(summary => { if (opened.has(summary.dataset.focusKey)) summary.closest("details").open = true })
     if (focus) {
@@ -186,31 +252,39 @@ export default class extends Controller {
 
   visibleOrders() {
     const query = this.filterState.query.toLocaleLowerCase("es").trim()
-    return this.freeOrders.filter(order => {
+    const collator = new Intl.Collator("es-AR", { sensitivity: "base", numeric: true })
+    return this.workspace.orders.filter(order => !order.runId || order.runId === this.runId).filter(order => {
       const link = order.driverId ? order.driverId === this.driverId ? "linked" : "other" : order.profile ? "unlinked" : "unassigned"
-      return (!query || `${order.name} ${order.address} ${order.city}`.toLocaleLowerCase("es").includes(query)) && (!this.filterState.link || link === this.filterState.link) && (!this.filterState.time || order.timeGroup === this.filterState.time) && (!this.filterState.unlocated || !!order.issue)
-    })
+      return (!query || `${order.name} ${order.address} ${order.city}`.toLocaleLowerCase("es").includes(query)) && (!this.filterState.city || order.city === this.filterState.city) && (!this.filterState.link || link === this.filterState.link) && (!this.filterState.time || order.timeGroup === this.filterState.time) && (!this.filterState.unlocated || !!order.issue)
+    }).sort((a, b) => collator.compare(a.name, b.name) || collator.compare(a.address, b.address) || Number(a.id) - Number(b.id))
   }
 
   renderAvailable() {
     const focused = this.availableOrdersTarget.contains(document.activeElement) ? document.activeElement.value : null
     const rows = this.visibleOrders()
-    const hidden = this.freeOrders.filter(order => this.selectedIds.has(order.id) && !rows.includes(order)).length
-    const chosen = this.freeOrders.filter(order => this.selectedIds.has(order.id)).length
-    this.selectionCountTarget.textContent = `${plural(chosen, "pedido seleccionado", "pedidos seleccionados")}${hidden ? ` · ${hidden} fuera del filtro` : ""}`
-    this.availableOrdersTarget.innerHTML = rows.map(order => `<label class="planning-available-order" data-order-id="${order.id}"><input type="checkbox" value="${order.id}" ${this.selectedIds.has(order.id) ? "checked" : ""} data-action="change->daily-planning#toggleOrder"><span><strong>${esc(order.name)}</strong><small>${esc(order.address)}</small><small>${esc(this.payload([order]))}${order.time ? ` · ${esc(order.time)}` : ""}</small>${order.profile ? `<small>${order.driverId ? order.driverId === this.driverId ? "Vinculado a este repartidor" : `De ${esc(this.workspace.drivers.find(driver => driver.id === order.driverId)?.name || order.profile)} · selección explícita` : `Perfil sin vincular: ${esc(order.profile)} · selección explícita`}</small>` : "<small>Sin perfil de repartidor</small>"}${order.issue ? `<small class="planning-warning">${esc(order.issue)}</small>` : ""}</span></label>`).join("") || '<p>No hay pedidos con estos filtros. Limpiá los filtros para ver todos.</p>'
+    const hidden = this.selectedOrders.filter(order => !rows.includes(order)).length
+    const chosen = this.groups().length
+    this.selectionCountTarget.textContent = `${plural(chosen, "cliente seleccionado", "clientes seleccionados")}${hidden ? ` · ${hidden} fuera del filtro` : ""}`
+    this.seeRouteTarget.disabled = chosen === 0 || this.busy || this.readonly
+    this.availableOrdersTarget.innerHTML = rows.map(order => `<label class="planning-available-order choiceRow ${this.selectedIds.has(order.id) ? "chosen" : ""}" data-order-id="${order.id}" data-rh-ui="filaCliente"><input type="checkbox" value="${order.id}" ${this.selectedIds.has(order.id) ? "checked" : ""} data-action="change->daily-planning#toggleOrder"><span><b data-rh-ui="nombreCliente">${esc(order.name)}</b><small>${esc(order.address)}</small><small>${esc(order.time || "Sin horario")} · ${order.kind === "visit" ? "Visita" : "Entrega fija"}</small>${order.issue ? `<small class="planning-warning">Ubicación pendiente · ${esc(order.issue)}</small>` : ""}</span></label>`).join("") || '<p class="planning-no-matches">No hay clientes con estos filtros. Limpiá los filtros o agregá una parada.</p>'
+    const toggle = this.availableTarget.querySelector('[data-action="daily-planning#selectVisible"]')
+    if (toggle) toggle.textContent = rows.length && rows.every(order => this.selectedIds.has(order.id)) ? "☷ Desmarcar visibles" : "☷ Seleccionar visibles"
     if (focused) [...this.availableOrdersTarget.querySelectorAll("input")].find(input => input.value === focused)?.focus({ preventScroll: true })
   }
 
   toggleOrder(event) { if (event.target.checked) this.selectedIds.add(event.target.value); else this.selectedIds.delete(event.target.value); this.changed() }
   changed() { this.mode = "edit"; this.choice = "current"; this.actionErrorTarget.textContent = ""; this.render() }
-  filter() { this.filterState = { query: this.searchTarget.value, link: this.linkFilterTarget.value, time: this.timeFilterTarget.value, unlocated: this.unlocatedTarget.checked }; this.renderAvailable(); this.renderMap(); this.saveView() }
-  clearFilters() { this.searchTarget.value = ""; this.linkFilterTarget.value = ""; this.timeFilterTarget.value = ""; this.unlocatedTarget.checked = false; this.filter() }
-  selectVisible() { this.visibleOrders().forEach(order => this.selectedIds.add(order.id)); this.changed() }
+  filter() { this.filterState = { query: this.searchTarget.value, city: this.cityFilterTarget.value, link: this.linkFilterTarget.value, time: this.timeFilterTarget.value, unlocated: this.unlocatedTarget.checked }; this.renderAvailable(); this.renderMap(); this.saveView() }
+  clearFilters() { this.searchTarget.value = ""; this.cityFilterTarget.value = ""; this.linkFilterTarget.value = ""; this.timeFilterTarget.value = ""; this.unlocatedTarget.checked = false; this.filter() }
+  selectVisible() { const rows = this.visibleOrders(); const clear = rows.length && rows.every(order => this.selectedIds.has(order.id)); rows.forEach(order => clear ? this.selectedIds.delete(order.id) : this.selectedIds.add(order.id)); this.changed() }
+  clearSelection() { this.selectedIds.clear(); this.changed() }
+  seeRoute() { if (!this.selectedIds.size || this.busy) return; this.picker = false; this.render(); this.fitMap(); this.editorScrollTarget.scrollTop = 0; this.stopsSectionTarget.querySelector("h2")?.focus({ preventScroll: true }) }
+  frequencyChanged(event) { this.frequency = event.currentTarget.value; this.frequencyExplicit = true; this.changed() }
   openAvailable() { this.picker = true; this.mode = "edit"; this.render(); this.fitMap(); this.searchTarget.focus() }
   closeAvailable() { this.picker = false; this.render(); this.fitMap(); (this.availableButtonTarget.hidden ? this.stopsTarget.querySelector("summary") || this.driverTarget : this.availableButtonTarget).focus() }
 
   driverChanged() {
+    if (this.driverTarget.value === "_add") { this.driverTarget.value = this.driverId; document.getElementById("modal").src = `/admin/repartidores/new?planning_date=${encodeURIComponent(this.workspace.date)}`; return }
     this.pendingDriver = this.driverTarget.value
     const additions = this.suggestions.filter(order => !this.selectedIds.has(order.id))
     if (additions.length && this.selectedIds.size) {
@@ -236,12 +310,53 @@ export default class extends Controller {
     this.openDialog(this.settingsDialogTarget)
     Object.entries(this.settings).forEach(([key, value]) => { const field = this.settingsDialogTarget.querySelector(`[name="${key}"]`); if (field) { if (field.type === "checkbox") field.checked = value; else field.value = value } })
     this.settingsOriginChanged()
+    this.removeDraftActionTarget.hidden = !this.run?.editable
+    this.stopWeeklyActionTarget.hidden = !this.run?.weekly || !this.run?.editable
   }
   settingsOriginChanged() { const form = this.settingsDialogTarget; const check = form.querySelector('[name="returnToDepot"]'); check.disabled = form.querySelector('[name="origin"]').value === "open" || !this.workspace.depot; if (check.disabled) check.checked = false }
   applySettings(event) { event.preventDefault(); const values = new FormData(event.currentTarget); this.settings = { name: values.get("name"), vehicleId: values.get("vehicleId"), departure: values.get("departure"), origin: values.get("origin"), returnToDepot: values.get("returnToDepot") === "on" }; this.settingsDialogTarget.close(); this.changed() }
 
+  chooseScope() { return new Promise(resolve => { this.scopeResolver = resolve; this.openDialog(this.scopeDialogTarget) }) }
+  selectScope(event) { const answer = event.currentTarget.dataset.scope; this.scopeDialogTarget.close(); this.scopeResolver?.(answer); this.scopeResolver = null; this.dialogOpener?.focus() }
+  cancelScope(event) { event.preventDefault(); this.scopeDialogTarget.close(); this.scopeResolver?.(null); this.scopeResolver = null; this.dialogOpener?.focus() }
+
+  async removeDraft() {
+    if (!this.run?.editable || this.busy || !this.confirmDiscard()) return
+    if (!window.confirm(`¿Quitar el borrador de ${this.workspace.date}? Las obligaciones volverán a estar disponibles para esa fecha.`)) return
+    const run = this.run
+    this.settingsDialogTarget.close()
+    this.busy = true; this.render()
+    try {
+      const result = await this.request(run.removeDraftUrl, "DELETE", { run_revision: run.revision })
+      await this.refreshStatus(true, true)
+      this.loadDestination(null); this.explicitNew = true; this.render(); this.updateUrl(); this.notice(result.message)
+    } catch (error) { this.fail(error.message); await this.refreshStatus(true) }
+    finally { this.busy = false; this.render() }
+  }
+
+  openStopWeekly() {
+    if (!this.run?.weekly || this.busy) return
+    this.settingsDialogTarget.close()
+    this.stopFromTarget.min = this.addDays(this.workspace.date, 7)
+    this.stopFromTarget.value = this.stopFromTarget.min
+    this.openDialog(this.stopDialogTarget)
+  }
+
+  async stopWeekly() {
+    if (!this.run?.weekly || this.busy || !this.stopFromTarget.validity.valid) return
+    const run = this.run, from = this.stopFromTarget.value
+    this.stopDialogTarget.close()
+    this.busy = true; this.render()
+    try {
+      const result = await this.request(run.stopWeeklyUrl, "POST", { run_revision: run.revision, from })
+      await this.refreshStatus(true, true)
+      this.notice(result.message)
+    } catch (error) { this.fail(error.message); await this.refreshStatus(true) }
+    finally { this.busy = false; this.render() }
+  }
+
   renderRoutes() {
-    this.routesTarget.innerHTML = this.workspace.runs.map(run => `<article class="planning-day-run" data-run-id="${run.id}"><strong>${esc(run.name)}</strong><p>Vuelta ${this.workspace.runs.filter(row => row.driverId === run.driverId && Number(row.id) <= Number(run.id)).length} · ${esc(run.driverName || "Sin repartidor")} · ${plural(run.stopCount, "parada")} · ${run.published ? "Publicada" : run.publication === "pending" ? "Publicación pendiente" : run.publication === "failed" ? `Publicación fallida: ${esc(run.publicationError || "No se pudo preparar el recorrido")}` : "Borrador"}</p>${run.published ? `<a class="text-action" href="${esc(run.followUrl)}">Ver en Seguimiento</a>` : `<button type="button" class="btn btn-white" data-id="${run.id}" data-action="daily-planning#resumeRun">Retomar esta vuelta</button>`}</article>`).join("") || "<p>Todavía no hay rutas guardadas en esta fecha.</p>"
+    this.routesTarget.innerHTML = this.workspace.runs.map(run => `<article class="planning-day-run" data-run-id="${run.id}"><strong>${esc(run.name)}</strong><p>Vuelta ${this.workspace.runs.filter(row => row.driverId === run.driverId && Number(row.id) <= Number(run.id)).length} · ${esc(run.driverName || "Sin repartidor")} · ${esc(run.departure)} · ${plural(run.stopCount, "parada")} · ${run.weekly ? "Ruta habitual · " : ""}${run.published ? "Publicada" : run.publication === "pending" ? "Publicación pendiente" : run.publication === "failed" ? `Publicación fallida: ${esc(run.publicationError || "No se pudo preparar el recorrido")}` : "Borrador"}</p>${run.weeklyWarning ? `<p class="planning-warning">${esc(run.weeklyWarning)}</p>` : ""}${run.published ? `<a class="text-action" href="${esc(run.followUrl)}">Ver en Seguimiento</a>` : `<button type="button" class="btn btn-white" data-id="${run.id}" data-action="daily-planning#resumeRun">Retomar esta vuelta</button>`}</article>`).join("") || "<p>Todavía no hay rutas guardadas en esta fecha.</p>"
   }
   openRoutes() { if (this.busy) return; this.renderRoutes(); this.openDialog(this.routesDialogTarget) }
   resumeRun(event) { if (!this.confirmDiscard()) return; this.loadDestination(event.currentTarget.dataset.id); this.explicitNew = false; this.routesDialogTarget.close(); this.render(); this.updateUrl(); this.driverTarget.focus() }
@@ -272,12 +387,12 @@ export default class extends Controller {
     const proposal = run?.proposal, calculation = run?.calculation
     let message = run?.publication === "pending" ? "Publicación pendiente. Esta vuelta sigue en Planificar; revisá y confirmá el orden manual para resolverla." : run?.publication === "failed" ? `Publicación fallida: ${run.publicationError || "No se pudo preparar el recorrido"}. Podés revisar y publicar el orden manual.` : ""
     if (this.settings.vehicleId && this.workspace.runs.some(other => other.id !== this.runId && other.vehicleId === this.settings.vehicleId)) message += " Este vehículo figura en otra vuelta de la fecha. Revisá los horarios antes de publicar."
-    if (proposal?.status === "queued" || proposal?.status === "processing") message += " Calculando propuesta… El borrador está guardado y sigue sin publicar."
+    if (proposal?.status === "queued" || proposal?.status === "processing") message += " Calculando recorrido… El borrador está guardado y sigue sin publicar."
     else if (proposal && !proposal.current) message += ` ${proposal.status === "failed" ? `No se pudo optimizar: ${proposal.error}` : "Propuesta vencida o desactualizada. Conservá el orden manual o solicitá otro cálculo."}`
     if (calculation?.state === "queued" || calculation?.state === "processing") message += " Calculando orden actual…"
     else if (calculation?.state === "failed") message += ` No se pudo calcular: ${calculation.error}. Podés revisar manualmente.`
     else if (calculation?.state === "ready" && !calculation.current) message += " Cálculo desactualizado. Volvé a calcular o revisá manualmente sin kilómetros ni ETA."
-    this.calculationTarget.innerHTML = `${message ? `<p>${esc(message)}</p>` : ""}${this.mode !== "review" && this.canCalculate() ? '<button type="button" class="text-action" data-action="daily-planning#calculate">Calcular en este orden</button>' : ""}${this.mode !== "review" && this.groups().length > 1 && !this.readonly ? ' · <button type="button" class="text-action" data-action="daily-planning#reviewManual">Revisar orden manual</button>' : ""}${!this.dirty && calculation?.current ? `<p>${esc(this.metricsText(calculation.result))} · ${esc(calculation.risk)} (estimado OSRM).</p>` : ""}`
+    this.calculationTarget.innerHTML = `${message ? `<p>${esc(message)}</p>` : ""}${this.pendingSaved ? '<button type="button" class="text-action" data-action="daily-planning#retrySavedDraft">Reintentar lectura</button>' : ""}${this.pendingUnknown ? '<button type="button" class="text-action" data-action="daily-planning#checkUnknownSave">Consultar estado del guardado</button>' : ""}${this.mode !== "review" && !this.pendingOptimize && this.canCalculate() ? '<button type="button" class="text-action" data-action="daily-planning#calculate">Calcular en este orden</button>' : ""}${!this.dirty && calculation?.current ? `<p>${esc(this.metricsText(calculation.result))} · ${esc(calculation.risk)} (estimado OSRM).</p>` : ""}`
   }
   metricsText(metrics) {
     if (!metrics) return "Sin cálculo vial vigente; sin kilómetros ni ETA."
@@ -302,14 +417,20 @@ export default class extends Controller {
     if (this.mode !== "review" || !this.run) return
     const left = this.freeOrders.filter(order => order.driverId && order.driverId === this.driverId && !this.selectedIds.has(order.id))
     const deliveries = this.selectedOrders.filter(order => order.kind === "delivery").length, visits = this.selectedOrders.filter(order => order.kind === "visit").length
-    this.reviewTarget.querySelector("[data-review-summary]").textContent = `${this.workspace.date} · ${this.workspace.drivers.find(driver => driver.id === this.driverId)?.name || this.run.driverName || "Sin repartidor"} · ${this.settings.origin === "open" ? "Primer cliente" : "Depósito"} · ${this.settings.departure} · Regreso: ${this.settings.returnToDepot && this.settings.origin !== "open" ? "sí" : "no"}. ${plural(this.groups().length, "parada")} · ${plural(deliveries, "entrega")} · ${plural(visits, "visita")}. ${plural(left.length, "pedido vinculado sin incluir", "pedidos vinculados sin incluir")}.`
+    const driverName = this.workspace.drivers.find(driver => driver.id === this.driverId)?.name || this.run.driverName || "Sin repartidor"
+    const initials = driverName.split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase()
+    this.reviewTarget.querySelector("[data-review-person]").innerHTML = `<span class="planning-review-avatar">${esc(initials)}</span><span><strong>${esc(driverName)}</strong><small>${esc(this.dateLabel(this.workspace.date))} · ${esc(this.settings.departure)} · ${esc(this.settings.origin === "open" ? "Primer cliente" : "Depósito")}${this.settings.returnToDepot && this.settings.origin !== "open" ? " · con regreso" : ""}</small></span>`
+    this.reviewTarget.querySelector("[data-review-counts]").textContent = `${plural(this.groups().length, "parada")} · ${plural(deliveries, "entrega")} · ${plural(visits, "visita")}`
+    this.reviewTarget.querySelector("[data-review-next]").textContent = this.run.weekly ? `♧ Ruta semanal · Próxima hoja ${this.dateLabel(this.addDays(this.workspace.date, 7))}` : "Solo esta fecha"
     const comparison = this.reviewTarget.querySelector("[data-comparison]")
-    comparison.hidden = !this.run.proposal?.current
-    comparison.querySelectorAll("button").forEach(button => { button.setAttribute("aria-pressed", String(button.dataset.choice === this.choice)); button.disabled = button.dataset.choice === "proposed" && !this.run.proposal?.result?.proposed?.feasible })
+    comparison.hidden = !this.run.proposal?.current && !this.needsAlternativeReview
+    comparison.querySelectorAll("button").forEach(button => { button.setAttribute("aria-pressed", String(button.dataset.choice === this.choice)); button.disabled = button.dataset.choice === "proposed" && (!this.run.proposal?.current || !this.run.proposal?.result?.proposed?.feasible) })
     const metrics = this.visibleMetrics()
-    this.reviewTarget.querySelector("[data-review-metrics]").innerHTML = `<p>${esc(metrics?.feasible === false ? "Recorrido inviable por ventanas o conexiones; revisá el orden manual." : this.metricsText(metrics))}</p><p>Jornada máxima: ${this.workspace.workday ? `${this.workspace.workday} min` : "No configurada; no evaluable"}.</p>${this.choice === "proposed" && this.run.proposal?.current ? `<p>${esc(this.run.proposal.message)}</p>` : ""}${metrics && this.workspace.workday && metrics.finish > metrics.departure + this.workspace.workday * 60 ? '<p class="planning-warning">Este orden supera la jornada máxima configurada. Revisá el riesgo antes de publicar.</p>' : ""}${this.groups().filter(orders => orders[0].issue).map(orders => `<p class="planning-warning">${esc(orders[0].name)} · ${esc(orders[0].issue)}</p>`).join("")}`
+    this.reviewTarget.querySelector("[data-review-notice]").textContent = metrics?.feasible === false ? "Recorrido inviable por ventanas o conexiones; revisá el orden manual." : metrics ? this.metricsText(metrics) : "ⓘ Orden manual sin cálculo vial."
+    this.reviewTarget.querySelector("[data-review-metrics]").innerHTML = `${this.needsAlternativeReview ? '<p class="planning-warning">La propuesta dejó de estar vigente. Elegí explícitamente Orden actual antes de confirmar.</p>' : ""}${this.choice === "proposed" && this.run.proposal?.current ? `<p>${esc(this.run.proposal.message)}</p>` : ""}${metrics && this.workspace.workday && metrics.finish > metrics.departure + this.workspace.workday * 60 ? '<p class="planning-warning">Este orden supera la jornada máxima configurada. Revisá el riesgo antes de publicar.</p>' : ""}${left.length ? `<p class="planning-warning">${esc(plural(left.length, "pedido vinculado sin incluir", "pedidos vinculados sin incluir"))}.</p>` : ""}${this.groups().filter(orders => orders[0].issue).map(orders => `<p class="planning-warning">${esc(orders[0].name)} · ${esc(orders[0].issue)}</p>`).join("")}`
+    this.reviewTarget.querySelector(".planning-review-calculate").hidden = !this.canCalculate() || !!this.busy
   }
-  chooseAlternative(event) { this.choice = event.currentTarget.dataset.choice; this.choiceExplicit = true; this.render() }
+  chooseAlternative(event) { this.choice = event.currentTarget.dataset.choice; this.choiceExplicit = true; this.needsAlternativeReview = false; this.render() }
   editRoute() { this.mode = "edit"; this.choice = "current"; this.render(); this.driverTarget.focus() }
 
   async primaryAction() {
@@ -318,40 +439,99 @@ export default class extends Controller {
     if (!this.driverValid) { this.manualAfterDriver = false; this.reviewAfterDriver = true; this.notice("Elegí quién reparte para continuar a la revisión. Podés guardar sin repartidor."); this.driverTarget.focus(); try { this.driverTarget.showPicker?.() } catch { /* Focusing the native select remains available. */ }; return }
     await this.startReview()
   }
-  reviewManual() { if (!this.driverValid) { this.manualAfterDriver = true; this.reviewAfterDriver = true; this.driverTarget.focus(); return }; return this.startReview(false) }
+  reviewManual() { if (this.busy) return; this.pendingOptimize = null; if (!this.driverValid) { this.manualAfterDriver = true; this.reviewAfterDriver = true; this.driverTarget.focus(); return }; return this.startReview(false) }
   async startReview(optimize = this.canOptimize()) {
     if (this.readonly && this.dirty) { this.fail("Esta vuelta cambió. Revisá la versión del servidor antes de publicar."); return }
     if (!this.readonly && !await this.saveDraft()) return
-    if (optimize) await this.command("optimize")
-    this.mode = "review"; this.picker = false; this.choice = this.run?.proposal?.current && this.run.proposal.result.improved && this.run.proposal.result.proposed.feasible ? "proposed" : "current"; this.choiceExplicit = false
+    if (!this.matchesServer(this.run)) { this.showConflict("La preparación visible difiere del borrador confirmado. Compará la selección antes de revisar."); this.render(); return }
+    this.reviewIntent = optimize ? "optimize" : "manual"
+    this.choice = "current"; this.choiceExplicit = !optimize
+    if (optimize) {
+      this.pendingOptimize = { runId: this.runId, revision: this.revision }
+      if (!await this.command("optimize")) { this.pendingOptimize = null; this.render(); return }
+      if (this.run?.proposal?.current && this.run.proposal.status === "ready" && String(this.run.proposal.id) === this.pendingOptimize?.proposalId) {
+        this.pendingOptimize = null
+      } else { this.render(); return }
+    }
+    this.mode = "review"; this.picker = false
+    if (optimize && !this.choiceExplicit && this.run?.proposal?.current && this.run.proposal.result.improved && this.run.proposal.result.proposed.feasible) this.choice = "proposed"
     this.render(); this.editorScrollTarget.scrollTop = 0; this.reviewTarget.querySelector("h2").setAttribute("tabindex", "-1"); this.reviewTarget.querySelector("h2").focus()
   }
   async saveDraft() {
     if (this.busy || this.conflicted || !this.selectedIds.size || this.past) return false
-    if (this.run && !this.dirty) { this.notice("El borrador ya está guardado. Todavía no está publicado."); return true }
-    this.busy = true; this.render()
+    if (this.pendingUnknown) return this.checkUnknownSave()
+    if (this.pendingSaved) return this.confirmSavedDraft()
+    if (this.run && !this.dirty && this.matchesServer(this.run)) { this.notice("El borrador ya está guardado. Todavía no está publicado."); return true }
+    if (this.run?.weekly && !this.changeScope) {
+      this.changeScope = await this.chooseScope()
+      if (!this.changeScope) return false
+    }
+    this.busy = true; this.savingDraft = true; this.render()
     try {
-      const result = await this.request(this.saveUrlValue, "POST", { date: this.workspace.date, run_id: this.runId, run_revision: this.revision, generation_key: this.generationKey, order_ids: [...this.selectedIds], delivery_run: { name: this.settings.name, driver_id: this.driverId, vehicle_id: this.settings.vehicleId, planning_departure: this.settings.departure, routing_origin: this.settings.origin, routing_return_to_depot: this.settings.returnToDepot } })
-      // Keep the key and the local preparation if the response is lost; retries are idempotent.
-      await this.refreshStatus(true, true)
-      const run = this.workspace.runs.find(run => run.id === result.run_id)
-      if (!run) throw new Error("El borrador se guardó; falta confirmar su estado. Reintentá sin crear otra vuelta.")
-      this.loadDestination(run.id); this.explicitNew = false; this.updateUrl(); this.notice(result.message); return true
-    } catch (error) { this.fail(error.message); return false }
-    finally { this.busy = false; this.render() }
+      const result = await this.request(this.saveUrlValue, "POST", { date: this.workspace.date, run_id: this.runId, run_revision: this.revision, generation_key: this.generationKey, order_ids: [...this.selectedIds], repeat_weekly: this.frequency === "weekly", change_scope: this.changeScope, delivery_run: { name: this.settings.name, driver_id: this.driverId, vehicle_id: this.settings.vehicleId, planning_departure: this.settings.departure, routing_origin: this.settings.origin, routing_return_to_depot: this.settings.returnToDepot } })
+      this.pendingSaved = { runId: String(result.run_id), revision: result.revision, message: result.message }
+      return await this.confirmSavedDraft()
+    } catch (error) { if (error.unknownOutcome) { this.pendingUnknown = true; this.notice("No pudimos confirmar si el POST se guardó. Consultá el estado antes de volver a enviar.") }; this.fail(error.message); return false }
+    finally { this.savingDraft = false; this.busy = false; this.render() }
+  }
+  async confirmSavedDraft() {
+    const expected = this.pendingSaved
+    if (!expected) return false
+    if (!await this.refreshStatus(true, true)) {
+      this.notice("Borrador guardado. Falta actualizar la vista. Usá Reintentar lectura para continuar.")
+      this.render(); return false
+    }
+    const run = this.workspace.runs.find(row => row.id === expected.runId)
+    if (!run || run.revision !== expected.revision) {
+      this.pendingSaved = null
+      this.showConflict("El borrador cambió en otra sesión después de guardar. Se conserva tu preparación para comparar.")
+      this.render(); return false
+    }
+    if (!this.sameContents(run, !!this.runId)) {
+      this.pendingSaved = null
+      this.showConflict("El servidor confirmó una preparación distinta de la visible. Revisá la selección y los horarios.")
+      this.render(); return false
+    }
+    this.pendingSaved = null
+    this.loadDestination(run.id); this.explicitNew = false; this.updateUrl(); this.notice(expected.message); return true
+  }
+  retrySavedDraft() { return this.confirmSavedDraft() }
+  async checkUnknownSave() {
+    if (!await this.refreshStatus(true, true)) { this.notice("Todavía no se pudo consultar el estado. La preparación y su clave se conservan."); return false }
+    const candidates = this.runId ? this.workspace.runs.filter(run => run.id === this.runId) : this.workspace.runs.filter(run => !run.published && this.routeLayout(run.orderIds) === this.routeLayout([...this.selectedIds]))
+    const run = candidates.length === 1 ? candidates[0] : null
+    if (run && this.sameContents(run, !!this.runId)) {
+      this.pendingUnknown = false; this.loadDestination(run.id); this.explicitNew = false; this.updateUrl(); this.notice("Borrador confirmado después de consultar el servidor. Todavía no está publicado."); this.render(); return true
+    }
+    if (run && this.runId && run.revision === this.revision) {
+      this.pendingUnknown = false; this.notice("No se confirmó el cambio. Podés volver a guardar con la misma clave de generación."); this.render(); return false
+    }
+    if (run) { this.pendingUnknown = false; this.showConflict("El servidor tiene una preparación diferente. Se conserva tu edición para comparar."); this.render(); return false }
+    this.pendingUnknown = false; this.notice("No se encontró un borrador confirmado. Podés volver a guardar con la misma clave de generación."); this.render(); return false
   }
   async command(kind) {
     if (!this.run || this.busy) return false
     this.busy = true; this.render()
-    try { const result = await this.request(kind === "calculate" ? this.run.calculateUrl : this.run.optimizeUrl, "POST", { run_revision: this.revision }); this.notice(result.message); await this.refreshStatus(true); return true }
+    try { const result = await this.request(kind === "calculate" ? this.run.calculateUrl : this.run.optimizeUrl, "POST", { run_revision: this.revision }); if (kind === "optimize" && this.pendingOptimize) this.pendingOptimize.proposalId = String(result.proposal_id); this.notice(result.message); await this.refreshStatus(true); return true }
     catch (error) { this.fail(`Borrador guardado. ${error.message} Podés continuar con la revisión manual.`); return false }
     finally { this.busy = false; this.render() }
   }
   async calculate() { if (await this.saveDraft()) await this.command("calculate") }
-  async publish() {
-    if (!this.run || this.dirty || this.busy || this.conflicted) return
+  async publish(confirmed = false) {
+    if (!this.run || this.dirty || this.busy || this.conflicted || this.needsAlternativeReview) return
+    const reviewedRunId = this.runId, reviewedRevision = this.revision, reviewedChoice = this.choice
+    if (!await this.refreshStatus(true) || this.runId !== reviewedRunId || this.revision !== reviewedRevision || this.mode !== "review" || this.choice !== reviewedChoice || !this.matchesServer(this.run)) { this.showConflict("La vuelta cambió antes de publicar. Revisá la preparación y volvé a confirmar."); this.render(); return }
+    if (this.needsAlternativeReview) { this.fail("La propuesta dejó de estar vigente. Elegí Orden actual antes de publicar."); return }
     const proposal = this.run.proposal
-    if (!window.confirm(`¿Publicar esta ruta con ${this.choice === "proposed" ? "el orden propuesto" : "el orden actual"}?`)) return
+    if (this.choice === "proposed" && (!proposal?.current || !proposal.result?.proposed?.feasible)) { this.fail("La propuesta ya no está vigente o es inviable. Elegí otra alternativa para revisar."); this.render(); return }
+    if (!confirmed) {
+      const driver = this.workspace.drivers.find(row => row.id === this.driverId)
+      const fullDate = new Date(`${this.workspace.date}T12:00:00Z`).toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+      this.publishDialogTarget.querySelector("[data-publish-identification]").textContent = `${this.run.name} · ${fullDate} · ${this.settings.departure} · ${driver?.name || "Sin repartidor"}`
+      this.publishDialogTarget.querySelector("[data-publish-details]").textContent = `${plural(this.groups().length, "parada")} en el ${this.choice === "proposed" ? "orden propuesto" : "orden actual"}. Origen: ${this.settings.origin === "open" ? "primer cliente" : "depósito"}${this.settings.returnToDepot ? "; con regreso" : "; sin regreso"}.`
+      this.openDialog(this.publishDialogTarget)
+      return
+    }
     this.busy = true; this.render()
     try {
       const body = { run_revision: this.revision }
@@ -359,9 +539,10 @@ export default class extends Controller {
       else body.review_key = this.run.reviewKey
       const result = await this.request(this.run.publishUrl, "POST", body)
       if (!result.follow_up_url) throw new Error("La publicación sigue pendiente. Revisá el estado en Rutas del día.")
-      this.publishedUrl = result.follow_up_url
+      const publishedSnapshot = this.run
       await this.refreshStatus(true, true)
       this.loadDestination(null); this.explicitNew = false; this.baseline = this.serialize()
+      this.publishedUrl = result.follow_up_url; this.publishedSnapshot = publishedSnapshot; this.mode = "success"; this.picker = false
       this.followLinkTarget.href = this.publishedUrl
       this.notice("Ruta publicada. El repartidor la recibirá al sincronizar.")
       if (this.freeOrders.length || this.workspace.runs.some(run => !run.published)) this.noticeTarget.innerHTML += ` <a class="text-action" href="${esc(this.publishedUrl)}">Ver seguimiento →</a>`
@@ -369,13 +550,15 @@ export default class extends Controller {
     } catch (error) { this.fail(error.message); await this.refreshStatus(true) }
     finally { this.busy = false; this.render() }
   }
+  confirmPublish() { this.publishDialogTarget.close(); this.publish(true) }
 
   async request(url, method, data) {
     let response
     try { response = await fetch(url, { method, credentials: "same-origin", redirect: "error", headers: { Accept: "application/json", "Content-Type": "application/json", "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || "" }, body: JSON.stringify(data), signal: AbortSignal.timeout(20000) }) }
-    catch { throw new Error("Sin conexión con el servidor. Se conserva la preparación; reintentá.") }
-    if (!response.headers.get("content-type")?.includes("application/json")) throw new Error("No pudimos confirmar la respuesta del servidor. Se conserva la preparación; actualizá tu sesión y reintentá.")
-    const result = await response.json()
+    catch { const error = new Error("Sin conexión con el servidor. Se conserva la preparación."); error.unknownOutcome = true; throw error }
+    if (!response.headers.get("content-type")?.includes("application/json")) { const error = new Error("No pudimos confirmar la respuesta del servidor. Se conserva la preparación."); error.unknownOutcome = true; throw error }
+    let result
+    try { result = await response.json() } catch { const error = new Error("No pudimos leer la respuesta del servidor. Se conserva la preparación."); error.unknownOutcome = true; throw error }
     if (!response.ok) throw new Error(result.error || "No se pudo guardar; actualizá y revisá la preparación.")
     return result
   }
@@ -383,6 +566,8 @@ export default class extends Controller {
   scheduleRefresh() { clearTimeout(this.refreshTimer); this.refreshTimer = setTimeout(() => this.refreshStatus(), 300) }
   async refreshStatus(force = false, afterSave = false) {
     if (!this.connected) return false
+    if (this.savingDraft && !afterSave) return false
+    if ((this.pendingSaved || this.pendingUnknown) && !afterSave) return false
     while (this.refreshing) { await this.refreshing; if (!force) return true }
     if (!this.connected) return false
     const run = async () => {
@@ -396,6 +581,7 @@ export default class extends Controller {
         if (!this.connected || next.date !== this.workspace.date) return false
         const edited = this.dirty, previousRevision = this.revision
         this.workspace = next; this.etag = response.headers.get("ETag")
+        if (afterSave) { this.render(); return true }
         if (!afterSave) {
           const allowed = new Set(next.orders.filter(order => !order.runId || order.runId === this.runId).map(order => order.id))
           const missing = [...this.selectedIds].filter(id => !allowed.has(id))
@@ -406,7 +592,18 @@ export default class extends Controller {
             else if (this.run && !this.run.published) this.loadDestination(this.runId)
             else this.loadDestination(null)
           }
-          if (this.mode === "review" && !this.choiceExplicit && this.run?.proposal?.current && this.run.proposal.result.improved && this.run.proposal.result.proposed.feasible) this.choice = "proposed"
+          if (this.pendingSaved && this.run?.revision !== this.pendingSaved.revision) this.showConflict("El borrador cambió después de guardar. Se conserva tu preparación para comparar.")
+          if (this.pendingOptimize && this.pendingOptimize.runId === this.runId && this.pendingOptimize.revision === this.revision) {
+            const proposal = this.run?.proposal
+            if (proposal?.status === "ready" && proposal.current && String(proposal.id) === this.pendingOptimize.proposalId) {
+              this.pendingOptimize = null; this.mode = "review"; this.picker = false
+              if (!this.choiceExplicit && proposal.result.improved && proposal.result.proposed.feasible) this.choice = "proposed"
+            } else if (proposal && this.pendingOptimize.proposalId && String(proposal.id) !== this.pendingOptimize.proposalId) {
+              this.pendingOptimize = null; this.notice("La propuesta fue reemplazada. Revisá el orden manual o solicitá una nueva optimización.")
+            } else if (proposal?.status === "failed" || proposal?.status === "expired" || proposal && !proposal.current) {
+              this.pendingOptimize = null; this.notice("No hay una propuesta vigente. Podés revisar el orden manual o volver a optimizar.")
+            }
+          }
         }
         this.render(); return true
       } catch (error) { if (error.name !== "AbortError") this.notice("Sin actualización del estado. Se conserva tu preparación y se reintentará."); return false }
@@ -417,7 +614,7 @@ export default class extends Controller {
   }
   async discardChanges() { if (!window.confirm("¿Descartar tu edición y cargar la versión del servidor?")) return; this.loadDestination(this.run?.published ? null : this.runId); this.conflictTarget.hidden = true; this.render() }
 
-  hasUnsavedChanges() { return this.dirty || !!this.locating || this.quickController?.hasUnsavedChanges() }
+  hasUnsavedChanges() { return this.dirty || !!this.pendingSaved || !!this.pendingUnknown || !!this.locating || this.quickController?.hasUnsavedChanges() }
   confirmDiscard() { return !this.hasUnsavedChanges() || window.confirm("Tenés cambios sin guardar. ¿Querés descartarlos y continuar?") }
   beforeVisit(event) { if (this.submitting) return; if (this.busy) { event.preventDefault(); this.notice("Esperá la confirmación del servidor antes de salir de esta vuelta."); return }; const url = new URL(event.detail.url, location.href); const context = url.searchParams.get("planning_date") === this.workspace.date || url.pathname.includes("/repartidores/") && url.searchParams.get("date") === this.workspace.date; if (context) { this.saveView(); return }; if (!this.confirmDiscard()) { event.preventDefault(); return }; this.prepareNavigation() }
   prepareNavigation() { if (this.dirty) { try { const key = sessionStorage.getItem(`${this.storageBase()}:last`); if (key?.startsWith(`${this.storageBase()}:`)) sessionStorage.removeItem(key); sessionStorage.removeItem(`${this.storageBase()}:last`) } catch { /* Storage is optional. */ }; this.skipSave = true } else this.saveView(); this.submitting = true }
@@ -428,25 +625,43 @@ export default class extends Controller {
   storageBase() { return `planning:v2:${this.element.dataset.companyId}:${this.element.dataset.userId}:${this.workspace.date}` }
   saveView() {
     if (!this.settings || !this.connected) return
-    try { const destination = this.runId ? `run:${this.runId}` : `new:${this.generationKey}`; const key = `${this.storageBase()}:${destination}`; sessionStorage.setItem(key, JSON.stringify({ runId: this.runId, revision: this.revision, ids: [...this.selectedIds], driverId: this.driverId, settings: this.settings, baseline: this.baseline, generationKey: this.generationKey, explicitNew: this.explicitNew, filters: this.filterState, scroll: this.editorScrollTarget.scrollTop, mobileMap: this.stageTarget.dataset.mobileMap === "true", picker: this.picker })); sessionStorage.setItem(`${this.storageBase()}:last`, key) } catch { /* Storage is optional. */ }
+    try { const destination = this.runId ? `run:${this.runId}` : `new:${this.generationKey}`; const key = `${this.storageBase()}:${destination}`; sessionStorage.setItem(key, JSON.stringify({ runId: this.runId, revision: this.revision, ids: [...this.selectedIds], driverId: this.driverId, frequency: this.frequency, frequencyExplicit: this.frequencyExplicit, settings: this.settings, baseline: this.baseline, generationKey: this.generationKey, pendingSaved: this.pendingSaved, pendingUnknown: this.pendingUnknown, explicitNew: this.explicitNew, filters: this.filterState, scroll: this.editorScrollTarget.scrollTop, mobileMap: this.stageTarget.dataset.mobileMap === "true", picker: this.picker })); sessionStorage.setItem(`${this.storageBase()}:last`, key) } catch { /* Storage is optional. */ }
   }
-  restoreView() {
+  restoreView(previous = null) {
     try {
       const key = sessionStorage.getItem(`${this.storageBase()}:last`)
       if (!key?.startsWith(`${this.storageBase()}:`)) return
-      const saved = JSON.parse(sessionStorage.getItem(key))
-      if (!saved || this.element.dataset.requestedRun && saved.runId !== this.element.dataset.requestedRun || this.element.dataset.explicitNew === "true" && saved.runId) return
+      const saved = previous || JSON.parse(sessionStorage.getItem(key))
+      // A deep link is an explicit request. Keep the previous edit in storage for later recovery.
+      if (!previous && new URLSearchParams(location.search).has("order_ids[]")) {
+        this.deferredSavedView = saved
+        sessionStorage.setItem(`${this.storageBase()}:deferred`, JSON.stringify(saved))
+        this.notice("Se aplicó la selección del enlace. Podés recuperar la preparación anterior si era otra vuelta.")
+        this.noticeTarget.insertAdjacentHTML("beforeend", ' <button type="button" class="text-action" data-action="daily-planning#restorePreviousView">Recuperar preparación anterior</button>')
+        return
+      }
+      if (!saved || !previous && (this.element.dataset.requestedRun && saved.runId !== this.element.dataset.requestedRun || this.element.dataset.explicitNew === "true" && saved.runId)) return
       const requestedDriver = new URLSearchParams(location.search).get("driver_id")
-      if (!this.element.dataset.requestedRun && requestedDriver && saved.driverId !== requestedDriver) return
+      if (!previous && !this.element.dataset.requestedRun && requestedDriver && saved.driverId !== requestedDriver) return
       const run = this.workspace.runs.find(run => run.id === saved.runId && !run.published)
       if (saved.runId && (!run || run.revision !== saved.revision)) { this.notice("La vuelta guardada en este navegador cambió. Se cargó la versión actual; revisá la selección."); return }
-      const allowed = new Set(this.workspace.orders.filter(order => !order.runId || order.runId === saved.runId).map(order => order.id))
-      this.runId = saved.runId; this.revision = saved.revision; this.confirmedIds = new Set(run?.orderIds || []); this.selectedIds = new Set(saved.ids.filter(id => allowed.has(id))); this.driverId = this.workspace.drivers.some(driver => driver.id === saved.driverId) ? saved.driverId : ""; this.settings = saved.settings; this.baseline = saved.baseline; this.generationKey = saved.generationKey; this.explicitNew = saved.explicitNew; this.picker = saved.picker
+      const allowed = new Set(this.workspace.orders.filter(order => !order.runId || order.runId === saved.runId || order.runId === saved.pendingSaved?.runId).map(order => order.id))
+      this.runId = saved.runId; this.revision = saved.revision; this.confirmedIds = new Set(run?.orderIds || []); this.selectedIds = new Set(saved.ids.filter(id => allowed.has(id))); this.driverId = this.workspace.drivers.some(driver => driver.id === saved.driverId) ? saved.driverId : ""; this.frequency = saved.frequency || (run?.weekly ? "weekly" : "once"); this.frequencyExplicit = !!saved.frequencyExplicit; this.settings = saved.settings; this.baseline = run ? this.serverBaseline(run) : saved.baseline; this.generationKey = saved.generationKey; this.pendingSaved = saved.pendingSaved || null; this.pendingUnknown = !!saved.pendingUnknown; this.explicitNew = saved.explicitNew; this.picker = saved.picker
       this.filterState = saved.filters || this.filterState
-      this.searchTarget.value = this.filterState.query; this.linkFilterTarget.value = this.filterState.link; this.timeFilterTarget.value = this.filterState.time; this.unlocatedTarget.checked = this.filterState.unlocated
+      this.searchTarget.value = this.filterState.query; this.cityFilterTarget.value = this.filterState.city || ""; this.linkFilterTarget.value = this.filterState.link; this.timeFilterTarget.value = this.filterState.time; this.unlocatedTarget.checked = this.filterState.unlocated
       requestAnimationFrame(() => { this.editorScrollTarget.scrollTop = saved.scroll || 0; if (saved.mobileMap) this.showMap() })
       if (saved.ids.some(id => !allowed.has(id))) this.notice("Algunos pedidos ya no están disponibles. Se conservaron solo los válidos; revisá la preparación.")
+      if (!previous && sessionStorage.getItem(`${this.storageBase()}:deferred`)) {
+        this.notice("Hay una preparación anterior guardada en esta pestaña.")
+        this.noticeTarget.insertAdjacentHTML("beforeend", ' <button type="button" class="text-action" data-action="daily-planning#restorePreviousView">Recuperar preparación anterior</button>')
+      }
     } catch { /* Ignore invalid or unavailable browser storage. */ }
+  }
+  restorePreviousView() {
+    const previous = this.deferredSavedView || JSON.parse(sessionStorage.getItem(`${this.storageBase()}:deferred`) || "null")
+    if (!previous || !this.confirmDiscard()) return
+    this.deferredSavedView = null; sessionStorage.removeItem(`${this.storageBase()}:deferred`)
+    this.restoreView(previous); this.updateUrl(); this.render()
   }
   notice(message) { this.noticeTarget.textContent = message; this.noticeTarget.hidden = !message }
   fail(message) { this.actionErrorTarget.textContent = message }
@@ -456,37 +671,56 @@ export default class extends Controller {
       this.routeMap = await createRouteMap(this.mapTarget, { tilesUrl: this.tilesValue, tileError: () => { this.mapStatusTarget.textContent = "Teselas no disponibles. Podés seguir preparando y revisando la ruta." } })
       if (!this.connected) { this.routeMap?.destroy(); return }
       if (!this.routeMap) return
-      this.L = this.routeMap.L; this.map = this.routeMap.map; this.map.zoomControl.setPosition("topright")
+      this.L = this.routeMap.L; this.map = this.routeMap.map; this.map.zoomControl.setPosition("bottomleft")
       this.mapLayer = this.L.layerGroup().addTo(this.map)
       this.mapResize = new ResizeObserver(() => {
         if (!this.mapTarget.clientWidth || !this.mapTarget.clientHeight) return
         cancelAnimationFrame(this.resizeFrame)
-        this.resizeFrame = requestAnimationFrame(() => { if (this.connected) { this.map.invalidateSize({ pan: false }); this.fitMap() } })
+        this.resizeFrame = requestAnimationFrame(() => {
+          if (!this.connected) return
+          this.map.invalidateSize({ pan: false })
+          this.fitMap()
+        })
       })
       this.mapResize.observe(this.mapTarget)
-      this.map.on("click", event => { if (this.locating) this.setLocationPoint(event.latlng.lat, event.latlng.lng) })
+      this.map.on("click", event => {
+        if (this.locating) { this.setLocationPoint(event.latlng.lat, event.latlng.lng); return }
+        if (!this.areaMode) return
+        if (!this.areaStart) { this.areaStart = event.latlng; this.renderMapHelp(); return }
+        const bounds = this.L.latLngBounds(this.areaStart, event.latlng)
+        const ids = this.visibleOrders().filter(order => validPoint(order.latitude, order.longitude) && bounds.contains([order.latitude, order.longitude])).map(order => order.id)
+        const previous = this.selectedIds.size
+        ids.forEach(id => this.selectedIds.add(id))
+        this.cancelArea(); this.changed()
+        this.notice(`${plural(this.selectedIds.size - previous, "cliente agregado", "clientes agregados")} a la selección.`)
+      })
+      this.map.on("mousemove", event => {
+        if (!this.areaMode || !this.areaStart) return
+        const bounds = this.L.latLngBounds(this.areaStart, event.latlng)
+        if (!this.areaRectangle) this.areaRectangle = this.L.rectangle(bounds, { color: "#285eda", weight: 2, dashArray: "5 5", fillOpacity: .12, interactive: false }).addTo(this.map)
+        else this.areaRectangle.setBounds(bounds)
+      })
       this.mapStatusTarget.textContent = ""; this.renderMap(); this.fitMap()
     } catch { if (this.connected) this.mapStatusTarget.textContent = "Mapa no disponible. La lista y la revisión siguen funcionando. Podés confirmar el punto por coordenadas." }
   }
   renderMap() {
-    this.mapSelectionTarget.hidden = !this.picker
-    this.mapSelectionTarget.textContent = this.selectionCountTarget.textContent
+    this.renderMapHelp()
     const issues = this.groups().filter(orders => orders[0].issue)
     this.mapIssuesTarget.hidden = !issues.length || !!this.locating
     this.mapIssuesTarget.innerHTML = issues.map(orders => `<div><span><strong>${esc(orders[0].name)}</strong><small>${esc(orders[0].issueKind === "history" ? "La dirección del pedido difiere de la actual." : orders[0].issueKind === "coverage" ? "Punto fuera de cobertura vial." : "Falta marcar el punto para calcular el recorrido.")}</small></span><button type="button" class="btn btn-white" data-id="${orders[0].id}" data-action="daily-planning#locate">${orders[0].issueKind === "missing" ? "Ubicar" : "Revisar"}</button></div>`).join("")
     if (!this.mapLayer) return
     const focusedTitle = this.mapTarget.contains(document.activeElement) ? document.activeElement.title : null
     this.mapLayer.clearLayers(); this.mapPoints = []
-    if (this.workspace.depot) { const point = [this.workspace.depot.latitude, this.workspace.depot.longitude]; this.L.marker(point, { icon: numberedIcon(this.L, "D", "depot"), title: "Depósito" }).bindTooltip("Depósito").addTo(this.mapLayer); this.mapPoints.push(point) }
-    const groups = this.picker ? (() => { const byPoint = new Map(); this.visibleOrders().filter(order => validPoint(order.latitude, order.longitude)).forEach(order => { const key = `${order.latitude},${order.longitude}`; if (!byPoint.has(key)) byPoint.set(key, []); byPoint.get(key).push(order) }); return [...byPoint.values()] })() : this.groups()
+    if (this.workspace.depot && (this.mode === "success" ? this.publishedSnapshot?.origin : this.settings.origin) === "company") { const point = [this.workspace.depot.latitude, this.workspace.depot.longitude]; this.L.marker(point, { icon: this.referencePin("depot"), title: "Depósito", interactive: false }).bindTooltip("Depósito").addTo(this.mapLayer); this.mapPoints.push(point) }
+    const groups = this.picker ? (() => { const byPoint = new Map(); this.visibleOrders().filter(order => validPoint(order.latitude, order.longitude)).forEach(order => { const key = `${order.latitude},${order.longitude}`; if (!byPoint.has(key)) byPoint.set(key, []); byPoint.get(key).push(order) }); return [...byPoint.values()] })() : this.mode === "success" && this.publishedSnapshot ? this.groups(this.publishedSnapshot.orderIds.map(id => this.orderIndex.get(id)).filter(Boolean)) : this.groups()
     groups.forEach((orders, index) => {
       const order = orders[0]
       if (!validPoint(order.latitude, order.longitude)) return
       const selected = orders.filter(row => this.selectedIds.has(row.id)).length
-      const label = this.picker ? selected === orders.length ? "✓" : orders.length : index + 1
-      const marker = this.L.marker([order.latitude, order.longitude], { icon: numberedIcon(this.L, label, this.picker ? `daily-unassigned-pin ${selected === orders.length ? "chosen" : selected ? "partial" : ""}` : "planning-selected-pin"), title: this.picker ? `${plural(orders.length, "pedido")} · ${order.name}` : `${index + 1}. ${order.name}` }).addTo(this.mapLayer)
+      const pinKind = this.picker ? selected === orders.length ? "picked" : "available" : "numbered"
+      const marker = this.L.marker([order.latitude, order.longitude], { icon: this.referencePin(pinKind, index + 1, order.kind), title: this.picker ? `${plural(orders.length, "pedido")} · ${order.name}` : `${index + 1}. ${order.name}`, riseOnHover: true, zIndexOffset: selected ? 150 : 0 }).addTo(this.mapLayer)
       const tooltip = document.createElement("span"); tooltip.textContent = order.name; marker.bindTooltip(tooltip)
-      marker.on("click", () => { if (this.locating || this.busy) return; if (this.picker) { orders.forEach(row => { if (selected === orders.length) this.selectedIds.delete(row.id); else this.selectedIds.add(row.id) }); this.changed() } else { const row = [...this.stopsTarget.children].find(row => row.dataset.stopKey === order.key); row?.scrollIntoView({ block: "nearest" }); marker.openTooltip() } })
+      marker.on("click", () => { if (this.locating || this.busy || this.areaMode) return; if (this.picker) { orders.forEach(row => { if (selected === orders.length) this.selectedIds.delete(row.id); else this.selectedIds.add(row.id) }); this.changed(); const row = [...this.availableOrdersTarget.children].find(row => row.dataset.orderId === order.id); row?.scrollIntoView({ block: "nearest" }); row?.querySelector("input")?.focus({ preventScroll: true }) } else { const row = [...this.stopsTarget.children].find(row => row.dataset.stopKey === order.key); row?.scrollIntoView({ block: "nearest" }); marker.openTooltip() } })
       this.mapPoints.push([order.latitude, order.longitude])
       if (focusedTitle && marker.options.title === focusedTitle) marker.getElement()?.focus({ preventScroll: true })
     })
@@ -494,9 +728,30 @@ export default class extends Controller {
     if (!this.dirty && validLineGeometry(metrics?.geometry)) this.L.geoJSON(metrics.geometry, { style: { color: "#3B82F6", weight: 5, opacity: .85 } }).addTo(this.mapLayer)
     if (this.locating && this.locationPoint) this.locationMarker = this.L.marker([this.locationPoint.latitude, this.locationPoint.longitude], { icon: numberedIcon(this.L, "?", "planning-location-pin"), title: "Punto propuesto sin confirmar" }).addTo(this.mapLayer)
   }
-  fitMap() { if (this.map && this.mapPoints?.length) this.map.fitBounds(this.mapPoints, { padding: [50, 50], maxZoom: 15, animate: false }) }
+  referencePin(kind, label = "", operationKind = "delivery") {
+    const symbols = { depot: "ic-Store", picked: "i-check", available: operationKind === "visit" ? "ic-Store" : "ic-Package" }
+    const contents = kind === "numbered" ? String(label) : `<svg class="ic" width="${kind === "picked" ? 18 : 16}" height="${kind === "picked" ? 18 : 16}" viewBox="0 0 24 24" aria-hidden="true"><use href="#${symbols[kind]}"></use></svg>`
+    return this.L.divIcon({ className: "realPin", iconSize: [34, 42], iconAnchor: [17, 38], tooltipAnchor: [0, -31], html: `<div class="markerBall ${kind}"><span>${contents}</span></div>` })
+  }
+  renderMapHelp() {
+    if (!this.picker && this.areaMode) this.cancelArea()
+    const area = this.mapPaneTarget.querySelector(".planning-map-area"), help = this.mapPaneTarget.querySelector(".planning-area-help")
+    area.hidden = !this.picker || !!this.locating
+    area.querySelector("span").textContent = this.areaMode ? "Cancelar zona" : "Seleccionar zona"
+    help.hidden = !this.areaMode
+    help.querySelector("span").textContent = this.areaStart ? "Marcá la esquina opuesta" : "Tocá una esquina de la zona"
+    this.mapSelectionTarget.hidden = !this.picker || this.areaMode
+    const pending = this.visibleOrders().filter(order => !validPoint(order.latitude, order.longitude)).length
+    this.mapSelectionTarget.querySelector("[data-pending-count]").textContent = pending ? `${pending} sin punto` : ""
+    this.mapPaneTarget.querySelector("[data-back-label]").textContent = this.picker ? `${this.selectedIds.size} elegidos · Volver a la lista` : "Volver a la ruta"
+    this.mapTarget.classList.toggle("planning-map-cross", this.areaMode)
+  }
+  toggleArea() { if (this.areaMode) this.cancelArea(); else { this.areaMode = true; this.renderMapHelp() } }
+  cancelArea() { this.areaStart = null; this.areaMode = false; this.areaRectangle?.remove(); this.areaRectangle = null; this.renderMapHelp() }
+  fitMap() { if (this.map && this.mapPoints?.length) this.map.fitBounds(this.mapPoints, { paddingTopLeft: [54, 86], paddingBottomRight: [48, 84], maxZoom: this.mapPoints.length === 1 ? 13 : 16, animate: false }) }
   showMap() { this.mapOpener = document.activeElement; this.stageTarget.dataset.mobileMap = "true"; requestAnimationFrame(() => { this.map?.invalidateSize({ pan: false }); this.fitMap(); this.mapPaneTarget.querySelector(".planning-mobile-back").focus({ preventScroll: true }) }); this.saveView() }
   showEditor() { this.stageTarget.dataset.mobileMap = "false"; this.mapOpener?.isConnected && this.mapOpener.focus({ preventScroll: true }); this.saveView() }
+  toggleMobileMap() { this.stageTarget.dataset.mobileMap === "true" ? this.showEditor() : this.showMap() }
 
   locate(event) {
     if (this.busy || this.readonly) return
@@ -535,13 +790,28 @@ export default class extends Controller {
   openNewCustomerStop(event) { this.openQuickStop(event); this.quickController?.newCustomer() }
   openCustomerStop(event) { const row = event.currentTarget.dataset; this.openQuickStop(event); this.quickController?.chooseCustomer({ id: row.customerId, name: row.customerName, address: row.customerAddress, city: row.customerCity, located: row.customerLocated === "true", active: true, usual_preferred_time: row.customerPreferredTime, usual_window_start: row.customerWindowStart, usual_window_end: row.customerWindowEnd }); }
   async searchCustomers() {
-    clearTimeout(this.customerTimer); this.customerRequest?.abort()
-    this.customerTimer = setTimeout(async () => {
-      const query = this.customerSearchTarget.value
-      this.customerRequest = new AbortController()
-      try { const response = await fetch(`/admin/planificar-rutas/clientes?${new URLSearchParams({ q: query })}`, { credentials: "same-origin", signal: this.customerRequest.signal }); if (!response.ok) throw new Error(); const rows = await response.json(); if (!this.connected || this.customerSearchTarget.value !== query) return; this.customerResultsTarget.innerHTML = rows.filter(row => row.active).map(row => `<button type="button" class="planning-customer-choice" data-customer-id="${row.id}" data-customer-name="${esc(row.name)}" data-customer-address="${esc(row.address)}" data-customer-city="${esc(row.city)}" data-customer-located="${row.located}" data-customer-preferred-time="${esc(row.usual_preferred_time)}" data-customer-window-start="${esc(row.usual_window_start)}" data-customer-window-end="${esc(row.usual_window_end)}" data-action="daily-planning#openCustomerStop"><strong>${esc(row.name)}</strong><small>${esc(row.address)}, ${esc(row.city)}</small></button>`).join("") || "<p>No encontramos clientes activos con esa búsqueda. Podés crear uno.</p>" }
-      catch (error) { if (error.name !== "AbortError") this.customerResultsTarget.textContent = "No pudimos buscar clientes. Reintentá o creá uno nuevo." }
-    }, 200)
+    clearTimeout(this.customerTimer); this.customerRequest?.abort(); this.customerEpoch = (this.customerEpoch || 0) + 1; this.customerLoading = false
+    const epoch = this.customerEpoch
+    this.customerTimer = setTimeout(() => this.loadEmptyCustomers(1, epoch), 200)
+  }
+  moreCustomers() { this.loadEmptyCustomers(this.emptyCustomerNext, this.customerEpoch) }
+  async loadEmptyCustomers(page, epoch) {
+    if (!page || this.customerLoading) return
+    const query = this.customerSearchTarget.value
+    this.customerRequest = new AbortController(); this.customerLoading = true
+    try {
+      const response = await fetch(`/admin/planificar-rutas/clientes?${new URLSearchParams({ picker: "1", q: query, page })}`, { credentials: "same-origin", signal: this.customerRequest.signal })
+      if (!response.ok) throw new Error()
+      const data = await response.json()
+      if (!this.connected || epoch !== this.customerEpoch || this.customerSearchTarget.value !== query) return
+      if (page === 1) this.customerResultsTarget.replaceChildren()
+      const button = this.customerResultsTarget.querySelector("[data-more-customers]"); button?.remove()
+      this.customerResultsTarget.insertAdjacentHTML("beforeend", data.customers.map(row => `<button type="button" class="planning-customer-choice" data-customer-id="${row.id}" data-customer-name="${esc(row.name)}" data-customer-address="${esc(row.address)}" data-customer-city="${esc(row.city)}" data-customer-located="${row.located}" data-customer-preferred-time="${esc(row.usual_preferred_time)}" data-customer-window-start="${esc(row.usual_window_start)}" data-customer-window-end="${esc(row.usual_window_end)}" data-action="daily-planning#openCustomerStop"><strong>${esc(row.name)}</strong><small>${esc(row.address)}, ${esc(row.city)}</small></button>`).join(""))
+      this.emptyCustomerNext = data.next_page
+      if (data.next_page) this.customerResultsTarget.insertAdjacentHTML("beforeend", '<button type="button" class="text-action" data-more-customers data-action="daily-planning#moreCustomers">Ver más clientes</button>')
+      if (!data.total) this.customerResultsTarget.textContent = "No encontramos clientes activos con esa búsqueda. Podés crear uno."
+    } catch (error) { if (error.name !== "AbortError" && epoch === this.customerEpoch) this.customerResultsTarget.textContent = "No pudimos buscar clientes. Reintentá o creá uno nuevo." }
+    finally { this.customerLoading = false }
   }
   async quickCreated(event) {
     const result = event.detail.result

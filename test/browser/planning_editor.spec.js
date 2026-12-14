@@ -1,7 +1,8 @@
-import { test, expect } from "@playwright/test"
+import { test, expect } from "./playwright_test.js"
 import { mkdirSync } from "node:fs"
 import { fixture, login, refresh, review, publish, save } from "./planning_test_helpers.js"
 const source = "planning_editor_fixtures"
+const captureDir = `${process.env.PWA_TEST_OUTPUT_DIR || "tmp"}/planning-redesign`
 
 test("Lima se prepara sin escritura, comparte mapa y revisión y confirma su punto en contexto", async ({ page }) => {
   test.setTimeout(150000)
@@ -20,8 +21,8 @@ test("Lima se prepara sin escritura, comparte mapa y revisión y confirma su pun
     await expect(page.locator(".leaflet-container")).toHaveCount(1)
     expect(fixture("inspect_editor", data.company_id, source).runs).toEqual([])
     await page.evaluate(() => window.RutaHoyTheme.set("light"))
-    mkdirSync("tmp/planning-redesign", { recursive: true })
-    await page.screenshot({ path: "tmp/planning-redesign/phase1-lima-1877-light.png", animations: "disabled" })
+    mkdirSync(captureDir, { recursive: true })
+    await page.screenshot({ path: `${captureDir}/phase1-lima-1877-light.png`, animations: "disabled" })
     for (const [width, height] of [[1877, 825], [1366, 768], [390, 844]]) {
       await page.setViewportSize({ width, height })
       await page.locator('[data-daily-planning-target="editorScroll"]').evaluate(element => { element.scrollTop = 0 })
@@ -33,7 +34,7 @@ test("Lima se prepara sin escritura, comparte mapa y revisión y confirma su pun
           const title = await page.getByRole("heading", { name: "Planificar rutas", exact: true }).boundingBox()
           expect(title.width).toBeGreaterThan(300); expect(title.height).toBeLessThan(60)
         }
-        await page.screenshot({ path: `tmp/planning-redesign/lima-${width}-${theme}.png`, animations: "disabled" })
+        await page.screenshot({ path: `${captureDir}/lima-${width}-${theme}.png`, animations: "disabled" })
       }
     }
     await page.setViewportSize({ width: 1877, height: 825 })
@@ -46,7 +47,7 @@ test("Lima se prepara sin escritura, comparte mapa y revisión y confirma su pun
     await page.getByRole("button", { name: "Confirmar punto" }).click()
     await expect(page.locator('.planning-location')).toBeHidden()
     await expect(page.locator(".planning-stop")).toHaveCount(1)
-    await expect(page.locator(".planning-selected-pin")).toHaveCount(1)
+    await expect(page.locator(".realPin:has(.markerBall.numbered)")).toHaveCount(1)
     await expect(page.locator("#planning-driver")).toHaveValue(String(data.driver_ids[0]))
     await expect(page.getByRole("button", { name: "Calcular en este orden" })).toBeVisible()
     for (const origin of ["open", "company"]) {
@@ -58,7 +59,7 @@ test("Lima se prepara sin escritura, comparte mapa y revisión y confirma su pun
       expect(fixture("inspect_editor", data.company_id, source).runs).toEqual([])
     }
     await review(page)
-    await expect(page.locator('[data-review-summary]')).toContainText("1 parada · 1 entrega · 0 visitas")
+    await expect(page.locator('[data-review-counts]')).toContainText("1 parada · 1 entrega · 0 visitas")
     expect(fixture("inspect_editor", data.company_id, source).runs[0].status).toBe("draft")
     await publish(page)
     const state = fixture("inspect_editor", data.company_id, source)
@@ -100,6 +101,7 @@ test("cinco repartidores reciben solo sus doce sugeridos y el pie permanece acce
       expect(chosen).toEqual(data.order_ids.filter((_, orderIndex) => orderIndex % 5 === index).map(String))
     }
     expect(fixture("inspect_editor", data.company_id, source).runs).toEqual([])
+    await page.getByRole("button", { name: /Armar ruta/ }).click()
     for (const [width, height] of [[1877, 825], [1366, 768], [390, 844]]) {
       await page.setViewportSize({ width, height })
       await page.locator('[data-daily-planning-target="editorScroll"]').evaluate(element => { element.scrollTop = 0 })
@@ -110,24 +112,25 @@ test("cinco repartidores reciben solo sus doce sugeridos y el pie permanece acce
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
         if (width > 760) {
           await expect(page.locator(".planning-map")).toBeVisible()
-          await expect(page.locator(".planning-selected-pin")).toHaveCount(12)
+          await expect(page.locator(".realPin:has(.markerBall.numbered)")).toHaveCount(12)
           const editor = await page.locator(".planning-editor").boundingBox(), map = await page.locator(".planning-map").boundingBox()
           expect(map.x).toBeGreaterThanOrEqual(editor.x + editor.width - 1)
-          await expect.poll(() => page.locator('.planning-selected-pin').evaluateAll(markers => markers.every(marker => {
+          await expect.poll(() => page.locator('.realPin:has(.markerBall.numbered)').evaluateAll(markers => markers.flatMap((marker, index) => {
             const point = marker.getBoundingClientRect(), map = marker.closest('.planning-map').getBoundingClientRect()
             return point.top >= map.top && point.bottom <= map.bottom && point.left >= map.left && point.right <= map.right
-          }))).toBe(true)
+              ? [] : [{ index, point: [point.x, point.y, point.width, point.height], map: [map.x, map.y, map.width, map.height] }]
+          }))).toEqual([])
         }
-        await page.screenshot({ path: `tmp/planning-redesign/many-${width}-${theme}.png`, animations: "disabled" })
+        await page.screenshot({ path: `${captureDir}/many-${width}-${theme}.png`, animations: "disabled" })
       }
       await page.locator('[data-daily-planning-target="editorScroll"]').evaluate(element => { element.scrollTop = element.scrollHeight })
       await expect(page.locator(".planning-stop").last()).toBeInViewport()
       await expect(page.getByRole("button", { name: "Guardar borrador", exact: true })).toBeInViewport()
       if (width <= 760) {
-        await page.getByRole("button", { name: "Ver mapa", exact: true }).click()
+        await page.locator(".planning-mobile-map-toggle").click()
         await expect(page.locator(".planning-map")).toBeVisible()
-        await page.getByRole("button", { name: "Volver a la ruta", exact: false }).click()
-        await expect(page.getByRole("button", { name: "Ver mapa", exact: true })).toBeFocused()
+        await page.locator(".planning-mobile-back").click()
+        await expect(page.locator(".planning-mobile-map-toggle")).toBeFocused()
         await expect(page.locator(".planning-stop").last()).toBeInViewport()
       }
     }
@@ -177,6 +180,130 @@ test("el pedido, la salida y la vuelta sobreviven dos correcciones externas y un
   } finally { fixture("cleanup", data.company_id, source) }
 })
 
+test("un enlace de entrega agrega el pedido visible al borrador antes de la revisión manual", async ({ page, browser }) => {
+  const data = fixture("create_lima_today", "", source)
+  try {
+    await login(page, data.manager_email, data.password)
+    await page.goto(`/admin/planificar-rutas?date=${data.date}`)
+    await page.locator("#planning-driver").selectOption(String(data.driver_ids[0]))
+    await save(page)
+    const runId = fixture("inspect_editor", data.company_id, source).runs[0].id
+    const extra = fixture("add_order", data.company_id, source)
+    await page.goto(`/admin/entregas/${extra.order_id}`)
+    await page.getByRole("link", { name: "Planificar esta entrega" }).click()
+    await expect(page.locator(".planning-stop")).toHaveCount(2)
+    expect(fixture("inspect_editor", data.company_id, source).runs[0].order_ids).toEqual(data.order_ids)
+    await review(page)
+    await expect(page.locator('[data-daily-planning-target="review"]')).toBeVisible()
+    const reviewed = fixture("inspect_editor", data.company_id, source).runs[0]
+    expect(reviewed).toMatchObject({ id: runId, status: "draft" })
+    expect(reviewed.order_ids.sort()).toEqual([data.order_ids[0], extra.order_id].sort())
+    await expect(page.locator(".planning-stop")).toHaveCount(2)
+    await publish(page)
+    expect(fixture("inspect_editor", data.company_id, source).runs[0].order_ids.sort()).toEqual([data.order_ids[0], extra.order_id].sort())
+    const driverPage = await browser.newPage()
+    try {
+      await login(driverPage, data.driver_emails[0], data.password)
+      await driverPage.goto(`/repartidor?run_id=${runId}`)
+      await expect(driverPage.locator('[data-repartidor-target="syncStatus"]')).toContainText("Datos descargados", { timeout: 30000 })
+      await expect(driverPage.locator(".delivery-item")).toHaveCount(2)
+      await expect(driverPage.locator(".delivery-item")).toContainText(["Lima Market", "Autoservicio del Barrio"])
+    } finally { await driverPage.close() }
+  } finally { fixture("cleanup", data.company_id, source) }
+})
+
+test("una entrega y una visita del mismo cliente comparten una parada revisada y publicada", async ({ page }) => {
+  const data = fixture("create_lima", "", source)
+  try {
+    await login(page, data.manager_email, data.password)
+    await page.goto(`/admin/planificar-rutas?date=${data.date}`)
+    await page.locator("#planning-driver").selectOption(String(data.driver_ids[0]))
+    await save(page)
+    const visit = fixture("add_visit_same_customer", data.company_id, source)
+    await page.goto(`/admin/planificar-rutas?date=${data.date}&order_ids[]=${visit.order_id}`)
+    await expect(page.locator(".planning-stop")).toHaveCount(1)
+    await expect(page.locator(".planning-stop")).toContainText("2 pedidos en esta parada")
+    await page.locator('[data-daily-planning-target="primary"]').click()
+    await expect(page.locator('[data-review-counts]')).toContainText("1 parada · 1 entrega · 1 visita")
+    const draft = fixture("inspect_editor", data.company_id, source)
+    expect(draft.runs[0].status).toBe("draft")
+    expect(draft.runs[0].order_ids.sort()).toEqual([data.order_ids[0], visit.order_id].sort())
+    await publish(page)
+    const assigned = fixture("inspect_editor", data.company_id, source)
+    expect(assigned.runs[0].status).toBe("assigned")
+    expect(assigned.orders.filter(row => [data.order_ids[0], visit.order_id].includes(row[0])).map(row => row[1]).filter(Boolean)).toHaveLength(2)
+    expect(new Set(assigned.orders.filter(row => [data.order_ids[0], visit.order_id].includes(row[0])).map(row => row[1])).size).toBe(1)
+  } finally { fixture("cleanup", data.company_id, source) }
+})
+
+test("un POST confirmado conserva la edición visible si falla la lectura posterior", async ({ page }) => {
+  const data = fixture("create_lima", "", source)
+  try {
+    await login(page, data.manager_email, data.password)
+    await page.goto(`/admin/planificar-rutas?date=${data.date}`)
+    await page.locator("#planning-driver").selectOption(String(data.driver_ids[0]))
+    await save(page)
+    const extra = fixture("add_order", data.company_id, source)
+    await page.goto(`/admin/planificar-rutas?date=${data.date}&order_ids[]=${extra.order_id}`)
+    await expect(page.locator(".planning-stop")).toHaveCount(2)
+    await page.getByRole("button", { name: "Editar", exact: true }).click()
+    await page.locator('[name="departure"]').fill("09:15")
+    await page.getByRole("button", { name: "Aplicar opciones" }).click()
+    await page.route(/\/admin\/planificar-rutas\/estado\?/, route => route.fulfill({ status: 503, contentType: "application/json", body: '{}' }), { times: 1 })
+    await page.getByRole("button", { name: "Guardar borrador", exact: true }).click()
+    await expect(page.locator('[data-daily-planning-target="notice"]')).toContainText("Falta actualizar la vista")
+    await expect(page.locator(".planning-stop")).toHaveCount(2)
+    await expect(page.locator('[data-daily-planning-target="settingsSummary"]')).toContainText("09:15")
+    await expect(page.locator('[data-daily-planning-target="primary"]')).toBeDisabled()
+    await page.getByRole("button", { name: "Reintentar lectura" }).click()
+    await expect(page.locator('[data-daily-planning-target="notice"]')).toContainText("Borrador guardado")
+    expect(fixture("inspect_editor", data.company_id, source).runs[0]).toMatchObject({ departure: "09:15", order_ids: [data.order_ids[0], extra.order_id] })
+  } finally { fixture("cleanup", data.company_id, source) }
+})
+
+test("una revisión 200 inesperada conserva la preparación y bloquea la publicación", async ({ page }) => {
+  const data = fixture("create_lima", "", source)
+  try {
+    await login(page, data.manager_email, data.password)
+    await page.goto(`/admin/planificar-rutas?date=${data.date}`)
+    await page.locator("#planning-driver").selectOption(String(data.driver_ids[0]))
+    await save(page)
+    const extra = fixture("add_order", data.company_id, source)
+    await page.goto(`/admin/planificar-rutas?date=${data.date}&order_ids[]=${extra.order_id}`)
+    await expect(page.locator(".planning-stop")).toHaveCount(2)
+    await page.route(/\/admin\/planificar-rutas\/estado\?/, route => {
+      fixture("change_revision", data.company_id, source)
+      return route.continue()
+    }, { times: 1 })
+    await page.getByRole("button", { name: "Guardar borrador", exact: true }).click()
+    await expect(page.locator('[data-daily-planning-target="conflict"]')).toContainText("otra sesión")
+    await expect(page.locator(".planning-stop")).toHaveCount(2)
+    await expect(page.locator('[data-daily-planning-target="primary"]')).toBeDisabled()
+    expect(fixture("inspect_editor", data.company_id, source).runs[0].order_ids.sort()).toEqual([data.order_ids[0], extra.order_id].sort())
+  } finally { fixture("cleanup", data.company_id, source) }
+})
+
+test("una revisión nueva durante la lectura previa detiene la confirmación de publicación", async ({ page }) => {
+  const data = fixture("create_lima", "", source)
+  try {
+    await login(page, data.manager_email, data.password)
+    await page.goto(`/admin/planificar-rutas?date=${data.date}`)
+    await page.locator("#planning-driver").selectOption(String(data.driver_ids[0]))
+    await page.locator('[data-daily-planning-target="primary"]').click()
+    await expect(page.locator('[data-daily-planning-target="review"]')).toBeVisible()
+    const dialogs = []
+    page.on("dialog", dialog => { dialogs.push(dialog.message()); return dialog.dismiss() })
+    await page.route(/\/admin\/planificar-rutas\/estado\?/, route => {
+      fixture("change_revision", data.company_id, source)
+      return route.continue()
+    }, { times: 1 })
+    await page.getByRole("button", { name: "Publicar ruta" }).click()
+    await expect(page.locator('[data-daily-planning-target="conflict"]')).toContainText("La vuelta cambió antes de publicar")
+    expect(dialogs).toEqual([])
+    expect(fixture("inspect_editor", data.company_id, source).runs[0].status).toBe("draft")
+  } finally { fixture("cleanup", data.company_id, source) }
+})
+
 test("sin Leaflet se puede cancelar o confirmar por teclado y revisar la ruta manual", async ({ page }) => {
   const data = fixture("create_lima", "", source)
   try {
@@ -192,7 +319,8 @@ test("sin Leaflet se puede cancelar o confirmar por teclado y revisar la ruta ma
     await page.getByRole("button", { name: "Cancelar", exact: true }).click()
     await expect(page.locator('[data-daily-planning-target="mapIssues"]').getByRole("button", { name: "Ubicar" })).toBeFocused()
     await review(page)
-    await expect(page.locator('[data-review-metrics]')).toContainText("Sin cálculo vial vigente")
+    await expect(page.locator('[data-review-notice]')).toContainText("Orden manual sin cálculo vial")
+    await expect(page.locator('[data-review-metrics]')).toContainText("Falta marcar el punto")
     expect(fixture("inspect_editor", data.company_id, source).runs[0]).toMatchObject({ status: "draft", proposals: 0 })
     await publish(page)
   } finally { fixture("cleanup", data.company_id, source) }
@@ -237,6 +365,6 @@ test("el texto al 200 por ciento conserva los controles y la última parada en m
     expect(await page.locator('.planning-editor-footer .btn').evaluateAll(buttons => buttons.every(button => button.scrollHeight <= button.clientHeight && button.scrollWidth <= button.clientWidth))).toBe(true)
     await page.locator('[data-daily-planning-target="editorScroll"]').evaluate(element => { element.scrollTop = element.scrollHeight })
     await expect(page.locator(".planning-stop")).toBeInViewport()
-    await page.screenshot({ path: "tmp/planning-redesign/lima-texto200-390.png", animations: "disabled" })
+    await page.screenshot({ path: `${captureDir}/lima-texto200-390.png`, animations: "disabled" })
   } finally { fixture("cleanup", data.company_id, source) }
 })

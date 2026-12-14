@@ -1,13 +1,8 @@
-import { test, expect } from "@playwright/test"
-import { execFileSync } from "node:child_process"
+import { test, expect } from "./playwright_test.js"
 import { mkdirSync } from "node:fs"
+import { railsRunner } from "./rails_runner.js"
 
-const runFixture = (file, action, id = "") => {
-  const output = execFileSync("bin/rails", ["runner", file, action, String(id)], {
-    encoding: "utf8", env: { ...process.env, RAILS_ENV: "test" }
-  })
-  return output.trim() ? JSON.parse(output.trim().split("\n").at(-1)) : null
-}
+const runFixture = railsRunner
 const fixture = (action, id = "") => runFixture("test/browser/fixtures.rb", action, id)
 const onboarding = (action, id = "") => runFixture("test/browser/onboarding_fixtures.rb", action, id)
 
@@ -68,15 +63,16 @@ test("Cobalto conserva estado, foco y formularios entre acceso, Turbo, Planifica
     await page.evaluate(() => window.RutaHoyTheme.set("light"))
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light")
     await expect(date).toBeFocused()
-    await page.locator(".sidebar [data-theme-choice=light]").click()
-    await expect(page.locator(".sidebar [data-theme-choice=light]")).toBeFocused()
+    await page.locator(".sidebar [data-theme-toggle]").focus()
+    await expect(page.locator(".sidebar [data-theme-toggle]")).toBeFocused()
     expect(await page.locator(".operations-map").evaluate(node => node._leaflet_id)).toBe(map)
     await capture(page, "follow-up-light")
     await page.goto(`/admin/planificar-rutas?date=${planning.date}`)
-    await page.locator('[data-daily-planning-target="availableButton"]').click()
+    if (!(await page.locator('[data-daily-planning-target="available"]').isVisible()))
+      await page.locator('[data-daily-planning-target="availableButton"]').click()
     await page.locator(`[data-order-id="${planning.order_ids[0]}"] input`).check()
     await capture(page, "planning-light")
-    await page.locator(".sidebar [data-theme-choice=dark]").click()
+    await page.locator(".sidebar [data-theme-toggle]").click()
     await expect(page.locator(".planning-available-order input:checked")).toHaveCount(1)
     await capture(page, "planning-dark")
     page.once("dialog", dialog => dialog.accept())
@@ -85,7 +81,7 @@ test("Cobalto conserva estado, foco y formularios entre acceso, Turbo, Planifica
     await expect(page.locator(".appearance-option[aria-pressed=true]")).toHaveCount(1)
     await capture(page, "settings-dark")
     await page.getByRole("button", { name: "Elegir modo claro" }).click()
-    await expect(page.locator(".sidebar [data-theme-choice=light]")).toHaveAttribute("aria-pressed", "true")
+    await expect(page.locator(".sidebar [data-theme-toggle-label]")).toHaveText("Modo oscuro")
     await capture(page, "settings-light")
     await page.getByRole("link", { name: "Clientes", exact: true }).click()
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light")
@@ -93,13 +89,14 @@ test("Cobalto conserva estado, foco y formularios entre acceso, Turbo, Planifica
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light")
     const second = await page.context().newPage()
     await second.goto("/session/new")
-    await page.locator(".sidebar [data-theme-choice=dark]").click()
+    await page.locator(".sidebar [data-theme-toggle]").click()
     await expect(second.locator("html")).toHaveAttribute("data-theme", "dark")
     await second.close()
   } finally { fixture("cleanup", account.company_id) }
 })
 
 test("Plataforma y PWA comparten el modo sin permisos administrativos", async ({ page }) => {
+  test.skip(process.env.PWA_TEST_SERVER !== "1", "Requiere el servidor de prueba aislado de Plataforma y PWA")
   test.setTimeout(180000)
   const platform = onboarding("bootstrap")
   const account = fixture("create")

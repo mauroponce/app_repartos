@@ -77,6 +77,8 @@ Rails.application.routes.draw do
     post "planificar-rutas/hojas/:run_id/calcular", to: "daily_planning#calculate", as: :daily_planning_calculate
     post "planificar-rutas/hojas/:run_id/optimizar", to: "daily_planning#optimize", as: :daily_planning_optimize
     post "planificar-rutas/hojas/:run_id/publicar", to: "daily_planning#publish", as: :daily_planning_publish
+    delete "planificar-rutas/hojas/:run_id/borrador", to: "daily_planning#remove_weekly_draft", as: :daily_planning_remove_weekly_draft
+    post "planificar-rutas/hojas/:run_id/dejar-de-repetir", to: "daily_planning#stop_weekly_route", as: :daily_planning_stop_weekly_route
     patch "planificar-rutas/hojas/:run_id/ordenar", to: "daily_planning#reorder", as: :daily_planning_reorder
     delete "planificar-rutas/hojas/:run_id/pedidos/:order_id", to: "daily_planning#remove", as: :daily_planning_remove
     get "operaciones/estado", to: "operations#snapshot", as: :operations_snapshot
@@ -132,6 +134,7 @@ Rails.application.routes.draw do
     end
     resources :delivery_runs, path: "repartos", except: :destroy do
       get :load_plan, on: :member, path: "plan-carga"
+      get :print_sheet, on: :member, path: "imprimir"
       get :multi, on: :collection, path: "varios-repartidores"
       post :create_optimized, on: :collection, path: "crear-optimizadas"
       get :available, on: :collection, path: "entregas-disponibles"

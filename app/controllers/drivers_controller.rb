@@ -39,9 +39,11 @@ class DriversController < ManagementController
 
   def new
     @driver = Current.company.users.driver.new
+    @planning_return = planning_return_path
   end
 
   def create
+    @planning_return = planning_return_path
     attributes = driver_params
     invalid_status = attributes.key?(:status) && attributes[:status] != "active"
     @driver = Current.company.users.new(attributes.except(:status).merge(role: :driver, status: :active))
@@ -51,7 +53,7 @@ class DriversController < ManagementController
     end
     if @driver.save
       flash[:driver_created_id] = @driver.id
-      redirect_to drivers_path, status: :see_other
+      redirect_to @planning_return || drivers_path, notice: ("Repartidor guardado. Agregá un cliente para planificar." if @planning_return), status: :see_other
     else
       render_create_errors
     end
@@ -110,6 +112,14 @@ class DriversController < ManagementController
   end
 
   private
+
+  def planning_return_path
+    return if params[:planning_date].blank?
+    date = Date.iso8601(params[:planning_date].to_s)
+    daily_planning_path(date: [ date, Current.company.local_date ].max)
+  rescue Date::Error
+    nil
+  end
 
   def set_filters
     @query = params[:q].to_s.strip.first(120)

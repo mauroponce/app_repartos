@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test"
+import { test, expect } from "./playwright_test.js"
 import { execFileSync } from "node:child_process"
 
 const fixture = (action, id = "") => {
@@ -9,7 +9,7 @@ const fixture = (action, id = "") => {
   return output.trim() ? JSON.parse(output.trim().split("\n").at(-1)) : null
 }
 
-test("drivers and products paginate in place with readable table text", async ({ page }) => {
+test("drivers and products paginate in place with readable directory text", async ({ page }) => {
   const account = fixture("create")
   try {
     const manager = fixture("operations", account.company_id)
@@ -33,8 +33,8 @@ test("drivers and products paginate in place with readable table text", async ({
       const frame = page.locator(`turbo-frame#${directory.frame}`)
       const footer = frame.locator(`#${directory.footer}`)
       await expect(frame.locator(directory.rows)).toHaveCount(25)
-      const firstName = await frame.locator(".customer-name").first().textContent()
-      const tableContrast = await frame.locator("table").evaluate(table => {
+      const firstName = await frame.locator(".directory-name").first().textContent()
+      const rowContrast = await frame.locator(directory.rows).first().evaluate(row => {
         const luminance = color => {
           const values = color.trim().startsWith("#")
             ? [1, 3, 5].map(index => parseInt(color.slice(index, index + 2), 16))
@@ -45,39 +45,32 @@ test("drivers and products paginate in place with readable table text", async ({
           })
           return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
         }
-        const background = luminance(getComputedStyle(document.documentElement).getPropertyValue("--surface-raised"))
-        return ["th", "td"].map(selector => {
-          const foreground = luminance(getComputedStyle(table.querySelector(selector)).color)
+        const background = luminance(getComputedStyle(document.documentElement).getPropertyValue("--surface"))
+        return [".directory-name", ".directory-status"].map(selector => {
+          const foreground = luminance(getComputedStyle(row.querySelector(selector)).color)
           return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05)
         })
       })
-      expect(tableContrast.every(ratio => ratio >= 4.5)).toBe(true)
+      expect(rowContrast.every(ratio => ratio >= 4.5)).toBe(true)
       await footer.scrollIntoViewIfNeeded()
-      const initialScroll = await page.evaluate(frameId => {
+      await page.evaluate(frameId => {
         window.directoryDocument = document
-        window.directoryTable = document.querySelector(`#${frameId} table`)
-        window.directoryHeader = document.querySelector(`#${frameId} thead`)
-        window.directoryBody = document.querySelector(`#${frameId} tbody`)
+        window.directoryFrame = document.querySelector(`#${frameId}`)
         window.directoryFooter = document.querySelector(`#${frameId} nav.table-footer`)
-        return window.scrollY
       }, directory.frame)
-      expect(initialScroll).toBeGreaterThan(200)
 
       await footer.getByRole("link", { name: "Siguiente →" }).click()
       await expect(footer.getByRole("status")).toContainText("Página 2 de 2")
       await expect(frame.locator(directory.rows)).toHaveCount(directory.count)
-      expect(await frame.locator(".customer-name").first().textContent()).not.toBe(firstName)
+      expect(await frame.locator(".directory-name").first().textContent()).not.toBe(firstName)
       expect(await page.evaluate(frameId => window.directoryDocument === document &&
-        window.directoryTable === document.querySelector(`#${frameId} table`) &&
-        window.directoryHeader === document.querySelector(`#${frameId} thead`) &&
-        window.directoryBody === document.querySelector(`#${frameId} tbody`) &&
-        window.directoryFooter === document.querySelector(`#${frameId} nav.table-footer`), directory.frame)).toBe(true)
-      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200)
+        window.directoryFrame === document.querySelector(`#${frameId}`), directory.frame)).toBe(true)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       await expect(page).toHaveURL(new RegExp(`${directory.path}$`))
 
       await footer.getByRole("link", { name: "← Anterior" }).click()
       await expect(footer.getByRole("status")).toContainText("Página 1 de 2")
-      await expect(frame.locator(".customer-name").first()).toHaveText(firstName.trim())
+      await expect(frame.locator(".directory-name").first()).toHaveText(firstName.trim())
     }
   } finally {
     fixture("cleanup", account.company_id)

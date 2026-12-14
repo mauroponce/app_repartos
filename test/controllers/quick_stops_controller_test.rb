@@ -47,6 +47,27 @@ class QuickStopsControllerTest < ActionDispatch::IntegrationTest
     assert_operator ids.size, :<=, CustomerLookup::MAX_RESULTS
   end
 
+  test "picker pages every active customer in stable Spanish order without private contact fields" do
+    35.times do |index|
+      @company.customers.create!(name: "Almacén #{index.to_s.rjust(2, '0')}", address: "Alsina #{index + 1}", city: "Banfield")
+    end
+    2.times { |index| @company.customers.create!(name: "Autoservicio del Barrio", address: "Alsina #{420 + index}", city: "Banfield") }
+    get quick_stop_customers_path(picker: "1", q: "al", page: 1), as: :json
+    assert_response :success
+    body = response.parsed_body
+    assert_equal 30, body.fetch("customers").size
+    assert_equal 2, body.fetch("next_page")
+    assert body.fetch("total") > 30
+    get quick_stop_customers_path(picker: "1", q: "al", page: 2), as: :json
+    assert_response :success
+    rows = body.fetch("customers") + response.parsed_body.fetch("customers")
+    assert_equal rows.size, rows.map { |row| row.fetch("id") }.uniq.size
+    assert_equal rows.map { |row| row.fetch("id") }, CustomerLookup.scope(company: @company, query: "al", active_only: true).alphabetical.pluck(:id)
+    assert rows.all? { |row| !row.key?("phone") }
+    assert_not_includes rows.map { |row| row.fetch("id") }, customers(:inactive).id
+    assert_not_includes rows.map { |row| row.fetch("id") }, customers(:other_company).id
+  end
+
   test "a stale draft cannot receive a newly created obligation" do
     run = @company.delivery_runs.create!(name: "Borrador", scheduled_date: @date, status: :draft)
     initial = run.updated_at.iso8601(6)

@@ -14,6 +14,7 @@ export default class extends Controller {
         "No se pudo copiar. Seleccioná el texto y copialo manualmente." :
         "No se pudo copiar. Seleccioná el enlace y copialo manualmente."
       if (this.hasManualTarget) {
+        this.manualTarget.value = this.valueValue
         this.manualTarget.hidden = false
         this.manualTarget.select()
       }

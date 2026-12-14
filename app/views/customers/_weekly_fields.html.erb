@@ -1,0 +1,46 @@
+<% weekly = @weekly || {} %>
+<% days = weekly.fetch("days", {}) %>
+<% rows = weekly.fetch("items", []) %>
+<% rows = rows.values if rows.is_a?(Hash) %>
+<section class="customer-weekly block" data-controller="customer-weekly" aria-labelledby="customer-work-title">
+  <div class="field">
+    <label for="weekly-kind" id="customer-work-title">¿Cómo trabajás con este cliente?</label>
+    <select id="weekly-kind" name="weekly[kind]" data-customer-weekly-target="kind" data-action="change->customer-weekly#changeKind">
+      <%= options_for_select([["Visita semanal", "visit"], ["Entrega semanal fija", "fixed"], ["Solo con pedido", "order"]], weekly.fetch("kind", "visit")) %>
+    </select>
+  </div>
+  <div data-customer-weekly-target="daysBlock">
+    <strong class="customer-weekly-caption">Días de visita</strong>
+    <div class="customer-weekdays" role="group" aria-label="Días de visita">
+      <% DeliverySchedule::WEEKDAYS.each do |number, name| %>
+        <% selected = days.fetch(number.to_s, {}).fetch("selected", "0").to_s == "1" %>
+        <button type="button" aria-label="<%= name %>" aria-pressed="<%= selected %>" data-weekday="<%= number %>" data-action="customer-weekly#toggleDay"><%= name.first(3) %></button>
+        <input type="hidden" name="weekly[days][<%= number %>][selected]" value="<%= selected ? 1 : 0 %>" data-weekday-selected="<%= number %>">
+      <% end %>
+    </div>
+    <div class="customer-day-rules">
+      <% DeliverySchedule::WEEKDAYS.each do |number, name| %>
+        <% rule = days.fetch(number.to_s, {}) %>
+        <div class="customer-day-rule" data-customer-weekly-target="rule" data-weekday="<%= number %>" <%= "hidden" unless rule.fetch("selected", "0").to_s == "1" %>>
+          <div class="field"><label for="weekly-mode-<%= number %>"><%= name %></label><select id="weekly-mode-<%= number %>" name="weekly[days][<%= number %>][mode]" data-action="change->customer-weekly#changeMode">
+            <%= options_for_select([["Sin preferencia", "none"], ["Por la mañana", "morning"], ["Por la tarde", "afternoon"], ["Hora preferida", "preferred"], ["Entre dos horarios", "window"]], rule.fetch("mode", "none")) %>
+          </select></div>
+          <div class="field" data-time-mode="preferred"><label for="weekly-at-<%= number %>">Hora preferida</label><input id="weekly-at-<%= number %>" type="time" name="weekly[days][<%= number %>][at]" value="<%= rule["at"] %>"></div>
+          <div class="client-pair" data-time-mode="window"><div class="field"><label for="weekly-from-<%= number %>">Desde</label><input id="weekly-from-<%= number %>" type="time" name="weekly[days][<%= number %>][from]" value="<%= rule["from"] %>" data-action="change->customer-weekly#validateWindow"></div><div class="field"><label for="weekly-to-<%= number %>">Hasta</label><input id="weekly-to-<%= number %>" type="time" name="weekly[days][<%= number %>][to]" value="<%= rule["to"] %>" data-action="change->customer-weekly#validateWindow"></div></div>
+        </div>
+      <% end %>
+    </div>
+    <small>Las preferencias son flexibles. «Entre dos horarios» indica cuándo puede recibirte.</small>
+  </div>
+  <div class="customer-fixed" data-customer-weekly-target="fixedBlock">
+    <strong class="customer-weekly-caption">Mercadería habitual</strong>
+    <div data-customer-weekly-target="items">
+      <% (rows.presence || [{}]).each_with_index do |item, index| %>
+        <%= render "weekly_item", item: item, index: index %>
+      <% end %>
+    </div>
+    <button type="button" class="text-action" data-action="customer-weekly#addItem">+ Agregar producto</button>
+  </div>
+  <p class="hint" data-customer-weekly-target="orderHelp">Solo aparecerá en Planificar cuando cargues un pedido para una fecha.</p>
+  <template data-customer-weekly-target="template"><%= render "weekly_item", item: {}, index: "__INDEX__" %></template>
+</section>

@@ -5,6 +5,7 @@ class DeliveryRun < ApplicationRecord
   has_many :delivery_run_driver_changes, dependent: :restrict_with_error
   has_many :delivery_run_vehicle_changes, dependent: :restrict_with_error
   belongs_to :vehicle, optional: true
+  belongs_to :weekly_route_template, optional: true
   scope :published_to_driver, -> { where.not(id: RoutePublication.where(state: %w[pending failed]).select(:delivery_run_id)) }
   has_many :route_optimization_proposals, dependent: :restrict_with_error
   validates :routing_origin, inclusion: { in: %w[company open] }

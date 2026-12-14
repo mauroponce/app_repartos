@@ -1,6 +1,7 @@
 <%= turbo_stream.update "products" do %>
   <%= render @products %>
 <% end %>
+<%= turbo_stream.update "directory-count" do %><%= @filtered_count %> <%= @filtered_count == 1 ? "producto" : "productos" %><% end %>
 <%= turbo_stream.update "product-empty" do %>
   <%= render "empty" if @products.empty? %>
 <% end %>

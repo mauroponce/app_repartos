@@ -3,56 +3,78 @@ require "test_helper"
 class DeliveryManagementControllerTest < ActionDispatch::IntegrationTest
   setup { sign_in_as users(:one) }
 
+  test "print sheet includes the saved route order and stays within its company" do
+    order = DeliveryOrderGenerator.call(company: companies(:one), date: "2026-11-17").first
+    run = companies(:one).delivery_runs.new(name: "Ruta de prueba", scheduled_date: order.scheduled_date,
+      driver: users(:driver), planning_departure: "08:00", status: :draft)
+    DeliveryRunPlanner.call(company: companies(:one), delivery_run: run, order_ids: [ order.id ])
+
+    get print_sheet_delivery_run_path(run)
+    assert_response :success
+    assert_select "main.sheet h1", text: "Hoja de ruta"
+    assert_select ".sheet-draft", text: /BORRADOR/
+    assert_select ".sheet-stop[data-stop-id='#{run.visits.first.id}']", text: /#{Regexp.escape(order.customer.name)}/
+    assert_select ".sheet-load li", minimum: 1
+    assert_select "aside.sidebar", count: 0
+
+    foreign_run = companies(:two).delivery_runs.create!(name: "Otra empresa", scheduled_date: order.scheduled_date)
+    get print_sheet_delivery_run_path(foreign_run)
+    assert_response :not_found
+  end
+
   test "catalog list search and filter stay inside the tenant" do
     get products_path
     assert_response :success
-    assert_select ".products-table tbody tr", count: 2
+    assert_select ".product-row", count: 2
     assert_select "select[name=active] option[selected][value=true]", text: "Activos"
-    assert_select ".products-table td", text: "Almendras", count: 0
+    assert_select ".product-row", text: "Almendras", count: 0
     get products_path, params: { active: "" }
-    assert_select ".products-table tbody tr", count: 3
+    assert_select ".product-row", count: 3
     get products_path, params: { q: "PAN-01", active: "true" }
-    assert_select ".products-table tbody tr", count: 1
+    assert_select ".product-row", count: 1
     get products_path, params: { active: "false" }
-    assert_select ".products-table tbody tr", count: 1
+    assert_select ".product-row", count: 1
     get products_path, params: { q: "%" }
-    assert_select ".products-table tbody tr", count: 0
+    assert_select ".product-row", count: 0
     26.times { |i| companies(:one).products.create!(name: "Nuevo #{i}", unit: "kg") }
     get products_path, params: { q: "Nuevo" }
-    assert_select ".products-table tbody tr", count: 25
+    assert_select ".product-row", count: 25
     assert_select "nav[aria-label='Paginación de productos']", text: /26 productos/
     assert_select "turbo-frame#product-results a[data-turbo-stream][href=?]", products_path(q: "Nuevo", active: "true", sort: "name", direction: "asc", page: 2)
     get products_path, params: { q: "Nuevo", page: 2 }
-    assert_select ".products-table tbody tr", count: 1
+    assert_select ".product-row", count: 1
     get products_path, params: { q: "Nuevo", page: 2 }, headers: { "Accept" => "text/vnd.turbo-stream.html" }
     assert_equal "text/vnd.turbo-stream.html", response.media_type
     assert_select "turbo-stream[action=update][target=products] template .product-row", count: 1
     assert_select "turbo-stream[action=update][target=product-empty]"
     assert_select "turbo-stream[action=update][target=product-pagination] template a[data-turbo-stream][href=?]", products_path(q: "Nuevo", active: "true", sort: "name", direction: "asc", page: 1), text: "← Anterior"
     get products_path, params: { q: "Nuevo", sort: "name", direction: "desc" }
-    assert_select "th[aria-sort=descending]", text: /PRODUCTO/
-    assert_select ".products-table tbody tr", count: 25
+    assert_select "input[name=sort][value=name]"
+    assert_select "input[name=direction][value=desc]"
+    assert_select ".product-row", count: 25
     get products_path, params: { q: "Producto", active: "false" }, headers: { "Turbo-Frame" => "product-results" }
-    assert_select "turbo-frame#product-results .products-table tbody tr", count: 1
-    assert_select ".products-table td", text: "Producto retirado"
+    assert_select "turbo-frame#product-results .product-row", count: 1
+    assert_select ".product-row", text: /Producto retirado/
   end
 
   test "product columns sort within the selected company and status" do
     %w[name sku unit active].each do |column|
       get products_path, params: { sort: column, direction: "desc", active: "true" }, headers: { "Turbo-Frame" => "product-results" }
       assert_response :success
-      assert_select "th[aria-sort=descending]", count: 1
-      assert_select ".products-table tbody tr", count: 2
-      assert_select ".products-table td", text: "Almendras", count: 0
+      assert_select "input[name=sort][value=?]", column
+      assert_select "input[name=direction][value=desc]"
+      assert_select ".product-row", count: 2
+      assert_select ".product-row", text: "Almendras", count: 0
     end
     get products_path, params: { sort: "invalid SQL", direction: "desc" }
-    assert_select "th[aria-sort=descending]", text: /PRODUCTO/
+    assert_select "input[name=sort][value=name]"
+    assert_select "input[name=direction][value=desc]"
   end
 
   test "product detail is available only within the current company" do
     get products_path
-    assert_select "tr#product_#{products(:bread).id} a[href=?][data-turbo-frame=modal]", product_path(products(:bread)), minimum: 1
-    assert_select ".products-table button", text: /Desactivar|Activar/, count: 0
+    assert_select "#product_#{products(:bread).id} a[href=?][data-turbo-frame=modal]", product_path(products(:bread)), minimum: 1
+    assert_select ".product-row button", text: /Desactivar|Activar/, count: 0
     get product_path(products(:bread)), headers: { "Turbo-Frame" => "modal" }
     assert_response :success
     assert_select "dialog #product-detail-title", text: products(:bread).name

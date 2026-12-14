@@ -3,7 +3,7 @@ import { Turbo } from "@hotwired/turbo-rails"
 import { photonPlaces } from "photon_places"
 
 export default class extends Controller {
-  static targets = ["form", "operationId", "error", "customerQuery", "customerResults", "chosenCustomer", "customerId", "newCustomerFields", "name", "address", "city", "externalCode", "duplicates", "addressQuery", "addressResults", "locationStatus", "latitude", "longitude", "locationConfirmed", "merchandise", "itemRows", "date", "recurring", "recurrenceFields", "weekday", "firstOccurrence", "draftChoices", "draftNotice", "runRevision", "save"]
+  static targets = ["form", "operationId", "error", "customerQuery", "customerResults", "customerStatus", "chosenCustomer", "customerId", "newCustomerFields", "name", "address", "city", "externalCode", "duplicates", "addressQuery", "addressResults", "locationStatus", "latitude", "longitude", "locationConfirmed", "merchandise", "itemRows", "date", "recurring", "recurrenceFields", "weekday", "firstOccurrence", "draftChoices", "draftNotice", "runRevision", "save", "kindSelect", "timingSelect", "timingFields"]
   static values = { customersUrl: String, productsUrl: String, duplicatesUrl: String, draftsUrl: String, photonUrl: String }
 
   connect() {
@@ -11,9 +11,14 @@ export default class extends Controller {
     this.initialDraftChoices = [...this.draftChoicesTarget.children].map(row => row.cloneNode(true))
     this.draftDate = this.dateTarget.value
     this.itemIndex = 0
+    this.customerRows = []; this.customerEpoch = 0; this.selectedCustomer = null; this.suggestedTiming = null; this.manualTiming = false
     this.addItem()
     this.kindChanged()
+    this.selectTiming()
+    this.manualTiming = false
     this.initialState = this.formState()
+    this.outsideCustomerClick = event => { if (!this.customerResultsTarget.hidden && !this.opener?.contains(event.target) && !this.customerResultsTarget.contains(event.target) && !this.customerQueryTarget.parentElement.contains(event.target)) this.closeCustomerChoices(false) }
+    document.addEventListener("click", this.outsideCustomerClick)
   }
 
   disconnect() {
@@ -21,12 +26,16 @@ export default class extends Controller {
     this.abort?.abort()
     this.addressAbort?.abort()
     this.draftsAbort?.abort()
+    this.customerEpoch++
+    document.removeEventListener("click", this.outsideCustomerClick)
   }
 
   open(event) {
     this.opener = event?.currentTarget || document.activeElement
     this.element.hidden = false
+    const alreadyFocused = document.activeElement === this.customerQueryTarget
     this.customerQueryTarget.focus()
+    if (alreadyFocused) this.openCustomerChoices()
   }
 
   close() {
@@ -38,7 +47,7 @@ export default class extends Controller {
     this.opener?.focus()
   }
 
-  escape(event) { if (event.key === "Escape" && !this.element.hidden) { event.preventDefault(); this.close() } }
+  escape(event) { if (event.key === "Escape" && !this.element.hidden) { event.preventDefault(); if (!this.customerResultsTarget.hidden) this.closeCustomerChoices(true); else this.close() } }
   formState() {
     return JSON.stringify({ fields: [...new FormData(this.formTarget)].filter(([key]) => !["authenticity_token", "operation_id"].includes(key)),
       searches: [...this.formTarget.querySelectorAll("input:not([name])")].map(input => input.value) })
@@ -47,18 +56,25 @@ export default class extends Controller {
   markDirty() { this.dirty = true }
 
   resetForm() {
+    clearTimeout(this.searchTimer); this.abort?.abort(); this.customerEpoch++
     this.draftsAbort?.abort()
     this.formTarget.reset()
+    this.saveTarget.disabled = false
     this.operationIdTarget.value = crypto.randomUUID()
     this.customerIdTarget.value = ""
-    this.chosenCustomerTarget.textContent = "Elegí un cliente o creá uno nuevo."
+    this.chosenCustomerTarget.textContent = ""; this.customerStatusTarget.textContent = ""
+    this.selectedCustomer = null; this.suggestedTiming = null; this.manualTiming = false; this.customerRows = []
     this.customerResultsTarget.replaceChildren()
+    this.closeCustomerChoices(false)
     this.addressResultsTarget.replaceChildren()
     this.duplicatesTarget.replaceChildren()
     this.newCustomerFieldsTarget.hidden = true
     this.recurrenceFieldsTarget.hidden = true
     this.merchandiseTarget.hidden = false
-    this.saveTarget.textContent = "Agregar entrega"
+    this.kindSelectTarget.value = "delivery"
+    this.selectTiming()
+    this.manualTiming = false
+    this.saveTarget.textContent = "Agregar parada"
     this.draftChoicesTarget.replaceChildren(...this.initialDraftChoices.map(row => row.cloneNode(true)))
     this.draftDate = this.dateTarget.value
     this.draftNoticeTarget.textContent = ""
@@ -91,7 +107,20 @@ export default class extends Controller {
   kind() { return this.formTarget.querySelector("[name='quick_stop[operation_kind]']:checked")?.value }
   kindChanged() {
     this.merchandiseTarget.hidden = this.kind() === "visit"
-    this.saveTarget.textContent = this.kind() === "visit" ? "Agregar visita" : "Agregar entrega"
+    this.kindSelectTarget.value = this.kind()
+    this.saveTarget.textContent = this.kind() === "visit" ? "Agregar visita" : "Agregar parada"
+  }
+  selectKind() {
+    this.formTarget.querySelector(`[name='quick_stop[operation_kind]'][value='${this.kindSelectTarget.value}']`).checked = true
+    this.kindChanged()
+  }
+  selectTiming() {
+    const mode = this.timingSelectTarget.value
+    this.timingFieldsTarget.hidden = !["preferred", "window"].includes(mode)
+    this.timingFieldsTarget.querySelector("[data-timing-preferred]").hidden = mode !== "preferred"
+    this.timingFieldsTarget.querySelector("[data-timing-window]").hidden = mode !== "window"
+    for (const input of this.timingFieldsTarget.querySelectorAll("input")) if (input.closest("[hidden]")) input.value = ""
+    this.manualTiming = true
   }
   recurrenceChanged() {
     this.recurrenceFieldsTarget.hidden = !this.recurringTarget.checked
@@ -167,42 +196,129 @@ export default class extends Controller {
   newCustomer() {
     this.dirty = true
     this.customerIdTarget.value = ""
-    this.chosenCustomerTarget.textContent = "Cliente nuevo · completá los tres campos obligatorios."
+    this.selectedCustomer = null; this.customerQueryTarget.value = ""
+    this.closeCustomerChoices(false)
+    this.chosenCustomerTarget.textContent = "Completá nombre, calle y localidad."
     this.newCustomerFieldsTarget.hidden = false
     this.nameTarget.focus()
   }
 
-  async searchCustomers() {
-    clearTimeout(this.searchTimer)
-    this.abort?.abort()
+  openCustomerChoices() {
+    if (this.element.hidden || !this.newCustomerFieldsTarget.hidden) return
+    this.customerResultsTarget.hidden = false
+    this.customerQueryTarget.setAttribute("aria-expanded", "true")
+    this.customerQueryTarget.removeAttribute("aria-activedescendant")
+    this.customerSearchQuery = ""
+    this.loadCustomers("", 1)
+  }
+
+  closeCustomerChoices(restore = false) {
+    clearTimeout(this.searchTimer); this.abort?.abort(); this.customerEpoch++
+    this.customerResultsTarget.hidden = true
+    this.customerQueryTarget.setAttribute("aria-expanded", "false")
+    this.customerQueryTarget.removeAttribute("aria-activedescendant")
+    if (restore) { this.customerQueryTarget.value = this.selectedCustomer?.name || ""; this.customerIdTarget.value = this.selectedCustomer?.id || ""; this.chosenCustomerTarget.textContent = this.selectedCustomer ? `${this.selectedCustomer.address}, ${this.selectedCustomer.city}${this.selectedCustomer.located ? "" : " · Ubicación pendiente"}` : "" }
+    this.activeCustomerIndex = -1
+  }
+
+  searchCustomers() {
+    this.customerIdTarget.value = ""; this.chosenCustomerTarget.textContent = ""
+    clearTimeout(this.searchTimer); this.abort?.abort(); this.customerEpoch++
+    this.customerRows = []; this.nextCustomerPage = null; this.activeCustomerIndex = -1
+    this.customerResultsTarget.replaceChildren(); this.customerStatusTarget.textContent = "Buscando clientes…"
+    this.customerResultsTarget.hidden = false; this.customerQueryTarget.setAttribute("aria-expanded", "true")
     const query = this.customerQueryTarget.value.trim()
-    this.customerResultsTarget.replaceChildren()
-    if (query.length < 2) return
-    this.searchTimer = setTimeout(async () => {
-      const controller = new AbortController(); this.abort = controller
-      try {
-        const response = await fetch(`${this.customersUrlValue}?${new URLSearchParams({ q: query })}`, { signal: controller.signal, credentials: "same-origin" })
-        if (!response.ok) throw new Error("Búsqueda no disponible")
-        const customers = await response.json()
-        if (this.customerQueryTarget.value.trim() !== query) return
-        this.renderChoices(this.customerResultsTarget, customers, row => `${row.name} · ${row.address}, ${row.city}${row.external_code ? ` · ${row.external_code}` : ""}${row.active ? "" : " · inactivo: reactivá en Clientes"}`, row => this.chooseCustomer(row), true, row => row.active)
-      } catch (error) { if (error.name !== "AbortError") this.fail("No se pudieron buscar clientes. Intentá nuevamente.") }
-    }, 250)
+    this.searchTimer = setTimeout(() => this.loadCustomers(query, 1), 200)
+  }
+
+  async loadCustomers(query, page) {
+    if (page > 1 && this.loadingCustomers) return new Promise(resolve => { (this.customerLoadWaiters ||= []).push(resolve) })
+    if (page > 1 && !this.nextCustomerPage) return
+    if (page === 1) { this.abort?.abort(); (this.customerLoadWaiters || []).splice(0).forEach(resolve => resolve()); this.customerEpoch++; this.customerRows = []; this.nextCustomerPage = null; this.activeCustomerIndex = -1; this.customerResultsTarget.replaceChildren(); this.customerSearchQuery = query; this.loadingCustomers = false }
+    const epoch = this.customerEpoch, controller = new AbortController(); this.abort = controller
+    this.loadingCustomers = true; this.customerStatusTarget.textContent = "Cargando clientes…"
+    try {
+      const response = await fetch(`${this.customersUrlValue}?${new URLSearchParams({ picker: "1", q: query, page })}`, { signal: controller.signal, credentials: "same-origin" })
+      if (!response.ok) throw new Error("Catálogo no disponible")
+      const data = await response.json()
+      if (epoch !== this.customerEpoch || this.customerResultsTarget.hidden) return
+      this.customerRows.push(...data.customers)
+      this.nextCustomerPage = data.next_page
+      data.customers.forEach((row, index) => {
+        const option = document.createElement("div")
+        option.id = `quick-stop-customer-${row.id}`; option.className = "quick-stop-customer-option"
+        option.setAttribute("role", "option"); option.setAttribute("aria-selected", String(String(row.id) === this.customerIdTarget.value))
+        option.innerHTML = `<span><strong></strong><small></small></span><span class="quick-stop-code"></span>`
+        option.querySelector("strong").textContent = row.name
+        option.querySelector("small").textContent = `${row.address}, ${row.city}${row.located ? "" : " · Ubicación pendiente"}`
+        option.querySelector(".quick-stop-code").textContent = row.external_code || `#${row.id}`
+        option.addEventListener("pointerdown", event => event.preventDefault())
+        option.addEventListener("click", () => this.chooseCustomer(row))
+        this.customerResultsTarget.append(option)
+      })
+      this.customerResultsTarget.dataset.total = `${data.total} clientes activos`
+      this.customerStatusTarget.textContent = data.total ? `${this.customerRows.length} de ${data.total} clientes activos` : "Sin resultados. Podés crear un cliente."
+    } catch (error) {
+      if (error.name !== "AbortError" && epoch === this.customerEpoch) {
+        this.customerStatusTarget.textContent = "No se pudo cargar el catálogo. Reintentá."
+        this.customerResultsTarget.insertAdjacentHTML("beforeend", '<button type="button" class="text-action" data-action="quick-stop#retryCustomers">Reintentar</button>')
+      }
+    } finally { if (epoch === this.customerEpoch) { this.loadingCustomers = false; (this.customerLoadWaiters || []).splice(0).forEach(resolve => resolve()) } }
+  }
+
+  retryCustomers() { this.loadCustomers(this.customerQueryTarget.value.trim(), 1) }
+  customerScrolled() { const list = this.customerResultsTarget; if (this.nextCustomerPage && list.scrollTop + list.clientHeight >= list.scrollHeight - 40) this.loadCustomers(this.customerSearchQuery, this.nextCustomerPage) }
+  customerKeydown(event) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault()
+      if (this.customerResultsTarget.hidden) { this.openCustomerChoices(); return }
+      const next = this.activeCustomerIndex + (event.key === "ArrowDown" ? 1 : -1)
+      if (next >= this.customerRows.length && this.nextCustomerPage) { const epoch = this.customerEpoch; this.loadCustomers(this.customerSearchQuery, this.nextCustomerPage).then(() => { if (epoch === this.customerEpoch) this.setActiveCustomer(next) }) }
+      else this.setActiveCustomer(Math.max(0, Math.min(next, this.customerRows.length - 1)))
+    } else if (event.key === "Enter" && !this.customerResultsTarget.hidden) {
+      event.preventDefault(); if (this.activeCustomerIndex >= 0) this.chooseCustomer(this.customerRows[this.activeCustomerIndex])
+    } else if (event.key === "Escape" && !this.customerResultsTarget.hidden) {
+      event.preventDefault(); event.stopPropagation(); this.closeCustomerChoices(true)
+    } else if (event.key === "Tab") this.closeCustomerChoices(false)
+  }
+  setActiveCustomer(index) {
+    if (index < 0 || index >= this.customerRows.length) return
+    this.activeCustomerIndex = index
+    const option = this.customerResultsTarget.children[index]
+    this.customerQueryTarget.setAttribute("aria-activedescendant", option.id)
+    option.scrollIntoView({ block: "nearest" })
+  }
+  clearCustomer() {
+    this.customerIdTarget.value = ""; this.selectedCustomer = null; this.customerQueryTarget.value = ""; this.chosenCustomerTarget.textContent = ""
+    this.newCustomerFieldsTarget.hidden = true
+    const alreadyFocused = document.activeElement === this.customerQueryTarget
+    this.customerQueryTarget.focus()
+    if (alreadyFocused) this.openCustomerChoices()
   }
 
   chooseCustomer(row) {
     if (!row.active) return this.fail("El cliente está inactivo. Reactivalo desde Clientes antes de agregar una parada.")
     this.dirty = true
     this.customerIdTarget.value = row.id
-    this.chosenCustomerTarget.textContent = `${row.name} · ${row.address}, ${row.city}${row.located ? "" : " · Ubicación pendiente"}`
+    this.selectedCustomer = row
+    this.customerQueryTarget.value = row.name
+    this.chosenCustomerTarget.textContent = `${row.address}, ${row.city}${row.located ? "" : " · Ubicación pendiente"}`
     this.newCustomerFieldsTarget.hidden = true
-    this.customerResultsTarget.replaceChildren()
+    this.closeCustomerChoices(false)
+    this.customerStatusTarget.textContent = ""
     const timing = ["preferred_time", "window_start", "window_end"]
-    if (timing.every(field => !this.formTarget.querySelector(`[name='quick_stop[${field}]']`)?.value)) {
-      timing.forEach(field => { const input = this.formTarget.querySelector(`[name='quick_stop[${field}]']`); if (input) input.value = row[`usual_${field}`] || "" })
+    const suggested = Object.fromEntries(timing.map(field => [field, row[`usual_${field}`] || ""]))
+    if (suggested.window_start && suggested.window_end) suggested.preferred_time = ""
+    else { suggested.window_start = ""; suggested.window_end = "" }
+    if (!this.manualTiming) {
+      timing.forEach(field => { const input = this.formTarget.querySelector(`[name='quick_stop[${field}]']`); if (input) input.value = suggested[field] })
+      this.timingSelectTarget.value = suggested.window_start ? "window" : suggested.preferred_time ? "preferred" : "none"
+      this.selectTiming(); this.manualTiming = false
     }
+    this.suggestedTiming = suggested
     this.itemRowsTarget.querySelector("input[type=search]")?.focus()
   }
+  timingEdited() { this.manualTiming = true }
 
   async checkDuplicates() {
     const values = { name: this.nameTarget.value, address: this.addressTarget.value, city: this.cityTarget.value,
@@ -266,7 +382,7 @@ export default class extends Controller {
   addItem() {
     const index = this.itemIndex++
     const row = document.createElement("div"); row.className = "quick-stop-item"
-    row.innerHTML = `<label>Buscar producto<input type="search" autocomplete="off" data-action="input->quick-stop#searchProduct" data-item-index="${index}"></label><div class="quick-stop-results" data-product-results="${index}"></div><input type="hidden" name="quick_stop[items][][product_id]"><label>Descripción manual<input name="quick_stop[items][][description]" maxlength="255"></label><div class="quick-stop-two"><label>Unidad<select name="quick_stop[items][][unit]">${["unit", "pack", "bag", "box", "kg", "g", "l"].map(unit => `<option value="${unit}">${unit}</option>`).join("")}</select></label><label>Cantidad<input type="number" name="quick_stop[items][][quantity]" min="0.001" max="999999999" step="any" data-action="keydown.enter->quick-stop#nextItem"></label></div>`
+    row.innerHTML = `<label>Producto<input type="search" autocomplete="off" placeholder="Ej. Agua mineral" maxlength="255" data-action="input->quick-stop#searchProduct" data-item-index="${index}"></label><div class="quick-stop-results" data-product-results="${index}"></div><input type="hidden" name="quick_stop[items][][product_id]"><input type="hidden" name="quick_stop[items][][description]"><div class="quick-stop-two"><label>Cantidad<input type="number" name="quick_stop[items][][quantity]" min="0.001" max="999999999" step="any" data-action="keydown.enter->quick-stop#nextItem"></label><label>Unidad<select name="quick_stop[items][][unit]">${Object.entries({ unit: "Unidad", pack: "Paquete", bag: "Bolsa", box: "Caja", kg: "kg", g: "g", l: "L" }).map(([unit, label]) => `<option value="${unit}" ${unit === "box" ? "selected" : ""}>${label}</option>`).join("")}</select></label></div>`
     this.itemRowsTarget.append(row)
   }
 
@@ -284,10 +400,13 @@ export default class extends Controller {
   async searchProduct(event) {
     const input = event.target, row = input.closest(".quick-stop-item"), query = input.value.trim()
     const results = row.querySelector("[data-product-results]"); results.replaceChildren()
+    row.querySelector("[name$='[product_id]']").value = ""
+    row.querySelector("[name$='[description]']").value = query
     if (query.length < 2) return
     const response = await fetch(`${this.productsUrlValue}?${new URLSearchParams({ q: query })}`, { credentials: "same-origin" })
     if (!response.ok || input.value.trim() !== query) return
     this.renderChoices(results, await response.json(), product => `${product.name}${product.sku ? ` · ${product.sku}` : ""}`, product => {
+      input.value = product.name
       row.querySelector("[name$='[product_id]']").value = product.id
       row.querySelector("[name$='[description]']").value = product.name
       row.querySelector("[name$='[unit]']").value = product.unit

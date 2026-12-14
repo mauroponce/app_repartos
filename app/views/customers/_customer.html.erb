@@ -1,8 +1,12 @@
-<tr class="customer-row" id="<%= dom_id(customer) %>">
-  <td><div class="td-person"><span class="mini-avatar <%= %w[violet blue mint peach pink][customer.id % 5] %>" aria-hidden="true"><%= initials(customer.name) %></span><%= link_to customer.name, customer_path(customer), class: "customer-name", data: { turbo_frame: "modal" } %></div></td>
-  <td><strong><%= customer.contact.presence || "—" %></strong><% if customer.email.present? %><span class="subline"><%= customer.email %></span><% end %></td>
-  <td><span class="customer-address"><%= icon("pin", "sm") %><%= customer.address %></span><span class="subline"><%= customer.city %></span><% unless customer.routing_location? %><span class="subline">Ubicación pendiente</span><% end %></td>
-  <td class="customer-phone"><%= customer.phone.presence || "Sin informar" %></td>
-  <td><span class="chip <%= customer.status %>"><%= customer_status(customer) %></span></td>
-  <td><%= link_to customer_path(customer), class: "row-link", data: { turbo_frame: "modal" }, aria: { label: "Ver cliente #{customer.name}" } do %><%= icon("chevron", "sm") %><% end %></td>
-</tr>
+<% schedules = customer.delivery_schedules.select { |row| row.active? && !row.retired? && row.finished_at.nil? }.sort_by { |row| [row.weekday, row.id] } %>
+<div class="directory-row customer-row" id="<%= dom_id(customer) %>" data-rh-ui="filaDirectorio">
+  <div class="directory-identity"><span class="directory-avatar" aria-hidden="true"><%= icon("store", "sm") %></span><div><%= link_to customer.name, customer_path(customer), class: "directory-name", data: { turbo_frame: "modal" } %><small><%= customer.address %><%= ", #{customer.city}" if customer.city.present? %></small></div></div>
+  <div class="directory-secondary"><span><%= schedules.empty? ? "Solo con pedido" : schedules.any? { |row| row.operation_kind == "pedido_semanal" } ? "Entrega semanal fija" : "Visita semanal" %></span><div class="directory-chips"><% schedules.first(4).each do |schedule| %><span><%= DeliverySchedule::WEEKDAYS.fetch(schedule.weekday).first(3) %> · <%= case schedule.time_preference
+    when "morning" then "Por la mañana"
+    when "afternoon" then "Por la tarde"
+    when "preferred" then "Pref. #{schedule.preferred_time&.strftime('%H:%M')}"
+    when "window" then "#{schedule.window_start&.strftime('%H:%M')}–#{schedule.window_end&.strftime('%H:%M')}"
+    else "Sin preferencia"
+  end %></span><% end %><% unless customer.routing_location? %><span>Ubicación pendiente</span><% end %></div></div>
+  <div class="directory-row-actions"><%= link_to "＋ Cargar pedido", daily_planning_path(date: Current.company.local_date, quick_customer_id: customer.id), class: "directory-action" %><%= link_to edit_customer_path(customer), class: "directory-edit", data: { turbo_frame: "modal" }, aria: { label: "Editar cliente #{customer.name}" } do %><%= icon("edit", "sm") %><% end %></div>
+</div>

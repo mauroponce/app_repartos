@@ -1,47 +1,11 @@
 <% content_for :title, "Repartidores · RutaHoy" %>
-<div class="breadcrumb"><span>Datos</span><%= icon("chevron") %><strong>Repartidores</strong></div>
-<div class="heading">
-  <div><div class="eyebrow">Equipo</div><h1>Repartidores</h1><p><%= pluralize(@active, "repartidor activo", "repartidores activos") %> · <%= @assigned %> con reparto en curso · <%= pluralize(@inactive, "inactivo", "inactivos") %></p></div>
-  <div class="heading-actions"><%= link_to new_driver_path, class: "btn btn-dark", data: { turbo_frame: "modal" } do %><%= icon("plus") %> Nuevo repartidor<% end %></div>
-</div>
-<% if @created_driver %>
-  <% access_message = "¡Hola! Para ver tus repartos, entrá desde el celular a #{@driver_access_url} con tu email #{@created_driver.email_address}. Te paso la contraseña por separado." %>
-  <section class="driver-created-notice" data-controller="clipboard" data-clipboard-value-value="<%= access_message %>" data-clipboard-success-message-value="Mensaje copiado" aria-labelledby="driver-created-title">
-    <div class="driver-created-copy">
-      <h2 id="driver-created-title">Ya podés asignarle rutas a <%= @created_driver.name %>.</h2>
-      <p>Copiá el mensaje con el enlace y el email. Pasale la contraseña por separado.</p>
-      <span role="status" data-clipboard-target="status"></span>
-      <textarea class="driver-manual-copy" aria-label="Mensaje para copiar manualmente" data-clipboard-target="manual" readonly hidden><%= access_message %></textarea>
-    </div>
-    <button type="button" class="btn btn-white" data-action="clipboard#copy">Copiar mensaje</button>
-    <%= link_to(@has_customers ? "Planificar rutas →" : "Cargar clientes →", @has_customers ? daily_planning_path : new_customer_path, class: "btn btn-dark", data: { turbo_frame: "_top" }) %>
-    <button type="button" class="icon-btn" data-action="clipboard#dismiss" aria-label="Descartar aviso"><%= icon("close") %></button>
-  </section>
-<% end %>
-<nav class="flota-tabs" aria-label="Secciones de repartidores y vehículos"><%= link_to "Repartidores", drivers_path, class: "btn btn-dark", aria: { current: "page" } %><%= link_to "Vehículos", vehicles_path, class: "btn btn-white" %></nav>
-<div data-controller="product-filter">
-  <section class="panel table-panel readable-directory" aria-labelledby="driver-list-title">
-    <div class="panel-heading">
-      <div><h2 class="panel-title" id="driver-list-title">Listado de repartidores</h2><p class="panel-sub">Integrantes y contactos de tu empresa</p></div>
-    </div>
-    <div class="toolbar">
-      <%= form_with url: drivers_path, method: :get, class: "filters", data: { turbo_frame: "directory", product_filter_target: "form" } do |form| %>
-        <%= hidden_field_tag :sort, @sort, data: { product_filter_target: "sort" } %>
-        <%= hidden_field_tag :direction, @direction, data: { product_filter_target: "direction" } %>
-        <div class="field-search"><%= icon("search", "sm") %><%= form.search_field :q, value: @query, id: "driver-search", placeholder: "Buscar nombre, email o teléfono...", autocomplete: "off", maxlength: 120, aria: { label: "Buscar repartidores" }, data: { product_filter_target: "query", action: "input->product-filter#search" } %></div>
-        <%= form.select :status, [["Todos los estados", ""], ["Activos", "active"], ["Inactivos", "inactive"]], { selected: @status }, class: "select-filter product-status-filter", aria: { label: "Filtrar por estado" }, data: { action: "change->product-filter#submit" } %>
-      <% end %>
-    </div>
-    <%= turbo_frame_tag "directory", data: { controller: "preserve-scroll", action: "turbo:before-frame-render->preserve-scroll#capture turbo:frame-render->preserve-scroll#restore" } do %>
-    <div class="table-scroll" tabindex="0" role="region" aria-label="Listado de repartidores, desplazamiento horizontal">
-      <table class="data-table customers-table">
-        <caption class="sr-only">Listado de repartidores</caption>
-        <thead><tr><% driver_filters = { q: @query, status: @status || "" } %><% [["REPARTIDOR", "name"], ["EMAIL", "email"], ["TELÉFONO", "phone"], ["REPARTOS", "runs"], ["ESTADO", "status"]].each do |label, column| %><%= sortable_column(label, column, method(:drivers_path), driver_filters, frame: "directory") %><% end %><th scope="col"><span class="sr-only">Acciones</span></th></tr></thead>
-        <tbody id="drivers"><%= render partial: "driver", collection: @drivers %></tbody>
-      </table>
-    </div>
-    <div id="driver-empty"><%= render "empty" if @drivers.empty? %></div>
-    <%= render "pagination" %>
-    <% end %>
-  </section>
+<div class="admin-directory directory-drivers">
+  <header class="directory-header"><h1>Repartidores</h1><div class="directory-header-actions"><%= link_to "Vehículos", vehicles_path, class: "directory-extra-link" %><%= link_to new_driver_path, class: "btn btn-primary", data: { turbo_frame: "modal" } do %>＋ Agregar repartidor<% end %></div></header>
+  <%= render "shared/workspace_mobile_nav", active: :fleet %>
+  <div class="directory-body" data-rh-ui="directorio"><section class="directory-box" data-rh-ui="contenedor" data-controller="product-filter" aria-label="Directorio de repartidores">
+    <% if @created_driver %><section class="driver-created-notice" data-controller="clipboard" data-clipboard-value-value="¡Hola! Para ver tus repartos, entrá desde el celular a <%= @driver_access_url %> con tu email <%= @created_driver.email_address %>. Te paso la contraseña por separado." data-clipboard-success-message-value="Mensaje copiado"><h2>Ya podés asignarle rutas a <%= @created_driver.name %>.</h2><p>Pasale la contraseña por separado.</p><span role="status" data-clipboard-target="status"></span><textarea data-clipboard-target="manual" aria-label="Mensaje para copiar manualmente" readonly hidden></textarea><button type="button" class="btn btn-white" data-action="clipboard#copy">Copiar mensaje</button><button type="button" class="text-action" data-action="clipboard#dismiss">Descartar aviso</button></section><% end %>
+    <p class="directory-intro">Un repartidor puede hacer varias vueltas en un día. Asignale sus clientes al planificar.</p>
+    <div class="directory-tools"><%= form_with url: drivers_path, method: :get, class: "directory-filter-form", data: { turbo_frame: "directory", product_filter_target: "form" } do |form| %><%= hidden_field_tag :sort, @sort, data: { product_filter_target: "sort" } %><%= hidden_field_tag :direction, @direction, data: { product_filter_target: "direction" } %><div class="field-search directory-search" data-rh-ui="filtroDirectorio"><%= icon("search", "sm") %><%= form.search_field :q, value: @query, id: "driver-search", placeholder: "Buscar repartidor", autocomplete: "off", maxlength: 120, aria: { label: "Buscar repartidores" }, data: { product_filter_target: "query", action: "input->product-filter#search" } %></div><details class="directory-filter-menu"><summary>Filtros</summary><label>Estado <%= form.select :status, [["Activos", "active"], ["Todos", ""], ["Inactivos", "inactive"]], { selected: @status }, aria: { label: "Filtrar por estado" }, data: { action: "change->product-filter#submit" } %></label></details><% end %><%= link_to customers_path, class: "directory-plan-link" do %>→ Ir a Clientes<% end %></div>
+    <%= turbo_frame_tag "directory", data: { controller: "preserve-scroll", action: "turbo:before-frame-render->preserve-scroll#capture turbo:frame-render->preserve-scroll#restore" } do %><p class="directory-count" id="directory-count"><%= @filtered_count %> <%= @filtered_count == 1 ? "repartidor" : "repartidores" %></p><div id="drivers" class="directory-list"><%= render partial: "driver", collection: @drivers %></div><div id="driver-empty"><%= render "empty" if @drivers.empty? %></div><%= render "pagination" %><% end %>
+  </section></div>
 </div>

@@ -50,7 +50,8 @@ when "cleanup"
   company.update!(primary_administrator: nil)
   company.customer_imports.each { |import| import.source_file.purge; import.destroy! }
   [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, Incident, DeliveryStatusEvent, DeliveryDispatchChange, DriverLocation,
-    DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun, DeliveryScheduleItem, DeliverySchedule, ProductImport, Product, Customer,
+    DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun, WeeklyRouteMember, WeeklyRouteException,
+    WeeklyRouteTemplate, DeliveryScheduleException, DeliveryScheduleItem, DeliverySchedule, ProductImport, Product, Customer,
     GeocodingCacheEntry ].each { |model| model.where(company: company).delete_all }
   Session.where(user_id: company.users.select(:id)).delete_all
   User.where(company: company).delete_all

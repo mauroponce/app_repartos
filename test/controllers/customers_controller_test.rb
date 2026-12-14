@@ -25,9 +25,9 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     assert_select "select[name=status] option[selected][value=active]", text: "Activos"
     assert_select ".filters input[type=submit]", count: 0
     assert_select "form[data-turbo-frame=directory]"
-    assert_select ".customer-name", text: customers(:one).name
-    assert_select ".customer-name", text: customers(:other_company).name, count: 0
-    assert_select ".heading p", text: /2 comercios · 1 activo · 1 inactivo/
+    assert_select ".directory-name", text: customers(:one).name
+    assert_select ".directory-name", text: customers(:other_company).name, count: 0
+    assert_select ".directory-count", text: "1 cliente"
   end
 
   test "an unfiltered Turbo request returns HTML for a successful form redirect" do
@@ -41,8 +41,8 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     sign_in_as users(:two)
     get customers_path
     assert_select ".customer-row", count: 1
-    assert_select ".customer-name", text: customers(:other_company).name
-    assert_select ".customer-name", text: customers(:one).name, count: 0
+    assert_select ".directory-name", text: customers(:other_company).name
+    assert_select ".directory-name", text: customers(:one).name, count: 0
   end
 
   test "all statuses can be selected and filters render inside the results frame" do
@@ -57,7 +57,7 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     get customers_path, params: { q: "adroGUÉ", status: "active" }
     assert_response :success
     assert_select ".customer-row", count: 1
-    assert_select ".customer-name", text: customers(:one).name
+    assert_select ".directory-name", text: customers(:one).name
     get customers_path, params: { q: "Adrogué", status: "inactive" }
     assert_select ".customer-row", count: 0
     assert_select "h2", text: "No encontramos clientes"
@@ -91,24 +91,23 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     companies(:one).customers.create!(valid_attributes.merge(name: "Álvaro"))
     companies(:one).customers.create!(valid_attributes.merge(name: "Ñandú"))
     get customers_path, params: { status: "" }
-    assert_select "table th[aria-sort=ascending]", text: /CLIENTE/
-    assert_select ".customer-name" do |names|
+    assert_select ".directory-name" do |names|
       assert_equal [ "alfa", "Álvaro", "Beta", "Ñandú", "zeta" ], names.map(&:text)
     end
   end
 
   test "customer sorting preserves filters and rejects unknown columns" do
     get customers_path, params: { sort: "name", direction: "desc", status: "active" }
-    assert_select "th[aria-sort=descending]", text: /CLIENTE/
+    assert_select ".directory-name", text: customers(:one).name
     assert_select "input[name=sort][value=name]"
     assert_select "input[name=direction][value=desc]"
     %w[name contact address phone status].each do |column|
       get customers_path, params: { sort: column, direction: "desc", status: "active" }
-      assert_select "th[aria-sort=descending]", count: 1
+      assert_select ".directory-row", count: 1
       assert_select ".customer-row", count: 1
     end
     get customers_path, params: { sort: "name; DROP TABLE customers", direction: "desc" }
-    assert_select "th[aria-sort=descending]", text: /CLIENTE/
+    assert_select ".directory-row", count: 1
   end
 
   test "autocomplete is bounded alphabetical and scoped to the authenticated company" do
@@ -145,9 +144,10 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     assert_select "turbo-frame#modal dialog"
     assert_select "input[name='customer[company_id]']", count: 0
     assert_select "input[name='customer[address]'][data-location-target~='query']"
-    assert_select ".client-point [data-location-target=panel][hidden]"
+    assert_select ".client-point [data-location-target=panel]:not([hidden])"
     assert_select "input[name='customer[status]'], select[name='customer[status]']", count: 0
     assert_select ".client-options details:not([open])", count: 2
+    assert_select ".customer-weekdays button", count: 7
   end
 
   test "invalid extra data reopens its section and preserves the address" do
@@ -187,6 +187,33 @@ class CustomersControllerTest < ActionDispatch::IntegrationTest
     assert_select ".flash", text: "Cliente guardado."
     assert_select "h1", text: "Nuevo Comercio"
     assert_select "a[href=?]", daily_planning_path(date: companies(:one).local_date, quick_customer_id: customer.id)
+  end
+
+  test "customer form saves independent weekly time choices and reloads them" do
+    weekly = { kind: "visit", days: {
+      "3" => { selected: "1", mode: "morning" },
+      "4" => { selected: "1", mode: "preferred", at: "10:30" },
+      "5" => { selected: "1", mode: "window", from: "18:00", to: "20:00" }
+    } }
+    post customers_path, params: { customer: valid_attributes.merge(name: "Tres horarios"), weekly: weekly }
+    customer = companies(:one).customers.find_by!(name: "Tres horarios")
+    assert_redirected_to customer_path(customer, created: "1")
+    assert_equal %w[morning preferred window], customer.delivery_schedules.order(:weekday).pluck(:time_preference)
+    get edit_customer_path(customer), headers: { "Turbo-Frame" => "modal" }
+    assert_select ".customer-weekdays button[aria-label=Miércoles][aria-pressed=true]"
+    assert_select "select[name='weekly[days][4][mode]'] option[value=preferred][selected]"
+    assert_select "input[name='weekly[days][5][from]'][value='18:00']"
+  end
+
+  test "invalid weekly window leaves no customer and retains the form" do
+    assert_no_difference [ "Customer.count", "DeliverySchedule.count" ] do
+      post customers_path, params: { customer: valid_attributes.merge(name: "Ventana inválida"),
+        weekly: { kind: "visit", days: { "5" => { selected: "1", mode: "window", from: "20:00", to: "18:00" } } } }
+    end
+    assert_response :unprocessable_entity
+    assert_select "[role=alert]", text: /inicio debe ser anterior/
+    assert_select "input[name='customer[name]'][value='Ventana inválida']"
+    assert_select ".customer-weekdays button[aria-label=Viernes][aria-pressed=true]"
   end
 
   test "conventional creation uses the same normalized duplicate detection as quick stop" do

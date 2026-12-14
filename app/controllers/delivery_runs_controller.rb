@@ -1,5 +1,5 @@
 class DeliveryRunsController < ManagementController
-  before_action :set_run, only: [ :show, :edit, :update, :add_orders, :remove_order, :reorder, :load_plan ]
+  before_action :set_run, only: [ :show, :edit, :update, :add_orders, :remove_order, :reorder, :load_plan, :print_sheet ]
   before_action :load_drivers, only: [ :create, :edit, :update, :index, :multi ]
 
   def index
@@ -77,6 +77,14 @@ class DeliveryRunsController < ManagementController
 
   def show
     @visits = @delivery_run.visits.includes(:delivery_items, :confirmed_by, delivery_orders: [ :delivery_order_items, :rescheduled_order ])
+  end
+
+  def print_sheet
+    @visits = @delivery_run.visits.order(:position, :id).includes(:customer, delivery_orders: :delivery_order_items)
+    @load_rows = DeliveryRunLoadPlan.new(run: @delivery_run).rows
+    @round = Current.company.delivery_runs.where(scheduled_date: @delivery_run.scheduled_date, driver_id: @delivery_run.driver_id)
+      .where("id <= ?", @delivery_run.id).count
+    render layout: false
   end
 
   def load_plan

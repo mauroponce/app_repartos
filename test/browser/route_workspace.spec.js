@@ -1,6 +1,6 @@
-import { test, expect } from "@playwright/test"
+import { test, expect } from "./playwright_test.js"
 import { execFileSync } from "node:child_process"
-import { available, refresh, save, review, publish } from "./planning_test_helpers.js"
+import { available, refresh, save, publish, requestOptimization } from "./planning_test_helpers.js"
 
 const fixture = (action, id = "") => {
   const command = process.env.PWA_TEST_SERVER === "1" ? ["bin/rails"] : ["docker", "compose", "exec", "-T", "web", "bin/rails"]
@@ -40,7 +40,7 @@ test("twelve orders form eight stops in one editor on desktop and mobile and sav
     await page.getByRole("button", { name: "Seleccionar visibles" }).click()
     await refresh(page)
     await expect(page.locator('.planning-available-order input:checked')).toHaveCount(12)
-    await page.getByRole("button", { name: "Volver a las paradas" }).click()
+    await page.getByRole("button", { name: /Armar ruta/ }).click()
     await expect(page.locator(".planning-stop")).toHaveCount(8)
     await page.getByLabel("Opciones de Cliente 1").click()
     await page.getByRole("button", { name: "Bajar parada 1" }).focus()
@@ -56,9 +56,9 @@ test("twelve orders form eight stops in one editor on desktop and mobile and sav
       await page.setViewportSize({ width, height: 844 })
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     }
-    await page.getByRole("button", { name: "Ver mapa", exact: true }).click()
+    await page.locator(".planning-mobile-map-toggle").click()
     await expect(page.locator(".leaflet-container")).toHaveCount(1)
-    await page.getByRole("button", { name: /Volver a la ruta/ }).click()
+    await page.locator(".planning-mobile-back").click()
     await expect(page.locator(".planning-stop")).toHaveCount(8)
   } finally { fixture("cleanup", data.company_id) }
 })
@@ -92,9 +92,9 @@ test("an OSRM proposal stays out of driver PWA until the visible order is explic
     await page.goto(`/admin/repartos/new?date=${data.date}`)
     await available(page)
     await page.getByRole("button", { name: "Seleccionar visibles" }).click()
-    await page.getByRole("button", { name: "Volver a las paradas" }).click()
+    await page.getByRole("button", { name: /Armar ruta/ }).click()
     await page.locator("#planning-driver").selectOption(String(data.driver_id))
-    await review(page)
+    await requestOptimization(page)
     const run = fixture("inspect", data.company_id).runs[0]
     expect(run.status).toBe("draft")
     const driver = await driverContext.newPage()
@@ -103,6 +103,8 @@ test("an OSRM proposal stays out of driver PWA until the visible order is explic
     expect(JSON.parse(await driver.locator("body").innerText()).packages.map(row => row.id)).not.toContain(run.id)
     fixture("calculate", data.company_id)
     await refresh(page)
+    if (await page.locator('[data-daily-planning-target="review"]').isHidden()) await page.locator('[data-daily-planning-target="primary"]').click()
+    await expect(page.locator('[data-daily-planning-target="review"]')).toBeVisible()
     await expect(page.getByRole("button", { name: "Propuesta", exact: true })).toBeVisible()
     await page.getByRole("button", { name: "Orden actual", exact: true }).click()
     await publish(page)
@@ -112,4 +114,49 @@ test("an OSRM proposal stays out of driver PWA until the visible order is explic
     await driver.reload()
     expect(JSON.parse(await driver.locator("body").innerText()).packages.map(row => row.id)).toContain(run.id)
   } finally { await driverContext.close(); fixture("cleanup", data.company_id) }
+})
+
+test("manual review keeps the current order when a late or existing proposal becomes ready", async ({ page }) => {
+  const data = fixture("create", "today")
+  try {
+    await login(page, data)
+    await page.goto(`/admin/repartos/new?date=${data.date}`)
+    await available(page)
+    await page.getByRole("button", { name: "Seleccionar visibles" }).click()
+    await page.getByRole("button", { name: /Armar ruta/ }).click()
+    await page.locator("#planning-driver").selectOption(String(data.driver_id))
+    await requestOptimization(page)
+    if (await page.locator('[data-daily-planning-target="review"]').isVisible()) await page.getByRole("button", { name: /Editar ruta/ }).click()
+    await page.getByRole("button", { name: "Revisar orden manual" }).click()
+    await expect(page.locator('[data-daily-planning-target="review"]')).toBeVisible()
+    fixture("calculate", data.company_id)
+    await refresh(page)
+    await expect(page.getByRole("button", { name: "Orden actual" })).toHaveAttribute("aria-pressed", "true")
+    await page.getByRole("button", { name: /Editar ruta/ }).click()
+    await page.getByRole("button", { name: "Revisar orden manual" }).click()
+    await expect(page.getByRole("button", { name: "Orden actual" })).toHaveAttribute("aria-pressed", "true")
+    await publish(page)
+    expect(fixture("inspect", data.company_id).runs[0]).toMatchObject({ status: "assigned" })
+    expect(fixture("inspect", data.company_id).runs[0].proposal_status).not.toBe("applied")
+  } finally { fixture("cleanup", data.company_id) }
+})
+
+test("a failed optimization leaves an explicit manual route to review", async ({ page }) => {
+  const data = fixture("create", "today")
+  try {
+    await login(page, data)
+    await page.goto(`/admin/repartos/new?date=${data.date}`)
+    await available(page)
+    await page.getByRole("button", { name: "Seleccionar visibles" }).click()
+    await page.getByRole("button", { name: /Armar ruta/ }).click()
+    await page.locator("#planning-driver").selectOption(String(data.driver_id))
+    await requestOptimization(page)
+    fixture("fail_calculation", data.company_id)
+    await refresh(page)
+    await expect(page.locator('[data-daily-planning-target="review"]')).toBeHidden()
+    await expect(page.getByRole("button", { name: "Revisar orden manual" })).toBeVisible()
+    await page.getByRole("button", { name: "Revisar orden manual" }).click()
+    await expect(page.locator('[data-daily-planning-target="review"]')).toBeVisible()
+    await expect(page.getByRole("button", { name: "Publicar ruta" })).toBeVisible()
+  } finally { fixture("cleanup", data.company_id) }
 })

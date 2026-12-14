@@ -2,7 +2,7 @@ import { Controller } from "@hotwired/stimulus"
 import { photonPlaces } from "photon_places"
 
 export default class extends Controller {
-  static targets = ["map", "query", "results", "searchMessage", "positionMessage", "latitude", "longitude", "confirmed", "address", "city", "name", "point", "pointLabel", "mapButton", "panel", "review"]
+  static targets = ["map", "query", "results", "searchMessage", "positionMessage", "latitude", "longitude", "manualLatitude", "manualLongitude", "confirmed", "address", "city", "name", "point", "pointLabel", "mapButton", "panel", "review"]
   static values = { customerForm: Boolean, depot: Boolean, readonly: Boolean, latitude: String, longitude: String, photonUrl: String, tilesUrl: String }
 
   connect() {
@@ -21,6 +21,7 @@ export default class extends Controller {
         field.setAttribute("aria-invalid", "true")
         queueMicrotask(() => field.focus())
       } else if (errors.length) queueMicrotask(() => this.element.querySelector(".validation-errors")?.focus())
+      if (!this.panelTarget.hidden) this.loadMap()
     } else {
       this.loadMap()
     }
@@ -120,6 +121,10 @@ export default class extends Controller {
       this.latitudeTarget.value = latitude.toFixed(7)
       this.longitudeTarget.value = longitude.toFixed(7)
     }
+    if (this.hasManualLatitudeTarget) {
+      this.manualLatitudeTarget.value = latitude.toFixed(7)
+      this.manualLongitudeTarget.value = longitude.toFixed(7)
+    }
     if (confirm && this.hasConfirmedTarget) this.confirmedTarget.value = "true"
     if (this.customerFormValue) {
       if (confirm) this.searchMessageTarget.textContent = ""
@@ -145,6 +150,10 @@ export default class extends Controller {
     if (!this.hasLatitudeTarget || !this.hasLongitudeTarget) return
     this.latitudeTarget.value = ""
     this.longitudeTarget.value = ""
+    if (this.hasManualLatitudeTarget) {
+      this.manualLatitudeTarget.value = ""
+      this.manualLongitudeTarget.value = ""
+    }
     this.marker?.remove()
     this.marker = null
     if (this.customerFormValue) this.updatePoint()
@@ -155,7 +164,7 @@ export default class extends Controller {
     if (!this.customerFormValue) return
     const located = this.validCoordinates(...this.currentCoordinates())
     const ready = this.addressTarget.value.trim() && this.cityTarget.value.trim()
-    this.pointTarget.hidden = !located && !ready
+    this.pointTarget.hidden = false
     this.pointLabelTarget.dataset.selected = String(located && this.confirmedTarget.value === "true")
     this.pointLabelTarget.textContent = located ?
       (this.confirmedTarget.value === "true" ? "Punto seleccionado" : this.pointTarget.dataset.reviewNeeded === "true" ? "Punto pendiente de revisión" : "Punto guardado") :
@@ -179,6 +188,16 @@ export default class extends Controller {
     const point = this.map.getCenter().wrap()
     this.setPosition(point.lat, point.lng, { confirm: true })
     this.mapTarget.focus({ preventScroll: true })
+  }
+
+  applyManualCoordinates() {
+    const latitude = this.number(this.manualLatitudeTarget.value)
+    const longitude = this.number(this.manualLongitudeTarget.value)
+    if (this.validCoordinates(latitude, longitude)) {
+      this.setPosition(latitude, longitude, { confirm: true, pan: true })
+    } else {
+      this.positionMessageTarget.textContent = "Completá una latitud entre -90 y 90 y una longitud entre -180 y 180."
+    }
   }
 
   addressChanged(event) {

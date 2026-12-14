@@ -1,0 +1,5 @@
+<%= link_to "Importar pedidos", new_operation_import_path %>
+<button type="button" data-action="daily-planning#prepareRecurring" data-url="<%= daily_planning_prepare_path %>">Preparar recurrentes</button>
+<%= link_to "Importar clientes", new_customer_import_path %>
+<% if VroomClient.available? %><%= link_to "Varios repartidores (avanzado)", multi_delivery_runs_path(date: @date) %><% end %>
+<%= link_to "Transferir pendientes en Seguimiento", operations_path(date: @date, panel: 'pending') %>

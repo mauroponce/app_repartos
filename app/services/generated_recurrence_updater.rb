@@ -46,7 +46,7 @@ class GeneratedRecurrenceUpdater
       end
     end
     existing.drop(template_items.size).each(&:destroy!)
-    order.update!(preferred_time: schedule.preferred_time, window_start: schedule.window_start,
+    order.update!(preferred_time: schedule.preferred_time, window_start: schedule.window_start, time_preference: schedule.time_preference,
       window_end: schedule.window_end, notes: schedule.notes, driver_profile: schedule.driver_profile)
   end
   private_class_method :apply_template

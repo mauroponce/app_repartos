@@ -3,6 +3,7 @@ class DailyPlanningController < ManagementController
 
   def show
     @date = requested_date
+    WeeklyRouteGenerator.call(company: Current.company, date: @date) if @date >= Current.company.local_date
     @quick_customer = Current.company.customers.active.find_by(id: params[:quick_customer_id]) if params[:quick_customer_id].present?
     @quick_kind = params[:quick_kind] == "visit" ? "visit" : "delivery"
     session[date_session_key] = @date.iso8601
@@ -23,6 +24,7 @@ class DailyPlanningController < ManagementController
 
   def status
     @date = requested_date
+    WeeklyRouteGenerator.call(company: Current.company, date: @date) if @date >= Current.company.local_date
     load_date_counts
     @preparing = pending_recurrences?(@date)
     @snapshot = OperationsSnapshot.new(company: Current.company, date: @date)
@@ -45,7 +47,8 @@ class DailyPlanningController < ManagementController
   def save_preparation
     run = PlanningPreparation.call(user: Current.user, date: planning_date, run_id: params[:run_id], revision: params[:run_revision],
       generation_key: params[:generation_key], order_ids: params[:order_ids],
-      attributes: params.expect(delivery_run: [ :name, :driver_id, :vehicle_id, :planning_departure, :routing_origin, :routing_return_to_depot ]))
+      attributes: params.expect(delivery_run: [ :name, :driver_id, :vehicle_id, :planning_departure, :routing_origin, :routing_return_to_depot ]),
+      repeat_weekly: params[:repeat_weekly], change_scope: params[:change_scope])
     render json: { ok: true, run_id: run.id.to_s, revision: run.updated_at.iso8601(6), message: "Borrador guardado. Todavía no está publicado." }
   rescue ArgumentError, Date::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
     respond_action_error(error)
@@ -300,6 +303,25 @@ class DailyPlanningController < ManagementController
     render json: { error: error.message }, status: :conflict
   end
 
+  def remove_weekly_draft
+    run = Current.company.delivery_runs.find(params[:run_id])
+    raise ArgumentError, "La vuelta cambió; actualizá antes de quitarla" unless run.updated_at.iso8601(6) == params[:run_revision]
+    WeeklyRouteManagement.remove_draft!(company: Current.company, run: run)
+    render json: { ok: true, message: "Borrador quitado. Sus entregas vuelven a estar disponibles en esta fecha." }
+  rescue ArgumentError, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
+    respond_action_error(error, run: run)
+  end
+
+  def stop_weekly_route
+    run = Current.company.delivery_runs.find(params[:run_id])
+    raise ArgumentError, "La vuelta cambió; actualizá antes de cambiar la repetición" unless run.updated_at.iso8601(6) == params[:run_revision]
+    from = Date.iso8601(params[:from].to_s)
+    WeeklyRouteManagement.stop!(company: Current.company, run: run, from: from)
+    render json: { ok: true, message: "La ruta dejará de repetirse desde #{I18n.l(from)}. Las hojas anteriores conservan su historial." }
+  rescue ArgumentError, Date::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
+    respond_action_error(error, run: run)
+  end
+
   private
 
   def workspace_data
@@ -316,11 +338,12 @@ class DailyPlanningController < ManagementController
 
   def load_date_counts
     @quick_dates = (0..7).map { |offset| Current.company.local_date + offset }
-    date_range = @quick_dates.first..@quick_dates.last
-    orders = Current.company.delivery_orders.where(scheduled_date: date_range).where.not(status: :cancelled)
-    runs = Current.company.delivery_runs.where(scheduled_date: date_range).where.not(status: :cancelled)
+    dates = (@quick_dates + [ @date ]).uniq
+    orders = Current.company.delivery_orders.where(scheduled_date: dates).where.not(status: :cancelled)
+    runs = Current.company.delivery_runs.where(scheduled_date: dates).where.not(status: :cancelled)
     blocked_ids = RoutePublication.where(company: Current.company, state: %w[pending failed]).select(:delivery_run_id)
     @date_counts = { orders: orders.group(:scheduled_date).count,
+      customers: orders.group(:scheduled_date).distinct.count(:customer_id),
       unassigned: orders.pending.where(visit_id: nil).group(:scheduled_date).count,
       drafts: runs.where(id: blocked_ids).or(runs.draft).group(:scheduled_date).count,
       published: runs.where(status: %w[assigned in_progress completed]).where.not(id: blocked_ids).group(:scheduled_date).count }

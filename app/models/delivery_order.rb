@@ -4,6 +4,8 @@ class DeliveryOrder < ApplicationRecord
   include OperationsUpdates
   include StatusAudited
   self.skip_time_zone_conversion_for_attributes = %i[preferred_time window_start window_end]
+  validates :time_preference, inclusion: { in: %w[none morning afternoon preferred window] }
+  before_validation :infer_legacy_time_preference
   belongs_to :customer
   belongs_to :driver_profile, optional: true
   belongs_to :delivery_schedule, optional: true
@@ -68,7 +70,7 @@ class DeliveryOrder < ApplicationRecord
   end
 
   def planning_key
-    [ customer_id, customer_address, preferred_time&.strftime("%H:%M:%S"), window_start&.strftime("%H:%M:%S"), window_end&.strftime("%H:%M:%S") ]
+    [ customer_id, customer_address, time_preference, preferred_time&.strftime("%H:%M:%S"), window_start&.strftime("%H:%M:%S"), window_end&.strftime("%H:%M:%S") ]
   end
 
   def editable?
@@ -81,6 +83,11 @@ class DeliveryOrder < ApplicationRecord
   end
 
   private
+
+  def infer_legacy_time_preference
+    return unless time_preference == "none"
+    self.time_preference = window_start.present? ? "window" : "preferred" if window_start.present? || preferred_time.present?
+  end
 
   def valid_fulfillment_transition
     return if validation_context == :historical_import || !will_save_change_to_status?
@@ -133,6 +140,11 @@ class DeliveryOrder < ApplicationRecord
       errors.add(:preferred_time, "elegí horario puntual o franja horaria") if preferred_time
       errors.add(:window_end, "requiere una franja completa con fin posterior al inicio") unless window_start && window_end && window_end > window_start
     end
+    if time_preference.in?(%w[morning afternoon none]) && (preferred_time || window_start || window_end)
+      errors.add(:time_preference, "no puede combinarse con un horario fijo")
+    end
+    errors.add(:preferred_time, "completá la hora preferida") if time_preference == "preferred" && preferred_time.nil?
+    errors.add(:window_end, "completá la franja de recepción") if time_preference == "window" && (!window_start || !window_end)
   end
 
   def protect_execution
@@ -148,7 +160,7 @@ class DeliveryOrder < ApplicationRecord
     if will_save_change_to_status? && cancelled? && visit_id.present?
       errors.add(:status, "quitá primero la entrega de su hoja")
     end
-    if visit_id_in_database && (will_save_change_to_customer_id? || will_save_change_to_scheduled_date? || will_save_change_to_preferred_time? || will_save_change_to_window_start? || will_save_change_to_window_end?)
+    if visit_id_in_database && (will_save_change_to_customer_id? || will_save_change_to_scheduled_date? || will_save_change_to_time_preference? || will_save_change_to_preferred_time? || will_save_change_to_window_start? || will_save_change_to_window_end?)
       errors.add(:base, "Quitá la entrega de la hoja antes de cambiar cliente, fecha u horario")
     end
   end

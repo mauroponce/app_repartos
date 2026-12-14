@@ -1,10 +1,9 @@
-import { test, expect } from "@playwright/test"
-import { execFileSync } from "node:child_process"
+import { test, expect } from "./playwright_test.js"
 import { mkdirSync } from "node:fs"
+import { railsRunner } from "./rails_runner.js"
 
-const fixture = (action, id = "") => JSON.parse(execFileSync("bin/rails", ["runner", "test/browser/fixtures.rb", action, String(id)], {
-  encoding: "utf8", env: { ...process.env, RAILS_ENV: "test" }
-}).trim().split("\n").at(-1) || "null")
+const fixture = (action, id = "") => railsRunner("test/browser/fixtures.rb", action, id)
+const captureDir = `${process.env.PWA_TEST_OUTPUT_DIR || "tmp"}/driver-onboarding`
 
 async function login(page, email, password) {
   await page.goto("/session/new")
@@ -16,7 +15,7 @@ async function login(page, email, password) {
 
 test("alta breve, copia, cinco repartidores y acceso independiente", async ({ page, context, browser }) => {
   test.setTimeout(180000)
-  mkdirSync("tmp/driver-onboarding", { recursive: true })
+  mkdirSync(captureDir, { recursive: true })
   const account = fixture("create")
   const manager = fixture("operations", account.company_id)
   const password = account.password
@@ -32,7 +31,7 @@ test("alta breve, copia, cinco repartidores y acceso independiente", async ({ pa
     await login(page, manager.manager_email, password)
     await context.grantPermissions(["clipboard-read", "clipboard-write"])
     await page.goto("/admin/repartidores")
-    const newLink = page.getByRole("link", { name: "Nuevo repartidor" }).first()
+    const newLink = page.getByRole("link", { name: "Agregar repartidor" }).first()
     await newLink.click()
     await expect(page.getByLabel("Nombre y apellido")).toBeFocused()
     await page.getByLabel("Contraseña inicial").fill("Temporal-2026-123")
@@ -49,9 +48,9 @@ test("alta breve, copia, cinco repartidores y acceso independiente", async ({ pa
       await page.evaluate(theme => window.RutaHoyTheme.set(theme), combination.theme)
       if (index) await page.goto("/admin/repartidores/nuevo")
       await expect(page.locator("html")).toHaveAttribute("data-theme", combination.theme)
-      await expect(page.getByRole("dialog", { name: "Nuevo repartidor" })).toBeVisible()
+      await expect(page.getByRole("dialog", { name: "Agregar repartidor" })).toBeVisible()
       await expect(page.getByLabel("Contraseña inicial")).toBeEmpty()
-      await page.screenshot({ path: `tmp/driver-onboarding/alta-${combination.label}.png` })
+      await page.screenshot({ path: `${captureDir}/alta-${combination.label}.png` })
       await page.getByLabel("Nombre y apellido").fill(names[index])
       if (index !== 1) await page.getByLabel("Teléfono (opcional)").fill("+54 11 5555-1234")
       await page.getByLabel("Email de acceso").fill(email(index))
@@ -61,7 +60,7 @@ test("alta breve, copia, cinco repartidores y acceso independiente", async ({ pa
       else await create.click()
       await expect(page).toHaveURL(/\/admin\/repartidores$/)
       await expect(page.getByRole("heading", { name: `Ya podés asignarle rutas a ${names[index]}.` })).toBeVisible()
-      await page.screenshot({ path: `tmp/driver-onboarding/exito-${combination.label}.png` })
+      await page.screenshot({ path: `${captureDir}/exito-${combination.label}.png` })
       const notice = page.locator(".driver-created-notice")
       const message = await notice.getAttribute("data-clipboard-value-value")
       expect(message).toContain(email(index))
@@ -103,7 +102,7 @@ test("alta breve, copia, cinco repartidores y acceso independiente", async ({ pa
     await expect(page.getByRole("heading", { name: `Ya podés asignarle rutas a ${names[4]}.` })).toBeVisible()
     await page.getByRole("button", { name: "Descartar aviso" }).click()
     await expect(page.locator(".driver-created-notice")).toHaveCount(0)
-    await expect(page.getByRole("link", { name: "Nuevo repartidor" }).first()).toBeVisible()
+    await expect(page.getByRole("link", { name: "Agregar repartidor" }).first()).toBeVisible()
 
     const driverPath = await page.getByRole("link", { name: names[0], exact: true }).getAttribute("href")
     const editPath = `${driverPath}/editar`

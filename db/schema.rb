@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_13_222000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -98,7 +98,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["customer_import_id", "precision", "id"], name: "customer_import_rows_precision"
     t.index ["customer_import_id", "processed_at", "id"], name: "customer_import_rows_pending"
     t.index ["customer_import_id"], name: "index_customer_import_rows_on_customer_import_id"
-    t.check_constraint "(\"precision\"::text = ANY (ARRAY['reliable'::character varying, 'approximate'::character varying, 'ambiguous'::character varying, 'unlocated'::character varying]::text[])) AND (review_state::text = ANY (ARRAY['pending'::character varying, 'automatic'::character varying, 'manual'::character varying, 'unlocated'::character varying]::text[]))", name: "customer_import_row_states"
+    t.check_constraint "(\"precision\"::text = ANY (ARRAY['reliable'::character varying::text, 'approximate'::character varying::text, 'ambiguous'::character varying::text, 'unlocated'::character varying::text])) AND (review_state::text = ANY (ARRAY['pending'::character varying::text, 'automatic'::character varying::text, 'manual'::character varying::text, 'unlocated'::character varying::text]))", name: "customer_import_row_states"
     t.check_constraint "NOT manual_confirmation OR review_state::text = 'manual'::text AND latitude IS NOT NULL AND longitude IS NOT NULL", name: "customer_import_row_manual"
     t.check_constraint "latitude IS NULL AND longitude IS NULL OR latitude IS NOT NULL AND longitude IS NOT NULL AND latitude >= '-90'::integer::numeric AND latitude <= 90::numeric AND longitude >= '-180'::integer::numeric AND longitude <= 180::numeric", name: "customer_import_row_coordinates"
     t.check_constraint "review_state::text <> 'automatic'::text OR \"precision\"::text = 'reliable'::text AND latitude IS NOT NULL AND longitude IS NOT NULL", name: "customer_import_row_automatic"
@@ -130,7 +130,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["company_id"], name: "index_customer_imports_on_company_id"
     t.index ["initiated_by_id"], name: "index_customer_imports_on_initiated_by_id"
     t.index ["state", "heartbeat_at"], name: "index_customer_imports_on_state_and_heartbeat_at"
-    t.check_constraint "state::text = ANY (ARRAY['legacy'::character varying, 'reading'::character varying, 'mapping'::character varying, 'preparing'::character varying, 'processing'::character varying, 'review'::character varying, 'importing'::character varying, 'completed'::character varying, 'cancelled'::character varying, 'failed'::character varying]::text[])", name: "customer_import_state"
+    t.check_constraint "state::text = ANY (ARRAY['legacy'::character varying::text, 'reading'::character varying::text, 'mapping'::character varying::text, 'preparing'::character varying::text, 'processing'::character varying::text, 'review'::character varying::text, 'importing'::character varying::text, 'completed'::character varying::text, 'cancelled'::character varying::text, 'failed'::character varying::text])", name: "customer_import_state"
     t.check_constraint "total_rows >= 0 AND processed_rows >= 0 AND processed_rows <= total_rows AND generation >= 0", name: "customer_import_progress"
   end
 
@@ -167,8 +167,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["geocoding_requested_at", "geocoding_checked_at"], name: "customers_pending_geocode", where: "(geocoding_requested_at IS NOT NULL)"
     t.check_constraint "external_code IS NULL OR length(btrim(external_code::text)) > 0 AND length(external_code::text) <= 255", name: "customers_external_code_present"
     t.check_constraint "latitude IS NULL AND longitude IS NULL OR latitude IS NOT NULL AND longitude IS NOT NULL AND latitude >= '-90'::integer::numeric AND latitude <= 90::numeric AND longitude >= '-180'::integer::numeric AND longitude <= 180::numeric", name: "customers_valid_coordinates"
-    t.check_constraint "location_verification::text = ANY (ARRAY['legacy'::character varying, 'pending'::character varying, 'provided'::character varying, 'reliable'::character varying, 'manual'::character varying]::text[])", name: "customers_location_verification"
-    t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'inactive'::character varying]::text[])", name: "customers_valid_status"
+    t.check_constraint "location_verification::text = ANY (ARRAY['legacy'::character varying::text, 'pending'::character varying::text, 'provided'::character varying::text, 'reliable'::character varying::text, 'manual'::character varying::text])", name: "customers_location_verification"
+    t.check_constraint "status::text = ANY (ARRAY['active'::character varying::text, 'inactive'::character varying::text])", name: "customers_valid_status"
     t.check_constraint "usual_preferred_time IS NULL AND usual_window_start IS NULL AND usual_window_end IS NULL OR usual_preferred_time IS NOT NULL AND usual_window_start IS NULL AND usual_window_end IS NULL OR usual_preferred_time IS NULL AND usual_window_start IS NOT NULL AND usual_window_end IS NOT NULL AND usual_window_end > usual_window_start", name: "customers_valid_receiving_hours"
   end
 
@@ -204,7 +204,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["company_id"], name: "index_delivery_evidences_on_company_id"
     t.index ["driver_sync_operation_id"], name: "index_delivery_evidences_on_driver_sync_operation_id"
     t.index ["user_id"], name: "index_delivery_evidences_on_user_id"
-    t.check_constraint "kind::text = ANY (ARRAY['photo'::character varying, 'signature'::character varying]::text[])", name: "evidence_valid_kind"
+    t.check_constraint "kind::text = ANY (ARRAY['photo'::character varying::text, 'signature'::character varying::text])", name: "evidence_valid_kind"
     t.check_constraint "sha256::text ~ '^[0-9a-f]{64}$'::text", name: "evidence_valid_digest"
   end
 
@@ -225,9 +225,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["delivery_order_item_id"], name: "index_delivery_items_on_delivery_order_item_id", unique: true
     t.index ["product_id"], name: "index_delivery_items_on_product_id"
     t.index ["visit_id"], name: "index_delivery_items_on_visit_id"
-    t.check_constraint "(unit::text <> ALL (ARRAY['unit'::character varying, 'pack'::character varying, 'bag'::character varying, 'box'::character varying]::text[])) OR planned_quantity = trunc(planned_quantity)", name: "delivery_items_integer_quantity"
-    t.check_constraint "btrim(description::text) <> ''::text AND (unit::text = ANY (ARRAY['unit'::character varying, 'pack'::character varying, 'bag'::character varying, 'box'::character varying, 'kg'::character varying, 'g'::character varying, 'l'::character varying]::text[])) AND planned_quantity > 0::numeric", name: "delivery_items_valid_merchandise"
-    t.check_constraint "delivered_quantity IS NULL OR (unit::text <> ALL (ARRAY['unit'::character varying, 'pack'::character varying, 'bag'::character varying, 'box'::character varying]::text[])) OR delivered_quantity = trunc(delivered_quantity)", name: "items_integer_delivered"
+    t.check_constraint "(unit::text <> ALL (ARRAY['unit'::character varying::text, 'pack'::character varying::text, 'bag'::character varying::text, 'box'::character varying::text])) OR planned_quantity = trunc(planned_quantity)", name: "delivery_items_integer_quantity"
+    t.check_constraint "btrim(description::text) <> ''::text AND (unit::text = ANY (ARRAY['unit'::character varying::text, 'pack'::character varying::text, 'bag'::character varying::text, 'box'::character varying::text, 'kg'::character varying::text, 'g'::character varying::text, 'l'::character varying::text])) AND planned_quantity > 0::numeric", name: "delivery_items_valid_merchandise"
+    t.check_constraint "delivered_quantity IS NULL OR (unit::text <> ALL (ARRAY['unit'::character varying::text, 'pack'::character varying::text, 'bag'::character varying::text, 'box'::character varying::text])) OR delivered_quantity = trunc(delivered_quantity)", name: "items_integer_delivered"
     t.check_constraint "delivered_quantity IS NULL OR delivered_quantity >= 0::numeric", name: "items_nonnegative_delivered"
     t.check_constraint "planned_quantity < 1000000000::numeric AND (delivered_quantity IS NULL OR delivered_quantity < 1000000000::numeric)", name: "items_finite_quantities"
   end
@@ -247,9 +247,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["company_id"], name: "index_delivery_order_items_on_company_id"
     t.index ["delivery_order_id"], name: "index_delivery_order_items_on_delivery_order_id"
     t.index ["product_id"], name: "index_delivery_order_items_on_product_id"
-    t.check_constraint "(unit::text <> ALL (ARRAY['unit'::character varying, 'pack'::character varying, 'bag'::character varying, 'box'::character varying]::text[])) OR quantity = trunc(quantity)", name: "order_items_integer_quantity"
+    t.check_constraint "(unit::text <> ALL (ARRAY['unit'::character varying::text, 'pack'::character varying::text, 'bag'::character varying::text, 'box'::character varying::text])) OR quantity = trunc(quantity)", name: "order_items_integer_quantity"
     t.check_constraint "\"position\" >= 0", name: "order_items_valid_position"
-    t.check_constraint "btrim(description::text) <> ''::text AND (unit::text = ANY (ARRAY['unit'::character varying, 'pack'::character varying, 'bag'::character varying, 'box'::character varying, 'kg'::character varying, 'g'::character varying, 'l'::character varying]::text[])) AND quantity > 0::numeric AND quantity < 1000000000::numeric", name: "order_items_valid_merchandise"
+    t.check_constraint "btrim(description::text) <> ''::text AND (unit::text = ANY (ARRAY['unit'::character varying::text, 'pack'::character varying::text, 'bag'::character varying::text, 'box'::character varying::text, 'kg'::character varying::text, 'g'::character varying::text, 'l'::character varying::text])) AND quantity > 0::numeric AND quantity < 1000000000::numeric", name: "order_items_valid_merchandise"
   end
 
   create_table "delivery_orders", force: :cascade do |t|
@@ -273,6 +273,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.bigint "driver_profile_id"
     t.string "import_key"
     t.string "operation_kind", default: "delivery", null: false
+    t.string "time_preference", default: "none", null: false
     t.index ["company_id", "customer_id", "id"], name: "orders_tenant_customer_id", unique: true
     t.index ["company_id", "delivery_schedule_id", "scheduled_date"], name: "orders_unique_schedule_date", unique: true, where: "(delivery_schedule_id IS NOT NULL)"
     t.index ["company_id", "id"], name: "index_delivery_orders_on_company_id_and_id", unique: true
@@ -287,10 +288,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["visit_id"], name: "index_delivery_orders_on_visit_id"
     t.check_constraint "btrim(customer_name::text) <> ''::text AND btrim(customer_address::text) <> ''::text", name: "orders_customer_snapshot"
     t.check_constraint "operation_kind::text = 'visit'::text AND load_units = 0 OR operation_kind::text = 'delivery'::text AND load_units >= 1 AND load_units <= 1000000", name: "orders_load_units"
-    t.check_constraint "operation_kind::text = ANY (ARRAY['delivery'::character varying, 'visit'::character varying]::text[])", name: "orders_operation_kind"
+    t.check_constraint "operation_kind::text = ANY (ARRAY['delivery'::character varying::text, 'visit'::character varying::text])", name: "orders_operation_kind"
     t.check_constraint "rescheduled_from_id IS NULL OR rescheduled_from_id <> id", name: "orders_no_self_reschedule"
     t.check_constraint "service_minutes >= 0 AND service_minutes <= 1440", name: "orders_service_minutes"
-    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'completed'::character varying, 'needs_attention'::character varying, 'cancelled'::character varying]::text[])", name: "orders_valid_status"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying::text, 'completed'::character varying::text, 'needs_attention'::character varying::text, 'cancelled'::character varying::text])", name: "orders_valid_status"
+    t.check_constraint "time_preference::text = ANY (ARRAY['none'::character varying::text, 'morning'::character varying::text, 'afternoon'::character varying::text, 'preferred'::character varying::text, 'window'::character varying::text])", name: "delivery_orders_time_preference"
     t.check_constraint "window_start IS NULL AND window_end IS NULL OR preferred_time IS NULL AND window_start IS NOT NULL AND window_end IS NOT NULL AND window_end > window_start", name: "orders_valid_times"
   end
 
@@ -348,6 +350,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.datetime "finish_received_at"
     t.bigint "vehicle_id"
     t.integer "vehicle_version", default: 0, null: false
+    t.bigint "weekly_route_template_id"
+    t.boolean "weekly_route_auto", default: false, null: false
+    t.text "weekly_route_warning"
     t.index ["company_id", "generation_key"], name: "index_delivery_runs_on_company_id_and_generation_key", unique: true, where: "(generation_key IS NOT NULL)"
     t.index ["company_id", "id"], name: "index_delivery_runs_on_company_id_and_id", unique: true
     t.index ["company_id", "optimization_key", "driver_id"], name: "runs_unique_optimization_vehicle", unique: true, where: "(optimization_key IS NOT NULL)"
@@ -355,10 +360,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["company_id"], name: "index_delivery_runs_on_company_id"
     t.index ["driver_id"], name: "index_delivery_runs_on_driver_id"
     t.index ["vehicle_id"], name: "index_delivery_runs_on_vehicle_id"
+    t.index ["weekly_route_template_id"], name: "index_delivery_runs_on_weekly_route_template_id"
     t.check_constraint "assignment_version >= 0", name: "runs_assignment_version"
     t.check_constraint "planning_departure IS NULL OR planning_departure::text ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text", name: "run_planning_departure"
-    t.check_constraint "routing_origin::text = ANY (ARRAY['company'::character varying, 'open'::character varying]::text[])", name: "run_routing_origin"
-    t.check_constraint "status::text = ANY (ARRAY['draft'::character varying, 'assigned'::character varying, 'in_progress'::character varying, 'completed'::character varying, 'cancelled'::character varying]::text[])", name: "runs_valid_status"
+    t.check_constraint "routing_origin::text = ANY (ARRAY['company'::character varying::text, 'open'::character varying::text])", name: "run_routing_origin"
+    t.check_constraint "status::text = ANY (ARRAY['draft'::character varying::text, 'assigned'::character varying::text, 'in_progress'::character varying::text, 'completed'::character varying::text, 'cancelled'::character varying::text])", name: "runs_valid_status"
     t.check_constraint "vehicle_version >= 0", name: "runs_vehicle_version"
   end
 
@@ -388,8 +394,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["company_id"], name: "index_delivery_schedule_items_on_company_id"
     t.index ["delivery_schedule_id"], name: "index_delivery_schedule_items_on_delivery_schedule_id"
     t.index ["product_id"], name: "index_delivery_schedule_items_on_product_id"
-    t.check_constraint "(unit::text <> ALL (ARRAY['unit'::character varying, 'pack'::character varying, 'bag'::character varying, 'box'::character varying]::text[])) OR quantity = trunc(quantity)", name: "delivery_schedule_items_integer_quantity"
-    t.check_constraint "btrim(description::text) <> ''::text AND (unit::text = ANY (ARRAY['unit'::character varying, 'pack'::character varying, 'bag'::character varying, 'box'::character varying, 'kg'::character varying, 'g'::character varying, 'l'::character varying]::text[])) AND quantity > 0::numeric", name: "delivery_schedule_items_valid_merchandise"
+    t.check_constraint "(unit::text <> ALL (ARRAY['unit'::character varying::text, 'pack'::character varying::text, 'bag'::character varying::text, 'box'::character varying::text])) OR quantity = trunc(quantity)", name: "delivery_schedule_items_integer_quantity"
+    t.check_constraint "btrim(description::text) <> ''::text AND (unit::text = ANY (ARRAY['unit'::character varying::text, 'pack'::character varying::text, 'bag'::character varying::text, 'box'::character varying::text, 'kg'::character varying::text, 'g'::character varying::text, 'l'::character varying::text])) AND quantity > 0::numeric", name: "delivery_schedule_items_valid_merchandise"
     t.check_constraint "quantity < 1000000000::numeric AND \"position\" >= 0", name: "schedule_items_finite_quantity_position"
   end
 
@@ -413,6 +419,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.uuid "group_key"
     t.boolean "retired", default: false, null: false
     t.datetime "finished_at"
+    t.string "time_preference", default: "none", null: false
     t.index ["company_id", "active", "weekday"], name: "index_delivery_schedules_on_company_id_and_active_and_weekday"
     t.index ["company_id", "customer_id", "id"], name: "index_schedules_tenant_customer_id", unique: true
     t.index ["company_id", "group_key"], name: "schedules_group_key", where: "(group_key IS NOT NULL)"
@@ -422,7 +429,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["customer_id"], name: "index_delivery_schedules_on_customer_id"
     t.index ["driver_profile_id"], name: "index_delivery_schedules_on_driver_profile_id"
     t.check_constraint "ends_on IS NULL OR ends_on >= starts_on", name: "schedules_valid_dates"
-    t.check_constraint "operation_kind::text = ANY (ARRAY['visita_semanal'::character varying, 'pedido_semanal'::character varying]::text[])", name: "schedule_operation_kind"
+    t.check_constraint "operation_kind::text = ANY (ARRAY['visita_semanal'::character varying::text, 'pedido_semanal'::character varying::text])", name: "schedule_operation_kind"
+    t.check_constraint "time_preference::text = ANY (ARRAY['none'::character varying::text, 'morning'::character varying::text, 'afternoon'::character varying::text, 'preferred'::character varying::text, 'window'::character varying::text])", name: "delivery_schedules_time_preference"
     t.check_constraint "visit_order IS NULL OR visit_order > 0", name: "schedule_visit_order"
     t.check_constraint "weekday >= 1 AND weekday <= 7", name: "schedules_valid_weekday"
     t.check_constraint "window_start IS NULL AND window_end IS NULL OR preferred_time IS NULL AND window_start IS NOT NULL AND window_end IS NOT NULL AND window_end > window_start", name: "schedules_valid_times"
@@ -447,7 +455,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["company_id", "visit_id", "id"], name: "status_events_visit_id"
     t.index ["company_id"], name: "index_delivery_status_events_on_company_id"
     t.check_constraint "num_nonnulls(delivery_run_id, visit_id, delivery_order_id) = 1", name: "status_events_one_subject"
-    t.check_constraint "source::text = 'baseline'::text AND occurred_at IS NULL OR (source::text = ANY (ARRAY['system'::character varying, 'manager'::character varying, 'driver'::character varying, 'offline'::character varying]::text[])) AND occurred_at IS NOT NULL", name: "status_events_source"
+    t.check_constraint "source::text = 'baseline'::text AND occurred_at IS NULL OR (source::text = ANY (ARRAY['system'::character varying::text, 'manager'::character varying::text, 'driver'::character varying::text, 'offline'::character varying::text])) AND occurred_at IS NOT NULL", name: "status_events_source"
   end
 
   create_table "driver_locations", force: :cascade do |t|
@@ -514,7 +522,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["delivery_run_id"], name: "index_driver_sync_operations_on_delivery_run_id"
     t.index ["user_id"], name: "index_driver_sync_operations_on_user_id"
     t.check_constraint "(visit_id IS NOT NULL) <> (delivery_run_id IS NOT NULL)", name: "driver_operation_visit_or_run"
-    t.check_constraint "status::text = ANY (ARRAY['synced'::character varying, 'conflict'::character varying, 'invalid'::character varying]::text[])", name: "driver_sync_valid_status"
+    t.check_constraint "status::text = ANY (ARRAY['synced'::character varying::text, 'conflict'::character varying::text, 'invalid'::character varying::text])", name: "driver_sync_valid_status"
   end
 
   create_table "geocoding_cache_entries", force: :cascade do |t|
@@ -590,9 +598,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["driver_id"], name: "index_incidents_on_driver_id"
     t.index ["reporter_id"], name: "index_incidents_on_reporter_id"
     t.index ["visit_id"], name: "index_incidents_on_visit_id"
-    t.check_constraint "(status::text <> ALL (ARRAY['resolved'::character varying, 'dismissed'::character varying]::text[])) OR resolution IS NOT NULL", name: "incidents_resolution_present"
-    t.check_constraint "(status::text = ANY (ARRAY['open'::character varying, 'needs_decision'::character varying, 'follow_up'::character varying, 'resolved'::character varying, 'dismissed'::character varying]::text[])) AND (priority::text = ANY (ARRAY['low'::character varying, 'normal'::character varying, 'high'::character varying, 'urgent'::character varying]::text[])) AND (kind::text = ANY (ARRAY['closed'::character varying, 'absent'::character varying, 'rejected'::character varying, 'shortage'::character varying, 'damaged'::character varying, 'address'::character varying, 'vehicle'::character varying, 'other'::character varying]::text[])) AND (source::text = ANY (ARRAY['manual'::character varying, 'automatic'::character varying]::text[]))", name: "incidents_codes"
-    t.check_constraint "(status::text = ANY (ARRAY['resolved'::character varying, 'dismissed'::character varying]::text[])) AND resolved_at IS NOT NULL AND length(btrim(resolution)) > 0 OR (status::text <> ALL (ARRAY['resolved'::character varying, 'dismissed'::character varying]::text[])) AND resolved_at IS NULL", name: "incident_resolution"
+    t.check_constraint "(status::text <> ALL (ARRAY['resolved'::character varying::text, 'dismissed'::character varying::text])) OR resolution IS NOT NULL", name: "incidents_resolution_present"
+    t.check_constraint "(status::text = ANY (ARRAY['open'::character varying::text, 'needs_decision'::character varying::text, 'follow_up'::character varying::text, 'resolved'::character varying::text, 'dismissed'::character varying::text])) AND (priority::text = ANY (ARRAY['low'::character varying::text, 'normal'::character varying::text, 'high'::character varying::text, 'urgent'::character varying::text])) AND (kind::text = ANY (ARRAY['closed'::character varying::text, 'absent'::character varying::text, 'rejected'::character varying::text, 'shortage'::character varying::text, 'damaged'::character varying::text, 'address'::character varying::text, 'vehicle'::character varying::text, 'other'::character varying::text])) AND (source::text = ANY (ARRAY['manual'::character varying::text, 'automatic'::character varying::text]))", name: "incidents_codes"
+    t.check_constraint "(status::text = ANY (ARRAY['resolved'::character varying::text, 'dismissed'::character varying::text])) AND resolved_at IS NOT NULL AND length(btrim(resolution)) > 0 OR (status::text <> ALL (ARRAY['resolved'::character varying::text, 'dismissed'::character varying::text])) AND resolved_at IS NULL", name: "incident_resolution"
   end
 
   create_table "internal_notices", force: :cascade do |t|
@@ -629,7 +637,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.datetime "updated_at", null: false
     t.index ["company_id"], name: "index_manual_route_calculations_on_company_id"
     t.index ["delivery_run_id"], name: "index_manual_route_calculations_on_delivery_run_id", unique: true
-    t.check_constraint "state::text = ANY (ARRAY['queued'::character varying, 'processing'::character varying, 'ready'::character varying, 'failed'::character varying]::text[])", name: "manual_route_calculation_state"
+    t.check_constraint "state::text = ANY (ARRAY['queued'::character varying::text, 'processing'::character varying::text, 'ready'::character varying::text, 'failed'::character varying::text])", name: "manual_route_calculation_state"
   end
 
   create_table "operation_import_groups", force: :cascade do |t|
@@ -873,10 +881,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["company_id", "sku"], name: "index_products_on_company_id_and_sku", unique: true, where: "(sku IS NOT NULL)"
     t.index ["company_id"], name: "index_products_on_company_id"
     t.check_constraint "btrim(name::text) <> ''::text", name: "products_nonblank_name"
-    t.check_constraint "package_content_quantity IS NULL AND package_content_unit IS NULL OR package_content_quantity IS NOT NULL AND package_content_quantity > 0::numeric AND package_content_quantity < 1000000000::numeric AND package_content_unit IS NOT NULL AND (package_content_unit::text = ANY (ARRAY['unit'::character varying, 'pack'::character varying, 'bag'::character varying, 'box'::character varying, 'kg'::character varying, 'g'::character varying, 'l'::character varying]::text[]))", name: "products_valid_package"
-    t.check_constraint "package_content_unit IS NULL OR (package_content_unit::text <> ALL (ARRAY['unit'::character varying, 'pack'::character varying, 'bag'::character varying, 'box'::character varying]::text[])) OR package_content_quantity = trunc(package_content_quantity)", name: "products_integer_package"
+    t.check_constraint "package_content_quantity IS NULL AND package_content_unit IS NULL OR package_content_quantity IS NOT NULL AND package_content_quantity > 0::numeric AND package_content_quantity < 1000000000::numeric AND package_content_unit IS NOT NULL AND (package_content_unit::text = ANY (ARRAY['unit'::character varying::text, 'pack'::character varying::text, 'bag'::character varying::text, 'box'::character varying::text, 'kg'::character varying::text, 'g'::character varying::text, 'l'::character varying::text]))", name: "products_valid_package"
+    t.check_constraint "package_content_unit IS NULL OR (package_content_unit::text <> ALL (ARRAY['unit'::character varying::text, 'pack'::character varying::text, 'bag'::character varying::text, 'box'::character varying::text])) OR package_content_quantity = trunc(package_content_quantity)", name: "products_integer_package"
     t.check_constraint "sku IS NULL OR btrim(sku::text) <> ''::text", name: "products_nonblank_sku"
-    t.check_constraint "unit::text = ANY (ARRAY['unit'::character varying, 'pack'::character varying, 'bag'::character varying, 'box'::character varying, 'kg'::character varying, 'g'::character varying, 'l'::character varying]::text[])", name: "products_valid_unit"
+    t.check_constraint "unit::text = ANY (ARRAY['unit'::character varying::text, 'pack'::character varying::text, 'bag'::character varying::text, 'box'::character varying::text, 'kg'::character varying::text, 'g'::character varying::text, 'l'::character varying::text])", name: "products_valid_unit"
   end
 
   create_table "recurring_preparation_requests", force: :cascade do |t|
@@ -909,12 +917,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.boolean "auto_publish", default: false, null: false
     t.index ["applied_by_id"], name: "index_route_optimization_proposals_on_applied_by_id"
     t.index ["company_id", "delivery_run_id", "created_at"], name: "route_proposals_history"
-    t.index ["company_id", "delivery_run_id", "request_key"], name: "unique_active_route_proposal", unique: true, where: "((status)::text = ANY ((ARRAY['queued'::character varying, 'processing'::character varying, 'ready'::character varying])::text[]))"
+    t.index ["company_id", "delivery_run_id", "request_key"], name: "unique_active_route_proposal", unique: true, where: "((status)::text = ANY (ARRAY[('queued'::character varying)::text, ('processing'::character varying)::text, ('ready'::character varying)::text]))"
     t.index ["company_id"], name: "index_route_optimization_proposals_on_company_id"
     t.index ["delivery_run_id"], name: "index_route_optimization_proposals_on_delivery_run_id"
     t.index ["id", "company_id"], name: "index_route_optimization_proposals_on_id_and_company_id", unique: true
     t.index ["requested_by_id"], name: "index_route_optimization_proposals_on_requested_by_id"
-    t.check_constraint "status::text = ANY (ARRAY['queued'::character varying, 'processing'::character varying, 'ready'::character varying, 'failed'::character varying, 'applied'::character varying, 'discarded'::character varying, 'expired'::character varying]::text[])", name: "route_proposal_status"
+    t.check_constraint "status::text = ANY (ARRAY['queued'::character varying::text, 'processing'::character varying::text, 'ready'::character varying::text, 'failed'::character varying::text, 'applied'::character varying::text, 'discarded'::character varying::text, 'expired'::character varying::text])", name: "route_proposal_status"
   end
 
   create_table "route_publications", force: :cascade do |t|
@@ -933,7 +941,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["delivery_run_id"], name: "index_route_publications_on_delivery_run_id", unique: true
     t.index ["proposal_id"], name: "index_route_publications_on_proposal_id"
     t.index ["requested_by_id"], name: "index_route_publications_on_requested_by_id"
-    t.check_constraint "state::text = ANY (ARRAY['pending'::character varying, 'ready'::character varying, 'failed'::character varying, 'manual'::character varying]::text[])", name: "route_publication_state"
+    t.check_constraint "state::text = ANY (ARRAY['pending'::character varying::text, 'ready'::character varying::text, 'failed'::character varying::text, 'manual'::character varying::text])", name: "route_publication_state"
   end
 
   create_table "routing_cache_entries", force: :cascade do |t|
@@ -947,7 +955,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["company_id", "kind", "input_digest"], name: "unique_routing_cache_entry", unique: true
     t.index ["company_id"], name: "index_routing_cache_entries_on_company_id"
     t.index ["last_used_at"], name: "index_routing_cache_entries_on_last_used_at"
-    t.check_constraint "kind::text = ANY (ARRAY['matrix'::character varying, 'solution'::character varying, 'geometry'::character varying]::text[])", name: "routing_cache_kind"
+    t.check_constraint "kind::text = ANY (ARRAY['matrix'::character varying::text, 'solution'::character varying::text, 'geometry'::character varying::text])", name: "routing_cache_kind"
   end
 
   create_table "sessions", force: :cascade do |t|
@@ -979,8 +987,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["company_id"], name: "index_users_on_company_id"
     t.index ["email_address"], name: "index_users_on_email_address", unique: true
     t.check_constraint "location_consent_version >= 0 AND (NOT location_sharing_enabled OR location_consent_id IS NOT NULL AND location_activated_at IS NOT NULL)", name: "users_location_consent"
-    t.check_constraint "role::text = ANY (ARRAY['administrator'::character varying, 'supervisor'::character varying, 'driver'::character varying]::text[])", name: "users_valid_role"
-    t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'inactive'::character varying]::text[])", name: "users_valid_status"
+    t.check_constraint "role::text = ANY (ARRAY['administrator'::character varying::text, 'supervisor'::character varying::text, 'driver'::character varying::text])", name: "users_valid_role"
+    t.check_constraint "status::text = ANY (ARRAY['active'::character varying::text, 'inactive'::character varying::text])", name: "users_valid_status"
   end
 
   create_table "vehicles", force: :cascade do |t|
@@ -998,8 +1006,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["company_id", "license_plate"], name: "index_vehicles_on_company_id_and_license_plate", unique: true, where: "(license_plate IS NOT NULL)"
     t.index ["company_id"], name: "index_vehicles_on_company_id"
     t.check_constraint "capacity_quantity IS NULL AND capacity_unit IS NULL OR capacity_quantity > 0::numeric AND capacity_unit IS NOT NULL AND btrim(capacity_unit::text) <> ''::text", name: "vehicles_capacity_with_unit"
-    t.check_constraint "kind::text = ANY (ARRAY['car'::character varying, 'van'::character varying, 'truck'::character varying, 'other'::character varying]::text[])", name: "vehicles_valid_kind"
-    t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'inactive'::character varying]::text[])", name: "vehicles_valid_status"
+    t.check_constraint "kind::text = ANY (ARRAY['car'::character varying::text, 'van'::character varying::text, 'truck'::character varying::text, 'other'::character varying::text])", name: "vehicles_valid_kind"
+    t.check_constraint "status::text = ANY (ARRAY['active'::character varying::text, 'inactive'::character varying::text])", name: "vehicles_valid_status"
   end
 
   create_table "visits", force: :cascade do |t|
@@ -1041,11 +1049,57 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.check_constraint "(unloading_started_at IS NULL OR arrived_at IS NOT NULL AND unloading_started_at >= arrived_at) AND (unloading_finished_at IS NULL OR unloading_started_at IS NOT NULL AND unloading_finished_at >= unloading_started_at)", name: "visits_timing_order"
     t.check_constraint "\"position\" >= 0", name: "visits_nonnegative_position"
     t.check_constraint "confirmed_by_id IS NULL AND confirmed_at IS NULL OR confirmed_by_id IS NOT NULL AND confirmed_at IS NOT NULL AND status::text <> 'pending'::text", name: "visits_confirmation_pair"
-    t.check_constraint "failure_reason IS NULL OR (failure_reason::text = ANY (ARRAY['shortage'::character varying, 'damaged'::character varying, 'customer_request'::character varying, 'absent'::character varying, 'closed'::character varying, 'rejected'::character varying, 'other'::character varying]::text[]))", name: "visits_failure_reason"
+    t.check_constraint "failure_reason IS NULL OR (failure_reason::text = ANY (ARRAY['shortage'::character varying::text, 'damaged'::character varying::text, 'customer_request'::character varying::text, 'absent'::character varying::text, 'closed'::character varying::text, 'rejected'::character varying::text, 'other'::character varying::text]))", name: "visits_failure_reason"
     t.check_constraint "receipt_version = ANY (ARRAY[0, 1])", name: "visits_receipt_version"
-    t.check_constraint "recorded_at_source IS NULL OR (recorded_at_source::text = ANY (ARRAY['device'::character varying, 'server'::character varying]::text[])) AND recorded_at IS NOT NULL", name: "visits_recorded_clock_source"
+    t.check_constraint "recorded_at_source IS NULL OR (recorded_at_source::text = ANY (ARRAY['device'::character varying::text, 'server'::character varying::text])) AND recorded_at IS NOT NULL", name: "visits_recorded_clock_source"
     t.check_constraint "recorded_latitude IS NULL AND recorded_longitude IS NULL AND location_accuracy IS NULL AND location_captured_at IS NULL OR recorded_latitude IS NOT NULL AND recorded_longitude IS NOT NULL AND recorded_latitude >= '-90'::integer::numeric AND recorded_latitude <= 90::numeric AND recorded_longitude >= '-180'::integer::numeric AND recorded_longitude <= 180::numeric AND location_accuracy IS NOT NULL AND location_accuracy >= 0::numeric AND location_captured_at IS NOT NULL", name: "visits_receipt_location"
-    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'completed'::character varying, 'not_attended'::character varying, 'closed'::character varying, 'rescheduled'::character varying, 'rejected'::character varying]::text[])", name: "visits_valid_status"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying::text, 'completed'::character varying::text, 'not_attended'::character varying::text, 'closed'::character varying::text, 'rescheduled'::character varying::text, 'rejected'::character varying::text])", name: "visits_valid_status"
+  end
+
+  create_table "weekly_route_exceptions", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.uuid "series_key", null: false
+    t.date "scheduled_date", null: false
+    t.string "kind", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "series_key", "scheduled_date"], name: "weekly_route_exception_unique", unique: true
+    t.check_constraint "kind::text = ANY (ARRAY['skip'::character varying::text, 'stop'::character varying::text])", name: "weekly_route_exception_kind"
+  end
+
+  create_table "weekly_route_members", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "weekly_route_template_id", null: false
+    t.bigint "delivery_schedule_id", null: false
+    t.integer "position", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "weekly_route_template_id", "delivery_schedule_id"], name: "weekly_route_member_unique", unique: true
+    t.index ["company_id", "weekly_route_template_id", "position"], name: "weekly_route_member_order"
+    t.check_constraint "\"position\" > 0", name: "weekly_route_member_position"
+  end
+
+  create_table "weekly_route_templates", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.uuid "series_key", null: false
+    t.integer "weekday", null: false
+    t.date "effective_from", null: false
+    t.date "effective_until"
+    t.bigint "driver_id"
+    t.bigint "vehicle_id"
+    t.string "name", null: false
+    t.string "planning_departure", null: false
+    t.string "routing_origin", null: false
+    t.boolean "routing_return_to_depot", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "id"], name: "index_weekly_route_templates_on_company_id_and_id", unique: true
+    t.index ["company_id", "series_key", "effective_from"], name: "weekly_route_versions_unique", unique: true
+    t.index ["company_id", "weekday", "effective_from"], name: "weekly_routes_for_date"
+    t.check_constraint "effective_until IS NULL OR effective_until >= effective_from", name: "weekly_route_dates"
+    t.check_constraint "planning_departure::text ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text", name: "weekly_route_departure"
+    t.check_constraint "routing_origin::text = ANY (ARRAY['company'::character varying::text, 'open'::character varying::text])", name: "weekly_route_origin"
+    t.check_constraint "weekday >= 1 AND weekday <= 7", name: "weekly_route_weekday"
   end
 
   create_table "workflow_commands", force: :cascade do |t|
@@ -1110,8 +1164,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
     t.index ["delivery_run_id"], name: "index_workflow_tasks_on_delivery_run_id"
     t.index ["incident_id"], name: "index_workflow_tasks_on_incident_id"
     t.index ["visit_id"], name: "index_workflow_tasks_on_visit_id"
-    t.check_constraint "(category::text = ANY (ARRAY['operational'::character varying, 'administrative'::character varying]::text[])) AND (priority::text = ANY (ARRAY['low'::character varying, 'normal'::character varying, 'high'::character varying, 'urgent'::character varying]::text[])) AND (status::text = ANY (ARRAY['pending'::character varying, 'in_progress'::character varying, 'completed'::character varying, 'cancelled'::character varying]::text[]))", name: "tasks_codes"
-    t.check_constraint "(status::text = ANY (ARRAY['completed'::character varying, 'cancelled'::character varying]::text[])) AND closed_at IS NOT NULL AND result IS NOT NULL AND length(btrim(result)) > 0 OR (status::text = ANY (ARRAY['pending'::character varying, 'in_progress'::character varying]::text[])) AND closed_at IS NULL", name: "tasks_closure"
+    t.check_constraint "(category::text = ANY (ARRAY['operational'::character varying::text, 'administrative'::character varying::text])) AND (priority::text = ANY (ARRAY['low'::character varying::text, 'normal'::character varying::text, 'high'::character varying::text, 'urgent'::character varying::text])) AND (status::text = ANY (ARRAY['pending'::character varying::text, 'in_progress'::character varying::text, 'completed'::character varying::text, 'cancelled'::character varying::text]))", name: "tasks_codes"
+    t.check_constraint "(status::text = ANY (ARRAY['completed'::character varying::text, 'cancelled'::character varying::text])) AND closed_at IS NOT NULL AND result IS NOT NULL AND length(btrim(result)) > 0 OR (status::text = ANY (ARRAY['pending'::character varying::text, 'in_progress'::character varying::text])) AND closed_at IS NULL", name: "tasks_closure"
   end
 
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
@@ -1168,6 +1222,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
   add_foreign_key "delivery_runs", "users", column: ["company_id", "driver_id"], primary_key: ["company_id", "id"], name: "fk_delivery_runs_driver_id_tenant"
   add_foreign_key "delivery_runs", "vehicles"
   add_foreign_key "delivery_runs", "vehicles", column: ["company_id", "vehicle_id"], primary_key: ["company_id", "id"], name: "runs_vehicle_tenant"
+  add_foreign_key "delivery_runs", "weekly_route_templates", column: ["company_id", "weekly_route_template_id"], primary_key: ["company_id", "id"]
   add_foreign_key "delivery_schedule_exceptions", "companies"
   add_foreign_key "delivery_schedule_exceptions", "delivery_schedules"
   add_foreign_key "delivery_schedule_exceptions", "delivery_schedules", column: ["company_id", "delivery_schedule_id"], primary_key: ["company_id", "id"], name: "schedule_exceptions_tenant_schedule"
@@ -1271,6 +1326,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_102000) do
   add_foreign_key "visits", "delivery_schedules"
   add_foreign_key "visits", "delivery_schedules", column: ["company_id", "customer_id", "delivery_schedule_id"], primary_key: ["company_id", "customer_id", "id"], name: "fk_visits_schedule_customer_tenant"
   add_foreign_key "visits", "users", column: ["company_id", "confirmed_by_id"], primary_key: ["company_id", "id"], name: "visits_confirmer_tenant"
+  add_foreign_key "weekly_route_exceptions", "companies"
+  add_foreign_key "weekly_route_members", "delivery_schedules", column: ["company_id", "delivery_schedule_id"], primary_key: ["company_id", "id"]
+  add_foreign_key "weekly_route_members", "weekly_route_templates", column: ["company_id", "weekly_route_template_id"], primary_key: ["company_id", "id"]
+  add_foreign_key "weekly_route_templates", "companies"
+  add_foreign_key "weekly_route_templates", "users", column: ["company_id", "driver_id"], primary_key: ["company_id", "id"]
+  add_foreign_key "weekly_route_templates", "vehicles", column: ["company_id", "vehicle_id"], primary_key: ["company_id", "id"]
   add_foreign_key "workflow_commands", "companies"
   add_foreign_key "workflow_commands", "users", column: ["company_id", "user_id"], primary_key: ["company_id", "id"], name: "workflow_commands_user_tenant"
   add_foreign_key "workflow_events", "companies"

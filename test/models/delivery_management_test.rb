@@ -61,6 +61,7 @@ class DeliveryManagementTest < ActiveSupport::TestCase
     schedule.window_end = "12:00"
     assert_not schedule.valid?
     schedule.preferred_time = nil
+    schedule.time_preference = "window"
     assert schedule.valid?
     schedule.window_end = "07:00"
     assert_not schedule.valid?

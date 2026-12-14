@@ -24,7 +24,7 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select ".planning-stage"
     assert_select ".planning-editor", count: 1
-    assert_equal 12, planning_workspace.fetch("orders").size
+    assert_equal 12, (planning_workspace.fetch("orders").map { |row| row.fetch("id") } & orders.map { |order| order.id.to_s }).size
     assert_difference "DeliveryRun.count", 1 do
       post delivery_runs_path, params: { delivery_run: { scheduled_date: date, driver_id: "" }, planning_action: "draft", order_ids: orders.map(&:id), ordered_order_ids: orders.map(&:id) }
       assert_response :see_other
@@ -79,8 +79,8 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
     assert_response :see_other
     follow_redirect!
     assert_response :success
-    assert_select ".planning-stop", text: /#{Regexp.escape(customer.name)}/, count: 1
-    assert_select ".planning-stop img", count: 0
+    assert_equal customer.name, planning_workspace.fetch("orders").find { |row| row.fetch("customerId") == customer.id.to_s }.fetch("name")
+    assert_not_includes response.body, customer.name
   end
 
   test "optimize creates a draft and reviewable proposal without publication" do

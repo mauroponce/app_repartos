@@ -1,0 +1,17 @@
+*{box-sizing:border-box}
+body{margin:0;background:#eef2f8;color:#17233b;font:14px/1.5 Inter,Arial,sans-serif}
+.sheet{width:min(210mm,100%);min-height:297mm;margin:20px auto;padding:18mm 17mm;background:#fff;box-shadow:0 12px 40px #17233b20}
+.sheet-header{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding-bottom:17px;border-bottom:2px solid #245fd8}
+.sheet-brand{color:#245fd8;font-size:14px;font-weight:700}
+h1{margin:2px 0;font-size:25px;line-height:1.25;letter-spacing:-.03em}
+.sheet-header p{margin:2px 0 0;color:#53627a}
+button{min-height:40px;padding:8px 15px;border:0;border-radius:8px;background:#245fd8;color:#fff;font:700 13px Inter,Arial,sans-serif;cursor:pointer}
+.sheet-draft{padding:9px 11px;border:1px solid #dfb541;border-radius:8px;background:#fff6dc;color:#68511f;font-weight:700}
+.sheet-meta{display:grid;grid-template-columns:1fr 1fr;gap:9px 20px;margin:17px 0 22px}
+.sheet-meta div{min-width:0}.sheet-meta dt{color:#53627a;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em}.sheet-meta dd{margin:2px 0 0;font-weight:600}
+h2{display:flex;align-items:center;gap:8px;margin:20px 0 9px;font-size:16px;letter-spacing:-.02em}h2 span{padding:2px 7px;border-radius:6px;background:#edf3ff;color:#245fd8;font-size:12px}
+.sheet-stops{display:grid;gap:8px}.sheet-stop{break-inside:avoid;page-break-inside:avoid;padding:12px 13px;border:1px solid #dfe5ef;border-radius:9px}
+.sheet-stop-heading{display:flex;justify-content:space-between;gap:10px}.sheet-stop-heading strong{font-size:14px}.sheet-stop-heading span{color:#53627a;font-size:11px}
+.sheet-stop p{margin:3px 0;color:#364760;font-size:12px}.sheet-stop .sheet-order{margin-top:7px;color:#17233b}.sheet-stop ul,.sheet-load{margin:5px 0 0;padding-left:20px}.sheet-stop li,.sheet-load li{font-size:12px;line-height:1.5}.sheet-notes{font-style:italic}
+.sheet-load{columns:2;column-gap:20px}.sheet-load li{break-inside:avoid;margin-bottom:4px}
+@media print{@page{size:A4;margin:0}body{background:#fff;print-color-adjust:exact}.sheet{width:auto;min-height:0;margin:0;padding:16mm 15mm;box-shadow:none}.sheet-header button{display:none}.sheet-stop{box-shadow:none}.sheet-load{break-inside:avoid}}

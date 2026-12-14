@@ -8,14 +8,14 @@ class DeliveryOrderGenerator
     company.with_lock do
       DeliveryOrderBackfill.call(company: company, date: date) if schedule_ids.nil?
       historical = company.visits.joins(:delivery_run).where(delivery_runs: { scheduled_date: date }).where.not(delivery_schedule_id: nil).pluck(:delivery_schedule_id).to_set
-      schedules = company.delivery_schedules.applicable_on(date)
+      schedules = company.delivery_schedules.applicable_on(date).joins(:customer).merge(Customer.active)
       schedules = schedules.where(id: schedule_ids) if schedule_ids
       omitted = company.delivery_schedule_exceptions.where(scheduled_date: date).pluck(:delivery_schedule_id).to_set
       existing = company.delivery_orders.where(scheduled_date: date).where.not(delivery_schedule_id: nil).pluck(:delivery_schedule_id).to_set
       schedules.includes(:customer, :delivery_schedule_items).order(:id).each do |schedule|
         next if omitted.include?(schedule.id) || historical.include?(schedule.id) || existing.include?(schedule.id)
         order = company.delivery_orders.new(customer: schedule.customer, delivery_schedule: schedule, scheduled_date: date,
-          preferred_time: schedule.preferred_time, window_start: schedule.window_start, window_end: schedule.window_end, notes: schedule.notes, driver_profile: schedule.driver_profile,
+          preferred_time: schedule.preferred_time, window_start: schedule.window_start, window_end: schedule.window_end, time_preference: schedule.time_preference, notes: schedule.notes, driver_profile: schedule.driver_profile,
           operation_kind: schedule.operation_kind == "visita_semanal" ? "visit" : "delivery",
           load_units: schedule.operation_kind == "visita_semanal" ? 0 : 1)
         schedule.delivery_schedule_items.each do |item|

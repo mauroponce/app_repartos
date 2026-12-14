@@ -52,12 +52,11 @@ class DriversControllerTest < ActionDispatch::IntegrationTest
     assert_select "select[name=status] option[selected][value=active]", text: "Activos"
     assert_select "form[data-turbo-frame=directory]"
     assert_select ".filters input[type=submit]", count: 0
-    assert_select ".customer-name", text: users(:one).name, count: 0
-    assert_select ".customer-name", text: users(:other_driver).name, count: 0
-    assert_select ".heading p", text: /1 repartidor activo · 0 con reparto en curso · 1 inactivo/
+    assert_select ".directory-name", text: users(:one).name, count: 0
+    assert_select ".directory-name", text: users(:other_driver).name, count: 0
+    assert_select ".directory-count", text: /1 repartidor/
     assert_select "a[href=?].nav-link.active", drivers_path, text: "Repartidores"
     assert_select "title", text: "Repartidores · RutaHoy"
-    assert_select ".breadcrumb strong", text: "Repartidores"
     assert_select "h1", text: "Repartidores"
     assert_select "a[href=?]", new_driver_path
   end
@@ -66,11 +65,11 @@ class DriversControllerTest < ActionDispatch::IntegrationTest
     [ "Juan", "DRIVER@", "9876" ].each do |query|
       get drivers_path, params: { q: query, status: "active" }
       assert_select ".driver-row", count: 1
-      assert_select ".customer-name", text: users(:driver).name
+      assert_select ".directory-name", text: users(:driver).name
     end
     get drivers_path, params: { status: "inactive" }
     assert_select ".driver-row", count: 1
-    assert_select ".customer-name", text: users(:inactive_driver).name
+    assert_select ".directory-name", text: users(:inactive_driver).name
     get drivers_path, params: { q: "%" }
     assert_select ".driver-row", count: 0
     assert_select "h2", text: "No encontramos repartidores"
@@ -84,13 +83,13 @@ class DriversControllerTest < ActionDispatch::IntegrationTest
     end
     get drivers_path, params: { q: "Equipo", status: "active" }
     assert_select ".driver-row", count: 25
-    assert_select ".customer-name" do |links|
+    assert_select ".directory-name" do |links|
       assert_equal (0...25).map { |index| "Equipo #{index.to_s.rjust(2, '0')}" }, links.map(&:text)
     end
     assert_select "turbo-frame#directory a[data-turbo-stream][href=?]", drivers_path(q: "Equipo", status: "active", sort: "name", direction: "asc", page: 2)
     get drivers_path, params: { q: "Equipo", status: "active", page: 999 }
     assert_select ".driver-row", count: 1
-    assert_select ".customer-name", text: "Equipo 25"
+    assert_select ".directory-name", text: "Equipo 25"
     get drivers_path, params: { q: "Equipo", status: "active", page: 2 }, headers: { "Accept" => "text/vnd.turbo-stream.html" }
     assert_equal "text/vnd.turbo-stream.html", response.media_type
     assert_select "turbo-stream[action=update][target=drivers] template .driver-row", count: 1
@@ -105,11 +104,12 @@ class DriversControllerTest < ActionDispatch::IntegrationTest
       get drivers_path, params: { q: "Juan", status: "active", sort: column, direction: "desc" }, headers: { "Turbo-Frame" => "directory" }
       assert_response :success
       assert_select "turbo-frame#directory .driver-row", count: 1
-      assert_select "th[aria-sort=descending]", count: 1
-      assert_select ".customer-name", text: users(:other_driver).name, count: 0
+      assert_select "input[name=sort][value=?]", column
+      assert_select "input[name=direction][value=desc]"
+      assert_select ".directory-name", text: users(:other_driver).name, count: 0
     end
     get drivers_path, params: { sort: "invalid SQL", direction: "desc" }
-    assert_select "th[aria-sort=descending]", text: /REPARTIDOR/
+    assert_select "input[name=sort][value=name]"
   end
 
   test "autocomplete stays within tenant role and status and does not expose credentials" do
@@ -212,7 +212,7 @@ class DriversControllerTest < ActionDispatch::IntegrationTest
     post drivers_path, params: { driver: valid_attributes.merge(name: "Zzz Nueva") }
     follow_redirect!
     assert_select ".driver-created-notice h2", text: "Ya podés asignarle rutas a Zzz Nueva."
-    assert_select ".driver-row .customer-name", text: "Zzz Nueva", count: 0
+    assert_select ".driver-row .directory-name", text: "Zzz Nueva", count: 0
   end
 
   test "notice never resolves a driver from another company" do

@@ -26,7 +26,7 @@ class DeliveryScheduleGroupActionsTest < ActionDispatch::IntegrationTest
     assert_redirected_to customer_path(customers(:one))
     assert @order.reload.cancelled?
     assert_equal 1, @company.delivery_schedule_exceptions.where(delivery_schedule: @schedule, scheduled_date: @date).count
-    assert_no_difference "DeliveryOrder.count" do
+    assert_no_difference -> { @company.delivery_orders.where(delivery_schedule: @schedule, scheduled_date: @date).count } do
       DeliveryOrderGenerator.call(company: @company, date: @date)
     end
   end

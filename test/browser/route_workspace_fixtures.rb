@@ -28,6 +28,10 @@ elsif action == "calculate"
   client.define_singleton_method(:route) { |points| { "geometry" => { "type" => "LineString", "coordinates" => points } } }
   result = RouteOptimization::Problem.new(proposal.delivery_run, settings: proposal.settings).calculate(client: client)
   proposal.update!(status: "ready", error_message: nil, result: result)
+elsif action == "fail_calculation"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "manager-planner-browser-%@example.test").exists?
+  company.route_optimization_proposals.order(:id).last!.update!(status: "failed", error_message: "OSRM sin conexión")
 elsif action == "inspect"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "manager-planner-browser-%@example.test").exists?

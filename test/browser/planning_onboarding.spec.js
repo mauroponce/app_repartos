@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test"
+import { test, expect } from "./playwright_test.js"
 import { fixture, login, available, refresh, save, review, publish } from "./planning_test_helpers.js"
 
 test("la primera visita se agrega se quita y se recupera en el editor y se publica solo tras revisión", async ({ page }) => {
@@ -14,7 +14,7 @@ test("la primera visita se agrega se quita y se recupera en el editor y se publi
     await page.locator(".planning-customer-choice").filter({ hasText: "Offline Test Customer" }).click()
     const quick = page.locator(".quick-stop-panel")
     await expect(quick.locator('[name="quick_stop[scheduled_date]"]')).toHaveValue(tomorrow)
-    await quick.getByLabel("Visita sin mercadería").check()
+    await quick.getByLabel("Tipo de parada").selectOption("visit")
     await expect(quick.locator('[data-quick-stop-target="merchandise"]')).toBeHidden()
     await quick.getByRole("button", { name: "Agregar visita" }).click()
     await expect(page.locator(".planning-stop")).toContainText("Visita sin mercadería")
@@ -24,7 +24,7 @@ test("la primera visita se agrega se quita y se recupera en el editor y se publi
     await expect(page.locator(".planning-stop")).toHaveCount(0)
     await available(page)
     await page.locator(".planning-available-order input").check()
-    await page.getByRole("button", { name: "Volver a las paradas" }).click()
+    await page.getByRole("button", { name: /Armar ruta/ }).click()
     await save(page)
     await page.locator('[data-daily-planning-target="primary"]').click()
     await page.keyboard.press("Escape")
@@ -32,11 +32,11 @@ test("la primera visita se agrega se quita y se recupera en el editor y se publi
     await expect(page.locator('[data-daily-planning-target="review"]')).toBeHidden()
     await page.locator("#planning-driver").selectOption(String(manager.replacement_id))
     await expect(page.locator('[data-daily-planning-target="review"]')).toBeVisible()
-    await expect(page.locator('[data-review-summary]')).toContainText("1 parada · 0 entregas · 1 visita")
-    await page.getByRole("button", { name: "Volver a editar" }).click()
+    await expect(page.locator('[data-review-counts]')).toContainText("1 parada · 0 entregas · 1 visita")
+    await page.getByRole("button", { name: /Editar ruta/ }).click()
     await review(page)
     await publish(page)
-    await expect(page.getByRole("heading", { name: "Todo está asignado" })).toBeVisible()
-    await expect(page.getByRole("link", { name: /Ver seguimiento/ })).toHaveAttribute("href", new RegExp(`date=${tomorrow}.*run_id=`))
+    await expect(page.locator(".planning-published").getByRole("heading", { name: "Ruta publicada" })).toBeVisible()
+    await expect(page.locator(".planning-published").getByRole("link", { name: /Ver seguimiento/ })).toHaveAttribute("href", new RegExp(`date=${tomorrow}.*run_id=`))
   } finally { fixture("cleanup", account.company_id) }
 })

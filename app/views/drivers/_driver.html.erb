@@ -1,8 +1,5 @@
-<tr class="driver-row" data-controller="product-row-link" data-action="click->product-row-link#open" id="driver_<%= driver.id %>">
-  <td><div class="td-person"><span class="mini-avatar <%= %w[violet blue mint peach pink][driver.id % 5] %>" aria-hidden="true"><%= initials(driver.name) %></span><%= link_to driver.name, driver_path(driver), class: "customer-name", data: { turbo_frame: "modal", product_row_link_target: "link" } %></div></td>
-  <td><%= driver.email_address %></td>
-  <td class="customer-phone"><%= driver.phone.presence || "Sin informar" %></td>
-  <td><%= @run_counts.fetch(driver.id, 0) %></td>
-  <td><span class="chip <%= driver.status %>"><%= driver.active? ? "Activo" : "Inactivo" %></span></td>
-  <td><%= link_to driver_path(driver), class: "row-link", data: { turbo_frame: "modal" }, aria: { label: "Ver repartidor #{driver.name}" } do %><%= icon("chevron", "sm") %><% end %></td>
-</tr>
+<div class="directory-row driver-row" id="driver_<%= driver.id %>" data-rh-ui="filaDirectorio">
+  <div class="directory-identity"><span class="directory-avatar directory-person-avatar" aria-hidden="true"><%= initials(driver.name) %></span><div><%= link_to driver.name, driver_path(driver), class: "directory-name", data: { turbo_frame: "modal" } %><small><%= [driver.phone.presence, driver.email_address.presence].compact.join(" · ").presence || "Sin datos de contacto" %></small></div></div>
+  <div class="directory-secondary"><span class="directory-status <%= driver.status %>"><%= driver.active? ? "Activo" : "Inactivo" %></span></div>
+  <div class="directory-row-actions"><%= link_to edit_driver_path(driver), class: "directory-edit", data: { turbo_frame: "modal" }, aria: { label: "Editar repartidor #{driver.name}" } do %><%= icon("edit", "sm") %><% end %></div>
+</div>

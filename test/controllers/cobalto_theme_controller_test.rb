@@ -24,9 +24,9 @@ class CobaltoThemeControllerTest < ActionDispatch::IntegrationTest
     sign_in_as users(:one)
     get edit_company_settings_path
     assert_response :success
-    assert_select "aside.sidebar [data-theme-choice]", count: 2
-    assert_select "aside.sidebar a.brand-symbol[aria-label='RutaHoy, Seguimiento'] svg[aria-hidden='true']", count: 1
-    assert_select "aside.sidebar .brand-words .brand-logo-name", count: 1
+    assert_select "aside.sidebar [data-theme-toggle]", count: 1
+    assert_select "aside.sidebar a.sidebar-logo[aria-label='RutaHoy, Planificar rutas'] .brand-logo-symbol", count: 1
+    assert_select "aside.sidebar .sidebar-logo .brand-logo-name", count: 1
     assert_select ".appearance-example-logo .brand-logo-symbol", count: 2
     assert_select ".appearance-option[data-theme-choice]", count: 2
     assert_select ".appearance-example--light", count: 1

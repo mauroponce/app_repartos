@@ -1,7 +1,5 @@
-<tr id="<%= dom_id(product) %>" class="product-row" data-controller="product-row-link" data-action="click->product-row-link#open">
-  <td><div class="td-person"><span class="mini-avatar violet" aria-hidden="true"><%= icon("package", "sm") %></span><%= link_to product.name, product_path(product), class: "customer-name", data: { turbo_frame: "modal", product_row_link_target: "link" } %></div></td>
-  <td><%= product.sku.presence || "Sin SKU" %></td>
-  <td><%= DeliveryUnits::LABELS[product.unit] %></td>
-  <td><span class="chip <%= product.active? ? 'active' : 'inactive' %>"><%= product.active? ? "Activo" : "Inactivo" %></span></td>
-  <td><%= link_to product_path(product), class: "row-link", data: { turbo_frame: "modal" }, aria: { label: "Ver producto #{product.name}" } do %><%= icon("chevron", "sm") %><% end %></td>
-</tr>
+<div class="directory-row product-row" id="<%= dom_id(product) %>" data-rh-ui="filaDirectorio">
+  <div class="directory-identity"><span class="directory-avatar" aria-hidden="true"><%= icon("package", "sm") %></span><div><%= link_to product.name, product_path(product), class: "directory-name", data: { turbo_frame: "modal" } %><small><%= product.sku.presence || "Producto para entregas" %></small></div></div>
+  <div class="directory-secondary"><span><%= DeliveryUnits::LABELS[product.unit] %></span></div>
+  <div class="directory-row-actions"><span class="directory-status <%= product.active? ? 'active' : 'inactive' %>"><%= product.active? ? "Activo" : "Inactivo" %></span><%= link_to edit_product_path(product), class: "directory-edit", data: { turbo_frame: "modal" }, aria: { label: "Editar producto #{product.name}" } do %><%= icon("edit", "sm") %><% end %></div>
+</div>

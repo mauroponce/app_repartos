@@ -86,7 +86,7 @@ class QuickStopCreator
     weekdays.map do |weekday|
       schedule = @company.delivery_schedules.new(customer: customer, group_key: group_key, weekday: weekday,
         starts_on: starts_on, ends_on: ends_on, operation_kind: kind == "visit" ? "visita_semanal" : "pedido_semanal",
-        preferred_time: @values[:preferred_time].presence, window_start: @values[:window_start].presence,
+        time_preference: time_preference, preferred_time: @values[:preferred_time].presence, window_start: @values[:window_start].presence,
         window_end: @values[:window_end].presence, notes: @values[:notes])
       build_items(schedule.delivery_schedule_items, kind)
       schedule.save!
@@ -101,7 +101,7 @@ class QuickStopCreator
 
   def create_order(customer, kind, date, schedule)
     order = @company.delivery_orders.new(customer: customer, delivery_schedule: schedule, scheduled_date: date,
-      operation_kind: kind, load_units: kind == "visit" ? 0 : 1, preferred_time: @values[:preferred_time].presence, window_start: @values[:window_start].presence,
+      operation_kind: kind, load_units: kind == "visit" ? 0 : 1, time_preference: time_preference, preferred_time: @values[:preferred_time].presence, window_start: @values[:window_start].presence,
       window_end: @values[:window_end].presence, notes: @values[:notes])
     build_items(order.delivery_order_items, kind)
     order.save!
@@ -118,6 +118,18 @@ class QuickStopCreator
         unit: product&.unit || row[:unit], quantity: row[:quantity], position: index }
       attributes[:copying_schedule_snapshot] = true if collection.proxy_association.owner.is_a?(DeliveryOrder)
       collection.build(attributes)
+    end
+  end
+
+  def time_preference
+    return @values[:time_preference] if @values[:time_preference].present?
+
+    if @values[:window_start].present? || @values[:window_end].present?
+      "window"
+    elsif @values[:preferred_time].present?
+      "preferred"
+    else
+      "none"
     end
   end
 

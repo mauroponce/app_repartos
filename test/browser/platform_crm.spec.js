@@ -1,12 +1,7 @@
-import { test, expect } from "@playwright/test"
-import { execFileSync } from "node:child_process"
+import { test, expect } from "./playwright_test.js"
+import { railsRunner } from "./rails_runner.js"
 
-const fixture = (action, id = "") => {
-  const output = execFileSync("bin/rails", ["runner", "test/browser/platform_crm_fixtures.rb", action, String(id)], {
-    encoding: "utf8", env: { ...process.env, RAILS_ENV: "test" }
-  })
-  return output.trim() ? JSON.parse(output.trim().split("\n").at(-1)) : null
-}
+const fixture = (action, id = "") => railsRunner("test/browser/platform_crm_fixtures.rb", action, id)
 
 async function submitCommercial(page, name) {
   const response = page.waitForResponse(row => row.url().includes("/plataforma/prospectos/") && row.request().method() === "POST" && row.status() === 303)
@@ -15,6 +10,7 @@ async function submitCommercial(page, name) {
 }
 
 test("commercial pilot becomes paid, cancels and reactivates without another company", async ({ page }) => {
+  test.skip(process.env.PWA_TEST_SERVER !== "1", "Requiere la base de test y el servidor aislado de Plataforma")
   test.skip(process.env.PWA_TEST_SERVER !== "1", "Uses an isolated Rails test server")
   test.setTimeout(180000)
   const data = fixture("create")

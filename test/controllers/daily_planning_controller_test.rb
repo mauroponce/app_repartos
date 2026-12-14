@@ -89,17 +89,19 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_select "button[data-action='daily-planning#openRoutes']"
   end
 
-  test "reopening a date with missing recurrences does not enqueue redundant preparation" do
+  test "opening a date prepares missing recurrences before rendering and stays idempotent" do
     sign_in_as users(:one)
     date = @date + 7.days
     date += (2 - date.cwday) % 7
-    assert_enqueued_jobs 1, only: PrepareRecurringWorkJob do
+    expected = @company.delivery_schedules.applicable_on(date).count
+    assert_no_enqueued_jobs only: PrepareRecurringWorkJob do
       2.times do
         get daily_planning_path(date: date)
         assert_response :success
+        assert_operator planning_workspace.fetch("orders").count, :>=, expected
       end
     end
-    assert_equal 1, @company.recurring_preparation_requests.where(scheduled_date: date).count
+    assert_equal 0, @company.recurring_preparation_requests.where(scheduled_date: date).count
   end
 
   test "bulk assignment creates one draft and groups compatible orders into one stop" do
