@@ -2,11 +2,20 @@
 <% days = weekly.fetch("days", {}) %>
 <% rows = weekly.fetch("items", []) %>
 <% rows = rows.values if rows.is_a?(Hash) %>
-<section class="customer-weekly block" data-controller="customer-weekly" aria-labelledby="customer-work-title">
+<section class="customer-weekly block" data-controller="customer-weekly" data-action="input->customer-weekly#markChanged change->customer-weekly#markChanged" aria-labelledby="customer-work-title">
+  <input type="hidden" name="weekly[changed]" value="<%= @customer.new_record? ? '1' : '0' %>" data-customer-weekly-target="changed">
+  <input type="hidden" name="weekly[group_key]" value="<%= weekly['group_key'] %>">
+  <% if @customer.persisted? %>
+    <% groups = @customer.delivery_schedules.active.order(:id).group_by { |row| row.group_key || row.id.to_s } %>
+    <% if groups.any? %>
+      <p class="hint">Editando grupo semanal: <strong><%= groups.values.find { |members| (members.first.group_key || members.first.id.to_s) == weekly['group_key'] }&.map { |row| DeliverySchedule::WEEKDAYS[row.weekday] }&.join(', ') || 'Grupo principal' %></strong>. Los demás grupos permanecen vigentes.</p>
+      <% if groups.size > 1 %><nav aria-label="Grupos semanales del cliente"><% groups.each do |key, members| %><%= link_to members.map { |row| DeliverySchedule::WEEKDAYS[row.weekday] }.join(', '), edit_customer_path(@customer, weekly_group: members.first.group_key || members.first.id.to_s), class: 'text-action', data: { turbo_frame: 'modal' } %> <% end %></nav><% end %>
+    <% end %>
+  <% end %>
   <div class="field">
     <label for="weekly-kind" id="customer-work-title">¿Cómo trabajás con este cliente?</label>
     <select id="weekly-kind" name="weekly[kind]" data-customer-weekly-target="kind" data-action="change->customer-weekly#changeKind">
-      <%= options_for_select([["Visita semanal", "visit"], ["Entrega semanal fija", "fixed"], ["Solo con pedido", "order"]], weekly.fetch("kind", "visit")) %>
+      <%= options_for_select([["Visita semanal", "visit"], ["Entrega semanal fija", "fixed"], [@customer.persisted? && @customer.delivery_schedules.active.map { |row| row.group_key || row.id.to_s }.uniq.size > 1 ? "Sin repetición en este grupo" : "Solo con pedido", "order"]], weekly.fetch("kind", "visit")) %>
     </select>
   </div>
   <div data-customer-weekly-target="daysBlock">
@@ -41,6 +50,6 @@
     </div>
     <button type="button" class="text-action" data-action="customer-weekly#addItem">+ Agregar producto</button>
   </div>
-  <p class="hint" data-customer-weekly-target="orderHelp">Solo aparecerá en Planificar cuando cargues un pedido para una fecha.</p>
+  <p class="hint" data-customer-weekly-target="orderHelp">Este grupo dejará de generar visitas. El cliente aparecerá en Planificar cuando cargues un pedido para una fecha.<% if @customer.persisted? && @customer.delivery_schedules.active.map { |row| row.group_key || row.id.to_s }.uniq.size > 1 %> Los demás grupos semanales siguen vigentes.<% end %></p>
   <template data-customer-weekly-target="template"><%= render "weekly_item", item: {}, index: "__INDEX__" %></template>
 </section>

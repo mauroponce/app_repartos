@@ -21,5 +21,6 @@ export default class extends Controller {
     button.setAttribute("aria-label", collapsed ? "Expandir menú" : "Contraer menú")
     button.setAttribute("aria-expanded", String(!collapsed))
     button.title = collapsed ? "Expandir menú" : "Contraer menú"
+    button.querySelector("use")?.setAttribute("href", collapsed ? "#ic-PanelLeftOpen" : "#ic-PanelLeftClose")
   }
 }

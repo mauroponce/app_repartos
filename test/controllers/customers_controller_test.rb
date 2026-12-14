@@ -3,6 +3,31 @@ require "test_helper"
 class CustomersControllerTest < ActionDispatch::IntegrationTest
   setup { sign_in_as users(:one) }
 
+  test "editing only phone keeps both weekly groups and their merchandise" do
+    company = companies(:one)
+    customer = customers(:one)
+    monday = company.local_date + ((8 - company.local_date.cwday) % 7).days
+    first = company.delivery_schedules.create!(customer: customer, weekday: 1, starts_on: monday,
+      group_key: SecureRandom.uuid, operation_kind: "pedido_semanal")
+    first.delivery_schedule_items.create!(company: company, description: "Agua", unit: "box", quantity: 3)
+    second = company.delivery_schedules.create!(customer: customer, weekday: 2, starts_on: monday,
+      group_key: SecureRandom.uuid, operation_kind: "pedido_semanal")
+    second.delivery_schedule_items.create!(company: company, description: "Gaseosa", unit: "box", quantity: 5)
+    before = company.delivery_schedules.where(id: [ first.id, second.id ]).map { |row| [ row.id, row.group_key, row.delivery_schedule_items.pluck(:id, :description, :quantity) ] }
+
+    patch customer_path(customer), params: { customer: { phone: "1122334455" }, weekly: { changed: "0", group_key: first.group_key, kind: "order" } }
+    assert_response :see_other
+    assert_equal "1122334455", customer.reload.phone
+    assert_equal before, company.delivery_schedules.where(id: [ first.id, second.id ]).map { |row| [ row.id, row.group_key, row.delivery_schedule_items.pluck(:id, :description, :quantity) ] }
+    assert first.reload.active?
+    assert second.reload.active?
+    get edit_customer_path(customer, weekly_group: second.group_key)
+    assert_response :success
+    assert_select "nav[aria-label='Grupos semanales del cliente'] a[href*='#{first.group_key}']"
+    assert_select "nav[aria-label='Grupos semanales del cliente'] a[href*='#{second.group_key}']"
+    assert_select "input[name='weekly[group_key]'][value='#{second.group_key}']"
+  end
+
   test "all customer endpoints require authentication" do
     sign_out
     [ customers_path, autocomplete_customers_path, new_customer_path, customer_path(customers(:one)), edit_customer_path(customers(:one)) ].each do |path|

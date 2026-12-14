@@ -3,10 +3,11 @@ import { Turbo } from "@hotwired/turbo-rails"
 import { photonPlaces } from "photon_places"
 
 export default class extends Controller {
-  static targets = ["form", "operationId", "error", "customerQuery", "customerResults", "customerStatus", "chosenCustomer", "customerId", "newCustomerFields", "name", "address", "city", "externalCode", "duplicates", "addressQuery", "addressResults", "locationStatus", "latitude", "longitude", "locationConfirmed", "merchandise", "itemRows", "date", "recurring", "recurrenceFields", "weekday", "firstOccurrence", "draftChoices", "draftNotice", "runRevision", "save", "kindSelect", "timingSelect", "timingFields"]
-  static values = { customersUrl: String, productsUrl: String, duplicatesUrl: String, draftsUrl: String, photonUrl: String }
+  static targets = ["form", "operationId", "error", "customerQuery", "customerResults", "customerStatus", "chosenCustomer", "locationWarning", "customerId", "newCustomerFields", "name", "address", "city", "externalCode", "duplicates", "addressQuery", "addressResults", "locationStatus", "latitude", "longitude", "locationConfirmed", "merchandise", "itemRows", "date", "recurring", "recurrenceFields", "weekday", "firstOccurrence", "draftChoices", "draftNotice", "runRevision", "save", "kindSelect", "timingSelect", "timingFields", "dayNotice", "existingOrderId", "existingScheduleId", "existingRevision"]
+  static values = { customersUrl: String, productsUrl: String, duplicatesUrl: String, draftsUrl: String, dayUrl: String, newCustomerUrl: String, photonUrl: String, context: String }
 
   connect() {
+    this.customerMode = this.contextValue === "customers"
     this.dirty = false
     this.initialDraftChoices = [...this.draftChoicesTarget.children].map(row => row.cloneNode(true))
     this.draftDate = this.dateTarget.value
@@ -26,6 +27,7 @@ export default class extends Controller {
     this.abort?.abort()
     this.addressAbort?.abort()
     this.draftsAbort?.abort()
+    this.dayAbort?.abort()
     this.customerEpoch++
     document.removeEventListener("click", this.outsideCustomerClick)
   }
@@ -33,6 +35,7 @@ export default class extends Controller {
   open(event) {
     this.opener = event?.currentTarget || document.activeElement
     this.element.hidden = false
+    if (this.customerMode) this.element.previousElementSibling?.setAttribute("inert", "")
     const alreadyFocused = document.activeElement === this.customerQueryTarget
     this.customerQueryTarget.focus()
     if (alreadyFocused) this.openCustomerChoices()
@@ -42,6 +45,7 @@ export default class extends Controller {
     const changed = this.hasUnsavedChanges()
     if (changed && !window.confirm("Tenés cambios sin guardar. ¿Querés descartarlos y continuar?")) return
     this.element.hidden = true
+    if (this.customerMode) this.element.previousElementSibling?.removeAttribute("inert")
     this.dispatch("location", { detail: { clear: true } })
     if (changed) this.resetForm()
     this.opener?.focus()
@@ -52,17 +56,19 @@ export default class extends Controller {
     return JSON.stringify({ fields: [...new FormData(this.formTarget)].filter(([key]) => !["authenticity_token", "operation_id"].includes(key)),
       searches: [...this.formTarget.querySelectorAll("input:not([name])")].map(input => input.value) })
   }
-  hasUnsavedChanges() { return !this.element.hidden && this.formState() !== this.initialState }
-  markDirty() { this.dirty = true }
+  hasUnsavedChanges() { return !this.element.hidden && !this.presetting && this.formState() !== this.initialState }
+  markDirty() { this.dirty = true; this.presetting = false }
 
   resetForm() {
     clearTimeout(this.searchTimer); this.abort?.abort(); this.customerEpoch++
     this.draftsAbort?.abort()
+    this.dayAbort?.abort()
     this.formTarget.reset()
     this.saveTarget.disabled = false
     this.operationIdTarget.value = crypto.randomUUID()
     this.customerIdTarget.value = ""
     this.chosenCustomerTarget.textContent = ""; this.customerStatusTarget.textContent = ""
+    this.locationWarningTarget.hidden = true
     this.selectedCustomer = null; this.suggestedTiming = null; this.manualTiming = false; this.customerRows = []
     this.customerResultsTarget.replaceChildren()
     this.closeCustomerChoices(false)
@@ -84,6 +90,11 @@ export default class extends Controller {
     this.errorTarget.hidden = true
     this.dirty = false
     this.firstOccurrenceTarget.textContent = ""
+    if (this.customerMode) {
+      this.existingOrderIdTarget.value = ""; this.existingScheduleIdTarget.value = ""; this.existingRevisionTarget.value = ""
+      this.dayNoticeTarget.hidden = true; this.dayNoticeTarget.textContent = ""
+      this.updateCustomerSaveLabel()
+    }
     this.initialState = this.formState()
   }
 
@@ -108,7 +119,8 @@ export default class extends Controller {
   kindChanged() {
     this.merchandiseTarget.hidden = this.kind() === "visit"
     this.kindSelectTarget.value = this.kind()
-    this.saveTarget.textContent = this.kind() === "visit" ? "Agregar visita" : "Agregar parada"
+    if (this.customerMode) this.updateCustomerSaveLabel()
+    else this.saveTarget.textContent = this.kind() === "visit" ? "Agregar visita" : "Agregar parada"
   }
   selectKind() {
     this.formTarget.querySelector(`[name='quick_stop[operation_kind]'][value='${this.kindSelectTarget.value}']`).checked = true
@@ -145,6 +157,7 @@ export default class extends Controller {
       `Primera entrega: ${new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${this.firstOccurrence}T12:00:00Z`))}.`
   }
   async dateChanged() {
+    if (this.customerMode) { this.updateCustomerSaveLabel(); await this.refreshDay(); return }
     this.draftsAbort?.abort()
     const requested = this.dateTarget.value
     this.previewRecurrence()
@@ -191,16 +204,85 @@ export default class extends Controller {
       }
     } catch (error) { if (error.name !== "AbortError") this.fail("No pudimos cargar los borradores de esta fecha. Podés dejar la parada sin ruta o crear una hoja nueva.") }
   }
+
+  updateCustomerSaveLabel() {
+    if (!this.customerMode || !this.dateTarget.value) return
+    const date = new Date(`${this.dateTarget.value}T12:00:00Z`)
+    if (Number.isNaN(date.valueOf())) return
+    const short = new Intl.DateTimeFormat("es-AR", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(date).replaceAll(".", "")
+    this.saveTarget.textContent = `Guardar para el ${short}`
+  }
+
+  async refreshDay() {
+    if (!this.customerMode) return
+    this.dayAbort?.abort()
+    this.existingOrderIdTarget.value = ""; this.existingScheduleIdTarget.value = ""; this.existingRevisionTarget.value = ""
+    this.dayNoticeTarget.hidden = true; this.dayNoticeTarget.textContent = ""
+    this.saveTarget.disabled = false
+    const customerId = this.customerIdTarget.value, date = this.dateTarget.value
+    if (!customerId || !date) return
+    const before = this.formState(), pristine = this.initialState === before
+    const request = new AbortController(); this.dayAbort = request
+    try {
+      const response = await fetch(`${this.dayUrlValue}?${new URLSearchParams({ customer_id: customerId, date })}`, { credentials: "same-origin", signal: request.signal })
+      if (!response.ok) throw new Error("No pudimos revisar las paradas de esta fecha.")
+      const day = await response.json()
+      if (request.signal.aborted || this.customerIdTarget.value !== customerId || this.dateTarget.value !== date) return
+      this.existingOrderIdTarget.value = day.order_id || ""
+      this.existingScheduleIdTarget.value = day.schedule_id || ""
+      this.existingRevisionTarget.value = day.revision || ""
+      const messages = {
+        existing: "Ya figura en este día. Esta carga actualiza solo la parada de esta fecha.",
+        scheduled: "Ya figura en este día. Esta carga actualiza solo la parada de esta fecha.",
+        assigned: "Ya está incluido en una ruta de esta fecha. Revisalo en Planificar rutas.",
+        cancelled: "La parada de esta fecha fue cancelada. Revisala en Planificar rutas.",
+        multiple: "Hay varias paradas para este cliente en esta fecha. Revisalas en Planificar rutas.",
+        new: "Parada puntual. No se repetirá la semana siguiente."
+      }
+      this.dayNoticeTarget.textContent = messages[day.state] || ""
+      this.dayNoticeTarget.hidden = !messages[day.state]
+      this.dayNoticeTarget.dataset.state = day.state
+      this.saveTarget.disabled = ["assigned", "multiple", "cancelled"].includes(day.state)
+      if (!this.manualTiming && day.time_preference) {
+        this.timingSelectTarget.value = day.time_preference
+        this.selectTiming()
+        for (const field of ["preferred_time", "window_start", "window_end"]) {
+          this.formTarget.querySelector(`[name='quick_stop[${field}]']`).value = day[field] || ""
+        }
+        this.manualTiming = false
+      }
+      if (pristine && this.formState() !== before) this.initialState = this.formState()
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        this.dayNoticeTarget.textContent = "No pudimos revisar esta fecha. Reintentá cambiando la fecha antes de guardar."
+        this.dayNoticeTarget.hidden = false
+        this.dayNoticeTarget.dataset.state = "error"
+        this.saveTarget.disabled = true
+      }
+    } finally {
+      if (this.presetting) { this.initialState = this.formState(); this.presetting = false }
+    }
+  }
   destinationChanged(event) { this.runRevisionTarget.value = event.target.dataset.revision || "" }
 
   newCustomer() {
+    if (this.customerMode) {
+      if (this.hasUnsavedChanges() && !window.confirm("¿Salir de la carga actual para crear un cliente?")) return
+      this.element.hidden = true
+      this.element.previousElementSibling?.removeAttribute("inert")
+      this.resetForm()
+      document.querySelector("turbo-frame#modal").src = this.newCustomerUrlValue
+      return
+    }
     this.dirty = true
     this.customerIdTarget.value = ""
     this.selectedCustomer = null; this.customerQueryTarget.value = ""
     this.closeCustomerChoices(false)
     this.chosenCustomerTarget.textContent = "Completá nombre, calle y localidad."
+    this.locationWarningTarget.hidden = true
     this.newCustomerFieldsTarget.hidden = false
     this.nameTarget.focus()
+    if (this.customerMode) this.refreshDay()
   }
 
   openCustomerChoices() {
@@ -217,7 +299,7 @@ export default class extends Controller {
     this.customerResultsTarget.hidden = true
     this.customerQueryTarget.setAttribute("aria-expanded", "false")
     this.customerQueryTarget.removeAttribute("aria-activedescendant")
-    if (restore) { this.customerQueryTarget.value = this.selectedCustomer?.name || ""; this.customerIdTarget.value = this.selectedCustomer?.id || ""; this.chosenCustomerTarget.textContent = this.selectedCustomer ? `${this.selectedCustomer.address}, ${this.selectedCustomer.city}${this.selectedCustomer.located ? "" : " · Ubicación pendiente"}` : "" }
+    if (restore) { this.customerQueryTarget.value = this.selectedCustomer?.name || ""; this.customerIdTarget.value = this.selectedCustomer?.id || ""; this.chosenCustomerTarget.textContent = this.selectedCustomer ? `${this.selectedCustomer.address}, ${this.selectedCustomer.city}` : ""; this.locationWarningTarget.hidden = !this.selectedCustomer || this.selectedCustomer.located }
     this.activeCustomerIndex = -1
   }
 
@@ -290,19 +372,23 @@ export default class extends Controller {
   }
   clearCustomer() {
     this.customerIdTarget.value = ""; this.selectedCustomer = null; this.customerQueryTarget.value = ""; this.chosenCustomerTarget.textContent = ""
+    this.locationWarningTarget.hidden = true
     this.newCustomerFieldsTarget.hidden = true
     const alreadyFocused = document.activeElement === this.customerQueryTarget
     this.customerQueryTarget.focus()
     if (alreadyFocused) this.openCustomerChoices()
+    if (this.customerMode) this.refreshDay()
   }
 
-  chooseCustomer(row) {
+  chooseCustomer(row, { focusProduct = true, initial = false } = {}) {
     if (!row.active) return this.fail("El cliente está inactivo. Reactivalo desde Clientes antes de agregar una parada.")
+    this.presetting = initial
     this.dirty = true
     this.customerIdTarget.value = row.id
     this.selectedCustomer = row
     this.customerQueryTarget.value = row.name
-    this.chosenCustomerTarget.textContent = `${row.address}, ${row.city}${row.located ? "" : " · Ubicación pendiente"}`
+    this.chosenCustomerTarget.textContent = `${row.address}, ${row.city}`
+    this.locationWarningTarget.hidden = !!row.located
     this.newCustomerFieldsTarget.hidden = true
     this.closeCustomerChoices(false)
     this.customerStatusTarget.textContent = ""
@@ -316,7 +402,8 @@ export default class extends Controller {
       this.selectTiming(); this.manualTiming = false
     }
     this.suggestedTiming = suggested
-    this.itemRowsTarget.querySelector("input[type=search]")?.focus()
+    if (this.customerMode) this.refreshDay()
+    if (focusProduct) this.itemRowsTarget.querySelector("input[type=search]")?.focus()
   }
   timingEdited() { this.manualTiming = true }
 
@@ -382,8 +469,13 @@ export default class extends Controller {
   addItem() {
     const index = this.itemIndex++
     const row = document.createElement("div"); row.className = "quick-stop-item"
-    row.innerHTML = `<label>Producto<input type="search" autocomplete="off" placeholder="Ej. Agua mineral" maxlength="255" data-action="input->quick-stop#searchProduct" data-item-index="${index}"></label><div class="quick-stop-results" data-product-results="${index}"></div><input type="hidden" name="quick_stop[items][][product_id]"><input type="hidden" name="quick_stop[items][][description]"><div class="quick-stop-two"><label>Cantidad<input type="number" name="quick_stop[items][][quantity]" min="0.001" max="999999999" step="any" data-action="keydown.enter->quick-stop#nextItem"></label><label>Unidad<select name="quick_stop[items][][unit]">${Object.entries({ unit: "Unidad", pack: "Paquete", bag: "Bolsa", box: "Caja", kg: "kg", g: "g", l: "L" }).map(([unit, label]) => `<option value="${unit}" ${unit === "box" ? "selected" : ""}>${label}</option>`).join("")}</select></label></div>`
+    row.innerHTML = `<div class="quick-stop-product-line"><label>Producto<input type="search" autocomplete="off" placeholder="Ej. Agua mineral" maxlength="255" data-action="input->quick-stop#searchProduct" data-item-index="${index}"></label><button type="button" class="quick-stop-remove-item" aria-label="Quitar producto" data-action="quick-stop#removeItem"><svg class="icon" width="17" height="17" aria-hidden="true"><use href="#i-trash"/></svg></button></div><div class="quick-stop-results" data-product-results="${index}"></div><input type="hidden" name="quick_stop[items][][product_id]"><input type="hidden" name="quick_stop[items][][description]"><div class="quick-stop-two"><label>Cantidad<input type="number" name="quick_stop[items][][quantity]" min="0.001" max="999999999" step="any" value="${this.customerMode ? "1" : ""}" data-action="keydown.enter->quick-stop#nextItem"></label><label>Unidad<select name="quick_stop[items][][unit]">${Object.entries({ unit: "Unidad", pack: "Paquete", bag: "Bolsa", box: "Caja", kg: "kg", g: "g", l: "L" }).map(([unit, label]) => `<option value="${unit}" ${unit === "box" ? "selected" : ""}>${label}</option>`).join("")}</select></label></div>`
     this.itemRowsTarget.append(row)
+  }
+
+  removeItem(event) {
+    event.currentTarget.closest(".quick-stop-item")?.remove()
+    if (!this.itemRowsTarget.children.length) this.addItem()
   }
 
   nextItem(event) {
@@ -440,6 +532,14 @@ export default class extends Controller {
       this.initialState = this.formState()
       if (this.element.dataset.integrated === "true") {
         this.element.hidden = true
+        this.resetForm()
+        this.opener?.focus()
+        this.dispatch("created", { detail: result })
+        return
+      }
+      if (this.customerMode) {
+        this.element.hidden = true
+        this.element.previousElementSibling?.removeAttribute("inert")
         this.resetForm()
         this.opener?.focus()
         this.dispatch("created", { detail: result })

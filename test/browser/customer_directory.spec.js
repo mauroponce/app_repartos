@@ -119,7 +119,7 @@ test("customer entry keeps manual addresses and invalidates an adjusted point", 
     await page.getByRole("button", { name: "Guardar cliente" }).click()
     await page.waitForURL(url => /^\/admin\/clientes\/\d+$/.test(url.pathname))
     await expect(page.getByRole("dialog", { name: "Almacén Norte" })).toBeVisible()
-    await expect(page.locator(".flash")).toContainText("Cliente guardado · Falta marcar el punto")
+    await expect(page.getByRole("region", { name: "Siguiente paso después de guardar el cliente" })).toContainText("Falta marcar el punto")
     await expect(page.getByText("Calle Manual 123")).toBeVisible()
   } finally {
     fixture("cleanup", account.company_id)

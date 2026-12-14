@@ -5,6 +5,9 @@ class CustomersController < ApplicationController
   before_action :load_products, only: [ :new, :create, :edit, :update ]
 
   def index
+    @date = Current.company.local_date
+    @drafts = []
+    @quick_customer = Current.company.customers.active.find_by(id: params[:quick_customer_id]) if params[:quick_customer_id].present?
     directory = Current.company.customers
     @total = directory.count
     @active = directory.active.count
@@ -23,7 +26,7 @@ class CustomersController < ApplicationController
     respond_to do |format|
       format.html
       format.turbo_stream do
-        if request.query_parameters.empty?
+        if request.query_parameters.empty? || params[:quick_customer_id].present?
           render :index, formats: :html, content_type: "text/html"
         else
           render :index, formats: :turbo_stream
@@ -41,13 +44,13 @@ class CustomersController < ApplicationController
   def new
     @customer = Current.company.customers.new
     @planning_return = planning_return_path
-    @weekly = CustomerWeeklySettings.form_data(customer: @customer, date: planning_date)
+    @weekly = CustomerWeeklySettings.form_data(customer: @customer, date: planning_date, group_key: params[:weekly_group])
   end
 
   def create
     @planning_return = planning_return_path
     @customer = Current.company.customers.new(customer_params)
-    @weekly = weekly_payload || CustomerWeeklySettings.form_data(customer: @customer, date: planning_date)
+    @weekly = weekly_payload || CustomerWeeklySettings.form_data(customer: @customer, date: planning_date, group_key: params[:weekly_group])
     created = begin
       Current.company.with_lock do
         if (duplicate = QuickStopCreator.duplicate_candidates(company: Current.company, attributes: customer_params.to_h).first)
@@ -66,7 +69,7 @@ class CustomersController < ApplicationController
       false
     end
     if created
-      redirect_to @planning_return || customer_path(@customer, created: "1", planning_date: params[:planning_date], planning_driver_id: params[:planning_driver_id]),
+      redirect_to (params[:return_to_order] == "1" ? customers_path(quick_customer_id: @customer.id) : @planning_return || customer_path(@customer, created: "1", planning_date: params[:planning_date], planning_driver_id: params[:planning_driver_id])),
         notice: (@customer.routing_location? ? "Cliente guardado." : "Cliente guardado · Falta marcar el punto para calcular el recorrido."), status: :see_other
     else
       render :new, status: :unprocessable_entity
@@ -88,18 +91,18 @@ class CustomersController < ApplicationController
 
   def edit
     @planning_return = planning_return_path
-    @weekly = CustomerWeeklySettings.form_data(customer: @customer, date: planning_date)
+    @weekly = CustomerWeeklySettings.form_data(customer: @customer, date: planning_date, group_key: params[:weekly_group])
   end
 
   def update
     @planning_return = planning_return_path
-    @weekly = weekly_payload || CustomerWeeklySettings.form_data(customer: @customer, date: planning_date)
+    @weekly = weekly_payload || CustomerWeeklySettings.form_data(customer: @customer, date: planning_date, group_key: params[:weekly_group])
     @customer.assign_attributes(customer_params)
     context = @customer.location_verification == "pending" && !@customer.located? ? nil : :geocoded
     saved = begin
       Current.company.with_lock do
         if @customer.save(context: context)
-          CustomerWeeklySettings.new(company: Current.company, customer: @customer, data: @weekly).apply! if weekly_payload
+          CustomerWeeklySettings.new(company: Current.company, customer: @customer, data: @weekly).apply! if weekly_payload && params.dig(:weekly, :changed) == "1"
           true
         else
           false

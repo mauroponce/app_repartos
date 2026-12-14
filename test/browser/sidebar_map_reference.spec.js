@@ -29,11 +29,17 @@ test("la sidebar compartida conserva sus medidas, enlaces y variantes en los lí
       await expect(page.locator("#sidebar .side-nav [aria-current=page]")).toHaveText(title)
       await expect(page.locator("#sidebar .side-nav>.navitem")).toHaveCount(6)
     }
+    await expect.poll(() => page.locator(".shell").evaluate(shell => !!window.Stimulus?.getControllerForElementAndIdentifier(shell, "shell"))).toBe(true)
     await page.locator("#sidebar .collapse").click()
     await expect.poll(() => page.locator("#sidebar").evaluate(side => side.getBoundingClientRect().width)).toBe(74)
     await expect(page.locator("#sidebar .side-nav .nav-text").first()).toBeHidden()
+    await expect(page.locator("#sidebar .collapse use")).toHaveAttribute("href", "#ic-PanelLeftOpen")
+    await page.goto("/admin/clientes")
+    await expect(page.locator("#sidebar .collapse use")).toHaveAttribute("href", "#ic-PanelLeftOpen")
+    await expect(page.getByRole("button", { name: "Expandir menú" })).toHaveAttribute("aria-expanded", "false")
     await page.locator("#sidebar .collapse").click()
     await expect.poll(() => page.locator("#sidebar").evaluate(side => side.getBoundingClientRect().width)).toBe(194)
+    await expect(page.locator("#sidebar .collapse use")).toHaveAttribute("href", "#ic-PanelLeftClose")
 
     for (const [width, expected] of [[1200, 72], [1201, 194], [1210, 194], [1211, 194]]) {
       await page.setViewportSize({ width, height: 900 })

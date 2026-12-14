@@ -21,7 +21,7 @@
   <% if @reprogrammed_order %><p class="operations-next-step">La entrega reprogramada quedó para <%= l(@reprogrammed_order.scheduled_date) %>. <%= link_to "Ver pedido →", delivery_order_path(@reprogrammed_order) %><% if @reprogrammed_order.visit_id.nil? %> · <%= link_to "Planificar esa fecha →", daily_planning_path(date: @reprogrammed_order.scheduled_date) %><% end %></p><% end %>
   <%= render "stats", snapshot: @snapshot %>
   <div class="operations-workspace" data-rh-ui="area">
-    <button type="button" class="operations-mobile-map-toggle" data-action="operations#toggleMobileMap"><span class="operations-map-open-label">♧ Ver mapa</span><span class="operations-map-close-label">← Volver a la lista</span></button>
+    <button type="button" class="operations-mobile-map-toggle" data-action="operations#toggleMobileMap"><span class="operations-map-open-label"><svg class="ic" width="16" height="16" aria-hidden="true"><use href="#ic-MapPinned"/></svg> Ver mapa</span><span class="operations-map-close-label">← Volver a la lista</span></button>
     <aside class="operations-sidebar" aria-label="Rutas publicadas de la jornada" data-rh-ui="panel">
       <section class="operations-empty-state"><%= icon("pin", "lg") %><h2>Sin rutas publicadas</h2><p>Las hojas aparecerán acá después de publicarlas.</p><%= link_to "Planificar rutas", daily_planning_path(date: @snapshot.date), class: "btn btn-primary" %></section>
       <div class="operations-rail-head"><h2>Rutas publicadas <span><%= @snapshot.published_runs.size %></span></h2><button type="button" class="text-action operations-back" data-action="operations#allRoutes">← Todas las rutas</button></div>
@@ -44,7 +44,6 @@
         <label hidden><input type="checkbox" data-operations-target="unassignedToggle" data-action="change->operations#filter"> Sin asignar</label>
       </div>
       <div class="operations-map" data-operations-target="map" data-rh-ui="mapa" role="application" aria-label="Mapa OpenStreetMap de rutas y paradas"></div>
-      <button type="button" class="operations-map-fit" data-action="operations#fitVisible" data-rh-ui="centrar" aria-label="Centrar paradas"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-LocateFixed"/></svg></button>
       <button type="button" class="operations-mobile-back" data-action="operations#toggleMobileMap">← Volver a las rutas</button>
       <p class="operations-map-status" data-operations-target="mapStatus" role="status">Cargando paradas verificadas…</p>
     </section>

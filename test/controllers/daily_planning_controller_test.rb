@@ -359,6 +359,19 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_equal "manual", run.route_publication.state
   end
 
+  test "manual publication rejects a changed customer with the reviewed key" do
+    sign_in_as users(:one)
+    run = @company.delivery_runs.new(name: "Revisión", scheduled_date: @date, driver: users(:driver), status: :draft)
+    DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ @first.id, @second.id ])
+    revision = run.reload.updated_at.iso8601(6)
+    key = RoutePublication.review_key(run)
+    @first.customer.update!(address: "Dirección corregida")
+    post daily_planning_publish_path(run_id: run.id), params: { run_revision: revision, review_key: key }, as: :json
+    assert_response :conflict
+    assert run.reload.draft?
+    assert_nil run.route_publication
+  end
+
   test "draft accepts a company vehicle and offers an updated load list" do
     sign_in_as users(:one)
     vehicle = @company.vehicles.create!(name: "Unidad 1", license_plate: "AB123CD")

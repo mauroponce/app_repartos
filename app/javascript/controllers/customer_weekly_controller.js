@@ -1,7 +1,9 @@
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
-  static targets = ["kind", "daysBlock", "fixedBlock", "orderHelp", "rule", "items", "template"]
+  static targets = ["kind", "daysBlock", "fixedBlock", "orderHelp", "rule", "items", "template", "changed"]
+
+  markChanged() { this.changedTarget.value = "1" }
 
   connect() {
     this.nextItem = this.itemsTarget.querySelectorAll(".customer-weekly-item").length
@@ -9,6 +11,7 @@ export default class extends Controller {
   }
 
   toggleDay(event) {
+    this.markChanged()
     const button = event.currentTarget
     const selected = button.getAttribute("aria-pressed") !== "true"
     button.setAttribute("aria-pressed", String(selected))
@@ -54,11 +57,13 @@ export default class extends Controller {
   }
 
   addItem() {
+    this.markChanged()
     const index = this.nextItem++
     this.itemsTarget.insertAdjacentHTML("beforeend", this.templateTarget.innerHTML.replaceAll("__INDEX__", String(index)))
   }
 
   removeItem(event) {
+    this.markChanged()
     event.currentTarget.closest(".customer-weekly-item").remove()
   }
 

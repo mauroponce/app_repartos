@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_13_222000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_14_080000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -353,6 +353,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_222000) do
     t.bigint "weekly_route_template_id"
     t.boolean "weekly_route_auto", default: false, null: false
     t.text "weekly_route_warning"
+    t.boolean "name_auto", default: false, null: false
     t.index ["company_id", "generation_key"], name: "index_delivery_runs_on_company_id_and_generation_key", unique: true, where: "(generation_key IS NOT NULL)"
     t.index ["company_id", "id"], name: "index_delivery_runs_on_company_id_and_id", unique: true
     t.index ["company_id", "optimization_key", "driver_id"], name: "runs_unique_optimization_vehicle", unique: true, where: "(optimization_key IS NOT NULL)"
@@ -1091,6 +1092,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_222000) do
     t.string "planning_departure", null: false
     t.string "routing_origin", null: false
     t.boolean "routing_return_to_depot", default: false, null: false
+    t.boolean "name_auto", default: false, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["company_id", "id"], name: "index_weekly_route_templates_on_company_id_and_id", unique: true

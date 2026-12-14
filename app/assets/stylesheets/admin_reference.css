@@ -15,7 +15,7 @@ body[data-app-surface="admin"] .sidebar-logo .brand-logo-symbol{width:29px;heigh
 body[data-app-surface="admin"] .sidebar-logo .brand-logo-name{width:91px;height:auto;flex:none}
 body[data-app-surface="admin"] .side .collapse{display:grid;place-items:center;position:static;flex:none;margin:0;width:29px;height:34px;border-radius:8px;color:var(--text-secondary);box-shadow:none;background:transparent;visibility:visible}
 body[data-app-surface="admin"] .side .collapse .ic{width:18px;height:18px;stroke-width:1.8}
-.side .collapse .panel-open,.side .side-theme .theme-sun{display:none}
+.side .side-theme .theme-sun{display:none}
 html[data-theme="dark"] .side .side-theme .theme-moon{display:none}
 html[data-theme="dark"] .side .side-theme .theme-sun{display:block}
 body[data-app-surface="admin"] .side-nav{display:block;margin:0;padding:0;width:100%;min-width:0}
@@ -136,6 +136,16 @@ body[data-app-surface="admin"] .quick-stop-combobox .ic{width:17px;height:17px;f
 body[data-app-surface="admin"] .quick-stop-combobox input{border:0!important;outline:0!important;box-shadow:none!important;background:transparent!important;padding:0!important;min-height:45px!important;font-size:14px!important;font-weight:400!important}
 body[data-app-surface="admin"] .quick-stop-combobox button{min-width:24px;min-height:35px;font-size:19px;color:var(--text-secondary)}
 body[data-app-surface="admin"] .quick-stop-combobox .quick-stop-expand{border-left:1px solid var(--stroke);border-radius:0;padding-left:8px}
+body[data-app-surface="admin"] .quick-stop-combo-value{flex:1;min-width:0;display:grid;align-content:center}
+body[data-app-surface="admin"] .quick-stop-combo-value .hint{margin:0;color:var(--text-secondary);font-size:11.5px;line-height:1.4;overflow-wrap:anywhere}
+body[data-app-surface="admin"] .quick-stop-combo-value .hint:empty{display:none}
+body[data-app-surface="admin"] .quick-stop-combobox:has(.quick-stop-combo-value .hint:not(:empty)){height:65px}
+body[data-app-surface="admin"] .quick-stop-combobox:has(.quick-stop-combo-value .hint:not(:empty))>.ic{color:var(--link)}
+body[data-app-surface="admin"] .quick-stop-combobox:has(.quick-stop-combo-value .hint:not(:empty)) input{font-weight:700!important}
+body[data-app-surface="admin"] .quick-stop-location-warning{margin:9px 0 0;padding:6px 9px;border-radius:7px;background:var(--warning-bg);color:var(--warning);font-size:12px}
+body[data-app-surface="admin"] .quick-stop-day-notice{margin:10px 0 0;padding:12px;border-radius:9px;background:var(--selection);color:var(--text);font-size:12px;line-height:1.5}
+body[data-app-surface="admin"] .quick-stop-day-notice[data-state="new"]{background:var(--surface-secondary);color:var(--text-secondary)}
+body[data-app-surface="admin"] .quick-stop-day-notice:is([data-state="assigned"],[data-state="cancelled"],[data-state="multiple"],[data-state="error"]){background:var(--warning-bg);color:var(--warning)}
 body[data-app-surface="admin"] .quick-stop-customer-options:not([hidden]){position:absolute;top:93px;left:0;right:0;z-index:6;display:block;max-height:346px;overflow-y:auto;border:1px solid var(--stroke);border-radius:10px;background:var(--surface);box-shadow:0 15px 26px #0c245c24}
 body[data-app-surface="admin"] .quick-stop-customer-options::before{content:attr(data-total);display:block;position:sticky;top:0;z-index:1;height:43px;padding:13px 12px;border-bottom:1px solid var(--stroke);background:var(--surface-secondary);color:var(--text-secondary);font-size:12px;font-weight:700}
 body[data-app-surface="admin"] .quick-stop-customer-option{display:flex;align-items:center;justify-content:space-between;gap:9px;min-height:61px;padding:10px 13px;border:0;border-radius:0;background:var(--surface)}
@@ -161,6 +171,20 @@ body[data-app-surface="admin"] .quick-stop-step[data-step="1"] .quick-stop-timin
 body[data-app-surface="admin"] .quick-stop-timing [data-quick-stop-target="timingFields"]:not([hidden]){display:grid;gap:8px}
 body[data-app-surface="admin"] .quick-stop-timing [hidden]{display:none!important}
 body[data-app-surface="admin"] .quick-stop-item{margin:0;padding:10px;border:1px solid var(--stroke);border-radius:9px;background:var(--surface-secondary)}
+body[data-app-surface="admin"] .quick-stop-product-line{display:flex;align-items:end;gap:8px}
+body[data-app-surface="admin"] .quick-stop-product-line label{flex:1;min-width:0}
+body[data-app-surface="admin"] .quick-stop-remove-item{display:grid;place-items:center;width:34px;height:44px;flex:none;color:var(--text-secondary)}
+body[data-app-surface="admin"] .quick-stop-remove-item svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+body[data-app-surface="admin"] .quick-stop-remove-item:hover{color:var(--danger)}
+body[data-app-surface="admin"] .quick-stop-panel[data-quick-stop-context-value="customers"] .quick-stop-step[data-step="2"]{order:1}
+body[data-app-surface="admin"] .quick-stop-panel[data-quick-stop-context-value="customers"] .quick-stop-step[data-step="1"]{order:2}
+body[data-app-surface="admin"] .quick-stop-panel[data-quick-stop-context-value="customers"] [data-action="quick-stop#addItem"]{margin-top:4px}
+body[data-app-surface="admin"] .quick-stop-panel[data-quick-stop-context-value="customers"] .quick-stop-timing{margin-top:15px}
+body[data-app-surface="admin"] .customer-order-success{width:min(440px,calc(100vw - 30px));padding:24px;border:1px solid var(--stroke);border-radius:14px;background:var(--surface);color:var(--text);box-shadow:0 20px 65px var(--shadow-color)}
+body[data-app-surface="admin"] .customer-order-success::backdrop{background:#0d224543}
+body[data-app-surface="admin"] .customer-order-success h2{margin:0 0 10px;font-size:20px}
+body[data-app-surface="admin"] .customer-order-success p{margin:0 0 22px;font-size:14px;line-height:1.5}
+body[data-app-surface="admin"] .customer-order-success>div{display:flex;justify-content:flex-end;gap:9px}
 body[data-app-surface="admin"] .quick-stop-step[data-step="1"] [data-quick-stop-target="merchandise"]>h4,body[data-app-surface="admin"] .quick-stop-step[data-step="1"] [data-quick-stop-target="merchandise"]>.hint{display:none}
 body[data-app-surface="admin"] .quick-stop-step[data-step="3"]{padding-top:12px;border-top:1px solid var(--stroke)}
 body[data-app-surface="admin"] .planning-publish-dialog{width:min(475px,calc(100vw - 30px));padding:0;border-radius:18px}
@@ -197,6 +221,8 @@ body[data-app-surface="admin"] .planning-stop-heading{margin-bottom:10px}
 body[data-app-surface="admin"] .planning-stop-heading button{min-height:24px}
 body[data-app-surface="admin"] .planning-available-button{min-height:35px;padding:8px 11px;margin-bottom:11px;background:var(--selection);border:0;border-radius:7px;color:var(--link);text-align:center;font-size:12px;font-weight:600}
 body[data-app-surface="admin"] .planning-stop{padding:12px 10px;margin:8px 0;border-radius:10px;background:transparent}
+body[data-app-surface="admin"] .planning-stop-body strong{padding-top:2px}
+body[data-app-surface="admin"] .planning-stop.map-focused{background:var(--selection);border-color:var(--primary)}
 body[data-app-surface="admin"] .planning-stop-number{width:24px;min-width:24px;height:24px;line-height:17.76px}
 body[data-app-surface="admin"] .planning-edit-footer{display:grid;gap:8px}
 body[data-app-surface="admin"] .planning-footer-manual{display:flex;align-items:center;justify-content:center;width:100%;height:20px;font-size:12px}
@@ -249,7 +275,6 @@ body[data-app-surface="admin"] .operations-empty-state h2{font-size:18px;line-he
 body[data-app-surface="admin"] .operations-empty-state p{max-width:260px;font-size:12px;line-height:1.5}
 body[data-app-surface="admin"] .operations-empty-state .btn{min-height:42px;font-size:13px}
 body[data-app-surface="admin"] .operations-center[data-has-runs=false] .operations-more-stats{display:none}
-body[data-app-surface="admin"] .operations-map-fit{position:absolute;z-index:501;right:30px;top:30px;display:grid;place-items:center;width:38px;height:38px;padding:0;background:var(--surface);color:var(--text);border:1px solid var(--control-border);border-radius:9px;box-shadow:0 2px 8px var(--shadow-color);font-size:21px}
 body[data-app-surface="admin"] .operations-mobile-map-toggle{display:none}
 body[data-app-surface="admin"] .operations-mobile-back{display:none}
 body[data-app-surface="admin"] .content:has(.admin-directory){padding:0;background:var(--surface-secondary)}
@@ -366,7 +391,7 @@ body[data-app-surface="admin"] .settings-card :is(input,select,textarea){min-hei
 body[data-app-surface="admin"] .settings-card .settings-section-tabs{display:flex;gap:15px;margin-bottom:14px;font-size:12px}
 body[data-app-surface="admin"] .shell-mobile-menu{display:none}
 body[data-app-surface="admin"] .side .navitem span{overflow:hidden;text-overflow:ellipsis}
-@media(min-width:1201px){body[data-app-surface="admin"] .shell.collapsed .side{padding:0 8px 12px}body[data-app-surface="admin"] .shell.collapsed .branding{justify-content:center;padding:0}body[data-app-surface="admin"] .shell.collapsed .sidebar-logo{display:none}body[data-app-surface="admin"] .shell.collapsed .collapse .panel-close{display:none}body[data-app-surface="admin"] .shell.collapsed .collapse .panel-open{display:block}body[data-app-surface="admin"] .shell.collapsed .side .navitem,body[data-app-surface="admin"] .shell.collapsed .side .profile>summary{justify-content:center}body[data-app-surface="admin"] .shell.collapsed .side .navitem span,body[data-app-surface="admin"] .shell.collapsed .side .profile .workspace-account-identity{display:none}body[data-app-surface="admin"] .shell.collapsed .side .profile .workspace-account-menu{left:100%;bottom:0}}
+@media(min-width:1201px){body[data-app-surface="admin"] .shell.collapsed .side{padding:0 8px 12px}body[data-app-surface="admin"] .shell.collapsed .branding{justify-content:center;padding:0}body[data-app-surface="admin"] .shell.collapsed .sidebar-logo{display:none}body[data-app-surface="admin"] .shell.collapsed .side .navitem,body[data-app-surface="admin"] .shell.collapsed .side .profile>summary{justify-content:center}body[data-app-surface="admin"] .shell.collapsed .side .navitem span,body[data-app-surface="admin"] .shell.collapsed .side .profile .workspace-account-identity{display:none}body[data-app-surface="admin"] .shell.collapsed .side .profile .workspace-account-menu{left:100%;bottom:0}}
 @media(min-width:761px) and (max-width:1200px){body[data-app-surface="admin"] .shell,body[data-app-surface="admin"] .shell.collapsed{--side:72px}body[data-app-surface="admin"] .side{padding:0 9px 13px}body[data-app-surface="admin"] .branding{height:88px;min-height:88px;justify-content:center;padding:0 0 0 9px}body[data-app-surface="admin"] .sidebar-logo .brand-logo-symbol{width:32px}body[data-app-surface="admin"] .sidebar-logo .brand-logo-name,body[data-app-surface="admin"] .side .collapse,body[data-app-surface="admin"] .side .navitem span,body[data-app-surface="admin"] .side .profile .workspace-account-identity{display:none}body[data-app-surface="admin"] .side .navitem,body[data-app-surface="admin"] .side .profile>summary{justify-content:center}body[data-app-surface="admin"] .side .navitem{font-size:14px;line-height:1.35;gap:12px}body[data-app-surface="admin"] .planning-header{gap:9px;padding-inline:16px}body[data-app-surface="admin"] :is(.planning-header,.operations-header) h1{font-size:21px}body[data-app-surface="admin"] .planning-day-summary{padding-inline:16px;gap:10px}body[data-app-surface="admin"] .planning-calendar>summary{padding-inline:9px}}
 @media(min-width:761px) and (max-width:900px){body[data-app-surface="admin"] .planning-header{gap:7px}body[data-app-surface="admin"] .planning-header h1{width:80.875px;flex:none;white-space:normal;font-size:19px}body[data-app-surface="admin"] .planning-day-control{width:138.484px}body[data-app-surface="admin"] .planning-calendar>summary{padding-inline:2px}}
 @media(min-width:761px) and (max-width:1200px){body[data-app-surface="admin"] .operations-topbar{padding-inline:16px}body[data-app-surface="admin"] .operations-title{gap:9px}body[data-app-surface="admin"] .operations-topbar h1{font-size:21px}body[data-app-surface="admin"] .operations-day-control{width:168.359px}body[data-app-surface="admin"] .operations-stats{padding-inline:16px}}
@@ -469,7 +494,6 @@ body[data-app-surface="admin"] .operations-center[data-has-runs=false] .operatio
 body[data-app-surface="admin"] .operations-center[data-has-runs=false][data-mobile-tab=list] .operations-map-panel{display:none}
 body[data-app-surface="admin"] .operations-center[data-has-runs=false][data-mobile-tab=map] .operations-sidebar{display:none}
 body[data-app-surface="admin"] .operations-center[data-has-runs=false][data-mobile-tab=map] .operations-map-panel{display:flex;flex:1;width:100%;height:auto;min-height:0;--map-gutter:10px}
-body[data-app-surface="admin"] .operations-map-fit{right:23px;top:23px}
 body[data-app-surface="admin"] .operations-mobile-back{display:block;position:absolute;z-index:502;bottom:20px;left:50%;transform:translateX(-50%);min-height:46px;padding:10px 18px;border:1px solid var(--control-border);border-radius:9px;background:var(--surface);color:var(--text);font-size:12px;font-weight:700;white-space:nowrap;box-shadow:0 3px 15px var(--shadow-color)}
 }
 @media(max-width:380px){body[data-app-surface="admin"] .operations-day-control{width:126.484px}}
@@ -525,3 +549,4 @@ body[data-app-surface="admin"] .planning-mobile-routes-tools>div :is(a,button):h
 body[data-app-surface="admin"] .planning-more{display:none}
 body[data-app-surface="admin"] .planning-header-tools .btn{width:116px}
 }
+.planning-first-steps:not([hidden]){position:fixed;inset:0;z-index:1100;background:rgba(14,30,58,.45);display:grid;place-items:center;padding:20px}.planning-first-steps>div{position:relative;width:min(440px,100%);background:var(--surface,#fff);color:var(--text,#17243d);border-radius:14px;padding:28px;box-shadow:0 20px 60px #17243d33}.planning-first-steps .icon-btn{position:absolute;right:14px;top:14px}.planning-first-steps p{line-height:1.45}

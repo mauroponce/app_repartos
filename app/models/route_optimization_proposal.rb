@@ -66,9 +66,19 @@ class RouteOptimizationProposal < ApplicationRecord
     self
   end
 
-  def publish!(user:)
+  def publish!(user:, review_key: nil, expected_revision: nil, expected_fingerprint: nil, expected_visit_ids: nil)
     company.with_lock do
       reload
+      current = company.delivery_runs.find(delivery_run_id)
+      raise ArgumentError, "La hoja cambió desde la revisión; volvé a revisarla antes de publicar" if expected_revision && current.updated_at.iso8601(6) != expected_revision
+      raise ArgumentError, "La propuesta cambió; volvé a revisarla antes de publicar" if expected_fingerprint && fingerprint != expected_fingerprint
+      if expected_visit_ids && result.dig("proposed", "visit_ids")&.map(&:to_s) != Array(expected_visit_ids).map(&:to_s)
+        raise ArgumentError, "El orden propuesto cambió; volvé a revisarlo antes de publicar"
+      end
+      raise ArgumentError, "La propuesta fue reemplazada; volvé a revisarla antes de publicar" unless current.route_optimization_proposals.maximum(:id) == id
+      lock_location_inputs(current)
+      company.delivery_orders.where(visit_id: current.visits.select(:id)).order(:id).lock.load
+      raise ArgumentError, "La hoja cambió desde la revisión; volvé a revisarla antes de publicar" if review_key && RoutePublication.review_key(current) != review_key
       raise ArgumentError, "La propuesta debe estar lista y ser viable antes de publicarla" unless status == "ready" && result.dig("proposed", "feasible") == true
       apply!(user: user)
       RoutePublication.use_manual!(user: user, run: company.delivery_runs.find(delivery_run_id))

@@ -156,7 +156,6 @@ body:has(dialog[open]){overflow:hidden}
 .shell.collapsed .upcoming small{display:none}
 .shell.collapsed .brand-symbol{cursor:pointer}
 .shell.collapsed .collapse{display:grid;position:absolute;left:45px;top:29px;background:var(--surface);width:20px;box-shadow:0 1px 5px var(--shadow-color)}
-.shell.collapsed .collapse .ic{transform:rotate(180deg)}
 .mobile-scrim{display:none}
 .auth-stage{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:25px;background:radial-gradient(ellipse at 25% 15%,var(--warning-bg),transparent 50%),radial-gradient(ellipse at 80% 80%,var(--selection),transparent 55%),var(--selection)}
 .auth-card{width:min(435px,100%);padding:35px;border:1px solid var(--line);border-radius:23px;background:var(--surface);box-shadow:var(--shadow)}

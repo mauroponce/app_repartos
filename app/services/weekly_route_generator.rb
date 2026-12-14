@@ -9,6 +9,9 @@ class WeeklyRouteGenerator
       templates.each do |template|
         next if skipped.include?(template.series_key) || stopped.include?(template.series_key)
         next if company.delivery_runs.exists?(generation_key: template.generation_key_for(date))
+        # The first manually prepared occurrence retains its UUID generation key.
+        next if company.delivery_runs.joins(:weekly_route_template).where(scheduled_date: date,
+          weekly_route_templates: { series_key: template.series_key }).exists?
 
         schedule_ids = template.weekly_route_members.map(&:delivery_schedule_id)
         applicable = company.delivery_schedules.applicable_on(date).where(id: schedule_ids).joins(:customer).merge(Customer.active).pluck(:id).to_set
@@ -30,7 +33,8 @@ class WeeklyRouteGenerator
         warnings << "#{occupied.size} obligación(es) ya pertenecen a otra vuelta; resolvé el conflicto." if occupied.any?
         run = company.delivery_runs.create!(generation_key: template.generation_key_for(date), weekly_route_template: template,
           weekly_route_auto: true, weekly_route_warning: warnings.presence&.join(" "), scheduled_date: date,
-          name: template.name, status: :draft, driver: driver, vehicle: vehicle,
+          name: template.name_auto? ? DeliveryRun.automatic_name(driver: driver, date: date) : template.name,
+          name_auto: template.name_auto?, status: :draft, driver: driver, vehicle: vehicle,
           planning_departure: template.planning_departure, routing_origin: template.routing_origin,
           routing_return_to_depot: template.routing_return_to_depot)
         DeliveryRunPlanner.call(company: company, delivery_run: run, order_ids: available.map(&:id))

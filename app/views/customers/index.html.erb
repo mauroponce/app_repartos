@@ -1,5 +1,5 @@
 <% content_for :title, "Clientes · RutaHoy" %>
-<div class="admin-directory">
+<div class="admin-directory" data-controller="customer-orders" data-customer-orders-quick-customer-value="<%= @quick_customer ? { id: @quick_customer.id, name: @quick_customer.name, address: @quick_customer.address, city: @quick_customer.city, located: @quick_customer.routing_location?, active: true, usual_preferred_time: @quick_customer.usual_preferred_time&.strftime('%H:%M'), usual_window_start: @quick_customer.usual_window_start&.strftime('%H:%M'), usual_window_end: @quick_customer.usual_window_end&.strftime('%H:%M') }.to_json : '{}' %>" data-action="quick-stop:created@document->customer-orders#created">
   <header class="directory-header"><h1>Clientes</h1><div class="directory-header-actions"><%= link_to "Importar clientes", new_customer_import_path, class: "directory-extra-link" %><%= link_to new_customer_path, class: "btn btn-primary", data: { turbo_frame: "modal" } do %>＋ Agregar cliente<% end %></div></header>
   <%= render "shared/workspace_mobile_nav", active: :customers %>
   <div class="directory-body" data-rh-ui="directorio">
@@ -21,4 +21,6 @@
       <% end %>
     </section>
   </div>
+  <dialog class="customer-order-success" data-customer-orders-target="success"><h2>Parada guardada</h2><p data-customer-orders-target="successDetail"></p><div><button type="button" class="btn btn-white" data-action="customer-orders#closeSuccess">Volver a Clientes</button><a class="btn btn-primary" data-customer-orders-target="planningLink">Planificar ese día</a></div></dialog>
 </div>
+<%= render "quick_stops/panel", context: :customers %>

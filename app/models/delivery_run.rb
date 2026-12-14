@@ -1,4 +1,8 @@
 class DeliveryRun < ApplicationRecord
+  def self.automatic_name(driver:, date:)
+    "#{driver ? "Ruta de #{driver.name}" : 'Sin repartidor'} · #{date.strftime('%d/%m/%Y')}"
+  end
+
   include RoutingChangeHooks
   has_one :route_publication, dependent: :restrict_with_error
   has_one :manual_route_calculation, dependent: :restrict_with_error

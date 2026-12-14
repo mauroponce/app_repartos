@@ -171,14 +171,16 @@ Company.transaction do
 
         generated_visits = run.visits.to_a
 
-        # Manual visits demonstrate products outside the recurring catalog and
-        # unsuccessful visits. Only newly created demo runs are populated.
-        customer = company.customers.find_by!(name: company == south ? "Mercado Central Sur" : "Cafetería El Roble")
-        position = run.visits.maximum(:position).to_i
-        manual = run.visits.create!(company: company, customer: customer, position: position + 1,
-          status: :pending,
-          notes: status == :completed ? "Demo: visita cerrada o reprogramada por pedido del cliente." : "Demo: pedido manual adicional.")
-        manual.delivery_items.create!(description: "Mezcla especial a pedido", unit: "kg", planned_quantity: "1.250")
+        # Draft planning only displays DeliveryOrder-backed stops. A standalone
+        # demo visit would be invisible there and make the draft impossible to save.
+        if status != :draft
+          customer = company.customers.find_by!(name: company == south ? "Mercado Central Sur" : "Cafetería El Roble")
+          position = run.visits.maximum(:position).to_i
+          manual = run.visits.create!(company: company, customer: customer, position: position + 1,
+            status: :pending,
+            notes: status == :completed ? "Demo: visita cerrada o reprogramada por pedido del cliente." : "Demo: pedido manual adicional.")
+          manual.delivery_items.create!(description: "Mezcla especial a pedido", unit: "kg", planned_quantity: "1.250")
+        end
 
         if status == :completed
           missed = run.visits.create!(company: company, customer: customer, position: position + 2,

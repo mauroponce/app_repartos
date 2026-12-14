@@ -148,6 +148,9 @@ class DeliveryOrder < ApplicationRecord
   end
 
   def protect_execution
+    if validation_context == :recover_omission && status_in_database == "cancelled" && pending? && visit_id.nil? && delivery_schedule_id.present? && (changes_to_save.keys - %w[status updated_at]).empty?
+      return
+    end
     if status_in_database != "pending"
       errors.add(:base, "La entrega finalizada conserva su historial") if has_changes_to_save? || delivery_order_items.any?(&:changed_for_autosave?)
     elsif visit && !visit.plannable? && (changes_to_save.keys - %w[status updated_at]).any?

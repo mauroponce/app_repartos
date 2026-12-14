@@ -11,7 +11,7 @@ end %>
     <%= link_to daily_planning_path, class: "sidebar-logo", aria: { label: "RutaHoy, Planificar rutas" } do %>
       <%= render "shared/brand_logo", part: :symbol %><%= render "shared/brand_logo", part: :name %>
     <% end %>
-    <button type="button" class="collapse" data-action="shell#toggle" aria-label="Contraer menú" aria-expanded="true" title="Contraer menú" data-rh-ui="contraer"><svg class="ic panel-close" width="18" height="18" aria-hidden="true"><use href="#ic-PanelLeftClose"/></svg><svg class="ic panel-open" width="18" height="18" aria-hidden="true"><use href="#ic-PanelLeftOpen"/></svg></button>
+    <button type="button" class="icon collapse" data-action="shell#toggle" aria-label="Contraer menú" aria-expanded="true" title="Contraer menú" data-rh-ui="contraer"><svg class="ic" width="18" height="18" aria-hidden="true"><use href="#ic-PanelLeftClose"/></svg></button>
   </div>
   <nav class="side-nav" aria-label="Secciones" data-rh-ui="nav">
     <% [

@@ -46,9 +46,12 @@ test("la marca RutaHoy conserva proporción y espacio en acceso, administración
     await expect(admin.locator(".sidebar .branding .brand-logo-name")).toHaveCSS("width", "91px")
     await expect(admin.locator(".sidebar .branding small")).toHaveCount(0)
     await admin.getByRole("button", { name: "Contraer menú" }).click()
-    await expect(admin.locator(".sidebar .panel-open")).toBeVisible()
+    await expect(admin.locator(".sidebar .collapse use")).toHaveAttribute("href", "#ic-PanelLeftOpen")
+    await expect(admin.getByRole("button", { name: "Expandir menú" })).toHaveAttribute("title", "Expandir menú")
+    await expect(admin.locator(".sidebar .collapse .ic")).toHaveCSS("transform", "none")
     await expect(admin.locator(".sidebar .brand-logo-name")).toBeHidden()
     await admin.getByRole("button", { name: "Expandir menú" }).click()
+    await expect(admin.locator(".sidebar .collapse use")).toHaveAttribute("href", "#ic-PanelLeftClose")
     for (const mode of ["dark", "light"]) {
       await admin.evaluate(value => window.RutaHoyTheme.set(value), mode)
       await admin.screenshot({ path: `${brandDir}/admin-${mode}.png` })

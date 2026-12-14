@@ -25,6 +25,7 @@ class QuickStopCreator
     kind = @values.fetch(:operation_kind).to_s
     raise ArgumentError, "Elegí entrega o visita" unless kind.in?(%w[delivery visit])
     customer = resolve_customer
+    return create_from_customers(customer, kind, date) if @values[:source] == "customers"
     recurring = ActiveModel::Type::Boolean.new.cast(@values[:recurring])
     schedules = recurring ? create_schedules(customer, kind, date) : []
     date = first_occurrence(date, schedules) if recurring
@@ -51,6 +52,51 @@ class QuickStopCreator
   end
 
   private
+
+  def create_from_customers(customer, kind, date)
+    raise ArgumentError, "Esta carga se guarda sin ruta ni repetición semanal" if ActiveModel::Type::Boolean.new.cast(@values[:recurring]) || @values[:destination].to_s.in?(%w[new]) || @values[:destination].to_s.match?(/\A\d+\z/)
+    day = QuickStopDay.call(company: @company, customer: customer, date: date)
+    case day[:state]
+    when "assigned", "multiple", "cancelled"
+      raise ArgumentError, "Este cliente ya tiene una parada asignada, cancelada o más de una parada ese día. Revisala en Planificar rutas."
+    when "existing"
+      check_day_revision!(day, :existing_order_id)
+      order = @company.delivery_orders.find(day.fetch(:order_id))
+      update_day_order(order, kind)
+    when "scheduled"
+      check_day_revision!(day, :existing_schedule_id)
+      order = DeliveryOrderGenerator.call(company: @company, date: date, schedule_ids: [ day.fetch(:schedule_id) ]).find { |row| row.delivery_schedule_id == day[:schedule_id] }
+      raise ArgumentError, "La programación de este día cambió; revisá la fecha nuevamente" unless order
+      update_day_order(order, kind)
+    else
+      raise ArgumentError, "La fecha cambió; revisá la parada nuevamente" if @values[:existing_order_id].present? || @values[:existing_schedule_id].present?
+      order = create_order(customer, kind, date, nil)
+    end
+    { customer_id: customer.id, order_id: order.id, run_id: nil, scheduled_date: date.iso8601, updated: day[:state] != "new" }
+  end
+
+  def check_day_revision!(day, id_key)
+    expected = id_key == :existing_order_id ? day[:order_id] : day[:schedule_id]
+    raise ArgumentError, "La parada de este día cambió; revisala antes de guardar" unless @values[id_key].to_s == expected.to_s && @values[:existing_revision].to_s == day[:revision]
+  end
+
+  def update_day_order(order, kind)
+    attributes = { operation_kind: kind, load_units: kind == "visit" ? 0 : 1,
+      time_preference: time_preference, preferred_time: @values[:preferred_time].presence,
+      window_start: @values[:window_start].presence, window_end: @values[:window_end].presence,
+      notes: @values[:notes],
+      delivery_order_items_attributes: order.delivery_order_items.map { |item| { id: item.id, _destroy: "1" } } }
+    if kind == "delivery"
+      rows = Array(@values[:items]).reject { |item| item[:product_id].blank? && item[:description].blank? }
+      raise ArgumentError, "Agregá al menos un producto o ítem manual" if rows.empty? || rows.size > 30
+      rows.each_with_index do |row, index|
+        product = @company.products.active.find(row[:product_id]) if row[:product_id].present?
+        attributes[:delivery_order_items_attributes] << { product_id: product&.id, description: product&.name || row[:description],
+          unit: product&.unit || row[:unit], quantity: row[:quantity], position: index }
+      end
+    end
+    DeliveryOrderEditor.call(order: order, attributes: attributes)
+  end
 
   def resolve_customer
     if @values[:customer_id].present?

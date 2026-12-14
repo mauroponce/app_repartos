@@ -17,6 +17,10 @@ class PlanningWorkspace
       depot: (@company.depot_latitude && @company.depot_longitude ? { latitude: @company.depot_latitude.to_f, longitude: @company.depot_longitude.to_f } : nil),
       defaults: { departure: @company.routing_departure, origin: @company.depot_latitude && @company.depot_longitude ? "company" : "open", returnToDepot: @company.routing_return_to_depot },
       workday: @company.routing_workday_minutes, orders: orders.map { |order| order_data(order) },
+      omitted: @company.delivery_schedule_exceptions.where(scheduled_date: @snapshot.date).includes(delivery_schedule: :customer).map { |exception|
+        { scheduleId: exception.delivery_schedule_id.to_s, name: exception.delivery_schedule.customer.name,
+          recoverUrl: daily_planning_recover_weekly_occurrence_path(schedule_id: exception.delivery_schedule_id) }
+      },
       runs: @snapshot.runs.map { |run| run_data(run) } }
   end
 
@@ -28,7 +32,7 @@ class PlanningWorkspace
     { id: order.id.to_s, runId: order.visit&.delivery_run_id&.to_s, visitId: order.visit_id&.to_s,
       scheduleId: order.delivery_schedule_id&.to_s,
       key: order.planning_key.to_json, kind: order.operation_kind, name: order.customer_name, address: order.customer_address,
-      city: customer.city, time: order.preferred_time ? "Preferido · #{order.preferred_time.strftime('%H:%M')}" : order.window_start ? "Ventana · #{order.window_start.strftime('%H:%M')}–#{order.window_end&.strftime('%H:%M')}" : order.time_preference == "morning" ? "Por la mañana" : order.time_preference == "afternoon" ? "Por la tarde" : nil,
+      city: customer.city, time: ApplicationController.helpers.schedule_time(order),
       timeGroup: order.time_preference.in?(%w[morning afternoon]) ? order.time_preference : (time = order.preferred_time || order.window_start) ? (time.hour < 12 ? "morning" : "afternoon") : "unknown",
       items: order.delivery_order_items.map { |item| { description: item.description, quantity: item.quantity.to_f, unit: item.unit } },
       profile: order.driver_profile&.name, driverId: order.driver_profile&.user_id&.to_s,
@@ -46,8 +50,12 @@ class PlanningWorkspace
     proposal = run.route_optimization_proposals.max_by(&:id) if planning
     readiness = RouteOptimization::Readiness.new(run: run, proposal: proposal)
     calculation = run.manual_route_calculation if planning
-    { id: run.id.to_s, name: run.name, driverId: run.driver_id&.to_s, driverName: run.driver&.name,
+    { id: run.id.to_s, name: run.name, nameAuto: run.name_auto?, driverId: run.driver_id&.to_s, driverName: run.driver&.name,
       weekly: run.weekly_route_template_id.present?, weeklyAuto: run.weekly_route_auto,
+      weeklyEffectiveFrom: run.weekly_route_template&.effective_from&.iso8601,
+      weeklyEffectiveUntil: run.weekly_route_template&.effective_until&.iso8601,
+      weeklyTemplateRevision: run.weekly_route_template&.updated_at&.iso8601(6),
+      nextWeeklyDate: next_weekly_date(run)&.iso8601,
       weeklyWarning: run.weekly_route_warning,
       vehicleId: run.vehicle_id&.to_s, departure: run.planning_departure || @company.routing_departure,
       origin: run.routing_origin == "open" || @company.depot_latitude.nil? ? "open" : "company", returnToDepot: run.effective_return_to_depot,
@@ -65,5 +73,26 @@ class PlanningWorkspace
       publishUrl: daily_planning_publish_path(run_id: run.id),
       removeDraftUrl: daily_planning_remove_weekly_draft_path(run_id: run.id),
       stopWeeklyUrl: daily_planning_stop_weekly_route_path(run_id: run.id) }
+  end
+
+  def next_weekly_date(run)
+    template = run.weekly_route_template
+    return unless template
+
+    date = run.scheduled_date + 7.days
+    52.times do
+      return if @company.weekly_route_exceptions.where(series_key: template.series_key, kind: "stop", scheduled_date: ..date).exists?
+      version = @company.weekly_route_templates.where(series_key: template.series_key).applicable_on(date).first
+      unless version
+        date += 7.days
+        next
+      end
+      unless @company.weekly_route_exceptions.exists?(series_key: template.series_key, scheduled_date: date, kind: "skip")
+        ids = version.weekly_route_members.map(&:delivery_schedule_id)
+        return date if @company.delivery_schedules.applicable_on(date).where(id: ids).exists?
+      end
+      date += 7.days
+    end
+    nil
   end
 end

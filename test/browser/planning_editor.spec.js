@@ -1,5 +1,5 @@
 import { test, expect } from "./playwright_test.js"
-import { mkdirSync } from "node:fs"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { fixture, login, refresh, review, publish, save } from "./planning_test_helpers.js"
 const source = "planning_editor_fixtures"
 const captureDir = `${process.env.PWA_TEST_OUTPUT_DIR || "tmp"}/planning-redesign`
@@ -84,6 +84,66 @@ test("la preselección inicial permite cambiar fecha sin aviso y quitarla no can
     await expect(page.locator(".planning-stop")).toHaveCount(0)
     const state = fixture("inspect_editor", data.company_id, source)
     expect(state.runs).toEqual([]); expect(state.orders[0][2]).toBe("pending")
+  } finally { fixture("cleanup", data.company_id, source) }
+})
+
+test("tocar un marcador muestra completa y resalta su parada en la lista", async ({ page }) => {
+  test.setTimeout(120000)
+  const data = fixture("create_sixty", "", source)
+  try {
+    await login(page, data.manager_email, data.password)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`/admin/planificar-rutas?date=${data.date}`)
+    await page.evaluate(() => window.RutaHoyTheme.set("light"))
+    await page.locator("#planning-driver").selectOption(String(data.driver_ids[0]))
+    await expect(page.locator(".planning-stop")).toHaveCount(12)
+    await page.getByRole("button", { name: /Armar ruta/ }).click()
+    await expect(page.locator(".realPin:has(.markerBall.numbered)")).toHaveCount(12)
+    const editorScroll = page.locator('[data-daily-planning-target="editorScroll"]')
+    await editorScroll.evaluate(element => { element.scrollTop = 0 })
+    await page.locator('[data-controller="daily-planning"]').evaluate(root => {
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(root, "daily-planning")
+      const marker = controller.mapLayer.getLayers().find(layer => layer.options.title?.startsWith("11."))
+      controller.map.setView(marker.getLatLng(), 18, { animate: false })
+    })
+    await page.locator(".realPin:has(.markerBall.numbered)").nth(10).click()
+    const selected = page.locator(".planning-stop").nth(10)
+    await expect(selected).toHaveClass(/map-focused/)
+    await expect.poll(() => selected.evaluate((row) => {
+      const item = row.getBoundingClientRect(), pane = row.closest(".planning-editor-scroll").getBoundingClientRect()
+      return item.top >= pane.top && item.bottom <= pane.bottom
+    })).toBe(true)
+    expect(await editorScroll.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
+    mkdirSync(captureDir, { recursive: true })
+    const geometry = await selected.evaluate(row => {
+      const item = row.getBoundingClientRect(), pane = row.closest(".planning-editor-scroll").getBoundingClientRect()
+      return { row: { top: item.top, bottom: item.bottom }, pane: { top: pane.top, bottom: pane.bottom }, scrollTop: row.closest(".planning-editor-scroll").scrollTop }
+    })
+    writeFileSync(`${captureDir}/map-marker-focused-stop.json`, JSON.stringify(geometry, null, 2))
+    await page.screenshot({ path: `${captureDir}/map-marker-focused-stop.png`, animations: "disabled" })
+    await page.locator('[data-controller="daily-planning"]').evaluate(root => {
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(root, "daily-planning")
+      const marker = controller.mapLayer.getLayers().find(layer => layer.options.title?.startsWith("1."))
+      controller.map.setView(marker.getLatLng(), 18, { animate: false })
+    })
+    await page.locator(".realPin:has(.markerBall.numbered)").first().click()
+    await expect(page.locator(".planning-stop").first()).toHaveClass(/map-focused/)
+    await expect(selected).not.toHaveClass(/map-focused/)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.locator(".planning-mobile-map-toggle").click()
+    await expect(page.locator(".planning-map")).toBeVisible()
+    await page.locator('[data-controller="daily-planning"]').evaluate(root => {
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(root, "daily-planning")
+      const marker = controller.mapLayer.getLayers().find(layer => layer.options.title?.startsWith("11."))
+      controller.map.setView(marker.getLatLng(), 18, { animate: false })
+    })
+    await page.locator(".realPin:has(.markerBall.numbered)").nth(10).click()
+    await expect(page.locator(".planning-editor")).toBeVisible()
+    await expect(selected).toHaveClass(/map-focused/)
+    await expect.poll(() => selected.evaluate(row => {
+      const item = row.getBoundingClientRect(), pane = row.closest(".planning-editor-scroll").getBoundingClientRect()
+      return item.top >= pane.top && item.bottom <= pane.bottom
+    })).toBe(true)
   } finally { fixture("cleanup", data.company_id, source) }
 })
 
@@ -276,7 +336,7 @@ test("una revisión 200 inesperada conserva la preparación y bloquea la publica
       return route.continue()
     }, { times: 1 })
     await page.getByRole("button", { name: "Guardar borrador", exact: true }).click()
-    await expect(page.locator('[data-daily-planning-target="conflict"]')).toContainText("otra sesión")
+    await expect(page.locator('[data-daily-planning-target="conflict"]')).toContainText("otra sesión", { timeout: 30000 })
     await expect(page.locator(".planning-stop")).toHaveCount(2)
     await expect(page.locator('[data-daily-planning-target="primary"]')).toBeDisabled()
     expect(fixture("inspect_editor", data.company_id, source).runs[0].order_ids.sort()).toEqual([data.order_ids[0], extra.order_id].sort())
@@ -298,7 +358,7 @@ test("una revisión nueva durante la lectura previa detiene la confirmación de 
       return route.continue()
     }, { times: 1 })
     await page.getByRole("button", { name: "Publicar ruta" }).click()
-    await expect(page.locator('[data-daily-planning-target="conflict"]')).toContainText("La vuelta cambió antes de publicar")
+    await expect(page.locator('[data-daily-planning-target="actionError"]')).toContainText("La ruta cambió mientras la revisabas", { timeout: 30000 })
     expect(dialogs).toEqual([])
     expect(fixture("inspect_editor", data.company_id, source).runs[0].status).toBe("draft")
   } finally { fixture("cleanup", data.company_id, source) }

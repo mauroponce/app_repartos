@@ -22,8 +22,7 @@ class PlanningPreparation
       end
       settings = { driver: driver, vehicle: vehicle, planning_departure: values[:planning_departure].presence,
         routing_origin: values[:routing_origin], routing_return_to_depot: values[:routing_origin] == "open" ? false : ActiveModel::Type::Boolean.new.cast(values[:routing_return_to_depot]) }
-      name = values[:name].to_s.strip.presence || "#{driver ? "Ruta de #{driver.name}" : 'Sin repartidor'} · #{date.strftime('%d/%m/%Y')}"
-      settings[:name] = name
+      supplied_name = values[:name].to_s.strip
 
       run = if run_id.present?
         company.delivery_runs.find(run_id).tap do |existing|
@@ -33,6 +32,8 @@ class PlanningPreparation
         raise ArgumentError, "Actualizá el planificador antes de crear la vuelta" unless generation_key.to_s.match?(/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i)
         existing = company.delivery_runs.find_by(generation_key: generation_key)
         if existing
+          settings[:name_auto] = supplied_name.blank? || (existing.name_auto? && supplied_name == existing.name)
+          settings[:name] = settings[:name_auto] ? DeliveryRun.automatic_name(driver: driver, date: date) : supplied_name
           same_settings = settings.all? { |key, value| existing.public_send(key) == value }
           actual = existing.visits.flat_map { |visit| visit.delivery_orders.order(:id).pluck(:id).map(&:to_s) }
           expected = stop_keys.flat_map { |key| ids.select { |id| orders.fetch(id).planning_key == key }.sort_by(&:to_i) }
@@ -41,6 +42,8 @@ class PlanningPreparation
         end
         company.delivery_runs.new(scheduled_date: date, status: :draft, generation_key: generation_key)
       end
+      settings[:name_auto] = supplied_name.blank? || (run.persisted? && run.name_auto? && supplied_name == run.name)
+      settings[:name] = settings[:name_auto] ? DeliveryRun.automatic_name(driver: driver, date: date) : supplied_name
       ids.each do |id|
         order = orders.fetch(id)
         unless order.pending? && order.scheduled_date == date && (order.visit_id.nil? || order.visit.delivery_run_id == run.id)

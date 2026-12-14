@@ -57,6 +57,11 @@ test("review a road proposal on mobile and download the confirmed order in the d
     await expect(driver.locator('[data-repartidor-target="syncStatus"]')).toContainText("Acceso offline preparado",{timeout:30000})
     const actualIds = await driver.locator(".delivery-item[data-visit-id]").evaluateAll(nodes=>nodes.map(node=>Number(node.dataset.visitId)))
     expect(actualIds).toEqual(applied.proposed_ids)
+    await page.goto(`/admin/operaciones?date=${data.date}&run_id=${data.run_id}`)
+    await expect(page.locator(".ops-detail-stops li[data-stop-id]")).toHaveCount(applied.proposed_ids.length)
+    expect(await page.locator(".ops-detail-stops li[data-stop-id]").evaluateAll(nodes=>nodes.map(node=>Number(node.dataset.stopId)))).toEqual(applied.proposed_ids)
+    await page.goto(`/admin/repartos/${data.run_id}/imprimir`)
+    expect(await page.locator(".sheet-stop[data-stop-id]").evaluateAll(nodes=>nodes.map(node=>Number(node.dataset.stopId)))).toEqual(applied.proposed_ids)
   } finally { await driverContext?.close(); fixture("cleanup",data.company_id) }
 })
 

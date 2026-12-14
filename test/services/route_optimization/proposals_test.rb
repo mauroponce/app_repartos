@@ -18,6 +18,47 @@ class RouteOptimizationProposalsTest < ActiveSupport::TestCase
     assert_equal proposal.result.dig("proposed", "visit_ids"), @run.visits.pluck(:id)
   end
 
+  test "a proposal cannot publish a client change or a newer proposal than the one reviewed" do
+    @run.update!(status: :draft)
+    first = ready_single_proposal(@run)
+    revision = @run.reload.updated_at.iso8601(6)
+    review_key = RoutePublication.review_key(@run)
+    customer = @run.visits.first.customer
+    customer.update!(latitude: customer.latitude + 0.0001)
+    assert_raises(ArgumentError) do
+      first.publish!(user: @manager, review_key: review_key, expected_revision: revision, expected_fingerprint: first.fingerprint)
+    end
+    assert @run.reload.draft?
+    assert_equal "ready", first.reload.status
+
+    review_key = RoutePublication.review_key(@run)
+    second = ready_single_proposal(@run, departure: "09:30")
+    assert_not_equal first.id, second.id
+    assert_raises(ArgumentError) do
+      first.publish!(user: @manager, review_key: review_key, expected_revision: revision, expected_fingerprint: first.fingerprint)
+    end
+    assert @run.reload.draft?
+  end
+
+  test "an unrelated customer phone edit keeps the route review key" do
+    key = RoutePublication.review_key(@run)
+    @run.visits.first.customer.update!(phone: "11 4444 5555")
+    assert_equal key, RoutePublication.review_key(@run.reload)
+  end
+
+  test "a proposed order different from the reviewed stop sequence cannot publish" do
+    @run.update!(status: :draft)
+    proposal = ready_single_proposal(@run)
+    ids = proposal.result.dig("proposed", "visit_ids")
+    error = assert_raises(ArgumentError) do
+      proposal.publish!(user: @manager, review_key: RoutePublication.review_key(@run),
+        expected_revision: @run.reload.updated_at.iso8601(6), expected_fingerprint: proposal.fingerprint,
+        expected_visit_ids: ids.reverse)
+    end
+    assert_match "orden propuesto cambió", error.message
+    assert @run.reload.draft?
+  end
+
   test "changed driver rejects the stale proposal before publication" do
     @run.update!(status: :draft)
     proposal = ready_single_proposal(@run)

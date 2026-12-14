@@ -55,4 +55,27 @@ class CustomerWeeklySettingsTest < ActiveSupport::TestCase
     end
     assert_empty @customer.delivery_schedules
   end
+
+  test "editing one of two active groups preserves the other group and its items" do
+    monday = @company.local_date + ((8 - @company.local_date.cwday) % 7).days
+    first = @company.delivery_schedules.create!(customer: @customer, weekday: 1, starts_on: monday,
+      group_key: SecureRandom.uuid, operation_kind: "pedido_semanal")
+    product = first.delivery_schedule_items.create!(company: @company, description: "Agua", unit: "box", quantity: 3)
+    second = @company.delivery_schedules.create!(customer: @customer, weekday: 2, starts_on: monday,
+      group_key: SecureRandom.uuid, operation_kind: "pedido_semanal")
+    second.delivery_schedule_items.create!(company: @company, description: "Gaseosa", unit: "box", quantity: 5)
+
+    form = CustomerWeeklySettings.form_data(customer: @customer, date: monday, group_key: second.group_key)
+    assert_equal second.group_key, form["group_key"]
+    assert_equal [ "2" ], form["days"].keys
+    CustomerWeeklySettings.new(company: @company, customer: @customer,
+      data: { group_key: second.group_key, kind: "fixed", days: { "2" => { selected: "1", mode: "afternoon" } },
+        items: { "0" => { description: "Gaseosa", unit: "box", quantity: "6" } } }).apply!
+
+    assert first.reload.active?
+    assert_equal product.id, first.delivery_schedule_items.sole.id
+    assert_equal 3, first.delivery_schedule_items.sole.quantity
+    assert_equal "afternoon", second.reload.time_preference
+    assert_equal 6, second.delivery_schedule_items.sole.quantity
+  end
 end

@@ -282,10 +282,13 @@ class DailyPlanningController < ManagementController
     if params[:proposal_id].present?
       proposal = run.route_optimization_proposals.find(params[:proposal_id])
       raise ArgumentError, "La propuesta cambió; revisala de nuevo" unless proposal.fingerprint == params[:proposal_fingerprint]
-      proposal.publish!(user: Current.user)
+      raise ArgumentError, "Revisá la hoja antes de publicar" if params[:review_key].blank?
+      raise ArgumentError, "Revisá el orden propuesto antes de publicar" if Array(params[:visit_ids]).empty?
+      proposal.publish!(user: Current.user, review_key: params[:review_key], expected_revision: params[:run_revision],
+        expected_fingerprint: params[:proposal_fingerprint], expected_visit_ids: params[:visit_ids])
     else
       raise ArgumentError, "Revisá la hoja antes de publicar" if params[:review_key].blank?
-      RoutePublication.use_manual!(user: Current.user, run: run, review_key: params[:review_key])
+      RoutePublication.use_manual!(user: Current.user, run: run, review_key: params[:review_key], expected_revision: params[:run_revision])
     end
     respond_action(run, "Hoja publicada. El repartidor la recibirá al sincronizar la PWA.")
   rescue ArgumentError, Osrm::Client::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
@@ -306,7 +309,7 @@ class DailyPlanningController < ManagementController
   def remove_weekly_draft
     run = Current.company.delivery_runs.find(params[:run_id])
     raise ArgumentError, "La vuelta cambió; actualizá antes de quitarla" unless run.updated_at.iso8601(6) == params[:run_revision]
-    WeeklyRouteManagement.remove_draft!(company: Current.company, run: run)
+    WeeklyRouteManagement.remove_draft!(company: Current.company, run: run, expected_revision: params[:run_revision], expected_template_revision: params[:template_revision])
     render json: { ok: true, message: "Borrador quitado. Sus entregas vuelven a estar disponibles en esta fecha." }
   rescue ArgumentError, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
     respond_action_error(error, run: run)
@@ -316,10 +319,26 @@ class DailyPlanningController < ManagementController
     run = Current.company.delivery_runs.find(params[:run_id])
     raise ArgumentError, "La vuelta cambió; actualizá antes de cambiar la repetición" unless run.updated_at.iso8601(6) == params[:run_revision]
     from = Date.iso8601(params[:from].to_s)
-    WeeklyRouteManagement.stop!(company: Current.company, run: run, from: from)
+    WeeklyRouteManagement.stop!(company: Current.company, run: run, from: from, expected_revision: params[:run_revision], expected_template_revision: params[:template_revision])
     render json: { ok: true, message: "La ruta dejará de repetirse desde #{I18n.l(from)}. Las hojas anteriores conservan su historial." }
   rescue ArgumentError, Date::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
     respond_action_error(error, run: run)
+  end
+
+  def omit_weekly_occurrence
+    date = planning_date
+    WeeklyOccurrenceOmission.omit!(company: Current.company, order_id: params[:order_id], date: date)
+    render json: { ok: true, message: "Obligación omitida solo el #{I18n.l(date)}. Podés recuperarla en Rutas del día." }
+  rescue ArgumentError, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
+    respond_action_error(error)
+  end
+
+  def recover_weekly_occurrence
+    date = planning_date
+    WeeklyOccurrenceOmission.recover!(company: Current.company, schedule_id: params[:schedule_id], date: date)
+    render json: { ok: true, message: "Obligación recuperada. Ya está disponible para esta fecha." }
+  rescue ArgumentError, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
+    respond_action_error(error)
   end
 
   private

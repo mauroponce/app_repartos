@@ -27,11 +27,14 @@ module ApplicationHelper
   end
 
   def schedule_time(schedule)
-    if schedule.preferred_time
-      schedule.preferred_time.strftime("%H:%M")
-    elsif schedule.window_start && schedule.window_end
-      "#{schedule.window_start.strftime('%H:%M')}–#{schedule.window_end.strftime('%H:%M')}"
+    case schedule.time_preference
+    when "morning" then "Por la mañana"
+    when "afternoon" then "Por la tarde"
+    when "preferred" then schedule.preferred_time ? "Preferido · #{schedule.preferred_time.strftime('%H:%M')}" : "Sin horario"
+    when "window" then schedule.window_start && schedule.window_end ? "Ventana · #{schedule.window_start.strftime('%H:%M')}–#{schedule.window_end.strftime('%H:%M')}" : "Sin horario"
     else
+      return "Preferido · #{schedule.preferred_time.strftime('%H:%M')}" if schedule.preferred_time
+      return "Ventana · #{schedule.window_start.strftime('%H:%M')}–#{schedule.window_end.strftime('%H:%M')}" if schedule.window_start && schedule.window_end
       "Sin horario"
     end
   end

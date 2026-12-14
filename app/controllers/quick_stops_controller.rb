@@ -42,6 +42,14 @@ class QuickStopsController < ManagementController
     render json: [], status: :unprocessable_entity
   end
 
+  def day
+    customer = Current.company.customers.active.find(params[:customer_id])
+    date = Date.iso8601(params[:date].to_s)
+    render json: QuickStopDay.call(company: Current.company, customer: customer, date: date)
+  rescue Date::Error
+    render json: { error: "Elegí una fecha válida." }, status: :unprocessable_entity
+  end
+
   def create
     result = QuickStopCreator.call(user: Current.user, operation_id: params[:operation_id], attributes: stop_params.to_h)
     render json: { ok: true, result: result, redirect_url: daily_planning_path(date: result.fetch("scheduled_date"), run_id: result["run_id"]) }
@@ -62,6 +70,7 @@ class QuickStopsController < ManagementController
 
   def stop_params
     params.expect(quick_stop: [ :customer_id, :scheduled_date, :operation_kind, :recurring, :starts_on, :ends_on,
+      :source, :existing_order_id, :existing_schedule_id, :existing_revision,
       :time_preference, :preferred_time, :window_start, :window_end, :notes, :destination, :run_revision,
       { weekdays: [], customer: [ :name, :address, :city, :phone, :contact, :external_code, :notes, :latitude, :longitude, :location_confirmed ],
         items: [ [ :product_id, :description, :unit, :quantity ] ] } ])

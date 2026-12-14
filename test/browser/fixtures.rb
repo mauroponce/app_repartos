@@ -4,6 +4,7 @@ action, identifier = ARGV
 if action == "visual_weekly"
   token = "pwa-test-#{SecureRandom.hex(6)}"
   company = Company.create!(name: "Distribuidora Sur", depot_latitude: -34.7583, depot_longitude: -58.4148)
+  monday = company.local_date + ((8 - company.local_date.cwday) % 7).days
   manager = company.users.create!(name: "Administración Sur", email_address: "#{token}@example.test", role: :administrator, password: "Visual-test-2026")
   [ "Camila Acosta", "Lucas Giménez", "Marcos Díaz", "Florencia Molina", "Diego Fernández" ].each_with_index do |name, index|
     company.users.create!(name: name, email_address: "#{token}-driver-#{index}@example.test", role: :driver, password: "Visual-test-2026")
@@ -49,12 +50,12 @@ if action == "visual_weekly"
     end
     CustomerWeeklySettings.new(company: company, customer: customer, data: { "kind" => kind, "days" => days, "items" => items }).apply!
   end
-  { "2026-12-14" => 12, "2026-12-15" => 2, "2026-12-16" => 3, "2026-12-17" => 2, "2026-12-18" => 2 }.each do |day, count|
-    date = Date.iso8601(day)
+  { 0 => 12, 1 => 2, 2 => 3, 3 => 2, 4 => 2 }.each do |offset, count|
+    date = monday + offset.days
     generated = DeliveryOrderGenerator.call(company: company, date: date)
-    raise "Wrong reference count #{day}: #{generated.size} != #{count}" unless generated.size == count
+    raise "Wrong reference count #{date}: #{generated.size} != #{count}" unless generated.size == count
   end
-  puts({ company_id: company.id, email: manager.email_address, password: "Visual-test-2026", date: "2026-12-14", customers: company.customers.count, drivers: company.users.driver.count,
+  puts({ company_id: company.id, email: manager.email_address, password: "Visual-test-2026", date: monday.iso8601, customers: company.customers.count, drivers: company.users.driver.count,
     driver_email: company.users.driver.find_by!(name: "Camila Acosta").email_address }.to_json)
 elsif action == "visual_scale"
   token = "pwa-test-#{SecureRandom.hex(6)}"
@@ -76,6 +77,11 @@ elsif action == "visual_weekly_inspect"
   company = Company.find(identifier)
   puts({ runs: company.delivery_runs.order(:scheduled_date, :id).map { |run| { id: run.id, date: run.scheduled_date.iso8601, status: run.status,
     order_ids: run.visits.order(:position, :id).flat_map { |visit| visit.delivery_orders.order(:id).pluck(:id) }, visit_ids: run.visits.order(:position, :id).pluck(:id) } } }.to_json)
+elsif action == "visual_weekly_concurrent"
+  company = Company.find(identifier)
+  date = company.local_date + ((8 - company.local_date.cwday) % 7).days
+  3.times.map { Thread.new { ActiveRecord::Base.connection_pool.with_connection { WeeklyRouteGenerator.call(company: Company.find(identifier), date: date) } } }.each(&:value)
+  puts({ runs: company.delivery_runs.joins(:weekly_route_template).where(scheduled_date: date).count }.to_json)
 elsif action == "visual_empty"
   token = "pwa-test-#{SecureRandom.hex(6)}"
   company = Company.create!(name: "Distribuidora Sur")
@@ -94,6 +100,12 @@ elsif action == "create"
   DeliveryRunPlanner.call(company: company, delivery_run: run, order_ids: orders.map(&:id))
   puts({ company_id: company.id, customer_id: customer.id, user_id: driver.id, email: driver.email_address, password: "Offline-test-2026", run_id: run.id,
     visit_ids: run.visits.pluck(:id), item_ids: run.visits.map { |visit| visit.delivery_items.first.id } }.to_json)
+elsif action == "quick_customer"
+  company = Company.find(identifier)
+  customer = company.customers.create!(name: "Día", address: "Bynnon 1600", city: "Adrogué")
+  company.delivery_schedules.create!(customer: customer, weekday: company.local_date.cwday,
+    starts_on: company.local_date - 7, operation_kind: "visita_semanal", time_preference: "preferred", preferred_time: "10:30")
+  puts({ customer_id: customer.id }.to_json)
 elsif action == "visual_reference"
   token = "pwa-test-#{SecureRandom.hex(6)}"
   company = Company.create!(name: "Distribuidora Sur", depot_latitude: -34.8, depot_longitude: -58.4)

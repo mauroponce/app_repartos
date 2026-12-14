@@ -113,4 +113,63 @@ class QuickStopsControllerTest < ActionDispatch::IntegrationTest
       assert_match(/inactivo/, response.parsed_body.fetch("error"))
     end
   end
+
+  test "customers directory opens its own quick panel and day lookup stays tenant scoped" do
+    get customers_path
+    assert_response :success
+    assert_select '.quick-stop-panel[data-quick-stop-context-value="customers"]'
+    assert_select '.customer-row .directory-action[data-action="click->customer-orders#open"]'
+
+    get quick_stop_day_path(customer_id: customers(:one).id, date: @date.iso8601), as: :json
+    assert_response :success
+    assert_includes %w[new scheduled existing assigned multiple cancelled], response.parsed_body.fetch("state")
+    get quick_stop_day_path(customer_id: customers(:other_company).id, date: @date.iso8601), as: :json
+    assert_response :not_found
+  end
+
+  test "customers quick panel updates only the editable order of that date" do
+    customer = @company.customers.create!(name: "Pedido puntual", address: "Mitre 123", city: "Adrogué")
+    order = @company.delivery_orders.create!(customer: customer, scheduled_date: @date, operation_kind: "visit", load_units: 0)
+    get quick_stop_day_path(customer_id: customer.id, date: @date.iso8601), as: :json
+    assert_response :success
+    assert_equal "existing", response.parsed_body.fetch("state")
+    assert_no_difference "DeliveryOrder.count" do
+      post quick_stops_path, params: { operation_id: SecureRandom.uuid, quick_stop: {
+        source: "customers", customer_id: customer.id, scheduled_date: @date.iso8601, operation_kind: "delivery",
+        existing_order_id: order.id, existing_revision: response.parsed_body.fetch("revision"), time_preference: "preferred", preferred_time: "10:30",
+        items: [ { description: "Agua mineral", quantity: "2", unit: "box" } ] } }, as: :json
+      assert_response :success
+    end
+    assert_equal true, response.parsed_body.dig("result", "updated")
+    order.reload
+    assert order.delivery_kind?
+    assert_equal "10:30", order.preferred_time.strftime("%H:%M")
+    assert_equal [ "Agua mineral" ], order.delivery_order_items.pluck(:description)
+  end
+
+  test "customers quick panel rejects a stale daily order without changing it" do
+    customer = @company.customers.create!(name: "Pedido concurrente", address: "Mitre 124", city: "Adrogué")
+    order = @company.delivery_orders.create!(customer: customer, scheduled_date: @date, operation_kind: "visit", load_units: 0)
+    stale = order.updated_at.iso8601(6)
+    order.touch
+    post quick_stops_path, params: { operation_id: SecureRandom.uuid, quick_stop: {
+      source: "customers", customer_id: customer.id, scheduled_date: @date.iso8601, operation_kind: "visit",
+      existing_order_id: order.id, existing_revision: stale } }, as: :json
+    assert_response :unprocessable_entity
+    assert_match(/cambió/, response.parsed_body.fetch("error"))
+    assert order.reload.visit_kind?
+  end
+
+  test "customers quick panel does not recreate a cancelled daily stop" do
+    customer = @company.customers.create!(name: "Pedido cancelado", address: "Mitre 125", city: "Adrogué")
+    @company.delivery_orders.create!(customer: customer, scheduled_date: @date, operation_kind: "visit", load_units: 0, status: :cancelled)
+    get quick_stop_day_path(customer_id: customer.id, date: @date.iso8601), as: :json
+    assert_response :success
+    assert_equal "cancelled", response.parsed_body.fetch("state")
+    assert_no_difference "DeliveryOrder.count" do
+      post quick_stops_path, params: { operation_id: SecureRandom.uuid, quick_stop: {
+        source: "customers", customer_id: customer.id, scheduled_date: @date.iso8601, operation_kind: "visit" } }, as: :json
+      assert_response :unprocessable_entity
+    end
+  end
 end

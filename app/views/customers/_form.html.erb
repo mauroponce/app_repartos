@@ -1,7 +1,16 @@
 <% hours_error = customer.errors.attribute_names.intersect?(%i[usual_preferred_time usual_window_start usual_window_end]) %>
 <% extra_error = customer.errors.attribute_names.intersect?(%i[contact email external_code notes status]) %>
 <% hours_mode = customer.usual_preferred_time.present? ? "preferred" : customer.usual_window_start.present? || customer.usual_window_end.present? ? "window" : "none" %>
-<%= form_with model: customer, url: (@planning_return ? (customer.persisted? ? customer_path(customer, planning_date: params[:planning_date], planning_driver_id: params[:planning_driver_id]) : customers_path(planning_date: params[:planning_date], planning_driver_id: params[:planning_driver_id])) : polymorphic_path(customer)), class: "client-entry", data: customer_location_data(customer).merge(turbo_frame: "_top", location_customer_form_value: true, location_invalid_fields_value: customer.errors.attribute_names.to_json, action: "submit->location#submit") do |form| %>
+<% form_url = if @planning_return
+  customer.persisted? ? customer_path(customer, planning_date: params[:planning_date], planning_driver_id: params[:planning_driver_id]) : customers_path(planning_date: params[:planning_date], planning_driver_id: params[:planning_driver_id])
+elsif customer.persisted?
+  customer_path(customer)
+elsif params[:return_to_order] == "1"
+  customers_path(return_to_order: 1)
+else
+  customers_path
+end %>
+<%= form_with model: customer, url: form_url, class: "client-entry", data: customer_location_data(customer).merge(turbo_frame: "_top", location_customer_form_value: true, location_invalid_fields_value: customer.errors.attribute_names.to_json, action: "submit->location#submit") do |form| %>
   <div class="client-body">
     <% if customer.errors.any? %><div class="validation-errors" role="alert" tabindex="-1"><strong>Revisá los datos del cliente</strong><ul><% customer.errors.full_messages.each do |message| %><li><%= message %></li><% end %></ul></div><% end %>
     <% if @duplicate_customer %><p class="hint">Posible cliente existente: <%= link_to @duplicate_customer.name, customer_path(@duplicate_customer), data: { turbo_frame: "_top" } %><%= @duplicate_customer.inactive? ? " · inactivo; podés reactivarlo desde su ficha" : "" %>.</p><% end %>

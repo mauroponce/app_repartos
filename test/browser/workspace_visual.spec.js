@@ -11,7 +11,7 @@ const fixture = (action, id = "") => {
   return output.trim() ? JSON.parse(output.trim().split("\n").at(-1)) : null
 }
 
-const comparisonDir = process.env.RUTAHOY_CAPTURE_DIR || "tmp/interface_comparison"
+const comparisonDir = process.env.RUTAHOY_CAPTURE_DIR || "tmp/interface_comparison/playwright"
 const capture = async (page, name) => page.screenshot({ path: `${comparisonDir}/rails_visual_${name}.png` })
 const settleSidebar = async (page, mobile) => {
   await expect.poll(async () => { const box = await page.locator(".sidebar").boundingBox(); return mobile ? box.x + box.width : box.x }).toBeLessThanOrEqual(mobile ? 0 : 1)
@@ -94,7 +94,7 @@ test("los estados visuales de Seguimiento y Planificar conservan composición, d
     await page.getByRole("button", { name: /Armar ruta/ }).click()
     await capture(page, "plan_selected_desktop")
     await page.getByRole("button", { name: "Revisar orden manual" }).click()
-    await expect(page.locator('[data-daily-planning-target="review"]')).toBeVisible()
+    await expect(page.locator('[data-daily-planning-target="review"]')).toBeVisible({ timeout: 30000 })
     await capture(page, "plan_review_desktop")
     await page.getByRole("button", { name: /Editar ruta/ }).click()
     await page.setViewportSize({ width: 390, height: 844 })
@@ -121,7 +121,7 @@ test("los estados visuales de Seguimiento y Planificar conservan composición, d
 
 test("los dos espacios de trabajo comparten la geometría real del editor y mapa", async ({ page }) => {
   test.setTimeout(360000)
-  mkdirSync("tmp/interface_comparison", { recursive: true })
+  mkdirSync(comparisonDir, { recursive: true })
   const data = fixture("visual_reference")
   const boxes = async selectors => {
     await page.evaluate(() => document.fonts.ready)

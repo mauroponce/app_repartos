@@ -2,9 +2,9 @@ class CustomerWeeklySettings
   KINDS = { "visit" => "visita_semanal", "fixed" => "pedido_semanal", "order" => nil }.freeze
   MODES = %w[none morning afternoon preferred window].freeze
 
-  def self.form_data(customer:, date:)
+  def self.form_data(customer:, date:, group_key: nil)
     schedules = customer.delivery_schedules.active.includes(:delivery_schedule_items).order(:id).to_a
-    anchor = schedules.first
+    anchor = schedules.find { |row| row.group_key == group_key || row.id.to_s == group_key } || schedules.first
     members = anchor ? schedules.select { |row| anchor.group_key ? row.group_key == anchor.group_key : row.id == anchor.id } : []
     days = members.index_by { |row| row.weekday.to_s }.transform_values do |row|
       { "selected" => "1", "mode" => row.time_preference,
@@ -13,7 +13,7 @@ class CustomerWeeklySettings
     if customer.new_record?
       days[date.cwday.to_s] = { "selected" => "1", "mode" => "none" }
     end
-    { "kind" => anchor ? (anchor.operation_kind == "visita_semanal" ? "visit" : "fixed") : (customer.new_record? ? "visit" : "order"),
+    { "group_key" => anchor && (anchor.group_key || anchor.id.to_s), "kind" => anchor ? (anchor.operation_kind == "visita_semanal" ? "visit" : "fixed") : (customer.new_record? ? "visit" : "order"),
       "days" => days, "items" => anchor&.delivery_schedule_items&.map { |item| item.attributes.slice("product_id", "description", "quantity", "unit") } || [] }
   end
 
@@ -28,7 +28,9 @@ class CustomerWeeklySettings
     raise ArgumentError, "Elegí cómo trabajás con este cliente" unless KINDS.key?(kind)
     rules = normalized_rules(kind)
     items = normalized_items(kind)
-    current = @customer.delivery_schedules.active.order(:id).first
+    current = @customer.delivery_schedules.active.order(:id).find { |row| row.group_key == @data["group_key"] || row.id.to_s == @data["group_key"] }
+    raise ArgumentError, "El grupo semanal cambió; volvé a abrir el cliente" if @data["group_key"].present? && current.nil?
+    current ||= @customer.delivery_schedules.active.order(:id).first if @data["group_key"].blank?
     siblings = current ? DeliveryScheduleGroupEditor.members(company: @company, schedule: current).order(:id).to_a : []
     group_key = current&.group_key || SecureRandom.uuid
     siblings.each do |schedule|

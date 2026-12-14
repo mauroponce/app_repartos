@@ -28,6 +28,11 @@ export default class extends Controller {
     this.destinationProblem = !!this.element.dataset.requestedRun && !this.workspace.runs.some(run => run.id === this.element.dataset.requestedRun && !run.published)
     this.restoreView()
     this.render()
+    this.helpHashChanged = () => { if (location.hash === "#first-steps") this.openFirstSteps() }
+    window.addEventListener("hashchange", this.helpHashChanged)
+    this.helpClick = event => { if (!event.target.closest?.('.sidebar a[href$="#first-steps"]')) return; event.preventDefault(); history.replaceState(null, "", location.pathname + location.search + "#first-steps"); this.openFirstSteps() }
+    document.addEventListener("click", this.helpClick)
+    if (location.hash === "#first-steps") this.openFirstSteps()
     this.initMap()
     this.beforeUnload = event => { if (this.hasUnsavedChanges() && !this.submitting) { event.preventDefault(); event.returnValue = "" } }
     window.addEventListener("beforeunload", this.beforeUnload)
@@ -49,13 +54,18 @@ export default class extends Controller {
   disconnect() {
     if (!this.skipSave) this.saveView()
     this.connected = false
-    clearInterval(this.poll); clearTimeout(this.refreshTimer); clearTimeout(this.customerTimer)
+    clearInterval(this.poll); clearTimeout(this.refreshTimer); clearTimeout(this.customerTimer); clearTimeout(this.mapFocusTimer)
     this.statusRequest?.abort(); this.customerRequest?.abort()
     this.mapResize?.disconnect(); cancelAnimationFrame(this.resizeFrame)
     this.routeMap?.destroy()
     document.removeEventListener("keydown", this.areaKeydown)
     window.removeEventListener("beforeunload", this.beforeUnload)
+    window.removeEventListener("hashchange", this.helpHashChanged)
+    document.removeEventListener("click", this.helpClick)
   }
+
+  openFirstSteps() { const panel = this.element.querySelector("#first-steps"); if (panel) { panel.hidden = false; panel.querySelector("button")?.focus() } }
+  closeFirstSteps() { const panel = this.element.querySelector("#first-steps"); if (panel) panel.hidden = true; if (location.hash === "#first-steps") history.replaceState(null, "", location.pathname + location.search); this.driverTarget.focus() }
 
   get past() { return this.workspace.date < this.workspace.today }
   get run() { return this.workspace.runs.find(run => run.id === this.runId) }
@@ -88,9 +98,10 @@ export default class extends Controller {
   }
 
   sameContents(run, compareName = true) {
+    const nameMatches = this.settings.name === run?.name || (run?.nameAuto && this.settings.name === JSON.parse(this.baseline || "{}").name)
     return !!run && JSON.stringify([...this.selectedIds].sort()) === JSON.stringify([...run.orderIds].sort()) &&
       this.routeLayout([...this.selectedIds]) === this.routeLayout(run.orderIds) &&
-      this.driverId === (run.driverId || "") && this.frequency === (run.weekly ? "weekly" : "once") && (!compareName || this.settings.name === run.name) &&
+      this.driverId === (run.driverId || "") && this.frequency === (run.weekly ? "weekly" : "once") && (!compareName || nameMatches) &&
       this.settings.vehicleId === (run.vehicleId || "") && this.settings.departure === run.departure &&
       this.settings.origin === run.origin && this.settings.returnToDepot === run.returnToDepot
   }
@@ -99,6 +110,25 @@ export default class extends Controller {
     this.conflicted = true; this.conflictTarget.hidden = false
     this.conflictTarget.querySelector("span").textContent = message
     this.fail(message)
+  }
+
+  reviewSnapshot() {
+    const run = this.run
+    if (!run) return null
+    const proposal = this.choice === "proposed" ? run.proposal : null
+    return { runId: run.id, date: this.workspace.date, revision: run.revision, choice: this.choice,
+      reviewKey: run.reviewKey, proposalId: proposal?.id || null, proposalFingerprint: proposal?.fingerprint || null,
+      stopIds: (proposal?.result?.proposed?.visit_ids || run.stopIds).map(String), orderIds: [...run.orderIds].map(String),
+      name: run.name, driverId: run.driverId, vehicleId: run.vehicleId, departure: run.departure,
+      origin: run.origin, returnToDepot: run.returnToDepot }
+  }
+
+  captureReview() { const snapshot = this.reviewSnapshot(); if (!snapshot) return; snapshot.stopIds = Object.freeze(snapshot.stopIds); snapshot.orderIds = Object.freeze(snapshot.orderIds); this.reviewed = Object.freeze(snapshot) }
+  reviewIsCurrent() { return !!this.reviewed && JSON.stringify(this.reviewed) === JSON.stringify(this.reviewSnapshot()) && this.matchesServer(this.run) }
+  invalidateReview() {
+    this.reviewed = null; this.dialogReview = null; this.mode = "edit"; this.choice = "current"
+    if (this.publishDialogTarget.open) this.publishDialogTarget.close()
+    this.fail("La ruta cambió mientras la revisabas. Volvé a revisarla antes de publicar")
   }
 
   loadDestination(id, driverId = "", selected = null) {
@@ -197,7 +227,7 @@ export default class extends Controller {
       link.querySelector("span").textContent = `${counts.orders[date] || 0} pedidos · ${counts.unassigned[date] || 0} sin ruta`
       link.querySelector("small").textContent = `${counts.drafts[date] || 0} borradores · ${counts.published[date] || 0} publicadas`
     })
-    this.availableButtonTarget.textContent = `${plural(this.freeOrders.filter(order => !this.selectedIds.has(order.id)).length, "cliente disponible", "clientes disponibles")} · Editar selección`
+    this.availableButtonTarget.textContent = `${plural(new Set(this.freeOrders.filter(order => !this.selectedIds.has(order.id)).map(order => order.customerId)).size, "cliente disponible", "clientes disponibles")} · Editar selección`
     this.availableButtonTarget.hidden = this.mode === "review" || !!this.readonly
     this.reviewTarget.hidden = complete || onboarding || success || this.mode !== "review"
     this.renderStops(groups)
@@ -206,6 +236,7 @@ export default class extends Controller {
     if (!this.frequencyExplicit && !this.run) this.frequency = recurrent ? "weekly" : "once"
     this.frequencyWeeklyTarget.disabled = !recurrent && !this.run?.weekly
     this.frequencyTarget.querySelectorAll('input[name="planning-frequency"]').forEach(input => { input.checked = input.value === this.frequency; input.disabled = !!this.run?.weekly || input.value === "weekly" && !recurrent })
+    this.nextWeekLabelTarget.textContent = this.run?.weekly ? (this.run.nextWeeklyDate ? `Próximo borrador · ${this.dateLabel(this.run.nextWeeklyDate)}` : "Sin próxima hoja programada") : `Próximo borrador · ${this.dateLabel(this.addDays(this.workspace.date, 7))}`
     this.frequencyHintTarget.textContent = this.run?.weekly ? "" : recurrent && this.selectedOrders.some(order => !order.scheduleId) ? "Los pedidos puntuales quedan solo en esta hoja; la próxima incluye únicamente las obligaciones semanales." : !recurrent ? "Seleccioná una obligación semanal para repetir la ruta." : ""
     this.renderRoutes()
     this.renderCalculation()
@@ -240,8 +271,18 @@ export default class extends Controller {
     this.stopsTarget.innerHTML = groups.map((orders, index) => {
       const order = orders[0]
       const editable = this.mode !== "review" && !this.readonly
-      return `<li class="planning-stop" data-stop-key="${esc(order.key)}" data-order-ids="${esc(JSON.stringify(orders.map(row => row.id)))}"><span class="planning-stop-number">${index + 1}</span><div class="planning-stop-body"><strong>${esc(order.name)}</strong><p>${esc(order.address)}</p><div class="planning-stop-meta">${order.time ? `<small class="planning-stop-time">${esc(order.time)}</small>` : ""}<span class="planning-payload">${esc(this.payload(orders))}</span></div>${this.stopTiming(order) ? `<small>${esc(this.stopTiming(order))}</small>` : ""}${order.issue ? `<div class="planning-row-warning"><span>${order.issueKind === "history" ? "Dirección histórica distinta" : order.issueKind === "coverage" ? "Fuera de cobertura vial" : "Ubicación pendiente"}</span>${editable ? `<button type="button" class="text-action" data-id="${order.id}" data-focus-key="locate-${order.id}" data-action="daily-planning#locate">${order.issueKind === "missing" ? "Ubicar" : "Revisar"}</button>` : ""}</div>` : ""}${orders.length > 1 ? `<small>${plural(orders.length, "pedido")} en esta parada</small>` : ""}</div>${editable ? `<details class="planning-stop-menu"><summary aria-label="Opciones de ${esc(order.name)}" data-focus-key="options-${order.id}">···</summary><div><button type="button" data-id="${order.id}" data-action="daily-planning#orderDetails">Ver detalle y pedidos</button><button type="button" data-id="${order.id}" data-direction="-1" data-focus-key="up-${order.id}" data-action="daily-planning#moveStop" ${index === 0 ? "disabled" : ""}>Subir parada ${index + 1}</button><button type="button" data-id="${order.id}" data-direction="1" data-focus-key="down-${order.id}" data-action="daily-planning#moveStop" ${index === groups.length - 1 ? "disabled" : ""}>Bajar parada ${index + 1}</button><button type="button" data-id="${order.id}" data-action="daily-planning#removeStop">Quitar de la preparación</button></div></details>` : ""}</li>`
+      return `<li class="planning-stop" data-stop-key="${esc(order.key)}" data-order-ids="${esc(JSON.stringify(orders.map(row => row.id)))}"><span class="planning-stop-number">${index + 1}</span><div class="planning-stop-body"><strong>${esc(order.name)}</strong><p>${esc(order.address)}</p><div class="planning-stop-meta"><small class="planning-stop-time"><svg class="ic" width="14" height="14" aria-hidden="true"><use href="#i-clock"></use></svg>${esc(order.time || "Sin horario")}</small><span class="planning-payload"><svg class="ic" width="14" height="14" aria-hidden="true"><use href="#${orders.some(row => row.kind === "delivery") ? "i-package" : "i-store"}"></use></svg>${esc(this.payload(orders))}</span></div>${this.stopTiming(order) ? `<small>${esc(this.stopTiming(order))}</small>` : ""}${order.issue ? `<div class="planning-row-warning"><span>${order.issueKind === "history" ? "Dirección histórica distinta" : order.issueKind === "coverage" ? "Fuera de cobertura vial" : "Ubicación pendiente"}</span>${editable ? `<button type="button" class="text-action" data-id="${order.id}" data-focus-key="locate-${order.id}" data-action="daily-planning#locate">${order.issueKind === "missing" ? "Ubicar" : "Revisar"}</button>` : ""}</div>` : ""}${orders.length > 1 ? `<small>${plural(orders.length, "pedido")} en esta parada · ${orders.map(row => row.scheduleId ? "Semanal" : "Puntual").join(" · ")}</small>` : ""}</div>${editable ? `<details class="planning-stop-menu"><summary aria-label="Opciones de ${esc(order.name)}" data-focus-key="options-${order.id}">···</summary><div><button type="button" data-id="${order.id}" data-action="daily-planning#orderDetails">Ver detalle y pedidos</button><button type="button" data-id="${order.id}" data-direction="-1" data-focus-key="up-${order.id}" data-action="daily-planning#moveStop" ${index === 0 ? "disabled" : ""}>Subir parada ${index + 1}</button><button type="button" data-id="${order.id}" data-direction="1" data-focus-key="down-${order.id}" data-action="daily-planning#moveStop" ${index === groups.length - 1 ? "disabled" : ""}>Bajar parada ${index + 1}</button><button type="button" data-id="${order.id}" data-action="daily-planning#removeStop">Quitar de la preparación</button></div></details>` : ""}</li>`
     }).join("") || '<li class="planning-no-stops">Todavía no hay paradas. Elegí un repartidor para ver sus sugerencias o sumá pedidos disponibles.</li>'
+    if (this.mode !== "review" && !this.readonly) this.stopsTarget.querySelectorAll(".planning-stop").forEach(stop => {
+      const menu = stop.querySelector(".planning-stop-menu > div")
+      if (!menu) return
+      JSON.parse(stop.dataset.orderIds).map(id => this.orderIndex.get(id)).filter(row => row?.scheduleId).forEach(row => {
+        const button = document.createElement("button")
+        button.type = "button"; button.dataset.id = row.id; button.dataset.action = "daily-planning#omitWeekly"
+        button.textContent = `Omitir solo este ${this.dateLabel(this.workspace.date)} · ${row.kind === "visit" ? "visita" : "entrega"}`
+        menu.append(button)
+      })
+    })
     this.stopsTarget.querySelectorAll("details summary").forEach(summary => { if (opened.has(summary.dataset.focusKey)) summary.closest("details").open = true })
     if (focus) {
       let button = [...this.stopsTarget.querySelectorAll("[data-focus-key]")].find(button => button.dataset.focusKey === focus)
@@ -264,16 +305,17 @@ export default class extends Controller {
     const rows = this.visibleOrders()
     const hidden = this.selectedOrders.filter(order => !rows.includes(order)).length
     const chosen = this.groups().length
-    this.selectionCountTarget.textContent = `${plural(chosen, "cliente seleccionado", "clientes seleccionados")}${hidden ? ` · ${hidden} fuera del filtro` : ""}`
+    const clients = new Set(this.selectedOrders.map(order => order.customerId)).size
+    this.selectionCountTarget.textContent = `${plural(clients, "cliente seleccionado", "clientes seleccionados")}${chosen ? ` · ${plural(chosen, "parada")} · ${plural(this.selectedOrders.length, "pedido")}` : ""}${hidden ? ` · ${hidden} fuera del filtro` : ""}`
     this.seeRouteTarget.disabled = chosen === 0 || this.busy || this.readonly
-    this.availableOrdersTarget.innerHTML = rows.map(order => `<label class="planning-available-order choiceRow ${this.selectedIds.has(order.id) ? "chosen" : ""}" data-order-id="${order.id}" data-rh-ui="filaCliente"><input type="checkbox" value="${order.id}" ${this.selectedIds.has(order.id) ? "checked" : ""} data-action="change->daily-planning#toggleOrder"><span><b data-rh-ui="nombreCliente">${esc(order.name)}</b><small>${esc(order.address)}</small><small>${esc(order.time || "Sin horario")} · ${order.kind === "visit" ? "Visita" : "Entrega fija"}</small>${order.issue ? `<small class="planning-warning">Ubicación pendiente · ${esc(order.issue)}</small>` : ""}</span></label>`).join("") || '<p class="planning-no-matches">No hay clientes con estos filtros. Limpiá los filtros o agregá una parada.</p>'
+    this.availableOrdersTarget.innerHTML = rows.map(order => `<label class="planning-available-order choiceRow ${this.selectedIds.has(order.id) ? "chosen" : ""}" data-order-id="${order.id}" data-rh-ui="filaCliente"><input type="checkbox" value="${order.id}" ${this.selectedIds.has(order.id) ? "checked" : ""} data-action="change->daily-planning#toggleOrder"><span><b data-rh-ui="nombreCliente">${esc(order.name)}</b><small>${esc(order.address)}</small><small>${esc(order.time || "Sin horario")} · ${order.kind === "visit" ? "Visita" : order.scheduleId ? "Entrega fija" : "Pedido puntual"}</small>${order.issue ? `<small class="planning-warning">Ubicación pendiente · ${esc(order.issue)}</small>` : ""}</span></label>`).join("") || '<p class="planning-no-matches">No hay clientes con estos filtros. Limpiá los filtros o agregá una parada.</p>'
     const toggle = this.availableTarget.querySelector('[data-action="daily-planning#selectVisible"]')
-    if (toggle) toggle.textContent = rows.length && rows.every(order => this.selectedIds.has(order.id)) ? "☷ Desmarcar visibles" : "☷ Seleccionar visibles"
+    if (toggle) toggle.innerHTML = `<svg class="ic" width="14" height="14" aria-hidden="true"><use href="#ic-ListChecks"></use></svg> ${rows.length && rows.every(order => this.selectedIds.has(order.id)) ? "Desmarcar visibles" : "Seleccionar visibles"}`
     if (focused) [...this.availableOrdersTarget.querySelectorAll("input")].find(input => input.value === focused)?.focus({ preventScroll: true })
   }
 
   toggleOrder(event) { if (event.target.checked) this.selectedIds.add(event.target.value); else this.selectedIds.delete(event.target.value); this.changed() }
-  changed() { this.mode = "edit"; this.choice = "current"; this.actionErrorTarget.textContent = ""; this.render() }
+  changed() { this.mode = "edit"; this.choice = "current"; this.reviewed = null; this.pendingOptimize = null; this.actionErrorTarget.textContent = ""; this.render() }
   filter() { this.filterState = { query: this.searchTarget.value, city: this.cityFilterTarget.value, link: this.linkFilterTarget.value, time: this.timeFilterTarget.value, unlocated: this.unlocatedTarget.checked }; this.renderAvailable(); this.renderMap(); this.saveView() }
   clearFilters() { this.searchTarget.value = ""; this.cityFilterTarget.value = ""; this.linkFilterTarget.value = ""; this.timeFilterTarget.value = ""; this.unlocatedTarget.checked = false; this.filter() }
   selectVisible() { const rows = this.visibleOrders(); const clear = rows.length && rows.every(order => this.selectedIds.has(order.id)); rows.forEach(order => clear ? this.selectedIds.delete(order.id) : this.selectedIds.add(order.id)); this.changed() }
@@ -327,7 +369,7 @@ export default class extends Controller {
     this.settingsDialogTarget.close()
     this.busy = true; this.render()
     try {
-      const result = await this.request(run.removeDraftUrl, "DELETE", { run_revision: run.revision })
+      const result = await this.request(run.removeDraftUrl, "DELETE", { run_revision: run.revision, template_revision: run.weeklyTemplateRevision })
       await this.refreshStatus(true, true)
       this.loadDestination(null); this.explicitNew = true; this.render(); this.updateUrl(); this.notice(result.message)
     } catch (error) { this.fail(error.message); await this.refreshStatus(true) }
@@ -348,7 +390,7 @@ export default class extends Controller {
     this.stopDialogTarget.close()
     this.busy = true; this.render()
     try {
-      const result = await this.request(run.stopWeeklyUrl, "POST", { run_revision: run.revision, from })
+      const result = await this.request(run.stopWeeklyUrl, "POST", { run_revision: run.revision, template_revision: run.weeklyTemplateRevision, from })
       await this.refreshStatus(true, true)
       this.notice(result.message)
     } catch (error) { this.fail(error.message); await this.refreshStatus(true) }
@@ -357,6 +399,20 @@ export default class extends Controller {
 
   renderRoutes() {
     this.routesTarget.innerHTML = this.workspace.runs.map(run => `<article class="planning-day-run" data-run-id="${run.id}"><strong>${esc(run.name)}</strong><p>Vuelta ${this.workspace.runs.filter(row => row.driverId === run.driverId && Number(row.id) <= Number(run.id)).length} · ${esc(run.driverName || "Sin repartidor")} · ${esc(run.departure)} · ${plural(run.stopCount, "parada")} · ${run.weekly ? "Ruta habitual · " : ""}${run.published ? "Publicada" : run.publication === "pending" ? "Publicación pendiente" : run.publication === "failed" ? `Publicación fallida: ${esc(run.publicationError || "No se pudo preparar el recorrido")}` : "Borrador"}</p>${run.weeklyWarning ? `<p class="planning-warning">${esc(run.weeklyWarning)}</p>` : ""}${run.published ? `<a class="text-action" href="${esc(run.followUrl)}">Ver en Seguimiento</a>` : `<button type="button" class="btn btn-white" data-id="${run.id}" data-action="daily-planning#resumeRun">Retomar esta vuelta</button>`}</article>`).join("") || "<p>Todavía no hay rutas guardadas en esta fecha.</p>"
+    this.routesTarget.querySelectorAll("[data-run-id]").forEach(card => {
+      const run = this.workspace.runs.find(row => row.id === card.dataset.runId)
+      if (!run?.weekly) return
+      const detail = document.createElement("p")
+      detail.textContent = `Ruta habitual vigente desde ${this.dateLabel(run.weeklyEffectiveFrom)}${run.weeklyEffectiveUntil ? ` hasta ${this.dateLabel(run.weeklyEffectiveUntil)}` : ""}.`
+      card.append(detail)
+      if (run.nextWeeklyDate) {
+        const link = document.createElement("a")
+        link.className = "text-action"; link.href = `/admin/planificar-rutas?date=${encodeURIComponent(run.nextWeeklyDate)}`
+        link.textContent = `Ver próxima hoja · ${this.dateLabel(run.nextWeeklyDate)}`
+        card.append(link)
+      }
+    })
+    if (this.workspace.omitted?.length) this.routesTarget.innerHTML += `<h3>Omitidas solo este día</h3>${this.workspace.omitted.map(row => `<article class="planning-day-run"><strong>${esc(row.name)}</strong><p>La obligación semanal no se incluye en esta fecha.</p><button type="button" class="text-action" data-url="${esc(row.recoverUrl)}" data-action="daily-planning#recoverWeekly">Recuperar</button></article>`).join("")}`
   }
   openRoutes() { if (this.busy) return; this.renderRoutes(); this.openDialog(this.routesDialogTarget) }
   resumeRun(event) { if (!this.confirmDiscard()) return; this.loadDestination(event.currentTarget.dataset.id); this.explicitNew = false; this.routesDialogTarget.close(); this.render(); this.updateUrl(); this.driverTarget.focus() }
@@ -372,6 +428,30 @@ export default class extends Controller {
   focusFirstStop() { (this.stopsTarget.querySelector("summary") || (!this.availableButtonTarget.hidden && this.availableButtonTarget) || this.driverTarget).focus({ preventScroll: true }) }
   removeOrder(event) { this.selectedIds.delete(event.currentTarget.dataset.id); this.orderDialogTarget.close(); this.changed(); this.focusFirstStop() }
   removeStop(event) { const order = this.orderIndex.get(event.currentTarget.dataset.id); this.selectedOrders.filter(row => row.key === order.key).forEach(row => this.selectedIds.delete(row.id)); this.changed(); this.focusFirstStop() }
+  async omitWeekly(event) {
+    const order = this.orderIndex.get(event.currentTarget.dataset.id)
+    if (!order?.scheduleId || this.busy || this.readonly) return
+    if (this.dirty && !await this.saveDraft()) return
+    this.busy = true; this.render()
+    try {
+      const result = await this.request(`/admin/planificar-rutas/obligaciones/${order.id}/omitir`, "POST", { date: this.workspace.date })
+      this.selectedIds.delete(order.id)
+      await this.refreshStatus(true)
+      if (this.runId) this.loadDestination(this.runId)
+      this.render(); this.notice(result.message)
+    } catch (error) { this.fail(error.message); await this.refreshStatus(true) }
+    finally { this.busy = false; this.render() }
+  }
+  async recoverWeekly(event) {
+    if (this.busy || this.past) return
+    this.busy = true; this.render()
+    try {
+      const result = await this.request(event.currentTarget.dataset.url, "DELETE", { date: this.workspace.date })
+      await this.refreshStatus(true)
+      this.renderRoutes(); this.notice(result.message)
+    } catch (error) { this.fail(error.message); await this.refreshStatus(true) }
+    finally { this.busy = false; this.render() }
+  }
   moveStop(event) {
     const groups = this.groups(), key = this.orderIndex.get(event.currentTarget.dataset.id).key
     const index = groups.findIndex(orders => orders[0].key === key), next = index + Number(event.currentTarget.dataset.direction)
@@ -421,7 +501,7 @@ export default class extends Controller {
     const initials = driverName.split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase()
     this.reviewTarget.querySelector("[data-review-person]").innerHTML = `<span class="planning-review-avatar">${esc(initials)}</span><span><strong>${esc(driverName)}</strong><small>${esc(this.dateLabel(this.workspace.date))} · ${esc(this.settings.departure)} · ${esc(this.settings.origin === "open" ? "Primer cliente" : "Depósito")}${this.settings.returnToDepot && this.settings.origin !== "open" ? " · con regreso" : ""}</small></span>`
     this.reviewTarget.querySelector("[data-review-counts]").textContent = `${plural(this.groups().length, "parada")} · ${plural(deliveries, "entrega")} · ${plural(visits, "visita")}`
-    this.reviewTarget.querySelector("[data-review-next]").textContent = this.run.weekly ? `♧ Ruta semanal · Próxima hoja ${this.dateLabel(this.addDays(this.workspace.date, 7))}` : "Solo esta fecha"
+    this.reviewTarget.querySelector("[data-review-next]").innerHTML = this.run.weekly ? `<svg class="ic" width="16" height="16" aria-hidden="true"><use href="#ic-Repeat2"></use></svg> Ruta semanal${this.run.nextWeeklyDate ? ` · Próxima hoja ${esc(this.dateLabel(this.run.nextWeeklyDate))}` : " · Sin próxima hoja programada"}` : "Solo esta fecha"
     const comparison = this.reviewTarget.querySelector("[data-comparison]")
     comparison.hidden = !this.run.proposal?.current && !this.needsAlternativeReview
     comparison.querySelectorAll("button").forEach(button => { button.setAttribute("aria-pressed", String(button.dataset.choice === this.choice)); button.disabled = button.dataset.choice === "proposed" && (!this.run.proposal?.current || !this.run.proposal?.result?.proposed?.feasible) })
@@ -430,8 +510,8 @@ export default class extends Controller {
     this.reviewTarget.querySelector("[data-review-metrics]").innerHTML = `${this.needsAlternativeReview ? '<p class="planning-warning">La propuesta dejó de estar vigente. Elegí explícitamente Orden actual antes de confirmar.</p>' : ""}${this.choice === "proposed" && this.run.proposal?.current ? `<p>${esc(this.run.proposal.message)}</p>` : ""}${metrics && this.workspace.workday && metrics.finish > metrics.departure + this.workspace.workday * 60 ? '<p class="planning-warning">Este orden supera la jornada máxima configurada. Revisá el riesgo antes de publicar.</p>' : ""}${left.length ? `<p class="planning-warning">${esc(plural(left.length, "pedido vinculado sin incluir", "pedidos vinculados sin incluir"))}.</p>` : ""}${this.groups().filter(orders => orders[0].issue).map(orders => `<p class="planning-warning">${esc(orders[0].name)} · ${esc(orders[0].issue)}</p>`).join("")}`
     this.reviewTarget.querySelector(".planning-review-calculate").hidden = !this.canCalculate() || !!this.busy
   }
-  chooseAlternative(event) { this.choice = event.currentTarget.dataset.choice; this.choiceExplicit = true; this.needsAlternativeReview = false; this.render() }
-  editRoute() { this.mode = "edit"; this.choice = "current"; this.render(); this.driverTarget.focus() }
+  chooseAlternative(event) { this.choice = event.currentTarget.dataset.choice; this.choiceExplicit = true; this.needsAlternativeReview = false; this.captureReview(); this.render() }
+  editRoute() { this.mode = "edit"; this.choice = "current"; this.reviewed = null; this.render(); this.driverTarget.focus() }
 
   async primaryAction() {
     if (this.busy) return
@@ -449,12 +529,14 @@ export default class extends Controller {
     if (optimize) {
       this.pendingOptimize = { runId: this.runId, revision: this.revision }
       if (!await this.command("optimize")) { this.pendingOptimize = null; this.render(); return }
+      if (this.mode === "review") return
       if (this.run?.proposal?.current && this.run.proposal.status === "ready" && String(this.run.proposal.id) === this.pendingOptimize?.proposalId) {
         this.pendingOptimize = null
-      } else { this.render(); return }
+      } else { this.notice("Optimizando recorrido…"); this.render(); return }
     }
     this.mode = "review"; this.picker = false
     if (optimize && !this.choiceExplicit && this.run?.proposal?.current && this.run.proposal.result.improved && this.run.proposal.result.proposed.feasible) this.choice = "proposed"
+    this.captureReview()
     this.render(); this.editorScrollTarget.scrollTop = 0; this.reviewTarget.querySelector("h2").setAttribute("tabindex", "-1"); this.reviewTarget.querySelector("h2").focus()
   }
   async saveDraft() {
@@ -513,30 +595,32 @@ export default class extends Controller {
     if (!this.run || this.busy) return false
     this.busy = true; this.render()
     try { const result = await this.request(kind === "calculate" ? this.run.calculateUrl : this.run.optimizeUrl, "POST", { run_revision: this.revision }); if (kind === "optimize" && this.pendingOptimize) this.pendingOptimize.proposalId = String(result.proposal_id); this.notice(result.message); await this.refreshStatus(true); return true }
-    catch (error) { this.fail(`Borrador guardado. ${error.message} Podés continuar con la revisión manual.`); return false }
+    catch (error) { if (kind === "optimize") this.pendingOptimize = null; this.fail(`Borrador guardado. ${error.message} Podés continuar con la revisión manual o reintentar la optimización.`); return false }
     finally { this.busy = false; this.render() }
   }
   async calculate() { if (await this.saveDraft()) await this.command("calculate") }
   async publish(confirmed = false) {
-    if (!this.run || this.dirty || this.busy || this.conflicted || this.needsAlternativeReview) return
-    const reviewedRunId = this.runId, reviewedRevision = this.revision, reviewedChoice = this.choice
-    if (!await this.refreshStatus(true) || this.runId !== reviewedRunId || this.revision !== reviewedRevision || this.mode !== "review" || this.choice !== reviewedChoice || !this.matchesServer(this.run)) { this.showConflict("La vuelta cambió antes de publicar. Revisá la preparación y volvé a confirmar."); this.render(); return }
-    if (this.needsAlternativeReview) { this.fail("La propuesta dejó de estar vigente. Elegí Orden actual antes de publicar."); return }
+    if (!this.run || this.dirty || this.busy || this.publishing || this.conflicted || this.needsAlternativeReview || !this.reviewed) return
+    this.publishing = true
+    try {
+    const reviewed = this.reviewed
+    if (confirmed && this.dialogReview !== reviewed) { this.invalidateReview(); this.render(); return }
+    if (!await this.refreshStatus(true) || this.mode !== "review" || !this.reviewIsCurrent() || this.reviewed !== reviewed) { this.invalidateReview(); this.render(); return }
     const proposal = this.run.proposal
-    if (this.choice === "proposed" && (!proposal?.current || !proposal.result?.proposed?.feasible)) { this.fail("La propuesta ya no está vigente o es inviable. Elegí otra alternativa para revisar."); this.render(); return }
+    if (this.choice === "proposed" && (!proposal?.current || !proposal.result?.proposed?.feasible)) { this.invalidateReview(); this.render(); return }
     if (!confirmed) {
       const driver = this.workspace.drivers.find(row => row.id === this.driverId)
       const fullDate = new Date(`${this.workspace.date}T12:00:00Z`).toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
       this.publishDialogTarget.querySelector("[data-publish-identification]").textContent = `${this.run.name} · ${fullDate} · ${this.settings.departure} · ${driver?.name || "Sin repartidor"}`
       this.publishDialogTarget.querySelector("[data-publish-details]").textContent = `${plural(this.groups().length, "parada")} en el ${this.choice === "proposed" ? "orden propuesto" : "orden actual"}. Origen: ${this.settings.origin === "open" ? "primer cliente" : "depósito"}${this.settings.returnToDepot ? "; con regreso" : "; sin regreso"}.`
+      this.dialogReview = reviewed
       this.openDialog(this.publishDialogTarget)
       return
     }
     this.busy = true; this.render()
     try {
-      const body = { run_revision: this.revision }
-      if (this.choice === "proposed") { body.proposal_id = proposal.id; body.proposal_fingerprint = proposal.fingerprint }
-      else body.review_key = this.run.reviewKey
+      const body = { run_revision: reviewed.revision, review_key: reviewed.reviewKey }
+      if (reviewed.choice === "proposed") { body.proposal_id = reviewed.proposalId; body.proposal_fingerprint = reviewed.proposalFingerprint; body.visit_ids = reviewed.stopIds }
       const result = await this.request(this.run.publishUrl, "POST", body)
       if (!result.follow_up_url) throw new Error("La publicación sigue pendiente. Revisá el estado en Rutas del día.")
       const publishedSnapshot = this.run
@@ -549,6 +633,7 @@ export default class extends Controller {
       this.updateUrl()
     } catch (error) { this.fail(error.message); await this.refreshStatus(true) }
     finally { this.busy = false; this.render() }
+    } finally { this.publishing = false }
   }
   confirmPublish() { this.publishDialogTarget.close(); this.publish(true) }
 
@@ -598,12 +683,16 @@ export default class extends Controller {
             if (proposal?.status === "ready" && proposal.current && String(proposal.id) === this.pendingOptimize.proposalId) {
               this.pendingOptimize = null; this.mode = "review"; this.picker = false
               if (!this.choiceExplicit && proposal.result.improved && proposal.result.proposed.feasible) this.choice = "proposed"
-            } else if (proposal && this.pendingOptimize.proposalId && String(proposal.id) !== this.pendingOptimize.proposalId) {
+              this.captureReview()
+            } else if (proposal && this.pendingOptimize.proposalId && Number(proposal.id) > Number(this.pendingOptimize.proposalId)) {
               this.pendingOptimize = null; this.notice("La propuesta fue reemplazada. Revisá el orden manual o solicitá una nueva optimización.")
-            } else if (proposal?.status === "failed" || proposal?.status === "expired" || proposal && !proposal.current) {
+            } else if (proposal && String(proposal.id) === this.pendingOptimize.proposalId && (proposal.status === "failed" || proposal.status === "expired" || proposal.status === "discarded" || proposal.status === "ready" && !proposal.current)) {
               this.pendingOptimize = null; this.notice("No hay una propuesta vigente. Podés revisar el orden manual o volver a optimizar.")
+            } else if (proposal && String(proposal.id) === this.pendingOptimize.proposalId && ["queued", "processing"].includes(proposal.status)) {
+              this.notice("Optimizando recorrido…")
             }
           }
+          if (this.mode === "review" && this.reviewed && !this.reviewIsCurrent()) this.invalidateReview()
         }
         this.render(); return true
       } catch (error) { if (error.name !== "AbortError") this.notice("Sin actualización del estado. Se conserva tu preparación y se reintentará."); return false }
@@ -720,7 +809,7 @@ export default class extends Controller {
       const pinKind = this.picker ? selected === orders.length ? "picked" : "available" : "numbered"
       const marker = this.L.marker([order.latitude, order.longitude], { icon: this.referencePin(pinKind, index + 1, order.kind), title: this.picker ? `${plural(orders.length, "pedido")} · ${order.name}` : `${index + 1}. ${order.name}`, riseOnHover: true, zIndexOffset: selected ? 150 : 0 }).addTo(this.mapLayer)
       const tooltip = document.createElement("span"); tooltip.textContent = order.name; marker.bindTooltip(tooltip)
-      marker.on("click", () => { if (this.locating || this.busy || this.areaMode) return; if (this.picker) { orders.forEach(row => { if (selected === orders.length) this.selectedIds.delete(row.id); else this.selectedIds.add(row.id) }); this.changed(); const row = [...this.availableOrdersTarget.children].find(row => row.dataset.orderId === order.id); row?.scrollIntoView({ block: "nearest" }); row?.querySelector("input")?.focus({ preventScroll: true }) } else { const row = [...this.stopsTarget.children].find(row => row.dataset.stopKey === order.key); row?.scrollIntoView({ block: "nearest" }); marker.openTooltip() } })
+      marker.on("click", () => { if (this.locating || this.busy || this.areaMode) return; if (this.picker) { orders.forEach(row => { if (selected === orders.length) this.selectedIds.delete(row.id); else this.selectedIds.add(row.id) }); this.changed(); const row = [...this.availableOrdersTarget.children].find(row => row.dataset.orderId === order.id); row?.scrollIntoView({ block: "nearest" }); row?.querySelector("input")?.focus({ preventScroll: true }) } else this.focusStopFromMap(order.key, marker) })
       this.mapPoints.push([order.latitude, order.longitude])
       if (focusedTitle && marker.options.title === focusedTitle) marker.getElement()?.focus({ preventScroll: true })
     })
@@ -732,6 +821,20 @@ export default class extends Controller {
     const symbols = { depot: "ic-Store", picked: "i-check", available: operationKind === "visit" ? "ic-Store" : "ic-Package" }
     const contents = kind === "numbered" ? String(label) : `<svg class="ic" width="${kind === "picked" ? 18 : 16}" height="${kind === "picked" ? 18 : 16}" viewBox="0 0 24 24" aria-hidden="true"><use href="#${symbols[kind]}"></use></svg>`
     return this.L.divIcon({ className: "realPin", iconSize: [34, 42], iconAnchor: [17, 38], tooltipAnchor: [0, -31], html: `<div class="markerBall ${kind}"><span>${contents}</span></div>` })
+  }
+  focusStopFromMap(key, marker) {
+    if (this.stageTarget.dataset.mobileMap === "true") this.showEditor()
+    const row = [...this.stopsTarget.children].find(stop => stop.dataset.stopKey === key)
+    if (!row) return
+    clearTimeout(this.mapFocusTimer)
+    this.stopsTarget.querySelector(".map-focused")?.classList.remove("map-focused")
+    row.scrollIntoView({ block: "nearest" })
+    const pane = this.editorScrollTarget.getBoundingClientRect(), item = row.getBoundingClientRect()
+    if (item.bottom > pane.bottom - 1) this.editorScrollTarget.scrollTop += Math.ceil(item.bottom - pane.bottom + 1)
+    else if (item.top < pane.top + 1) this.editorScrollTarget.scrollTop -= Math.ceil(pane.top - item.top + 1)
+    row.classList.add("map-focused")
+    this.mapFocusTimer = setTimeout(() => row.classList.remove("map-focused"), 1700)
+    marker.openTooltip()
   }
   renderMapHelp() {
     if (!this.picker && this.areaMode) this.cancelArea()

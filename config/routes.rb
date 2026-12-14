@@ -63,6 +63,7 @@ Rails.application.routes.draw do
     get "planificar-rutas/clientes", to: "quick_stops#customers", as: :quick_stop_customers
     get "planificar-rutas/productos", to: "quick_stops#products", as: :quick_stop_products
     get "planificar-rutas/clientes-parecidos", to: "quick_stops#duplicates", as: :quick_stop_duplicates
+    get "planificar-rutas/cliente-dia", to: "quick_stops#day", as: :quick_stop_day
     get "planificar-rutas/borradores", to: "quick_stops#drafts", as: :quick_stop_drafts
     post "planificar-rutas/agregar-parada", to: "quick_stops#create", as: :quick_stops
     post "planificar-rutas/preparar", to: "daily_planning#prepare", as: :daily_planning_prepare
@@ -79,6 +80,8 @@ Rails.application.routes.draw do
     post "planificar-rutas/hojas/:run_id/publicar", to: "daily_planning#publish", as: :daily_planning_publish
     delete "planificar-rutas/hojas/:run_id/borrador", to: "daily_planning#remove_weekly_draft", as: :daily_planning_remove_weekly_draft
     post "planificar-rutas/hojas/:run_id/dejar-de-repetir", to: "daily_planning#stop_weekly_route", as: :daily_planning_stop_weekly_route
+    post "planificar-rutas/obligaciones/:order_id/omitir", to: "daily_planning#omit_weekly_occurrence", as: :daily_planning_omit_weekly_occurrence
+    delete "planificar-rutas/programaciones/:schedule_id/recuperar", to: "daily_planning#recover_weekly_occurrence", as: :daily_planning_recover_weekly_occurrence
     patch "planificar-rutas/hojas/:run_id/ordenar", to: "daily_planning#reorder", as: :daily_planning_reorder
     delete "planificar-rutas/hojas/:run_id/pedidos/:order_id", to: "daily_planning#remove", as: :daily_planning_remove
     get "operaciones/estado", to: "operations#snapshot", as: :operations_snapshot
