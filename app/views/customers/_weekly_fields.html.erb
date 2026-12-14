@@ -3,7 +3,7 @@
 <% rows = weekly.fetch("items", []) %>
 <% rows = rows.values if rows.is_a?(Hash) %>
 <section class="customer-weekly block" data-controller="customer-weekly" data-action="input->customer-weekly#markChanged change->customer-weekly#markChanged" aria-labelledby="customer-work-title">
-  <input type="hidden" name="weekly[changed]" value="<%= @customer.new_record? ? '1' : '0' %>" data-customer-weekly-target="changed">
+  <input type="hidden" name="weekly[changed]" value="<%= @customer.new_record? || weekly['changed'].to_s == '1' ? '1' : '0' %>" data-customer-weekly-target="changed">
   <input type="hidden" name="weekly[group_key]" value="<%= weekly['group_key'] %>">
   <% if @customer.persisted? %>
     <% groups = @customer.delivery_schedules.active.order(:id).group_by { |row| row.group_key || row.id.to_s } %>

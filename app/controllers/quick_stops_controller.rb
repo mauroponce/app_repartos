@@ -70,9 +70,9 @@ class QuickStopsController < ManagementController
 
   def stop_params
     params.expect(quick_stop: [ :customer_id, :scheduled_date, :operation_kind, :recurring, :starts_on, :ends_on,
-      :source, :existing_order_id, :existing_schedule_id, :existing_revision,
+      :source, :existing_order_id, :existing_schedule_id, :existing_revision, :existing_items_revision, :clear_merchandise_confirmed,
       :time_preference, :preferred_time, :window_start, :window_end, :notes, :destination, :run_revision,
-      { weekdays: [], customer: [ :name, :address, :city, :phone, :contact, :external_code, :notes, :latitude, :longitude, :location_confirmed ],
-        items: [ [ :product_id, :description, :unit, :quantity ] ] } ])
+      { weekdays: [], removed_item_ids: [], customer: [ :name, :address, :city, :phone, :contact, :external_code, :notes, :latitude, :longitude, :location_confirmed ],
+        items: [ [ :id, :product_id, :description, :unit, :quantity ] ] } ])
   end
 end

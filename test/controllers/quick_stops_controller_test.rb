@@ -136,7 +136,7 @@ class QuickStopsControllerTest < ActionDispatch::IntegrationTest
     assert_no_difference "DeliveryOrder.count" do
       post quick_stops_path, params: { operation_id: SecureRandom.uuid, quick_stop: {
         source: "customers", customer_id: customer.id, scheduled_date: @date.iso8601, operation_kind: "delivery",
-        existing_order_id: order.id, existing_revision: response.parsed_body.fetch("revision"), time_preference: "preferred", preferred_time: "10:30",
+        existing_order_id: order.id, existing_revision: response.parsed_body.fetch("revision"), existing_items_revision: response.parsed_body.fetch("items_revision"), time_preference: "preferred", preferred_time: "10:30",
         items: [ { description: "Agua mineral", quantity: "2", unit: "box" } ] } }, as: :json
       assert_response :success
     end

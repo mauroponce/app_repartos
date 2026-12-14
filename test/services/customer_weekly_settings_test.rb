@@ -78,4 +78,24 @@ class CustomerWeeklySettingsTest < ActiveSupport::TestCase
     assert_equal "afternoon", second.reload.time_preference
     assert_equal 6, second.delivery_schedule_items.sole.quantity
   end
+
+  test "changing only one weekday time preserves different merchandise in the same group" do
+    key = SecureRandom.uuid
+    monday = @company.local_date + ((8 - @company.local_date.cwday) % 7).days
+    first = @company.delivery_schedules.create!(customer: @customer, weekday: 1, starts_on: monday,
+      group_key: key, operation_kind: "pedido_semanal")
+    first_item = first.delivery_schedule_items.create!(company: @company, description: "Agua", unit: "box", quantity: 3)
+    second = @company.delivery_schedules.create!(customer: @customer, weekday: 2, starts_on: monday,
+      group_key: key, operation_kind: "pedido_semanal")
+    second_item = second.delivery_schedule_items.create!(company: @company, description: "Leche", unit: "box", quantity: 2)
+    form = CustomerWeeklySettings.form_data(customer: @customer, date: monday, group_key: key)
+    form["days"]["2"]["mode"] = "preferred"
+    form["days"]["2"]["at"] = "10:30"
+    CustomerWeeklySettings.new(company: @company, customer: @customer, data: form).apply!
+    assert_equal [ first_item.id, "Agua", 3 ], [ first.delivery_schedule_items.reload.sole.id,
+      first.delivery_schedule_items.sole.description, first.delivery_schedule_items.sole.quantity.to_i ]
+    assert_equal [ second_item.id, "Leche", 2 ], [ second.delivery_schedule_items.reload.sole.id,
+      second.delivery_schedule_items.sole.description, second.delivery_schedule_items.sole.quantity.to_i ]
+    assert_equal "10:30", second.reload.preferred_time.strftime("%H:%M")
+  end
 end

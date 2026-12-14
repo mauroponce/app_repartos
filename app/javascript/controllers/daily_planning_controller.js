@@ -431,13 +431,24 @@ export default class extends Controller {
   async omitWeekly(event) {
     const order = this.orderIndex.get(event.currentTarget.dataset.id)
     if (!order?.scheduleId || this.busy || this.readonly) return
-    if (this.dirty && !await this.saveDraft()) return
+    const wasDirty = this.dirty, previousRunId = this.runId
     this.busy = true; this.render()
     try {
-      const result = await this.request(`/admin/planificar-rutas/obligaciones/${order.id}/omitir`, "POST", { date: this.workspace.date })
+      const result = await this.request(`/admin/planificar-rutas/obligaciones/${order.id}/omitir`, "POST", {
+        date: this.workspace.date, order_revision: order.revision, visit_id: order.visitId,
+        run_id: order.runId, run_revision: order.runId === this.runId ? this.revision : null,
+        review_key: order.runId === this.runId ? this.run?.reviewKey : null })
       this.selectedIds.delete(order.id)
       await this.refreshStatus(true)
-      if (this.runId) this.loadDestination(this.runId)
+      if (previousRunId && result.empty) {
+        const retained = [...this.selectedIds]
+        const settings = this.settings, driverId = this.driverId, frequency = this.frequency
+        this.loadDestination(null, driverId, retained)
+        if (wasDirty && retained.length) { this.settings = settings; this.frequency = frequency }
+      } else if (previousRunId && this.run?.revision === result.run_revision) {
+        this.revision = this.run.revision; this.confirmedIds = new Set(this.run.orderIds)
+        this.baseline = this.serverBaseline(this.run); this.conflicted = false; this.conflictTarget.hidden = true
+      }
       this.render(); this.notice(result.message)
     } catch (error) { this.fail(error.message); await this.refreshStatus(true) }
     finally { this.busy = false; this.render() }
@@ -530,6 +541,7 @@ export default class extends Controller {
       this.pendingOptimize = { runId: this.runId, revision: this.revision }
       if (!await this.command("optimize")) { this.pendingOptimize = null; this.render(); return }
       if (this.mode === "review") return
+      if (!this.pendingOptimize) { this.notice(this.run?.proposal?.error || "No se pudo obtener una propuesta. Podés reintentar o revisar el orden manual."); this.render(); return }
       if (this.run?.proposal?.current && this.run.proposal.status === "ready" && String(this.run.proposal.id) === this.pendingOptimize?.proposalId) {
         this.pendingOptimize = null
       } else { this.notice("Optimizando recorrido…"); this.render(); return }
@@ -666,6 +678,10 @@ export default class extends Controller {
         if (!this.connected || next.date !== this.workspace.date) return false
         const edited = this.dirty, previousRevision = this.revision
         this.workspace = next; this.etag = response.headers.get("ETag")
+        if (this.publishDialogTarget.open && this.reviewed && !this.reviewIsCurrent()) {
+          this.invalidateReview()
+          this.notice("La ruta cambió en otra sesión. Revisá la hora, las paradas y el orden antes de publicar.")
+        }
         if (afterSave) { this.render(); return true }
         if (!afterSave) {
           const allowed = new Set(next.orders.filter(order => !order.runId || order.runId === this.runId).map(order => order.id))
@@ -687,7 +703,7 @@ export default class extends Controller {
             } else if (proposal && this.pendingOptimize.proposalId && Number(proposal.id) > Number(this.pendingOptimize.proposalId)) {
               this.pendingOptimize = null; this.notice("La propuesta fue reemplazada. Revisá el orden manual o solicitá una nueva optimización.")
             } else if (proposal && String(proposal.id) === this.pendingOptimize.proposalId && (proposal.status === "failed" || proposal.status === "expired" || proposal.status === "discarded" || proposal.status === "ready" && !proposal.current)) {
-              this.pendingOptimize = null; this.notice("No hay una propuesta vigente. Podés revisar el orden manual o volver a optimizar.")
+              this.pendingOptimize = null; this.notice(proposal.error || "No hay una propuesta vigente. Podés revisar el orden manual o volver a optimizar.")
             } else if (proposal && String(proposal.id) === this.pendingOptimize.proposalId && ["queued", "processing"].includes(proposal.status)) {
               this.notice("Optimizando recorrido…")
             }

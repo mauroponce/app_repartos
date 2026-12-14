@@ -79,6 +79,13 @@ for(const status of ['failed','expired']){
   assert.equal(p.pendingOptimize,null)
   assert.equal(p.mode,'edit')
 }
+for(const status of ['failed','expired','discarded']){
+  const {p,ruta}=entorno()
+  ruta.proposal=propuesta(status)
+  await p.startReview(true)
+  assert.equal(p.pendingOptimize,null)
+  assert.doesNotMatch(p.noticeTarget.textContent,/Optimizando recorrido/)
+}
 {
   const {p}=entorno()
   p.request=async()=>{throw new Error('Sin conexión')}
@@ -117,6 +124,27 @@ for(const status of ['failed','expired']){
   await p.publish(true)
   assert.equal(resultados.length, 0)
   console.log('Manual. Clave revisada A, después de cambiar a B',resultados)
+}
+{
+  const {p,ruta,resultados}=entorno()
+  await p.startReview(false)
+  await p.publish()
+  assert.equal(p.publishDialogTarget.open,true)
+  ruta.revision='v2'; ruta.departure='09:00'; ruta.reviewKey='B'
+  await p.refreshStatus(true)
+  assert.equal(p.publishDialogTarget.open,false)
+  assert.equal(resultados.filter(x=>x.url===ruta.publishUrl).length,0)
+}
+{
+  const {p,ruta,resultados}=entorno()
+  p.workspace.orders[0].revision='o1'
+  await p.omitWeekly({currentTarget:{dataset:{id:'10'}}})
+  const request=resultados.find(row=>row.url.endsWith('/omitir'))
+  assert.equal(request.data.order_revision,'o1')
+  assert.equal(request.data.run_id,ruta.id)
+  assert.equal(request.data.run_revision,ruta.revision)
+  assert.equal(request.data.review_key,ruta.reviewKey)
+  assert.equal(resultados.some(row=>row.url===p.saveUrlValue),false)
 }
 {
   const {p,ruta,resultados}=entorno()

@@ -327,8 +327,11 @@ class DailyPlanningController < ManagementController
 
   def omit_weekly_occurrence
     date = planning_date
-    WeeklyOccurrenceOmission.omit!(company: Current.company, order_id: params[:order_id], date: date)
-    render json: { ok: true, message: "Obligación omitida solo el #{I18n.l(date)}. Podés recuperarla en Rutas del día." }
+    result = WeeklyOccurrenceOmission.omit!(company: Current.company, order_id: params[:order_id], date: date,
+      expected_order_revision: params[:order_revision], expected_visit_id: params[:visit_id],
+      expected_run_id: params[:run_id], expected_run_revision: params[:run_revision], expected_review_key: params[:review_key])
+    render json: { ok: true, run_revision: result[:run_revision], empty: result[:empty],
+      message: "Obligación omitida solo el #{I18n.l(date)}. #{result[:empty] ? 'El borrador quedó sin paradas y se cerró. ' : ''}Podés recuperarla en Rutas del día." }
   rescue ArgumentError, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
     respond_action_error(error)
   end

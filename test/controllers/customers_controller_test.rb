@@ -3,6 +3,29 @@ require "test_helper"
 class CustomersControllerTest < ActionDispatch::IntegrationTest
   setup { sign_in_as users(:one) }
 
+  test "weekly edits survive a validation error and phone edits leave schedules untouched" do
+    company = companies(:one)
+    customer = company.customers.create!(name: "Comercio de prueba", address: "Mitre 876", city: "Adrogué")
+    duplicate = company.customers.create!(name: "Otro comercio", address: "Mitre 877", city: "Adrogué", external_code: "DUP-1")
+    monday = company.local_date + ((8 - company.local_date.cwday) % 7).days
+    schedule = company.delivery_schedules.create!(customer: customer, weekday: 1, starts_on: monday,
+      group_key: SecureRandom.uuid, operation_kind: "visita_semanal")
+    weekly = { changed: "1", group_key: schedule.group_key, kind: "visit",
+      days: { "1" => { selected: "0", mode: "none" }, "4" => { selected: "1", mode: "preferred", at: "10:30" } } }
+    patch customer_path(customer), params: { customer: { external_code: duplicate.external_code }, weekly: weekly }
+    assert_response :unprocessable_entity
+    assert_select "input[name='weekly[changed]'][value='1']"
+    assert_equal [ 1 ], customer.delivery_schedules.active.pluck(:weekday)
+    patch customer_path(customer), params: { customer: { external_code: "UNICO-2" }, weekly: weekly }
+    assert_response :see_other
+    assert_equal [ 4 ], customer.delivery_schedules.active.pluck(:weekday)
+    thursday = customer.delivery_schedules.active.sole
+    assert_equal "10:30", thursday.preferred_time.strftime("%H:%M")
+    patch customer_path(customer), params: { customer: { phone: "1122334455" }, weekly: { changed: "0", group_key: schedule.group_key, kind: "order" } }
+    assert_response :see_other
+    assert_equal [ thursday.id ], customer.delivery_schedules.active.pluck(:id)
+  end
+
   test "editing only phone keeps both weekly groups and their merchandise" do
     company = companies(:one)
     customer = customers(:one)

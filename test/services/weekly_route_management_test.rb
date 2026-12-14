@@ -133,6 +133,36 @@ class WeeklyRouteManagementTest < ActiveSupport::TestCase
     assert_equal (@date + 14.days).iso8601, workspace.fetch(:runs).find { |row| row[:id] == first.id.to_s }[:nextWeeklyDate]
   end
 
+  test "review skips fully omitted dates and inactive customers" do
+    first = save
+    company = @company
+    [ @date + 7.days, @date + 14.days ].each do |date|
+      company.delivery_schedule_exceptions.create!(delivery_schedule: @schedule, scheduled_date: date)
+    end
+    workspace = -> { PlanningWorkspace.new(snapshot: OperationsSnapshot.new(company: company, date: @date),
+      drivers: [ @camila ], vehicles: [], preparing: false).as_json }
+    assert_equal (@date + 21.days).iso8601, workspace.call.fetch(:runs).find { |row| row[:id] == first.id.to_s }[:nextWeeklyDate]
+    @schedule.customer.update!(status: :inactive)
+    assert_nil workspace.call.fetch(:runs).find { |row| row[:id] == first.id.to_s }[:nextWeeklyDate]
+  end
+
+  test "two routes on the same date keep independent next weekly dates" do
+    first = save
+    customer = @company.customers.create!(name: "Otra zona", address: "Mitre 321", city: "Adrogué")
+    schedule = @company.delivery_schedules.create!(customer: customer, weekday: @date.cwday,
+      starts_on: @date, operation_kind: "visita_semanal")
+    order = DeliveryOrderGenerator.call(company: @company, date: @date).find { |row| row.delivery_schedule_id == schedule.id }
+    second = PlanningPreparation.call(user: @manager, date: @date, run_id: nil, revision: nil,
+      generation_key: SecureRandom.uuid, order_ids: [ order.id ], repeat_weekly: true,
+      attributes: { name: "Otra vuelta", driver_id: @camila.id, planning_departure: "09:00", routing_origin: "open", routing_return_to_depot: false })
+    @company.delivery_schedule_exceptions.create!(delivery_schedule: schedule, scheduled_date: @date + 7.days)
+    workspace = PlanningWorkspace.new(snapshot: OperationsSnapshot.new(company: @company, date: @date),
+      drivers: [ @camila ], vehicles: [], preparing: false).as_json
+    dates = workspace.fetch(:runs).index_by { |row| row[:id] }
+    assert_equal (@date + 7.days).iso8601, dates.fetch(first.id.to_s)[:nextWeeklyDate]
+    assert_equal (@date + 14.days).iso8601, dates.fetch(second.id.to_s)[:nextWeeklyDate]
+  end
+
   test "stopping an older version requires opening the later programmed change" do
     first = save
     later_date = @date + 14.days

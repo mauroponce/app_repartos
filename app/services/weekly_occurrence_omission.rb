@@ -1,11 +1,20 @@
 class WeeklyOccurrenceOmission
-  def self.omit!(company:, order_id:, date:)
+  STALE = "Esta parada cambió. Revisá la ruta antes de omitirla".freeze
+
+  def self.omit!(company:, order_id:, date:, expected_order_revision:, expected_visit_id:, expected_run_id:, expected_run_revision:, expected_review_key:)
     company.with_lock do
       order = company.delivery_orders.find(order_id)
-      raise ArgumentError, "La obligación no corresponde a esta fecha" unless order.scheduled_date == date && order.delivery_schedule_id
-      raise ArgumentError, "La obligación ya no admite cambios" unless order.editable?
+      run = order.visit&.delivery_run
+      raise ArgumentError, STALE unless order.scheduled_date == date && order.delivery_schedule_id && order.pending? && order.editable?
+      raise ArgumentError, STALE unless order.updated_at.iso8601(6) == expected_order_revision.to_s && order.visit_id.to_s == expected_visit_id.to_s
+      raise ArgumentError, STALE unless run&.id.to_s == expected_run_id.to_s
+      raise ArgumentError, STALE if run && (!run.draft? || run.updated_at.iso8601(6) != expected_run_revision.to_s ||
+        RoutePublication.review_key(run) != expected_review_key.to_s || run.route_publication&.state.in?(%w[pending ready]))
       company.delivery_schedule_exceptions.find_or_create_by!(delivery_schedule: order.delivery_schedule, scheduled_date: date) { |row| row.reason = "omitted" }
       DeliveryOrderEditor.call(order: order, cancel: true)
+      run.reload if run
+      run.update!(status: :cancelled) if run&.draft? && run.visits.empty?
+      { run_id: run&.id, run_revision: run&.updated_at&.iso8601(6), empty: run&.cancelled? || false }
     end
   end
 

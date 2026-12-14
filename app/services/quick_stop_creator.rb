@@ -67,7 +67,7 @@ class QuickStopCreator
       check_day_revision!(day, :existing_schedule_id)
       order = DeliveryOrderGenerator.call(company: @company, date: date, schedule_ids: [ day.fetch(:schedule_id) ]).find { |row| row.delivery_schedule_id == day[:schedule_id] }
       raise ArgumentError, "La programación de este día cambió; revisá la fecha nuevamente" unless order
-      update_day_order(order, kind)
+      update_day_order(order, kind, source_schedule: order.delivery_schedule)
     else
       raise ArgumentError, "La fecha cambió; revisá la parada nuevamente" if @values[:existing_order_id].present? || @values[:existing_schedule_id].present?
       order = create_order(customer, kind, date, nil)
@@ -77,23 +77,45 @@ class QuickStopCreator
 
   def check_day_revision!(day, id_key)
     expected = id_key == :existing_order_id ? day[:order_id] : day[:schedule_id]
-    raise ArgumentError, "La parada de este día cambió; revisala antes de guardar" unless @values[id_key].to_s == expected.to_s && @values[:existing_revision].to_s == day[:revision]
+    raise ArgumentError, "La parada de este día cambió; revisala antes de guardar" unless @values[id_key].to_s == expected.to_s &&
+      @values[:existing_revision].to_s == day[:revision] && @values[:existing_items_revision].to_s == day[:items_revision]
   end
 
-  def update_day_order(order, kind)
+  def update_day_order(order, kind, source_schedule: nil)
+    order_items = order.delivery_order_items.to_a
+    source_items = source_schedule ? source_schedule.delivery_schedule_items.to_a : order_items
+    source_to_order = source_items.zip(order_items).to_h { |source, item| [ source.id.to_s, item ] }
+    existing = order_items.index_by { |item| item.id.to_s }
+    if kind == "visit" && existing.any? && @values[:clear_merchandise_confirmed].to_s != "1"
+      raise ArgumentError, "Confirmá que querés retirar la mercadería de esta fecha"
+    end
     attributes = { operation_kind: kind, load_units: kind == "visit" ? 0 : 1,
       time_preference: time_preference, preferred_time: @values[:preferred_time].presence,
       window_start: @values[:window_start].presence, window_end: @values[:window_end].presence,
-      notes: @values[:notes],
-      delivery_order_items_attributes: order.delivery_order_items.map { |item| { id: item.id, _destroy: "1" } } }
+      notes: @values[:notes], delivery_order_items_attributes: [] }
     if kind == "delivery"
       rows = Array(@values[:items]).reject { |item| item[:product_id].blank? && item[:description].blank? }
       raise ArgumentError, "Agregá al menos un producto o ítem manual" if rows.empty? || rows.size > 30
+      present_ids = rows.filter_map { |row| row[:id].to_s if row[:id].present? }
+      removed_ids = Array(@values[:removed_item_ids]).map(&:to_s).reject(&:blank?)
+      raise ArgumentError, "Los productos de esta parada cambiaron; volvé a abrirla" unless
+        (source_to_order.keys - present_ids).sort == removed_ids.sort
+      seen = []
       rows.each_with_index do |row, index|
-        product = @company.products.active.find(row[:product_id]) if row[:product_id].present?
-        attributes[:delivery_order_items_attributes] << { product_id: product&.id, description: product&.name || row[:description],
+        item = source_to_order[row[:id].to_s] if row[:id].present?
+        raise ArgumentError, "Los productos de esta parada cambiaron; volvé a abrirla" if row[:id].present? && !item
+        raise ArgumentError, "Un producto figura dos veces" if item && seen.include?(item.id)
+        seen << item.id if item
+        previous = item || order_items[index]
+        product = @company.products.find(row[:product_id]) if row[:product_id].present?
+        raise ArgumentError, "El producto elegido ya no está disponible" if product && !product.active? && previous&.product_id != product.id
+        description = previous&.product_id == product&.id ? row[:description] : product&.name || row[:description]
+        attributes[:delivery_order_items_attributes] << { id: item&.id, product_id: product&.id, description: description,
           unit: product&.unit || row[:unit], quantity: row[:quantity], position: index }
       end
+      (existing.keys - seen.map(&:to_s)).each { |id| attributes[:delivery_order_items_attributes] << { id: id, _destroy: "1" } }
+    else
+      existing.each_key { |id| attributes[:delivery_order_items_attributes] << { id: id, _destroy: "1" } }
     end
     DeliveryOrderEditor.call(order: order, attributes: attributes)
   end

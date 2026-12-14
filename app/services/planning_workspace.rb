@@ -29,7 +29,7 @@ class PlanningWorkspace
   def order_data(order)
     customer = order.customer
     issue = @work.location_issue(order)
-    { id: order.id.to_s, runId: order.visit&.delivery_run_id&.to_s, visitId: order.visit_id&.to_s,
+    { id: order.id.to_s, revision: order.updated_at.iso8601(6), runId: order.visit&.delivery_run_id&.to_s, visitId: order.visit_id&.to_s,
       scheduleId: order.delivery_schedule_id&.to_s,
       key: order.planning_key.to_json, kind: order.operation_kind, name: order.customer_name, address: order.customer_address,
       city: customer.city, time: ApplicationController.helpers.schedule_time(order),
@@ -78,21 +78,41 @@ class PlanningWorkspace
   def next_weekly_date(run)
     template = run.weekly_route_template
     return unless template
+    key = [ template.series_key, run.scheduled_date ]
+    @next_weekly_cache ||= {}
+    return @next_weekly_cache[key] if @next_weekly_cache.key?(key)
 
-    date = run.scheduled_date + 7.days
-    52.times do
-      return if @company.weekly_route_exceptions.where(series_key: template.series_key, kind: "stop", scheduled_date: ..date).exists?
-      version = @company.weekly_route_templates.where(series_key: template.series_key).applicable_on(date).first
-      unless version
-        date += 7.days
-        next
+    first = run.scheduled_date + 7.days
+    last = first + 51.weeks
+    versions = @company.weekly_route_templates.where(series_key: template.series_key)
+      .where("effective_from <= ? AND (effective_until IS NULL OR effective_until >= ?)", last, first)
+      .includes(:weekly_route_members).order(:effective_from).to_a
+    ids = versions.flat_map { |version| version.weekly_route_members.map(&:delivery_schedule_id) }.uniq
+    schedules = @company.delivery_schedules.active.joins(:customer).merge(Customer.active).where(id: ids).index_by(&:id)
+    return @next_weekly_cache[key] = nil if schedules.empty?
+
+    exceptions = @company.weekly_route_exceptions.where(series_key: template.series_key, scheduled_date: ..last).to_a
+    stop_date = exceptions.select { |row| row.kind == "stop" }.map(&:scheduled_date).min
+    skips = exceptions.select { |row| row.kind == "skip" }.map(&:scheduled_date).to_set
+    omissions = @company.delivery_schedule_exceptions.where(delivery_schedule_id: schedules.keys, scheduled_date: first..last)
+      .pluck(:delivery_schedule_id, :scheduled_date).to_set
+    orders = @company.delivery_orders.where(delivery_schedule_id: schedules.keys, scheduled_date: first..last)
+      .pluck(:delivery_schedule_id, :scheduled_date, :status, :visit_id).index_by { |schedule_id, date, _status, _visit_id| [ schedule_id, date ] }
+
+    dates = (0...52).map { |week| first + week.weeks }
+    dates = dates.take_while { |date| date < stop_date } if stop_date
+    result = dates.find do |date|
+      next false if skips.include?(date)
+      version = versions.reverse.find { |row| row.effective_from <= date && (row.effective_until.nil? || row.effective_until >= date) }
+      next false unless version
+      version.weekly_route_members.any? do |member|
+        schedule = schedules[member.delivery_schedule_id]
+        next false unless schedule && schedule.weekday == date.cwday && schedule.starts_on <= date && (schedule.ends_on.nil? || schedule.ends_on >= date)
+        next false if omissions.include?([ schedule.id, date ])
+        order = orders[[ schedule.id, date ]]
+        order.nil? || order[2] == "pending" && order[3].nil?
       end
-      unless @company.weekly_route_exceptions.exists?(series_key: template.series_key, scheduled_date: date, kind: "skip")
-        ids = version.weekly_route_members.map(&:delivery_schedule_id)
-        return date if @company.delivery_schedules.applicable_on(date).where(id: ids).exists?
-      end
-      date += 7.days
     end
-    nil
+    @next_weekly_cache[key] = result
   end
 end

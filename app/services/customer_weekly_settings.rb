@@ -32,13 +32,14 @@ class CustomerWeeklySettings
     raise ArgumentError, "El grupo semanal cambió; volvé a abrir el cliente" if @data["group_key"].present? && current.nil?
     current ||= @customer.delivery_schedules.active.order(:id).first if @data["group_key"].blank?
     siblings = current ? DeliveryScheduleGroupEditor.members(company: @company, schedule: current).order(:id).to_a : []
+    preserve_items = kind == "fixed" && current && item_signature(current.delivery_schedule_items) == item_signature(items)
     group_key = current&.group_key || SecureRandom.uuid
     siblings.each do |schedule|
       rule = rules.delete(schedule.weekday)
       if rule
         schedule.delivery_schedule_items.destroy_all if kind == "visit"
         schedule.update!(rule.merge(group_key: group_key, operation_kind: KINDS.fetch(kind), active: true, retired: false))
-        replace_items!(schedule, items)
+        replace_items!(schedule, items) unless preserve_items
       else
         schedule.update!(active: false, retired: true)
       end
@@ -105,5 +106,12 @@ class CustomerWeeklySettings
     return if schedule.operation_kind == "visita_semanal" && schedule.delivery_schedule_items.empty?
     schedule.delivery_schedule_items.destroy_all
     items.each { |attributes| schedule.delivery_schedule_items.create!(attributes.merge(company: @company)) }
+  end
+
+  def item_signature(rows)
+    rows.map { |item| [ item.is_a?(Hash) ? item[:product]&.id : item.product_id,
+      item.is_a?(Hash) ? item[:description] : item.description,
+      item.is_a?(Hash) ? item[:unit] : item.unit,
+      item.is_a?(Hash) ? item[:quantity].to_d : item.quantity.to_d ] }
   end
 end

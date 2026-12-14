@@ -3,7 +3,7 @@ import { Turbo } from "@hotwired/turbo-rails"
 import { photonPlaces } from "photon_places"
 
 export default class extends Controller {
-  static targets = ["form", "operationId", "error", "customerQuery", "customerResults", "customerStatus", "chosenCustomer", "locationWarning", "customerId", "newCustomerFields", "name", "address", "city", "externalCode", "duplicates", "addressQuery", "addressResults", "locationStatus", "latitude", "longitude", "locationConfirmed", "merchandise", "itemRows", "date", "recurring", "recurrenceFields", "weekday", "firstOccurrence", "draftChoices", "draftNotice", "runRevision", "save", "kindSelect", "timingSelect", "timingFields", "dayNotice", "existingOrderId", "existingScheduleId", "existingRevision"]
+  static targets = ["form", "title", "operationId", "error", "customerQuery", "customerResults", "customerStatus", "chosenCustomer", "locationWarning", "customerId", "newCustomerFields", "name", "address", "city", "externalCode", "duplicates", "addressQuery", "addressResults", "locationStatus", "latitude", "longitude", "locationConfirmed", "merchandise", "itemRows", "date", "recurring", "recurrenceFields", "weekday", "firstOccurrence", "draftChoices", "draftNotice", "runRevision", "save", "kindSelect", "timingSelect", "timingFields", "dayNotice", "existingOrderId", "existingScheduleId", "existingRevision", "existingItemsRevision"]
   static values = { customersUrl: String, productsUrl: String, duplicatesUrl: String, draftsUrl: String, dayUrl: String, newCustomerUrl: String, photonUrl: String, context: String }
 
   connect() {
@@ -12,7 +12,7 @@ export default class extends Controller {
     this.initialDraftChoices = [...this.draftChoicesTarget.children].map(row => row.cloneNode(true))
     this.draftDate = this.dateTarget.value
     this.itemIndex = 0
-    this.customerRows = []; this.customerEpoch = 0; this.selectedCustomer = null; this.suggestedTiming = null; this.manualTiming = false
+    this.customerRows = []; this.customerEpoch = 0; this.selectedCustomer = null; this.suggestedTiming = null; this.manualTiming = false; this.removedItemIds = new Set()
     this.addItem()
     this.kindChanged()
     this.selectTiming()
@@ -81,17 +81,21 @@ export default class extends Controller {
     this.selectTiming()
     this.manualTiming = false
     this.saveTarget.textContent = "Agregar parada"
+    this.titleTarget.textContent = "Agregar entrega o visita"
     this.draftChoicesTarget.replaceChildren(...this.initialDraftChoices.map(row => row.cloneNode(true)))
     this.draftDate = this.dateTarget.value
     this.draftNoticeTarget.textContent = ""
     this.itemRowsTarget.replaceChildren()
+    this.removedItemIds.clear()
     this.itemIndex = 0
     this.addItem()
     this.errorTarget.hidden = true
     this.dirty = false
     this.firstOccurrenceTarget.textContent = ""
     if (this.customerMode) {
-      this.existingOrderIdTarget.value = ""; this.existingScheduleIdTarget.value = ""; this.existingRevisionTarget.value = ""
+      this.existingOrderIdTarget.value = ""; this.existingScheduleIdTarget.value = ""; this.existingRevisionTarget.value = ""; this.existingItemsRevisionTarget.value = ""
+      this.dayItemsCount = 0
+      this.formTarget.querySelector("[name='quick_stop[notes]']").value = ""
       this.dayNoticeTarget.hidden = true; this.dayNoticeTarget.textContent = ""
       this.updateCustomerSaveLabel()
     }
@@ -108,6 +112,7 @@ export default class extends Controller {
       if (!valid) return this.fail("Agregá un producto o ítem manual con cantidad.", this.itemRowsTarget.querySelector("input[type=search]"))
     }
     if (!this.dateTarget.value) return this.fail("Elegí una fecha.", this.dateTarget)
+    if (this.customerMode && (!this.dayNoticeTarget.dataset.state || this.dayNoticeTarget.dataset.state === "error" || this.saveTarget.disabled)) return this.fail("Esperá la consulta de esta fecha o reintentá antes de guardar.")
     if (this.recurringTarget.checked && !this.weekdayTargets.some(input => input.checked)) return this.fail("Elegí al menos un día semanal.", this.weekdayTargets[0])
     const ending = this.formTarget.querySelector('[name="quick_stop[ends_on]"]')
     if (this.recurringTarget.checked && ending.value && ending.value < this.firstOccurrence) return this.fail("La fecha final debe ser posterior a la primera entrega.", ending)
@@ -216,9 +221,11 @@ export default class extends Controller {
   async refreshDay() {
     if (!this.customerMode) return
     this.dayAbort?.abort()
-    this.existingOrderIdTarget.value = ""; this.existingScheduleIdTarget.value = ""; this.existingRevisionTarget.value = ""
+    this.existingOrderIdTarget.value = ""; this.existingScheduleIdTarget.value = ""; this.existingRevisionTarget.value = ""; this.existingItemsRevisionTarget.value = ""
     this.dayNoticeTarget.hidden = true; this.dayNoticeTarget.textContent = ""
-    this.saveTarget.disabled = false
+    this.dayNoticeTarget.dataset.state = "loading"
+    this.removedItemIds ||= new Set()
+    this.saveTarget.disabled = true
     const customerId = this.customerIdTarget.value, date = this.dateTarget.value
     if (!customerId || !date) return
     const before = this.formState(), pristine = this.initialState === before
@@ -228,12 +235,14 @@ export default class extends Controller {
       if (!response.ok) throw new Error("No pudimos revisar las paradas de esta fecha.")
       const day = await response.json()
       if (request.signal.aborted || this.customerIdTarget.value !== customerId || this.dateTarget.value !== date) return
+      if (this.formState() !== before) throw new Error("El formulario cambió mientras se consultaba la fecha. Volvé a elegirla para revisar la parada.")
       this.existingOrderIdTarget.value = day.order_id || ""
       this.existingScheduleIdTarget.value = day.schedule_id || ""
       this.existingRevisionTarget.value = day.revision || ""
+      this.existingItemsRevisionTarget.value = day.items_revision || ""
       const messages = {
-        existing: "Ya figura en este día. Esta carga actualiza solo la parada de esta fecha.",
-        scheduled: "Ya figura en este día. Esta carga actualiza solo la parada de esta fecha.",
+        existing: "Ya figura en este día. Editá el pedido de esta fecha; los productos existentes se conservan hasta que los quites.",
+        scheduled: "Ya figura en este día. Editá solo esta fecha; la plantilla semanal se conserva.",
         assigned: "Ya está incluido en una ruta de esta fecha. Revisalo en Planificar rutas.",
         cancelled: "La parada de esta fecha fue cancelada. Revisala en Planificar rutas.",
         multiple: "Hay varias paradas para este cliente en esta fecha. Revisalas en Planificar rutas.",
@@ -242,9 +251,25 @@ export default class extends Controller {
       this.dayNoticeTarget.textContent = messages[day.state] || ""
       this.dayNoticeTarget.hidden = !messages[day.state]
       this.dayNoticeTarget.dataset.state = day.state
+      if (this.hasTitleTarget) {
+        const weekday = new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`)).replace(",", "")
+        this.titleTarget.textContent = ["existing", "scheduled"].includes(day.state) ? `Editar ${day.operation_kind === "visit" ? "visita" : "pedido"} del ${weekday}` : "Agregar entrega o visita"
+      }
       this.saveTarget.disabled = ["assigned", "multiple", "cancelled"].includes(day.state)
-      if (!this.manualTiming && day.time_preference) {
-        this.timingSelectTarget.value = day.time_preference
+      if (["existing", "scheduled", "new"].includes(day.state)) {
+        this.dayItemsCount = day.items?.length || 0
+        this.formTarget.querySelector("[name='quick_stop[notes]']").value = day.notes || ""
+        this.formTarget.querySelector(`[name='quick_stop[operation_kind]'][value='${day.operation_kind || "delivery"}']`).checked = true
+        this.kindChanged()
+        if (Array.isArray(day.items)) {
+          this.removedItemIds.clear()
+          this.itemRowsTarget.replaceChildren(); this.itemIndex = 0
+          for (const item of day.items) this.addItem(item)
+          if (!this.itemRowsTarget.children.length) this.addItem()
+        }
+      }
+      if (!this.manualTiming) {
+        this.timingSelectTarget.value = day.time_preference || "none"
         this.selectTiming()
         for (const field of ["preferred_time", "window_start", "window_end"]) {
           this.formTarget.querySelector(`[name='quick_stop[${field}]']`).value = day[field] || ""
@@ -253,8 +278,8 @@ export default class extends Controller {
       }
       if (pristine && this.formState() !== before) this.initialState = this.formState()
     } catch (error) {
-      if (error.name !== "AbortError") {
-        this.dayNoticeTarget.textContent = "No pudimos revisar esta fecha. Reintentá cambiando la fecha antes de guardar."
+      if (error.name !== "AbortError" && !request.signal.aborted && this.customerIdTarget.value === customerId && this.dateTarget.value === date) {
+        this.dayNoticeTarget.textContent = error.message || "No pudimos revisar esta fecha. Reintentá cambiando la fecha antes de guardar."
         this.dayNoticeTarget.hidden = false
         this.dayNoticeTarget.dataset.state = "error"
         this.saveTarget.disabled = true
@@ -466,15 +491,23 @@ export default class extends Controller {
     this.locationStatusTarget.textContent = "Punto ajustado en el mapa."
   }
 
-  addItem() {
+  addItem(item = null) {
+    if (item?.currentTarget) item = null
     const index = this.itemIndex++
     const row = document.createElement("div"); row.className = "quick-stop-item"
-    row.innerHTML = `<div class="quick-stop-product-line"><label>Producto<input type="search" autocomplete="off" placeholder="Ej. Agua mineral" maxlength="255" data-action="input->quick-stop#searchProduct" data-item-index="${index}"></label><button type="button" class="quick-stop-remove-item" aria-label="Quitar producto" data-action="quick-stop#removeItem"><svg class="icon" width="17" height="17" aria-hidden="true"><use href="#i-trash"/></svg></button></div><div class="quick-stop-results" data-product-results="${index}"></div><input type="hidden" name="quick_stop[items][][product_id]"><input type="hidden" name="quick_stop[items][][description]"><div class="quick-stop-two"><label>Cantidad<input type="number" name="quick_stop[items][][quantity]" min="0.001" max="999999999" step="any" value="${this.customerMode ? "1" : ""}" data-action="keydown.enter->quick-stop#nextItem"></label><label>Unidad<select name="quick_stop[items][][unit]">${Object.entries({ unit: "Unidad", pack: "Paquete", bag: "Bolsa", box: "Caja", kg: "kg", g: "g", l: "L" }).map(([unit, label]) => `<option value="${unit}" ${unit === "box" ? "selected" : ""}>${label}</option>`).join("")}</select></label></div>`
+    row.innerHTML = `<div class="quick-stop-product-line"><label>Producto<input type="search" autocomplete="off" placeholder="Ej. Agua mineral" maxlength="255" data-action="input->quick-stop#searchProduct" data-item-index="${index}"></label><button type="button" class="quick-stop-remove-item" aria-label="Quitar producto" data-action="quick-stop#removeItem"><svg class="icon" width="17" height="17" aria-hidden="true"><use href="#i-trash"/></svg></button></div><div class="quick-stop-results" data-product-results="${index}"></div><input type="hidden" name="quick_stop[items][][id]"><input type="hidden" name="quick_stop[items][][product_id]"><input type="hidden" name="quick_stop[items][][description]"><div class="quick-stop-two"><label>Cantidad<input type="number" name="quick_stop[items][][quantity]" min="0.001" max="999999999" step="any" value="${this.customerMode ? "1" : ""}" data-action="keydown.enter->quick-stop#nextItem"></label><label>Unidad<select name="quick_stop[items][][unit]">${Object.entries({ unit: "Unidad", pack: "Paquete", bag: "Bolsa", box: "Caja", kg: "kg", g: "g", l: "L" }).map(([unit, label]) => `<option value="${unit}" ${unit === "box" ? "selected" : ""}>${label}</option>`).join("")}</select></label></div>`
     this.itemRowsTarget.append(row)
+    if (item) {
+      row.querySelector("input[type=search]").value = item.description || ""
+      for (const field of ["id", "product_id", "description", "unit", "quantity"]) row.querySelector(`[name$='[${field}]']`).value = item[field] ?? ""
+    }
   }
 
   removeItem(event) {
-    event.currentTarget.closest(".quick-stop-item")?.remove()
+    const row = event.currentTarget.closest(".quick-stop-item")
+    const id = row?.querySelector("[name$='[id]']")?.value
+    if (this.customerMode && id) this.removedItemIds.add(id)
+    row?.remove()
     if (!this.itemRowsTarget.children.length) this.addItem()
   }
 
@@ -521,6 +554,11 @@ export default class extends Controller {
     this.saveTarget.disabled = true; this.saveTarget.textContent = "Guardando…"; this.errorTarget.hidden = true
     try {
       const data = new FormData(this.formTarget)
+      if (this.customerMode) for (const id of this.removedItemIds) data.append("quick_stop[removed_item_ids][]", id)
+      if (this.customerMode && this.kind() === "visit" && this.dayItemsCount) {
+        if (!window.confirm("Esta visita tiene mercadería cargada. ¿Querés quitar todos sus productos solo de esta fecha?")) { this.saveTarget.disabled = false; this.kindChanged(); return }
+        data.set("quick_stop[clear_merchandise_confirmed]", "1")
+      }
       if (this.kind() === "visit") for (const key of [...data.keys()]) if (key.startsWith("quick_stop[items]")) data.delete(key)
       if (!this.recurringTarget.checked) data.delete("quick_stop[weekdays][]")
       const response = await fetch(this.formTarget.action, { method: "POST", credentials: "same-origin", body: data, headers: { Accept: "application/json" } })
