@@ -24,10 +24,12 @@ class AdminRoutesTest < ActionDispatch::IntegrationTest
     sign_in_as users(:one)
     get admin_root_path
     assert_response :success
-    assert_select ".side-nav a[href]" do |links|
+    assert_select ".side #nav a[href]" do |links|
       assert links.all? { |link| link["href"].start_with?("/admin/") }
     end
     get customer_path(customers(:one))
-    assert_select "dialog[data-modal-return-url-value=?]", customers_path
+    assert_redirected_to edit_customer_path(customers(:one))
+    follow_redirect!
+    assert_select "dialog#modal[data-v2-return-path=?]", customers_path
   end
 end

@@ -1,3 +1,4 @@
+import { syncNow } from "./driver_test_helpers.js"
 import { test, expect, chromium } from "./playwright_test.js"
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -44,7 +45,7 @@ test("saving waits for two photo selections that are still being prepared", asyn
     const input = dialog.locator('[data-delivery-proof-target="photos"]')
     await input.setInputFiles({ name: "first.png", mimeType: "image/png", buffer: Buffer.from(photo, "base64") })
     await input.setInputFiles({ name: "second.png", mimeType: "image/png", buffer: Buffer.from(photo, "base64") })
-    await dialog.locator('input[type="checkbox"]').check()
+    await dialog.getByLabel("Confirmo que los datos de esta visita son correctos.").check()
     await dialog.getByRole("button", { name: "Guardar visita", exact: true }).click()
     await expect(dialog).not.toBeVisible()
     const saved = (await rows(page))[0]
@@ -100,7 +101,7 @@ test("photos signature GPS and partial delivery survive offline browser restart 
     await page.mouse.up()
     await dialog.getByRole("button", { name: "Registrar mi ubicación (opcional)" }).click()
     await expect(dialog.locator('[data-delivery-proof-target="locationStatus"]')).toContainText("Ubicación disponible")
-    await dialog.locator('input[type="checkbox"]').check()
+    await dialog.getByLabel("Confirmo que los datos de esta visita son correctos.").check()
     await dialog.getByRole("button", { name: "Guardar visita", exact: true }).click()
     await expect(dialog).not.toBeVisible()
     const original = (await rows(page))[0]
@@ -119,7 +120,7 @@ test("photos signature GPS and partial delivery survive offline browser restart 
     let rejectedUploads = 0
     await page.route("**/repartidor/api/v1/evidences", async route => { rejectedUploads++; await route.fulfill({ status: 503, json: { error: "temporary storage failure" } }) })
     await context.setOffline(false)
-    await page.getByRole("button", { name: "Sincronizar ahora" }).click()
+    await syncNow(page)
     await expect.poll(() => rejectedUploads, { timeout: 25000 }).toBeGreaterThan(0)
     await expect.poll(async () => (await rows(page))[0].state).toBe("pending")
     expect((await rows(page))[0].files).toHaveLength(2)
@@ -133,7 +134,7 @@ test("photos signature GPS and partial delivery survive offline browser restart 
         await route.abort("failed")
       } else await route.continue()
     })
-    await page.getByRole("button", { name: "Sincronizar ahora" }).click()
+    await syncNow(page)
     await expect.poll(() => lostResponse, { timeout: 45000 }).toBe(true)
     await expect.poll(async () => { const row = (await rows(page))[0]; return { state: row.state, error: row.error } }, { timeout: 60000 }).toMatchObject({ state: "synced" })
     const saved = (await rows(page))[0]
@@ -200,13 +201,13 @@ test("arrival and unloading survive an offline restart before the final delivery
     await dialog.getByRole("button", { name: "Finalizar descarga", exact: true }).click()
     await expect(dialog.getByRole("button", { name: /^Finalizar descarga:/ })).toBeDisabled()
     await dialog.locator(`#quantity-${data.item_ids[0]}`).fill("20")
-    await dialog.locator('input[type="checkbox"]').check()
+    await dialog.getByLabel("Confirmo que los datos de esta visita son correctos.").check()
     await dialog.getByRole("button", { name: "Guardar visita", exact: true }).click()
     await expect(dialog).not.toBeVisible()
     await expect.poll(async () => (await rows(page)).length).toBe(4)
     expect((await rows(page))[0].operation_id).toBe(arrival)
     await context.setOffline(false)
-    await page.getByRole("button", { name: "Sincronizar ahora" }).click()
+    await syncNow(page)
     await expect.poll(async () => (await rows(page)).map(row => row.state), { timeout: 60000 }).toEqual(["synced", "synced", "synced", "synced"])
     const result = fixture("inspect", data.company_id)
     expect(result.operations).toEqual(["synced", "synced", "synced", "synced"])

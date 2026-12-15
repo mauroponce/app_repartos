@@ -42,7 +42,7 @@ Las coordenadas del archivo fuera de la provincia son un error. Las coordenadas 
 
 ## Configuración, cuotas y costos
 
-Configuración equivalente en `.env.example`, `compose.yml` y Kamal. Reiniciar web y worker tras modificar variables. `GEMINI_API_KEY` es una única clave del operador de RutaHoy, compartida por el backend para todas las empresas y cargada desde `.env`; ninguna empresa debe proporcionar una clave. Es un secreto exclusivo del servidor; copiar la entrada a `.kamal/secrets`, dejándola vacía si no se usa IA. Kamal solo requiere ese secreto al activar `GEMINI_ENABLED`; no se exige una clave para desplegar el importador sin IA. No poner claves en URLs, frontend, fixtures ni logs.
+Configuración equivalente en `.env.example`, `compose.yml` y `/etc/rutahoy/rails.env` para producción. Reiniciar web y worker tras modificar variables. `GEMINI_API_KEY` es una única clave del operador de RutaHoy, compartida por el backend para todas las empresas y cargada desde `.env`; ninguna empresa debe proporcionar una clave. Es un secreto exclusivo del servidor; definirla en `/etc/rutahoy/rails.env` solo si se usa IA. La producción solo requiere ese secreto al activar `GEMINI_ENABLED`; no se exige una clave para desplegar el importador sin IA. No poner claves en URLs, frontend, fixtures ni logs.
 
 | Variable | Predeterminado | Función |
 | --- | --- | --- |
@@ -113,7 +113,7 @@ Referencias oficiales: [Georef y API](https://www.argentina.gob.ar/georef/refere
 | Empresa y seguridad vial | `app/models/company.rb`, `customer.rb`, `visit.rb`; `app/services/route_optimization/`, `route_optimization_problem.rb`, `operations_eta.rb` |
 | Interfaz y permisos | `app/controllers/customer_imports_controller.rb`, `customer_import_rows_controller.rb`, `company_settings_controller.rb`; sus vistas y `config/routes.rb` |
 | Mapas y progreso | `app/javascript/controllers/location_controller.js`, `import_progress_controller.js`; `app/assets/stylesheets/application.css`; vistas de clientes |
-| Configuración | `.env.example`, `.kamal/secrets.example`, `compose.yml`, `config/deploy.yml`, `queue.yml`, `recurring.yml`, `initializers/filter_parameter_logging.rb`, `.dockerignore` |
+| Configuración | `.env.example`, `/etc/rutahoy/rails.env`, `compose.yml`, `queue.yml`, `recurring.yml`, `initializers/filter_parameter_logging.rb`, `.dockerignore` |
 | Datos oficiales y ejemplos | `config/geocoding/`, `docs/ejemplos/clientes/`, `script/generate_customer_import_examples.py`, `script/check_customer_geocoding.rb` |
 | Verificación | `test/services/geocoding/`, pruebas de workbook/rutas/jobs/controladores, `test/integration/commercial_pilot_test.rb`, pruebas de navegador de importación y piloto |
 

@@ -3,11 +3,8 @@ require "digest"
 raise "Backup fixtures only run in test" unless Rails.env.test?
 original = ApplicationRecord.connection_db_config.configuration_hash
 primary = original.merge(database: "app_repartos_backup_test")
-queue = original.merge(database: "app_repartos_backup_queue_test")
-[ primary, queue ].each { |config| ActiveRecord::Tasks::DatabaseTasks.create(config) }
+ActiveRecord::Tasks::DatabaseTasks.create(primary)
 ActiveRecord::Schema.verbose = false
-ActiveRecord::Base.establish_connection(queue)
-load Rails.root.join("db/queue_schema.rb")
 ActiveRecord::Base.establish_connection(primary)
 load Rails.root.join("db/schema.rb")
 ApplicationRecord.descendants.each(&:reset_column_information)
@@ -25,4 +22,4 @@ rows = [ [ "abcdbackupfixturelocal001", "persistent", "Local fixture attachment\
     checksum: Base64.strict_encode64(Digest::MD5.digest(data)), service_name: service, created_at: Time.current } ])
   { key: key, service: service, data: data }
 end
-puts({ primary: primary[:database], queue: queue[:database], files: rows }.to_json)
+puts({ primary: primary[:database], files: rows }.to_json)

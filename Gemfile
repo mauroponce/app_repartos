@@ -56,10 +56,6 @@ end
 gem "solid_queue", "~> 1.3"
 gem "rails-i18n", "~> 8.0"
 
-group :development do
-  gem "kamal", "~> 2.12", require: false
-end
-
 # Product spreadsheet imports
 gem "csv"
 gem "roo", "~> 3.0"

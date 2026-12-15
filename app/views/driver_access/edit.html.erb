@@ -1,0 +1,9 @@
+<div class="eyebrow">Acceso de repartidor</div>
+<h1>Elegí tu contraseña.</h1>
+<p class="auth-description">Usá al menos 12 caracteres. Este enlace se invalida cuando guardás.</p>
+<%= form_with url: driver_access_path(token: @token), method: :patch, scope: :driver, class: "auth-form" do |form| %>
+  <% if @driver.errors.any? %><p role="alert"><%= @driver.errors.full_messages.to_sentence %></p><% end %>
+  <div class="field"><%= form.label :password, "Contraseña nueva" %><%= form.password_field :password, required: true, minlength: 12, maxlength: 72, autocomplete: "new-password", autofocus: true %></div>
+  <div class="field"><%= form.label :password_confirmation, "Confirmar contraseña" %><%= form.password_field :password_confirmation, required: true, minlength: 12, maxlength: 72, autocomplete: "new-password" %></div>
+  <%= form.submit "Guardar y entrar", class: "btn btn-dark" %>
+<% end %>

@@ -28,7 +28,6 @@ module AppRepartos
     config.active_job.queue_adapter = :solid_queue
     # Evidence is served only through our tenant-scoped authenticated controller.
     config.active_storage.draw_routes = false
-    config.solid_queue.connects_to = { database: { writing: :queue } }
 
     # Please, add to the `ignore` list any other `lib` subdirectories that do
     # not contain `.rb` files, or that should not be reloaded or eager loaded.

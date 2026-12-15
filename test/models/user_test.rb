@@ -15,4 +15,15 @@ class UserTest < ActiveSupport::TestCase
     assert_not new_run.valid?
     assert_includes new_run.errors[:driver], "debe estar activo para asignarle un reparto"
   end
+
+  test "an operational driver can exist without login credentials" do
+    driver = companies(:one).users.create!(name: "Conductor sin acceso", role: :driver)
+    assert_nil driver.email_address
+    assert_nil driver.password_digest
+    driver.update!(email_address: "sin-acceso@example.test")
+    assert_nil User.authenticate_by(email_address: "sin-acceso@example.test", password: "cualquier-clave")
+    admin = companies(:one).users.new(name: "Administrador sin acceso", role: :administrator)
+    assert_not admin.valid?
+    assert admin.errors[:email_address].any?
+  end
 end

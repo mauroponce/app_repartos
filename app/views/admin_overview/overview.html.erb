@@ -1,0 +1,51 @@
+<% content_for :v2_actions do %>
+  <% action_page, label = case @v2_page
+     when :agenda then [new_delivery_order_path, "Agregar parada"]
+     when :assign then [daily_planning_path(date: @date), "Nueva ruta"]
+     when :weekly then [daily_planning_path(date: @date), "Planificar rutas"]
+     when :sheets then [operations_path(date: @date), "Seguimiento"]
+     end %>
+  <%= link_to v2_icon(@v2_page.in?(%i[weekly sheets]) ? "ArrowRight" : "Plus", 17) + label, action_page, class: "primary" if action_page %>
+<% end %>
+<section id="directory"><div class="dirBox overview">
+  <% case @v2_page %>
+  <% when :agenda %>
+    <div class="between"><h2><%= v2_count(@projection.occurrences.size, "cliente") %> · <%= v2_count(@projection.occurrences.sum { |item| item.package_count.to_i }, "paquete") %></h2><%= link_to v2_icon("Route", 17) + "Planificar rutas", daily_planning_path(date: @date), class: "link" %></div>
+    <%= render "admin_overview/table", headers: ["Cliente", "Horario", "Paquetes", "Frecuencia", "Ruta", ""], rows: @projection.occurrences.sort_by { |item| [I18n.transliterate(item.customer_name).downcase, item.customer_id] }.map { |item|
+      route = @projection.routes.find { |candidate| candidate.key == item.route_key }
+      [link_to(content_tag(:div, content_tag(:b, item.customer_name) + content_tag(:small, item.customer_address)), customer_path(item.customer_id), class: "rowBtn"),
+        v2_time_label(item), item.package_count.nil? ? "Sin detallar" : (item.package_count.zero? ? "Visita" : item.package_count),
+        item.schedule_ids.any? ? "Semanal" : "Puntual",
+        item.driver_id ? v2_driver_name(@drivers[item.driver_id]) : v2_pill("Sin ruta", "grey"),
+        link_to(v2_icon(item.state == :published ? "ChevronRight" : "Plus", 17) + (item.state == :published ? "Ver hoja" : "Planificar"), item.state == :published ? operations_path(date: @date) : daily_planning_path(date: @date), class: "link") ] }, empty: "Sin entregas ni visitas para este día.", action: link_to(v2_icon("Plus", 17) + "Agregar cliente", new_customer_path, class: "primary") %>
+  <% when :assign %>
+    <div class="between"><h2>Disponibilidad por vehículo</h2><%= link_to v2_icon("Users", 17) + "Ver turnos", drivers_path, class: "link" %></div>
+    <p>Un vehículo puede tener varias vueltas si los horarios no se superponen. Los borradores también reservan tiempo.</p>
+    <%= render "admin_overview/table", headers: ["Vehículo", "Vueltas del día", "Carga por vuelta", ""], rows: @vehicles.map { |vehicle|
+      assigned = Array(@routes_by_vehicle[vehicle.id]).sort_by { |route| route.departure.to_s }
+      state = v2_vehicle_state(vehicle)
+      [v2_vehicle_title(vehicle),
+        assigned.any? ? safe_join(assigned.map { |route| content_tag(:div, safe_join([@drivers[route.driver_id] ? v2_identity(@drivers[route.driver_id]) : 'Sin conductor', " · #{route.departure || 'Sin horario'} · ", v2_pill(route.state == :published ? 'Publicada' : 'Borrador', route.state == :published ? 'green' : 'grey')]), class: "assigned") }) : v2_pill(state == 'Disponible' ? 'Libre' : state, state == 'Disponible' ? 'green' : 'grey'),
+        assigned.any? ? safe_join(assigned.map { |route| content_tag(:div, "#{route.package_count || 'Sin detallar'} / #{vehicle.package_capacity || '–'} paquetes", class: "assigned") }) : "—",
+        link_to((state == 'Disponible' ? v2_icon('Plus', 17) : ''.html_safe) + (state == 'Disponible' ? 'Asignar' : 'Ver vehículo'), state == 'Disponible' ? daily_planning_path(date: @date) : edit_vehicle_path(vehicle), class: 'link') ] }, empty: "Todavía no hay vehículos.", action: link_to("Agregar vehículo", new_vehicle_path, class: "primary") %>
+    <div class="shiftGroup"><h2>Conductores con turno</h2><div class="shiftChips"><% @drivers.values.select(&:active?).sort_by { |driver| I18n.transliterate(driver.name).downcase }.each do |driver| %><% day = @projection.driver_day(driver_id: driver.id, date: @date) %><%= link_to safe_join([v2_identity(driver), " · ", "%02d:%02d–%02d:%02d" % [day.work_period.begin / 60, day.work_period.begin % 60, day.work_period.end / 60, day.work_period.end % 60]]), edit_driver_path(driver), class: "ghost" if day.work_period %><% end %></div></div>
+  <% when :weekly %>
+    <p>Las rutas semanales se preparan como borradores. Cada fecha se revisa y publica por separado.</p>
+    <%= render "admin_overview/table", headers: ["Cada semana", "Conductor", "Vehículo", "Salida", "Paradas", ""], rows: @templates.map { |template|
+      next_date = @date + (template.weekday - @date.cwday) % 7
+      [I18n.l(next_date, format: "%A"), v2_driver_name(template.driver), template.vehicle&.name || "Sin vehículo", template.planning_departure || "—", template.weekly_route_members.size, link_to(v2_icon("ArrowRight", 17) + "Ver #{I18n.l(next_date, format: '%d/%m')}", daily_planning_path(date: next_date), class: "link") ] }, empty: "Para repetir una ruta, elegí “Todos los #{I18n.l(@date, format: '%A').downcase}” al armarla.", action: link_to("Planificar rutas", daily_planning_path(date: @date), class: "primary") %>
+  <% when :sheets, :report %>
+    <% published = @projection.routes.select { |route| route.state == :published } %>
+    <% if @v2_page == :report %><div class="metricsRow"><div><small>Clientes sin ruta</small><b><%= @projection.unassigned.size %></b></div><div><small>Paquetes asignados</small><b><%= @projection.routes.sum { |route| route.package_count.to_i } %></b></div><div><small>Rutas publicadas</small><b><%= published.size %></b></div><div><small>Paradas realizadas</small><b><%= @completed_count %> / <%= @projection.occurrences.count { |item| item.state == :published } %></b></div></div><% end %>
+    <% rows = @v2_page == :sheets ? published : @projection.routes %>
+    <%= render "admin_overview/table", headers: ["Conductor", "Vehículo", "Horario estimado", "Paquetes", "Estado", ""], rows: rows.map { |route|
+      [v2_driver_name(@drivers[route.driver_id]), @vehicles.find { |vehicle| vehicle.id == route.vehicle_id }&.name || "Sin vehículo", route.departure || "—", route.package_count || "Sin detallar", v2_pill(route.state == :published ? "Publicada" : route.state == :recurring ? "Semanal" : "Borrador", route.state == :published ? "green" : "grey"), link_to(v2_icon("ChevronRight", 17) + (route.state == :published ? "Ver hoja" : "Revisar"), route.state == :published ? operations_path(date: @date) : daily_planning_path(date: @date), class: "link") ] }, empty: @v2_page == :sheets ? "Las hojas aparecen cuando publicás una ruta." : "Todavía no hay rutas para este día.", action: link_to("Planificar rutas", daily_planning_path(date: @date), class: "primary") %>
+  <% when :usage %>
+    <h2>Ocupación máxima por vehículo</h2><p>Se toma la vuelta con más paquetes de cada vehículo, incluyendo borradores.</p>
+    <%= render "admin_overview/table", headers: ["Vehículo", "Vueltas", "Total de paquetes", "Máxima carga", "Utilización"], rows: @vehicles.map { |vehicle|
+      assigned = @projection.routes.select { |route| route.vehicle_id == vehicle.id }
+      total = assigned.sum { |route| route.package_count.to_i }
+      maximum = assigned.map { |route| route.package_count.to_i }.max.to_i
+      [v2_vehicle_title(vehicle), assigned.size, total, "#{maximum} / #{vehicle.package_capacity || '–'}", vehicle.package_capacity ? safe_join(["#{(maximum * 100.0 / vehicle.package_capacity).round} %", content_tag(:div, content_tag(:div, "", style: "width:#{[ (maximum * 100.0 / vehicle.package_capacity), 100 ].min.round}%;background:var(--primary)"), class: "progressTrack")]) : "Sin capacidad"] }, empty: "Sin vehículos registrados.", action: link_to("Ver vehículos", vehicles_path, class: "link") %>
+  <% end %>
+</div></section>

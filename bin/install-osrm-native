@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Install the same OSRM major release used by the development map builder.
+set -Eeuo pipefail
+[[ "$(id -un)" == deploy ]] || exit 1
+root=/srv/rutahoy/shared/osrm
+target="$root/6.0.0"
+[[ -x "$target/bin/osrm-routed" ]] && exit 0
+mkdir -p "$root"
+source_dir="$root/source-v6.0.0"
+[[ -d "$source_dir/.git" ]] || git clone --depth 1 --branch v6.0.0 https://github.com/Project-OSRM/osrm-backend.git "$source_dir"
+cmake -S "$source_dir" -B "$root/build-v6.0.0" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$target" -DBUILD_TESTING=OFF
+cmake --build "$root/build-v6.0.0" --parallel 2
+cmake --install "$root/build-v6.0.0"
+[[ -x "$target/bin/osrm-routed" ]] || exit 1

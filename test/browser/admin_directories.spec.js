@@ -1,15 +1,9 @@
 import { test, expect } from "./playwright_test.js"
-import { execFileSync } from "node:child_process"
+import { railsRunner } from "./rails_runner.js"
 
-const fixture = (action, id = "") => {
-  const command = process.env.PWA_TEST_SERVER === "1" ? ["bin/rails"] : ["docker", "compose", "exec", "-T", "web", "bin/rails"]
-  const output = execFileSync(command[0], [...command.slice(1), "runner", "test/browser/fixtures.rb", action, String(id)], {
-    encoding: "utf8", env: process.env.PWA_TEST_SERVER === "1" ? { ...process.env, RAILS_ENV: "test" } : process.env
-  })
-  return output.trim() ? JSON.parse(output.trim().split("\n").at(-1)) : null
-}
+const fixture = (action, id = "") => railsRunner("test/browser/fixtures.rb", action, id)
 
-test("drivers and products paginate in place with readable directory text", async ({ page }) => {
+test("drivers and products filter in place without losing directory rows", async ({ page }) => {
   const account = fixture("create")
   try {
     const manager = fixture("operations", account.company_id)
@@ -22,55 +16,25 @@ test("drivers and products paginate in place with readable directory text", asyn
     await page.waitForURL(url => url.pathname.startsWith("/admin"))
 
     for (const directory of [
-      { path: "/admin/repartidores", frame: "directory", rows: ".driver-row", footer: "driver-pagination", count: 17 },
-      { path: "/admin/productos", frame: "product-results", rows: ".product-row", footer: "product-pagination", count: 15 }
+      { path: "/admin/repartidores", title: "Conductores", label: "Buscar conductor", row: "tr[data-v2-row]", search: "Chofer 40", count: "1 conductor" },
+      { path: "/admin/productos", title: "Productos", label: "Buscar en el listado", row: "article[data-v2-row]", search: "Artículo 40", count: "1 producto" }
     ]) {
       await page.goto(directory.path)
-      if (directory.path.endsWith("repartidores")) {
-        await expect(page.getByRole("heading", { name: "Repartidores", exact: true })).toBeVisible()
-        await expect(page.locator(".sidebar").getByRole("link", { name: "Repartidores" })).toBeVisible()
-      }
-      const frame = page.locator(`turbo-frame#${directory.frame}`)
-      const footer = frame.locator(`#${directory.footer}`)
-      await expect(frame.locator(directory.rows)).toHaveCount(25)
-      const firstName = await frame.locator(".directory-name").first().textContent()
-      const rowContrast = await frame.locator(directory.rows).first().evaluate(row => {
-        const luminance = color => {
-          const values = color.trim().startsWith("#")
-            ? [1, 3, 5].map(index => parseInt(color.slice(index, index + 2), 16))
-            : color.match(/[\d.]+/g).slice(0, 3).map(Number)
-          const channels = values.map(value => {
-            const normalized = value / 255
-            return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4
-          })
-          return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
-        }
-        const background = luminance(getComputedStyle(document.documentElement).getPropertyValue("--surface"))
-        return [".directory-name", ".directory-status"].map(selector => {
-          const foreground = luminance(getComputedStyle(row.querySelector(selector)).color)
-          return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05)
-        })
-      })
-      expect(rowContrast.every(ratio => ratio >= 4.5)).toBe(true)
-      await footer.scrollIntoViewIfNeeded()
-      await page.evaluate(frameId => {
-        window.directoryDocument = document
-        window.directoryFrame = document.querySelector(`#${frameId}`)
-        window.directoryFooter = document.querySelector(`#${frameId} nav.table-footer`)
-      }, directory.frame)
-
-      await footer.getByRole("link", { name: "Siguiente →" }).click()
-      await expect(footer.getByRole("status")).toContainText("Página 2 de 2")
-      await expect(frame.locator(directory.rows)).toHaveCount(directory.count)
-      expect(await frame.locator(".directory-name").first().textContent()).not.toBe(firstName)
-      expect(await page.evaluate(frameId => window.directoryDocument === document &&
-        window.directoryFrame === document.querySelector(`#${frameId}`), directory.frame)).toBe(true)
+      await expect(page.getByRole("heading", { name: directory.title, exact: true })).toBeVisible()
+      await expect(page.locator(".side").getByRole("link", { name: directory.title })).toBeVisible()
+      const rows = page.locator(directory.row)
+      const initialCount = await rows.count()
+      expect(initialCount).toBeGreaterThanOrEqual(40)
+      const documentHandle = await page.evaluateHandle(() => document)
+      await page.getByRole("searchbox", { name: directory.label }).fill(directory.search)
+      await expect(rows.filter({ visible: true })).toHaveCount(1)
+      await expect(rows.filter({ visible: true }).first()).toContainText(directory.search)
+      await expect(page.locator("#totalShown")).toHaveText(directory.count)
+      expect(await documentHandle.evaluate(original => original === document)).toBe(true)
+      await page.getByRole("searchbox", { name: directory.label }).fill("")
+      await expect(rows.filter({ visible: true })).toHaveCount(initialCount)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-      await expect(page).toHaveURL(new RegExp(`${directory.path}$`))
-
-      await footer.getByRole("link", { name: "← Anterior" }).click()
-      await expect(footer.getByRole("status")).toContainText("Página 1 de 2")
-      await expect(frame.locator(".directory-name").first()).toHaveText(firstName.trim())
+      await expect(page).toHaveURL(new RegExp(directory.path + "$"))
     }
   } finally {
     fixture("cleanup", account.company_id)

@@ -7,8 +7,9 @@ export default class extends Controller {
     this.pages = { notices: 1, tasks: 1, incidents: 1 }
     this.load()
     this.timer = setInterval(() => this.refresh(), 20000)
+    this.element.querySelectorAll(".v4-report-form [name=outcome]").forEach(select => this.reportOutcome({ target: select }))
   }
-  disconnect() { this.connected = false; clearInterval(this.timer); clearTimeout(this.debounce); this.request?.abort() }
+  disconnect() { this.connected = false; clearInterval(this.timer); clearTimeout(this.debounce); this.request?.abort(); this.clearPhotoPreviews() }
   get driver() { return this.application.getControllerForElementAndIdentifier(this.element, "repartidor") }
   schedule() { clearTimeout(this.debounce); this.debounce = setTimeout(() => this.refresh(), 400) }
   page(event) { this.pages[event.currentTarget.dataset.pageScope || "notices"] = Number(event.currentTarget.dataset.page); this.refresh() }
@@ -72,6 +73,16 @@ export default class extends Controller {
       values.command = form.dataset.command
       const files = []
       if (values.command === "incident_report") {
+        if (!values.cause_id || !values.cause_token) throw new Error("Elegí una causa")
+        if (values.outcome === "partial") {
+          const rows = Array.from(form.querySelectorAll("[data-v4-item-id]"))
+          if (rows.some(input => input.value === "" || Number(input.value) < 0 || Number(input.value) > Number(input.dataset.v4Planned))) throw new Error("Indicá cuánto entregaste de cada producto")
+          const delivered = rows.reduce((sum, input) => sum + Number(input.value), 0)
+          const planned = rows.reduce((sum, input) => sum + Number(input.dataset.v4Planned), 0)
+          if (delivered <= 0 || delivered >= planned) throw new Error("La entrega parcial requiere cantidad entregada y saldo pendiente")
+          values.items = rows.map(input => ({ id: input.dataset.v4ItemId, delivered_quantity: input.value }))
+        }
+        if (form.dataset.reportLocation) values.location = JSON.parse(form.dataset.reportLocation)
         values.occurred_at = new Date().toISOString()
         const originals = Array.from(form.querySelector('[name="photos"]').files)
         if (originals.length > 4) throw new Error("Podés adjuntar hasta 4 fotos")
@@ -99,6 +110,7 @@ export default class extends Controller {
       delete form.dataset.workDirty
       delete form.dataset.operationId
       form.reset()
+      this.previewReportPhotos({ target: form.querySelector('[name="photos"]') })
       message.textContent = "Guardado en este dispositivo. Pendiente de confirmación del servidor; no se considera recibido ni ejecutado todavía."
       await this.pendingActions()
       await driver.updateSyncStatus()
@@ -118,4 +130,66 @@ export default class extends Controller {
     } catch (error) { this.driver.notice("No se pudo abrir el detalle", error.message) }
   }
   closeDetail() { this.detailTarget.close(); this.refresh() }
+
+  reportOutcome(event) {
+    const form = event.target.form
+    const outcome = event.target.value
+    const group = outcome === "route_problem" ? "route" : outcome === "partial" ? "goods" : "visit"
+    const select = form.querySelector("[name=cause_id]")
+    Array.from(select.options).forEach(option => { option.hidden = !!option.value && option.dataset.group !== group })
+    if (select.selectedOptions[0]?.hidden) select.value = ""
+    const partial = form.querySelector(".v4-partial-items")
+    if (partial) partial.hidden = outcome !== "partial"
+    this.reportCause({ target: select })
+  }
+
+  reportCause(event) {
+    const form = event.target.form
+    const selected = event.target.selectedOptions[0]
+    form.querySelector("[name=cause_token]").value = selected?.dataset.token || ""
+    form.querySelector("[name=description]").required = selected?.dataset.required === "true"
+  }
+
+  clearPhotoPreviews(container = this.element) {
+    container.querySelectorAll("[data-v4-photo-url]").forEach(image => URL.revokeObjectURL(image.dataset.v4PhotoUrl))
+  }
+
+  previewReportPhotos(event) {
+    const input = event.target, form = input.form, target = form.querySelector("[data-v4-photo-previews]")
+    this.clearPhotoPreviews(target)
+    target.replaceChildren()
+    Array.from(input.files).forEach((file, index) => {
+      const card = document.createElement("div")
+      card.className = "v4-photo-preview"
+      const image = document.createElement("img")
+      image.alt = `Fotografía ${index + 1}: ${file.name}`
+      image.src = URL.createObjectURL(file)
+      image.dataset.v4PhotoUrl = image.src
+      const remove = document.createElement("button")
+      remove.type = "button"
+      remove.textContent = "Quitar"
+      remove.setAttribute("aria-label", `Quitar fotografía ${file.name}`)
+      remove.addEventListener("click", () => {
+        const files = new DataTransfer()
+        Array.from(input.files).forEach((selected, position) => { if (position !== index) files.items.add(selected) })
+        input.files = files.files
+        this.previewReportPhotos({ target: input })
+      })
+      card.append(image, remove)
+      target.append(card)
+    })
+  }
+
+  captureReportLocation(event) {
+    const form = event.target.closest("form")
+    const status = form.querySelector("[data-v4-location-status]")
+    if (!navigator.geolocation) { status.textContent = "Este dispositivo no ofrece ubicación. Podés reportar igual."; return }
+    status.textContent = "Esperando permiso de ubicación…"
+    navigator.geolocation.getCurrentPosition(position => {
+      form.dataset.reportLocation = JSON.stringify({ latitude: position.coords.latitude, longitude: position.coords.longitude,
+        accuracy: position.coords.accuracy, captured_at: new Date(position.timestamp).toISOString() })
+      status.textContent = `Ubicación incluida · precisión aproximada ${Math.round(position.coords.accuracy)} m.`
+    }, () => { delete form.dataset.reportLocation; status.textContent = "Sin ubicación compartida. Podés reportar igual." },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 })
+  }
 }

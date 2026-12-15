@@ -6,3 +6,4 @@
   <div class="field"><%= form.label :password, "Contraseña" %><%= form.password_field :password, required: true, autocomplete: "current-password", maxlength: 72 %></div>
   <%= form.submit "Ingresar", class: "btn btn-dark", data: { turbo_submits_with: "Ingresando..." } %>
 <% end %>
+<p><%= link_to "Configurar o recuperar acceso de repartidor", new_driver_access_path %></p>

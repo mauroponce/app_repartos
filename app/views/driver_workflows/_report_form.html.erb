@@ -1,9 +1,22 @@
-<details class="driver-problem"><summary>Informar problema<%= " de la jornada" unless local_assigns[:visit] %></summary>
-<form data-workflow-form data-command="incident_report" data-action="submit->driver-workflow#submit" data-customer-name="<%= local_assigns[:visit]&.customer_name || 'Jornada' %>">
-<% if local_assigns[:visit] %><input type="hidden" name="visit_id" value="<%= visit.id %>"><input type="hidden" name="delivery_run_id" value="<%= visit.delivery_run_id %>"><% elsif @run %><input type="hidden" name="delivery_run_id" value="<%= @run.id %>"><% end %>
-<label>Tipo de problema<select name="kind" required><% Incident::KINDS.each do |key, label| %><option value="<%= key %>"><%= label %></option><% end %></select></label>
-<label>Prioridad<select name="priority"><% Incident::PRIORITIES.each do |key, label| %><option value="<%= key %>" <%= 'selected' if key == 'normal' %>><%= label %></option><% end %></select></label>
-<label>¿Qué pasó?<textarea name="description" required maxlength="4000" rows="3" placeholder="Describí el problema para que administración pueda decidir."></textarea></label>
-<label>Fotografías (opcionales, hasta 4)<input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple></label><p class="hint">Las fotos se reducen antes de guardar. El reporte no cambia el resultado de la visita.</p>
-<button type="submit" class="btn btn-secondary">Guardar incidencia</button><p role="status" data-workflow-message></p>
-</form></details>
+<% route_problem = local_assigns[:visit].nil? %>
+<form data-workflow-form data-command="incident_report" data-action="submit->driver-workflow#submit" data-customer-name="<%= route_problem ? 'En la ruta' : visit.customer_name %>" class="v4-report-form">
+  <% unless route_problem %><input type="hidden" name="visit_id" value="<%= visit.id %>"><input type="hidden" name="proof" value="<%= DriverWorkSnapshot.issue(user: Current.user, visit: visit) %>"><% end %>
+  <% if @run %><input type="hidden" name="delivery_run_id" value="<%= @run.id %>"><% end %>
+  <% if route_problem %><input type="hidden" name="run_proof" value="<%= DriverWorkSnapshot.issue_run(user: Current.user, run: @run) %>"><% end %>
+  <input type="hidden" name="cause_token" value="">
+  <label>Resultado<select name="outcome" data-action="change->driver-workflow#reportOutcome" required>
+    <% if route_problem %><option value="route_problem">Problema en ruta</option>
+    <% else %><option value="failed">No pude <%= visit.delivery_items.any? ? 'entregar' : 'visitar' %></option><% if visit.delivery_items.any? %><option value="partial">Entrega parcial</option><% end %><option value="pending_notice">Avisar y dejar la parada pendiente</option><% end %>
+  </select></label>
+  <label>Causa<select name="cause_id" data-action="change->driver-workflow#reportCause" required><option value="">Elegí una causa</option>
+    <% @incident_causes.to_a.each do |cause| %><option value="<%= cause.id %>" data-group="<%= cause.group %>" data-required="<%= cause.comment_required? %>" data-token="<%= cause.offline_token %>"><%= cause.name %></option><% end %>
+  </select></label>
+  <% unless route_problem %><% if visit.delivery_items.any? %><div class="v4-partial-items" hidden><p>Indicá cuánto entregaste. El saldo se calcula en el servidor.</p><% visit.delivery_items.each do |item| %><label class="v4-quantity"><span><%= item.description %> · previsto <%= quantity_text(item.planned_quantity) %> <%= quantity_unit(item.unit, item.planned_quantity) %></span><input type="number" data-v4-item-id="<%= item.id %>" data-v4-planned="<%= item.planned_quantity %>" min="0" max="<%= item.planned_quantity %>" step="<%= DeliveryUnits::DISCRETE.include?(item.unit) ? 1 : '0.001' %>" inputmode="decimal"></label><% end %><p role="status" data-v4-balance></p><label>Paquetes pendientes para el reintento<input type="number" name="pending_packages" min="1" step="1" inputmode="numeric" placeholder="Si la carga no equivale a las unidades"></label></div><% end %><% end %>
+  <label>¿Qué pasó?<textarea name="description" maxlength="4000" rows="3" placeholder="Contale a Administración lo que pasó"></textarea></label>
+  <label class="v4-check"><input type="checkbox" name="urgent" value="true"> Es urgente</label>
+  <% if route_problem %><label class="v4-check"><input type="checkbox" name="vehicle_blocked" value="true"> El vehículo no puede continuar</label><% end %>
+  <label>Fotografía (opcional)<input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple data-action="change->driver-workflow#previewReportPhotos"></label><div class="v4-photo-previews" data-v4-photo-previews aria-live="polite"></div>
+  <button type="button" class="btn btn-secondary" data-action="driver-workflow#captureReportLocation">Compartir mi ubicación en este reporte (opcional)</button><p role="status" data-v4-location-status>Sin ubicación compartida. Podés reportar igual.</p>
+  <p class="hint">Se guarda en este dispositivo y queda pendiente hasta que el servidor confirme la sincronización.</p>
+  <button type="submit" class="btn btn-primary">Guardar incidencia</button><p role="status" data-workflow-message></p>
+</form>

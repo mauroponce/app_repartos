@@ -23,6 +23,5 @@ module MerchandiseSnapshot
     # Generated delivery items may copy an older unit or an inactive product.
     return if respond_to?(:copying_schedule_snapshot) && copying_schedule_snapshot
     errors.add(:product, "está inactivo; elegí otro producto o un ítem manual") unless product.active?
-    errors.add(:unit, "debe coincidir con la del producto seleccionado") unless unit == product.unit
   end
 end

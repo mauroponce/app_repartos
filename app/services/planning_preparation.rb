@@ -50,6 +50,9 @@ class PlanningPreparation
           raise ArgumentError, "El pedido ##{id} cambió de fecha, ya tiene resultado o pertenece a otra vuelta. Revisá la selección"
         end
       end
+      PlanningRules.assert_route!(company: company, date: date, driver: driver, vehicle: vehicle,
+        departure: settings[:planning_departure] || company.routing_departure,
+        orders: ids.map { |id| orders.fetch(id) }, excluding_run: run)
       run.route_publication.use_manual! if run.persisted? && run.route_publication && run.route_publication.state != "manual"
       run.assign_attributes(settings)
       run.save!

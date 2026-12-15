@@ -24,6 +24,9 @@ class QuickStopCreator
     raise ArgumentError, "Elegí hoy o una fecha futura" if date < @company.local_date
     kind = @values.fetch(:operation_kind).to_s
     raise ArgumentError, "Elegí entrega o visita" unless kind.in?(%w[delivery visit])
+    if kind == "delivery" && @company.vehicles_enabled? && @company.capacity_control_enabled?
+      raise ArgumentError, "Ingresá los paquetes físicos de la entrega" unless package_count&.positive?
+    end
     customer = resolve_customer
     return create_from_customers(customer, kind, date) if @values[:source] == "customers"
     recurring = ActiveModel::Type::Boolean.new.cast(@values[:recurring])
@@ -90,6 +93,7 @@ class QuickStopCreator
       raise ArgumentError, "Confirmá que querés retirar la mercadería de esta fecha"
     end
     attributes = { operation_kind: kind, load_units: kind == "visit" ? 0 : 1,
+      package_count: @values.key?(:package_count) ? package_count_for(kind) : (kind == "visit" ? 0 : order.package_count),
       time_preference: time_preference, preferred_time: @values[:preferred_time].presence,
       window_start: @values[:window_start].presence, window_end: @values[:window_end].presence,
       notes: @values[:notes], delivery_order_items_attributes: [] }
@@ -111,7 +115,7 @@ class QuickStopCreator
         raise ArgumentError, "El producto elegido ya no está disponible" if product && !product.active? && previous&.product_id != product.id
         description = previous&.product_id == product&.id ? row[:description] : product&.name || row[:description]
         attributes[:delivery_order_items_attributes] << { id: item&.id, product_id: product&.id, description: description,
-          unit: product&.unit || row[:unit], quantity: row[:quantity], position: index }
+          unit: row[:unit].presence || product&.unit, quantity: row[:quantity], position: index }
       end
       (existing.keys - seen.map(&:to_s)).each { |id| attributes[:delivery_order_items_attributes] << { id: id, _destroy: "1" } }
     else
@@ -154,6 +158,7 @@ class QuickStopCreator
     weekdays.map do |weekday|
       schedule = @company.delivery_schedules.new(customer: customer, group_key: group_key, weekday: weekday,
         starts_on: starts_on, ends_on: ends_on, operation_kind: kind == "visit" ? "visita_semanal" : "pedido_semanal",
+        package_count: package_count_for(kind),
         time_preference: time_preference, preferred_time: @values[:preferred_time].presence, window_start: @values[:window_start].presence,
         window_end: @values[:window_end].presence, notes: @values[:notes])
       build_items(schedule.delivery_schedule_items, kind)
@@ -169,7 +174,7 @@ class QuickStopCreator
 
   def create_order(customer, kind, date, schedule)
     order = @company.delivery_orders.new(customer: customer, delivery_schedule: schedule, scheduled_date: date,
-      operation_kind: kind, load_units: kind == "visit" ? 0 : 1, time_preference: time_preference, preferred_time: @values[:preferred_time].presence, window_start: @values[:window_start].presence,
+      operation_kind: kind, load_units: kind == "visit" ? 0 : 1, package_count: package_count_for(kind), time_preference: time_preference, preferred_time: @values[:preferred_time].presence, window_start: @values[:window_start].presence,
       window_end: @values[:window_end].presence, notes: @values[:notes])
     build_items(order.delivery_order_items, kind)
     order.save!
@@ -183,7 +188,7 @@ class QuickStopCreator
     rows.each_with_index do |row, index|
       product = @company.products.active.find(row[:product_id]) if row[:product_id].present?
       attributes = { company: @company, product: product, description: product&.name || row[:description],
-        unit: product&.unit || row[:unit], quantity: row[:quantity], position: index }
+        unit: row[:unit].presence || product&.unit, quantity: row[:quantity], position: index }
       attributes[:copying_schedule_snapshot] = true if collection.proxy_association.owner.is_a?(DeliveryOrder)
       collection.build(attributes)
     end
@@ -199,6 +204,18 @@ class QuickStopCreator
     else
       "none"
     end
+  end
+
+  def package_count
+    value = @values[:package_count].to_s
+    return nil if value.blank?
+    number = Integer(value, exception: false)
+    raise ArgumentError, "Ingresá una cantidad de paquetes válida" unless number&.between?(1, 999_999)
+    number
+  end
+
+  def package_count_for(kind)
+    kind == "visit" ? 0 : package_count
   end
 
   def assign(order, date)

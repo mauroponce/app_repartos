@@ -3,7 +3,7 @@ import { Turbo } from "@hotwired/turbo-rails"
 import { createRouteMap, numberedIcon, validLineGeometry, validPoint } from "route_map"
 
 export default class extends Controller {
-  static targets = ["board", "status", "dateTransition", "map", "mapStatus", "detail", "date", "driverFilter", "vehicleFilter", "statusFilter", "zoneFilter", "riskFilter", "locationFilter", "unassignedToggle"]
+  static targets = ["board", "status", "dateTransition", "map", "mapStatus", "detail", "resultDialog", "date", "driverFilter", "vehicleFilter", "statusFilter", "zoneFilter", "riskFilter", "locationFilter", "unassignedToggle"]
   static values = { url: String, mapUrl: String, orderDetailUrl: String, tiles: String }
 
   connect() {
@@ -15,6 +15,7 @@ export default class extends Controller {
     this.renderDateLabel()
     this.updatePlanningLink()
     this.restoreView()
+    this.syncMapMode()
     this.runLayers = new Map()
     this.unassignedMarkers = new Map()
     this.selectedRunId = Number(new URLSearchParams(window.location.search).get("run_id")) || null
@@ -26,6 +27,9 @@ export default class extends Controller {
     this.detailAbort = new AbortController()
     this.boardSeenAt = performance.now()
     this.timer = setInterval(() => this.refresh(), 15000)
+    this.statsObserver = new MutationObserver(() => this.syncHeaderSummary())
+    this.statsObserver.observe(this.element.querySelector(".v2-follow-stats"), { childList: true, subtree: true, characterData: true })
+    this.syncHeaderSummary()
     this.fetchMapData()
     this.initMap()
     this.renderStatus()
@@ -36,7 +40,7 @@ export default class extends Controller {
     this.saveView()
     this.connected = false
     clearInterval(this.timer); clearTimeout(this.debounce); clearTimeout(this.locationExpiry)
-    this.request?.abort(); this.mapRequest?.abort(); this.detailAbort.abort(); this.mapResize?.disconnect(); cancelAnimationFrame(this.resizeFrame); this.routeMap?.destroy()
+    this.request?.abort(); this.mapRequest?.abort(); this.detailAbort.abort(); this.mapResize?.disconnect(); this.statsObserver?.disconnect(); cancelAnimationFrame(this.resizeFrame); this.routeMap?.destroy()
   }
   boardTargetConnected() {
     if (this.connected && this.boardTarget.dataset.snapshotDate !== this.currentDate) return
@@ -44,6 +48,7 @@ export default class extends Controller {
     this.boardTarget.querySelectorAll(".operations-run[data-run-id]").forEach(card => card.classList.toggle("selected", Number(card.dataset.runId) === this.selectedRunId))
     const count = this.boardTarget.querySelectorAll(".operations-run[data-run-id]").length
     this.element.dataset.hasRuns = String(count > 0)
+    this.syncHeaderSummary()
     const label = this.element.querySelector(".operations-rail-head h2 span")
     if (label) label.textContent = count
     const emptyLink = this.element.querySelector(".operations-empty-state a")
@@ -56,8 +61,7 @@ export default class extends Controller {
     try { sessionStorage.setItem(this.stateKey(date), JSON.stringify({
       driver: this.driverFilterTarget.value, vehicle: this.vehicleFilterTarget.value,
       status: this.statusFilterTarget.value, zone: this.zoneFilterTarget.value,
-      risk: this.riskFilterTarget.checked, location: this.locationFilterTarget.checked,
-      mobileTab: this.element.dataset.mobileTab
+      risk: this.riskFilterTarget.checked, location: this.locationFilterTarget.checked
     })) } catch { /* Session storage is optional. */ }
   }
   restoreView() {
@@ -70,7 +74,6 @@ export default class extends Controller {
       this.riskFilterTarget.checked = saved.risk === true
       this.locationFilterTarget.checked = saved.location === true
       this.savedZone = saved.zone || ""
-      this.element.dataset.mobileTab = saved.mobileTab || "map"
     } catch { /* Ignore unavailable or stale browser state. */ }
   }
   schedule() { clearTimeout(this.debounce); this.debounce = setTimeout(() => this.refresh(), 250) }
@@ -101,6 +104,8 @@ export default class extends Controller {
     }
     this.currentDate = this.dateTarget.value
     this.requestEpoch += 1
+    this.element.dataset.mobileTab = "list"
+    this.syncMapMode()
     this.renderDateLabel()
     this.updatePlanningLink()
     this.showDateTransition("loading")
@@ -164,11 +169,9 @@ export default class extends Controller {
   retryDate() { this.showDateTransition("loading"); this.refresh() }
   returnToConfirmedDate() { this.restoreConfirmedDate() }
   updatePlanningLink() {
-    const link = this.element.querySelector("[data-operations-planning-link]")
-    if (!link) return
-    const url = new URL(link.href)
+    const url = new URL(this.element.dataset.planningUrl, window.location.origin)
     url.searchParams.set("date", this.dateTarget.value)
-    link.href = url.toString()
+    this.planningUrl = url.toString()
   }
   guardUpdate(event) {
     if (!["operations-board", "operations-stats"].includes(event.target.getAttribute("target"))) return
@@ -192,8 +195,7 @@ export default class extends Controller {
       })
     }
   }
-  async refresh(event) {
-    if (event?.type === "click") this.element.querySelector(".operations-top-tools")?.removeAttribute("open")
+  async refresh() {
     if (!this.connected || this.loading || document.visibilityState === "hidden") return
     if (this.hasUnsavedEdits() || this.hasActiveTransfer() || this.element.querySelector("dialog[open]")) { if (!this.confirmationMessage) this.statusTarget.textContent = "Hay datos nuevos. Terminá o cancelá la edición para actualizar."; return }
     this.loading = true
@@ -244,9 +246,68 @@ export default class extends Controller {
     })
   }
   showPending() { this.openToolPanel("pending") }
+  syncHeaderSummary() {
+    const summary = document.querySelector("#v2-follow-summary")
+    const counts = this.element.querySelector("#operations-stats .operations-summary-counts")
+    if (!summary || !counts) return
+    summary.querySelector("strong").textContent = counts.querySelector("strong")?.textContent || "0 rutas publicadas"
+    summary.querySelector(".statsInfo").textContent = counts.querySelector("span")?.textContent || "0 paradas"
+    this.element.dataset.pendingCount = this.element.querySelector("#operations-stats")?.dataset.unassignedCount || "0"
+  }
+  openRoutesDialog() {
+    const dialog = document.querySelector("#modal")
+    if (!dialog || dialog.open) return
+    const create = (tag, className, label) => {
+      const node = document.createElement(tag)
+      node.className = className
+      node.textContent = label
+      if (tag === "button") node.type = "button"
+      return node
+    }
+    dialog.className = ""
+    dialog.replaceChildren()
+    const head = create("div", "modhead between", "")
+    const title = create("h2", "", `Rutas del ${this.element.querySelector("[data-date-label]")?.textContent || "día"}`)
+    title.id = "modtitle"
+    const close = create("button", "icon", "×")
+    close.setAttribute("aria-label", "Cerrar")
+    close.addEventListener("click", () => dialog.close())
+    head.append(title, close)
+    const body = create("div", "modbody", "")
+    const routes = [...this.boardTarget.querySelectorAll(".operations-run[data-run-id]")]
+    const pending = Number(this.element.dataset.pendingCount || 0)
+    body.append(create("p", "", `${pending} clientes pendientes de asignar`))
+    if (!routes.length) body.append(create("p", "", "No hay rutas publicadas para esta fecha."))
+    routes.forEach(card => {
+      const button = create("button", "driverPick", "")
+      const name = card.querySelector(".operations-run-heading strong")?.textContent || "Sin conductor"
+      const status = card.querySelector(".status-pill")?.textContent || "Por iniciar"
+      const meta = card.querySelector(".operations-run-meta")?.textContent?.trim() || ""
+      const text = create("span", "", "")
+      text.append(create("b", "", name), create("small", "below", `${meta} · ${status}`))
+      button.append(text)
+      button.addEventListener("click", () => { dialog.close(); this.chooseRun(Number(card.dataset.runId), true) })
+      body.append(button)
+    })
+    const tools = create("details", "", "")
+    tools.append(create("summary", "", "Más opciones"))
+    for (const [label, action] of [["Transferir pendientes", "showPending"], ["Revisar cierre", "showClosure"], ["Novedades", "showNews"], ["Filtros", "showFilters"], ["Actualizar", "refresh"]]) {
+      const button = create("button", "slot", label)
+      button.addEventListener("click", () => { dialog.close(); this[action]() })
+      tools.append(button)
+    }
+    body.append(tools)
+    const foot = create("div", "modfoot", "")
+    const all = create("button", "ghost", "Todas las rutas")
+    all.addEventListener("click", () => { dialog.close(); this.allRoutes() })
+    const plan = create("a", "primary", "Nueva ruta")
+    plan.href = this.planningUrl
+    foot.append(all, plan)
+    dialog.append(head, body, foot)
+    dialog.showModal()
+  }
   showNews() { this.openToolPanel("news") }
-  showBreakdown() { this.element.querySelector(".operations-more-stats").open = true; this.element.querySelector(".operations-top-tools")?.removeAttribute("open") }
-  showFilters() { if (!this.allRoutes()) return; this.element.querySelector(".operations-filter-tools").open = true; this.element.querySelector(".operations-top-tools")?.removeAttribute("open") }
+  showFilters() { if (!this.allRoutes()) return; this.element.querySelector(".operations-filter-tools").open = true }
   confirmLeaveDetail() {
     if (!this.hasUnsavedEdits() && !this.hasActiveTransfer() && !this.element.querySelector("dialog[open]")) return true
     if (!window.confirm("Tenés cambios sin guardar. ¿Querés descartarlos y continuar?")) return false
@@ -262,7 +323,6 @@ export default class extends Controller {
   }
   openToolPanel(name) {
     if (!this.confirmLeaveDetail()) return false
-    this.element.querySelector(".operations-top-tools")?.removeAttribute("open")
     this.selectedRunId = null; this.selectedStopId = null; this.selectedOrderId = null
     this.element.dataset.detailOpen = "false"; this.element.dataset.toolPanel = name
     const section = this.boardTarget.querySelector(name === "pending" ? "#operations-pending" : name === "closure" ? "#operations-close" : ".operations-news")
@@ -303,7 +363,9 @@ export default class extends Controller {
   }
   async initMap() {
     try {
-      this.routeMap = await createRouteMap(this.mapTarget, { tilesUrl: this.tilesValue,
+      const lat = Number(this.element.dataset.depotLat), lng = Number(this.element.dataset.depotLng)
+      const depot = this.element.dataset.depotLat && this.element.dataset.depotLng && validPoint(lat, lng) ? [lat, lng] : undefined
+      this.routeMap = await createRouteMap(this.mapTarget, { tilesUrl: this.tilesValue, center: depot, zoom: 13, referenceStyle: true,
         tileError: () => { this.tileFailed = true; this.mapStatusTarget.dataset.error = "true"; this.mapStatusTarget.textContent = "No se pudieron cargar las teselas. Las rutas y listas siguen disponibles." } })
       if (!this.routeMap || !this.connected) return
       this.L = this.routeMap.L; this.map = this.routeMap.map
@@ -380,7 +442,7 @@ export default class extends Controller {
     return ({ pending: "Entrega pendiente", needs_attention: "Entrega pendiente", completed: "Entrega completa", cancelled: "Cancelada" })[row.status] || "Resultado por revisar"
   }
   referencePin(label, kind, extraClass = "") {
-    const contents = kind === "depot" ? '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-Store"></use></svg>' : String(label)
+    const contents = kind === "depot" ? '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-Warehouse"></use></svg>' : String(label)
     return this.L.divIcon({ className: `realPin ${extraClass}`, iconSize: [34, 42], iconAnchor: [17, 38], tooltipAnchor: [0, -31],
       html: `<div class="markerBall ${kind}"><span>${contents}</span></div>` })
   }
@@ -421,7 +483,7 @@ export default class extends Controller {
     this.depotLayer.clearLayers()
     if (this.snapshotData.depot && validPoint(this.snapshotData.depot.latitude, this.snapshotData.depot.longitude)) {
       const depot = this.snapshotData.depot
-      this.L.marker([depot.latitude, depot.longitude], { icon: this.referencePin("", "depot", "ops-depot-pin"), title: "Depósito" }).addTo(this.depotLayer)
+      this.L.marker([depot.latitude, depot.longitude], { icon: this.referencePin("", "depot", "ops-depot-pin"), title: "Depósito", interactive: false, keyboard: false }).addTo(this.depotLayer)
       bounds.push([depot.latitude, depot.longitude])
     }
     const activeOrders = new Set(this.snapshotData.unassigned.map(order => order.id))
@@ -441,7 +503,7 @@ export default class extends Controller {
       bounds.push(marker.getLatLng())
     })
     this.renderLocations()
-    if (!this.fitted && bounds.length) { this.map.fitBounds(bounds, { padding: [35, 35], maxZoom: 13, animate: false }); this.fitted = true }
+    if (!this.fitted && bounds.length) { this.map.fitBounds(bounds, { paddingTopLeft: [54, 86], paddingBottomRight: [48, 84], maxZoom: bounds.length === 1 ? 13 : 16, animate: false }); this.fitted = true }
     this.applyFilters(); this.renderDetail()
     this.mapStatusTarget.dataset.error = String(!!this.tileFailed)
     this.mapStatusTarget.textContent = this.tileFailed ? "No se pudieron cargar las teselas. Las rutas siguen disponibles en la lista." : ""
@@ -563,18 +625,24 @@ export default class extends Controller {
   chooseStop(runId, stopId) {
     if (this.selectedRunId === runId && this.selectedStopId === stopId && !this.incidentListOpen && !this.element.dataset.toolPanel) {
       this.loadSelectedDetails()
-      return
+      return true
     }
-    if (!this.chooseRun(runId)) return
+    if (!this.chooseRun(runId)) return false
     this.selectedStopId = stopId; this.renderDetail()
     this.loadSelectedDetails()
     const stop = this.snapshotData.runs.find(run => run.id === runId)?.stops.find(row => row.id === stopId)
     if (this.map && stop && validPoint(stop.latitude, stop.longitude)) {
       this.map.setView([stop.latitude, stop.longitude], Math.max(this.map.getZoom(), 17), { animate: false })
     }
-    this.detailTarget.querySelector(`.ops-detail-stops li[data-stop-id="${stopId}"] > button`)?.scrollIntoView({ block: "nearest" })
+    this.detailTarget.querySelector(`.ops-detail-stops li[data-stop-id="${stopId}"] > .cardStop > button`)?.scrollIntoView({ block: "center" })
+    return true
   }
-  focusStop(event) { this.chooseStop(Number(event.currentTarget.dataset.runId), Number(event.currentTarget.dataset.stopId)) }
+  focusStop(event) {
+    const runId = Number(event.currentTarget.dataset.runId)
+    const stopId = Number(event.currentTarget.dataset.stopId)
+    if (this.chooseStop(runId, stopId) === false) return
+    this.detailTarget.querySelector(`.ops-detail-stops li[data-stop-id="${stopId}"] > .cardStop > button`)?.focus({ preventScroll: true })
+  }
   selectOrder(event) { this.chooseOrder(Number(event.currentTarget.dataset.orderId), true) }
   chooseOrder(id, focus = false) {
     if (!this.confirmLeaveDetail()) return
@@ -588,8 +656,7 @@ export default class extends Controller {
     if (focus && marker) { this.fitted = true; this.map.setView(marker.getLatLng(), Math.max(this.map.getZoom(), 16)) }
     if (window.innerWidth <= 820) this.showTab("detail")
   }
-  fitVisible(event) {
-    if (event?.type === "click") this.element.querySelector(".operations-top-tools")?.removeAttribute("open")
+  fitVisible() {
     if (!this.map || !this.L) return
     const bounds = this.L.latLngBounds([])
     this.runLayers.forEach((row, id) => {
@@ -598,17 +665,13 @@ export default class extends Controller {
       if (this.map.hasLayer(this.stopsLayer)) row.markers.forEach(marker => bounds.extend(marker.getLatLng()))
     })
     if (this.map.hasLayer(this.locationsLayer)) this.locationsLayer.eachLayer(marker => bounds.extend(marker.getLatLng()))
-    if (bounds.isValid()) this.map.fitBounds(bounds, { padding: [35, 35], maxZoom: 13, animate: false })
+    const padding = { paddingTopLeft: [54, 86], paddingBottomRight: [48, 84], animate: false }
+    if (bounds.isValid()) this.map.fitBounds(bounds, { ...padding, maxZoom: bounds.getNorthEast().equals(bounds.getSouthWest()) ? 13 : 16 })
     else if (this.snapshotData?.depot && validPoint(this.snapshotData.depot.latitude, this.snapshotData.depot.longitude))
-      this.map.setView([this.snapshotData.depot.latitude, this.snapshotData.depot.longitude], 13, { animate: false })
+      this.map.fitBounds([[this.snapshotData.depot.latitude, this.snapshotData.depot.longitude]], { ...padding, maxZoom: 13 })
   }
-  toggleLayer(event) {
-    const layer = this[`${event.currentTarget.dataset.layer}Layer`]
-    if (!layer) return
-    if (this.map.hasLayer(layer)) layer.remove(); else layer.addTo(this.map)
-    event.currentTarget.setAttribute("aria-pressed", String(this.map.hasLayer(layer)))
-  }
-  showTab(tab) { this.element.dataset.mobileTab = tab; this.map?.invalidateSize({ pan: false }); this.saveView() }
+  syncMapMode() { this.element.querySelector("#sharedArea")?.classList.toggle("showmap", this.element.dataset.mobileTab === "map") }
+  showTab(tab) { this.element.dataset.mobileTab = tab; this.syncMapMode(); this.map?.invalidateSize({ pan: false }); this.saveView() }
   toggleMobileMap() { this.showTab(this.element.dataset.mobileTab === "map" ? "list" : "map") }
   tab(event) { this.showTab(event.currentTarget.dataset.tab) }
   closeDetail() { if (!this.confirmLeaveDetail()) return false; this.selectedRunId = null; this.selectedStopId = null; this.selectedOrderId = null; this.incidentListOpen = false; this.renderDetail(); this.applyFilters(); this.map?.invalidateSize({ pan: false }); return true }
@@ -840,9 +903,18 @@ export default class extends Controller {
     const run = this.snapshotData?.runs.find(row => row.id === this.selectedRunId)
     this.element.dataset.detailOpen = String(!!run)
     if (!run) { this.detailTarget.replaceChildren(); return }
-    const heading = document.createElement("h2"); heading.textContent = run.driver || "Sin repartidor"
-    const routeName = document.createElement("p"); routeName.className = "ops-route-name"; routeName.textContent = run.name
-    const summary = document.createElement("p"); summary.className = "ops-route-summary"; summary.textContent = `${run.confirmed_stops} de ${run.total_stops} con resultado · ${run.vehicle || "Sin vehículo"}`
+    const back = document.createElement("button"); back.type = "button"; back.className = "link ops-detail-back"; back.dataset.action = "operations#allRoutes"; back.textContent = "← Todas las rutas"
+    const heading = document.createElement("h2"); heading.className = "reviewTitle"
+    const color = document.createElement("i"); color.className = "dotWho"; color.style.setProperty("--clr", run.color); color.style.setProperty("--sz", "13px")
+    heading.append(color, document.createTextNode(` ${run.driver || "Sin repartidor"}`))
+    this.detailTarget.style.setProperty("--who", run.color)
+    const routeName = document.createElement("small"); routeName.className = "ops-route-name"; routeName.textContent = `${this.element.querySelector("[data-date-label]")?.textContent || this.currentDate} · ${run.departure} · ${run.name}`
+    const summary = document.createElement("div"); summary.className = "tripBox ops-route-summary"
+    if (run.vehicle) { const vehicle = document.createElement("small"); vehicle.textContent = run.vehicle; summary.append(vehicle) }
+    const summaryTitle = document.createElement("b"); summaryTitle.textContent = `${run.package_count} ${run.package_count === 1 ? "paquete" : "paquetes"}${run.package_capacity != null ? ` / ${run.package_capacity}` : ""} · ${run.status === "assigned" ? "Por iniciar" : run.status === "in_progress" ? "En curso" : "Finalizada"}`; summary.append(summaryTitle)
+    const progress = document.createElement("div"); progress.className = "progressTrack"
+    const bar = document.createElement("div"); bar.style.width = `${run.total_stops ? Math.min(100, run.confirmed_stops * 100 / run.total_stops) : 0}%`; bar.style.background = run.color; progress.append(bar); summary.append(progress)
+    const count = document.createElement("small"); count.textContent = `${run.confirmed_stops} de ${run.total_stops} con resultado`; summary.append(count)
     const locatedStops = run.stops.filter(stop => validPoint(stop.latitude, stop.longitude)).length
     const missingStops = run.stops.filter(stop => !validPoint(stop.latitude, stop.longitude))
     const coverage = document.createElement("div"); coverage.className = "ops-route-coverage"
@@ -863,22 +935,46 @@ export default class extends Controller {
     }
     const riskDetail = document.createElement("p"); riskDetail.textContent = run.risk_detail
     const link = document.createElement("a"); link.href = `/admin/repartos/${run.id}`; link.className = "text-action"; link.textContent = "Abrir hoja"
+    const issueRoute = document.createElement("a")
+    issueRoute.href = `/admin/incidencias?${new URLSearchParams({ report: "1", date: this.currentDate, delivery_run_id: run.id })}`
+    issueRoute.className = "text-action"
+    issueRoute.textContent = "Reportar incidencia en la ruta"
     const print = document.createElement("a"); print.href = `/admin/repartos/${run.id}/imprimir`; print.className = "text-action ops-print-link"; print.textContent = "Imprimir hoja"; print.target = "_blank"; print.rel = "noopener"
     const list = document.createElement("ol"); list.className = "ops-detail-stops"
     run.stops.forEach(stop => {
-      const item = document.createElement("li"); item.dataset.stopId = stop.id
+      const item = document.createElement("li"); item.className = "ops-stop-entry"; item.dataset.stopId = stop.id
+      const stopCard = document.createElement("div"); stopCard.className = "cardStop"
       const button = document.createElement("button")
-      button.type = "button"; button.dataset.action = "operations#focusStop"; button.dataset.runId = run.id; button.dataset.stopId = stop.id
+      button.type = "button"; button.className = "stopLine"; button.dataset.action = "operations#focusStop"; button.dataset.runId = run.id; button.dataset.stopId = stop.id
       button.setAttribute("aria-expanded", String(stop.id === this.selectedStopId))
       if (stop.id === this.selectedStopId) button.setAttribute("aria-controls", `ops-stop-detail-${stop.id}`)
-      const number = document.createElement("span"); number.className = `ops-stop-number ${stop.outcome || stop.status}`; number.textContent = String(stop.position)
-      const text = document.createElement("span"); text.className = "ops-stop-text"
+      const number = document.createElement("span"); number.className = `index ops-stop-number ${stop.outcome || stop.status}`; number.textContent = String(stop.position)
+      const text = document.createElement("span"); text.className = "stopTxt ops-stop-text"
       const name = document.createElement("strong"); name.textContent = stop.name
       const label = document.createElement("small"); label.textContent = `${this.stopLabel(stop)}${!validPoint(stop.latitude, stop.longitude) ? " · Ubicación pendiente" : ""}`
-      text.append(name, label); button.append(number, text)
-      item.append(button); if (stop.id === this.selectedStopId) item.classList.add("selected"); list.append(item)
+      const address = document.createElement("small"); address.textContent = stop.address
+      const load = document.createElement("small"); load.className = "loadTxt"; load.textContent = stop.package_count ? `${stop.package_count} ${stop.package_count === 1 ? "paquete" : "paquetes"}` : "Visita"
+      text.append(name, address, load, label); button.append(number, text)
+      const resultLink = document.createElement("a")
+      resultLink.href = `/admin/repartos/${run.id}/visitas/${stop.id}/edit`
+      resultLink.className = "resultButton"; resultLink.dataset.action = "operations#openResult"
+      resultLink.textContent = `${stop.status === "pending" ? "Pendiente" : stop.status === "completed" ? "Realizada" : "Fallida"} · Registrar resultado`
+      stopCard.append(button); if (stop.id === this.selectedStopId) stopCard.classList.add("selected")
+      item.append(stopCard, resultLink)
+      if (stop.status === "pending") {
+        const issueStop = document.createElement("a")
+        issueStop.href = `/admin/incidencias?${new URLSearchParams({ report: "1", date: this.currentDate, delivery_run_id: run.id, visit_id: stop.id })}`
+        issueStop.className = "text-action"
+        issueStop.textContent = "Reportar incidencia"
+        item.append(issueStop)
+      }
+      list.append(item)
     })
-    const elements = [heading, routeName, summary, coverage, list, print]
+    const footer = document.createElement("div"); footer.className = "actionsBottom ops-detail-footer"
+    const loadPlan = document.createElement("a"); loadPlan.href = `/admin/repartos/${run.id}/plan-carga`; loadPlan.className = "ghost"; loadPlan.textContent = "Ver carga"
+    print.className = "primary ops-print-link"
+    const footerRow = document.createElement("div"); footerRow.className = "row"; footerRow.append(loadPlan, print); footer.append(footerRow)
+    const elements = [back, heading, routeName, summary, issueRoute, ...(missingStops.length || !locatedStops ? [coverage] : []), list]
     let routeActions = null
     if (["assigned", "in_progress"].includes(run.status)) {
       const actions = document.createElement("details"); const title = document.createElement("summary"); title.textContent = "Cambiar repartidor o vehículo"; actions.append(title)
@@ -933,11 +1029,103 @@ export default class extends Controller {
     const location = this.snapshotData.locations.find(point => point.id === run.driver_id)
     const gps = document.createElement("p")
     gps.textContent = location ? `Última posición compartida: ${location.captured_at} · ±${Math.round(location.accuracy)} m · ${location.fresh ? "reciente" : "sin actualizar"}. El avance usa solo resultados confirmados.` : "Sin ubicación compartida. El avance usa solo resultados confirmados."
-    more.append(moreTitle, gps, riskDetail, link)
-    elements.push(more)
+    more.append(moreTitle, coverageText.cloneNode(true), gps, riskDetail, link)
+    elements.push(more, footer)
     this.detailTarget.replaceChildren(...elements)
     if (rail && railScroll != null) rail.scrollTop = railScroll
-    if (focusedStopId) this.detailTarget.querySelector(`.ops-detail-stops li[data-stop-id="${focusedStopId}"] > button`)?.focus({ preventScroll: true })
+    if (focusedStopId) this.detailTarget.querySelector(`.ops-detail-stops li[data-stop-id="${focusedStopId}"] > .cardStop > button`)?.focus({ preventScroll: true })
     if (metaFocused) this.detailTarget.querySelector(".ops-stop-meta > summary")?.focus({ preventScroll: true })
+  }
+
+  async openResult(event) {
+    event.preventDefault()
+    if (this.resultDialogTarget.open) return
+    const url = event.currentTarget.href
+    try {
+      const response = await fetch(`${url}.json`, { credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store" })
+      if (!response.ok) throw new Error("No se pudo consultar la visita. Reintentá.")
+      this.resultVisit = await response.json()
+      this.resultUrl = url.replace(/\/edit$/, "")
+      this.resultOutcome = null
+      const dialog = this.resultDialogTarget
+      dialog.querySelector("[data-result-customer]").textContent = this.resultVisit.customer_name
+      dialog.querySelector("[data-result-details]").replaceChildren()
+      dialog.querySelector("[data-result-details]").hidden = true
+      dialog.querySelector("[data-result-submit]").hidden = true
+      dialog.querySelector("[data-result-error]").hidden = true
+      const choices = dialog.querySelector("[data-result-choices]")
+      choices.replaceChildren()
+      const names = [["completed", "Realizada", "Check"], ["not_attended", "Fallida", "X"], ["pending", "Pendiente", "Clock3"]]
+      names.forEach(([status, label, icon]) => {
+        const button = document.createElement("button")
+        button.type = "button"; button.className = `slot${this.resultVisit.status === status ? " active" : ""}`
+        button.disabled = this.resultVisit.status !== "pending" && this.resultVisit.status !== status
+        button.innerHTML = `<span class="pic"><svg class="ic" width="18" height="18" aria-hidden="true"><use href="#ic-${icon}"></use></svg></span><span class="rowtext"><b>${label}</b></span>`
+        button.addEventListener("click", () => this.chooseResult(status))
+        choices.append(button)
+      })
+      dialog.querySelector("[data-result-help]").textContent = this.resultVisit.status === "pending" ? "Registrá el resultado confirmado de esta visita." : "Este resultado ya quedó confirmado y conserva su historial."
+      dialog.showModal()
+      choices.querySelector("button:not(:disabled)")?.focus()
+    } catch (error) {
+      this.statusTarget.textContent = error.message
+    }
+  }
+
+  chooseResult(status) {
+    if (status === "pending") { this.closeResult(); return }
+    if (this.resultVisit.status !== "pending") return
+    this.resultOutcome = status
+    const details = this.resultDialogTarget.querySelector("[data-result-details]")
+    details.replaceChildren()
+    const addField = (title, control) => { const label = document.createElement("label"); label.className = "field"; const span = document.createElement("span"); span.textContent = title; label.append(span, control); details.append(label) }
+    if (status === "completed") this.resultVisit.items.forEach((item, index) => {
+      const input = document.createElement("input")
+      input.type = "number"; input.required = true; input.min = "0"; input.step = ["unit", "pack", "bag", "box"].includes(item.unit) ? "1" : "0.001"
+      input.name = `visit[delivery_items_attributes][${index}][delivered_quantity]`
+      input.dataset.itemId = item.id
+      addField(`${item.description} · ${item.planned_quantity} ${item.unit} solicitados · cantidad entregada`, input)
+    })
+    const reason = document.createElement("select")
+    reason.name = "visit[failure_reason]"; reason.required = status !== "completed"
+    const reasons = [["", "Sin incidencia"], ["shortage", "Faltante de mercadería"], ["damaged", "Mercadería dañada"], ["customer_request", "Pedido del cliente"], ["absent", "Cliente ausente"], ["closed", "Comercio cerrado"], ["rejected", "Entrega rechazada"], ["other", "Otro motivo"]]
+    reasons.forEach(([value, label]) => reason.add(new Option(label, value)))
+    addField(status === "completed" ? "Motivo si hubo una entrega parcial" : "Motivo de la visita fallida", reason)
+    const notes = document.createElement("input")
+    notes.name = "visit[notes]"; notes.type = "text"; notes.maxLength = 250
+    addField("Observaciones", notes)
+    details.hidden = false
+    this.resultDialogTarget.querySelector("[data-result-submit]").hidden = false
+    this.resultDialogTarget.querySelector("[data-result-error]").hidden = true
+    details.querySelector("input,select")?.focus()
+  }
+
+  closeResult() {
+    if (this.resultBusy) return
+    const details = this.resultDialogTarget.querySelector("[data-result-details]")
+    if (this.resultOutcome && (details.querySelector("input")?.value || details.querySelector("select")?.value) && !window.confirm("Tenés cambios sin guardar. ¿Querés descartarlos y continuar?")) return
+    this.resultDialogTarget.close(); this.resultOutcome = null
+  }
+  cancelResult(event) { event.preventDefault(); this.closeResult() }
+
+  async submitResult(event) {
+    event.preventDefault()
+    if (!this.resultOutcome || this.resultBusy || !event.currentTarget.reportValidity()) return
+    const form = event.currentTarget, data = new FormData(form)
+    data.set("visit[status]", this.resultOutcome); data.set("visit[receipt_version]", "1")
+    this.resultVisit.items.forEach((item, index) => {
+      if (this.resultOutcome === "completed") data.set(`visit[delivery_items_attributes][${index}][id]`, item.id)
+    })
+    const submit = form.querySelector("[data-result-submit]")
+    const errorBox = form.querySelector("[data-result-error]")
+    this.resultBusy = true; submit.disabled = true; errorBox.hidden = true
+    try {
+      const response = await fetch(`${this.resultUrl}.json`, { method: "PATCH", credentials: "same-origin", headers: { Accept: "application/json", "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || "" }, body: data })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.errors?.join(" · ") || "No se pudo confirmar el resultado.")
+      this.resultOutcome = null; this.resultDialogTarget.close()
+      await this.refresh(); await this.fetchMapData()
+    } catch (error) { errorBox.textContent = error.message; errorBox.hidden = false }
+    finally { this.resultBusy = false; submit.disabled = false }
   }
 }

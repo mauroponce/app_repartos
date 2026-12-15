@@ -81,13 +81,13 @@ bin/routing status
 
 No se eliminan automáticamente versiones anteriores. `storage/routing/current` cambia mediante un enlace atómico; OSRM carga el nuevo mapa tras reiniciar. Un fallo de descarga, preparación o validación conserva el mapa activo. El reinicio de OSRM tiene una interrupción breve; la administración continúa funcionando. Se deben conservar al menos la versión activa y la anterior. En un recorte diferente, ajustar `OSRM_CHECK_COORDINATES` a dos puntos conectados de esa región para la validación.
 
-Para aumentar la memoria del servidor local, exportar también `OSRM_SERVE_MEMORY` al ejecutar Compose (por ejemplo, `OSRM_SERVE_MEMORY=8g docker compose --profile routing up -d osrm`). `.env.routing` configura los scripts; Compose no lee ese archivo automáticamente. El healthcheck predeterminado usa CABA, por lo que un recorte que la excluya requiere adaptar también ese punto en la configuración de Compose/Kamal.
+Para aumentar la memoria del servidor local, exportar también `OSRM_SERVE_MEMORY` al ejecutar Compose (por ejemplo, `OSRM_SERVE_MEMORY=8g docker compose --profile routing up -d osrm`). `.env.routing` configura los scripts; Compose no lee ese archivo automáticamente. El healthcheck predeterminado usa CABA, por lo que un recorte que la excluya requiere adaptar también ese punto en la configuración de Compose o del servicio nativo.
 
 Recursos orientativos, sujetos al tamaño real del extracto: AMBA suele requerir varios GB durante preparación; el script limita por defecto a 4 GiB/2 CPU y el servidor a 2 GiB/2 CPU. Reservar al menos 10–20 GB libres para descarga, temporales y dos versiones; medir los manifests/directorios generados. Argentina completa exige más memoria/disco: aumentar límites según medición antes de procesarla, sin cambiar Rails. No se garantiza que quepa en 4/8 GiB. Puede prepararse en el equipo local y transferirse; no requiere otro servicio permanente. Para el conjunto Rails/PostgreSQL/worker/OSRM, comenzar con un VPS de 8 GiB y ajustar con datos reales; preparar mapas grandes fuera del VPS evita competir con producción.
 
 ### Lectura del mapa con `--mmap=true`
 
-Compose, la variante VROOM, el servidor de prueba, la validación temporal de mapas y el accessory de Kamal usan `--mmap=true`. En OSRM **v6.0.0** hay que indicar el valor booleano: `--mmap` seguido directamente por la ruta del mapa intenta interpretar esa ruta como su valor y falla al iniciar.
+Compose, la variante VROOM, el servidor de prueba, la validación temporal de mapas y el servicio nativo usan `--mmap=true`. En OSRM **v6.0.0** hay que indicar el valor booleano: `--mmap` seguido directamente por la ruta del mapa intenta interpretar esa ruta como su valor y falla al iniciar.
 
 El servidor mapea los archivos del release de solo lectura y accede a las páginas necesarias. Esto reduce la copia privada del mapa; las páginas de archivos pueden permanecer en la caché de Linux y recuperarse bajo presión de memoria. No significa que OSRM deje de usar RAM, que el consumo sea constante ni que el servicio se detenga cuando no hay optimizaciones. También atiende las consultas de ETA. El límite `OSRM_SERVE_MEMORY=2g` se conserva: es un máximo, no una reserva permanente. No se cambian la preparación, la versión del mapa ni las claves de la caché de Rails.
 
@@ -98,7 +98,7 @@ docker compose --profile routing up -d --no-deps osrm
 bin/test-osrm
 ```
 
-Esta recreación produce una interrupción breve de OSRM; conviene hacerla sin cálculos en curso. Reiniciar un contenedor existente sin recrearlo no cambia sus argumentos. En producción, aplicar mediante el procedimiento de Kamal, después de revisar el cambio; modificar el archivo local no actualiza el servidor remoto.
+Esta recreación produce una interrupción breve de OSRM; conviene hacerla sin cálculos en curso. Reiniciar un contenedor existente sin recrearlo no cambia sus argumentos. En producción, aplicar el cambio al servicio nativo según la guía de Ubuntu; modificar el archivo local no actualiza el servidor remoto.
 
 ## Criterios y garantías
 
@@ -132,7 +132,7 @@ Las claves incluyen proveedor, perfil, versión del mapa e identidad del algorit
 
 Solid Queue limita globalmente a una optimización pesada simultánea. La limpieza programada elimina solo entradas sin uso durante 90 días; nunca elimina resultados históricos de propuestas. Las propuestas de vista previa siguen venciendo a los 30 minutos, pero ese vencimiento no obliga a recalcular una ruta aplicada y vigente. El mantenimiento detecta también publicaciones editables calculadas con una versión anterior del mapa y solicita preparación.
 
-Al actualizar el mapa, detener temporalmente el worker antes de activar la versión, reiniciar OSRM y comprobarlo, y recién entonces iniciar/reiniciar el worker. Así no se mezcla el manifest nuevo con un servidor que todavía tenga cargado el mapa anterior. En Kamal el directorio de mapas también se monta como solo lectura en web/jobs. El esquema de caché y publicaciones se introdujo en `20261116021000_add_route_publications_and_routing_cache` y `20261116021100_use_input_digest_for_routing_cache`; seguir el procedimiento de [migración de producción](produccion_kamal.md) al instalar o actualizar.
+Al actualizar el mapa, detener temporalmente el worker antes de activar la versión, reiniciar OSRM y comprobarlo, y recién entonces iniciar/reiniciar el worker. Así no se mezcla el manifest nuevo con un servidor que todavía tenga cargado el mapa anterior. En Ubuntu el mapa persistente queda fuera de los releases de web/jobs. El esquema de caché y publicaciones se introdujo en `20261116021000_add_route_publications_and_routing_cache` y `20261116021100_use_input_digest_for_routing_cache`; seguir el procedimiento de [migración de producción](produccion_ubuntu.md) al instalar o actualizar.
 
 `RouteOptimizationProposal` guarda empresa, hoja, solicitante, parámetros normalizados, fingerprint, resultado, error, vigencia y usuario/fecha de aplicación. El fingerprint incluye hoja, visitas/posiciones, ejecución, pedidos, líneas, ubicaciones, horarios y configuración. Los reintentos con la misma entrada reutilizan un cálculo activo. Las propuestas caducan a los 30 minutos.
 
@@ -202,7 +202,7 @@ La cobertura se verifica contra `bbox` del manifest del mapa local activo antes 
 
 Las propuestas viales con versión conocida no se pueden aplicar después de cambiar el mapa. Los cálculos vencidos pasan a un fallo recuperable; no se renuevan indefinidamente en mantenimiento. Una publicación sin propuesta tiene un plazo de diez minutos para iniciarse, y las propuestas conservan su vencimiento de treinta minutos. La pantalla permite reintentar explícitamente o publicar el orden manual aun antes de que el mantenimiento procese el vencimiento. Los controles de ejecución, fingerprint, idempotencia y empresa se conservan.
 
-Para el primer VPS se elige **VROOM deshabilitado**: Kamal declara `MULTIVEHICLE_OPTIMIZATION_ENABLED=false` y `VROOM_URL` vacío. No se instala un servicio multivehículo que no haya sido dimensionado. El asistente conserva controles deshabilitados con una explicación, en vez de ofrecer un cálculo operativo. Declarar solo la URL no habilita la función.
+Para el primer VPS se elige **VROOM deshabilitado**: La configuración inicial deja `MULTIVEHICLE_OPTIMIZATION_ENABLED=false` y `VROOM_URL` vacío. No se instala un servicio multivehículo que no haya sido dimensionado. El asistente conserva controles deshabilitados con una explicación, en vez de ofrecer un cálculo operativo. Declarar solo la URL no habilita la función.
 
 El stack opcional de desarrollo `compose.routing.yml` habilita VROOM internamente, sin puertos publicados, con 512 MiB, una CPU, un hilo y healthcheck `/health`. Web y worker reciben la misma configuración. La interfaz habilita multivehículo solo con el flag, URL y respuesta de salud satisfactoria (cacheada hasta 15 s). Una falla posterior del cálculo deja intacta la planificación manual. El healthcheck prueba el servicio, no reemplaza una optimización real con la cobertura elegida. Antes de habilitarlo en Hetzner hay que agregar su accessory privado, medir RAM/CPU con OSRM y Rails simultáneos y verificar propuestas reales. No se validó un VROOM real en esta etapa; las pruebas de contrato y UI usan respuestas controladas.
 

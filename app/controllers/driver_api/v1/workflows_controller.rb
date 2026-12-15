@@ -22,7 +22,10 @@ module DriverApi
 
       def create
         raise ArgumentError, "Operación demasiado grande" if params[:operation].to_s.bytesize > 100_000
-        data = ActionController::Parameters.new(JSON.parse(params.require(:operation))).permit(:operation_id, :command, :id, :version, :visit_id, :delivery_run_id, :kind, :priority, :description, :occurred_at, :result, :message, photos: [ :id, :sha256 ]).to_h.deep_symbolize_keys
+        data = ActionController::Parameters.new(JSON.parse(params.require(:operation))).permit(:operation_id, :command, :id, :version, :visit_id, :delivery_run_id,
+          :kind, :priority, :description, :occurred_at, :result, :message, :cause_id, :cause_token, :outcome, :urgent, :vehicle_blocked,
+          :pending_packages, :proof, :run_proof, location: %i[latitude longitude accuracy captured_at],
+          items: %i[id delivered_quantity], photos: %i[id sha256]).to_h.deep_symbolize_keys
         id = data.delete(:operation_id)
         action = data.delete(:command)
         prepared = []
@@ -31,7 +34,8 @@ module DriverApi
           unless Current.company.workflow_commands.exists?(operation_id: id)
             prepared = WorkflowPhotoUploads.prepare(params[:files], data[:photos])
           end
-          result = IncidentRecorder.report(user: Current.user, operation_id: id, attributes: data, photos: prepared)
+          result = data[:outcome].present? ? IncidentRecorder.report_v4(user: Current.user, operation_id: id, attributes: data, photos: prepared) :
+            IncidentRecorder.report(user: Current.user, operation_id: id, attributes: data, photos: prepared)
         else
           raise ArgumentError, "Esta acción no admite archivos" if params[:files].present?
           actions = WorkflowActions.new(Current.user)

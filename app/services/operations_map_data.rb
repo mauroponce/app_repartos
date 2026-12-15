@@ -23,7 +23,7 @@ class OperationsMapData
       drivers: company.users.active.driver.order(:name).map { |driver| { id: driver.id, name: driver.name } },
       destinations: @snapshot.destination_runs.map { |run| { id: run.id, date: run.scheduled_date.iso8601, name: run.name,
         status: run.status, published: run.published_for_follow_up?, driver: run.driver&.name, vehicle: run.vehicle&.label } },
-      runs: visible_runs.each_with_index.map { |run, index| run_data(run, COLORS[index % COLORS.size], @snapshot.applied_proposal(run)) },
+      runs: visible_runs.each_with_index.map { |run, index| run_data(run, run.driver&.display_color.presence || COLORS[index % COLORS.size], @snapshot.applied_proposal(run)) },
       unassigned: @screen == :planning ? @snapshot.orders.filter_map { |order| unassigned_data(order) if order.pending? && order.visit_id.nil? } : [],
       locations: @screen == :planning ? [] : @snapshot.markers.map { |point| point.slice(:id, :name, :latitude, :longitude, :fresh, :captured_at, :captured_at_iso, :accuracy, :fresh_for_ms) }
     }
@@ -62,6 +62,9 @@ class OperationsMapData
     {
       id: run.id, name: run.name, driver: run.driver&.name, driver_id: run.driver_id,
       vehicle: run.vehicle&.label, vehicle_id: run.vehicle_id, vehicle_version: run.vehicle_version,
+      departure: run.planning_departure || run.company.routing_departure,
+      package_count: visits.flat_map(&:delivery_orders).sum { |order| order.package_count.to_i },
+      package_capacity: run.vehicle&.package_capacity,
       status: run.status, assignment_version: run.assignment_version,
       declared_started_at: run.declared_started_at&.iso8601, start_received_at: run.start_received_at&.iso8601,
       declared_finished_at: run.declared_finished_at&.iso8601, finish_received_at: run.finish_received_at&.iso8601,
@@ -101,6 +104,7 @@ class OperationsMapData
       id: visit.id, customer_id: visit.customer_id, position: visit.position, name: visit.customer_name, address: visit.customer_address,
       status: visit.status, outcome: VisitOutcome.call(visit, orders: orders),
       order_count: orders.size, order_ids: orders.map(&:id),
+      package_count: orders.sum { |order| order.package_count.to_i },
       orders: orders.map { |order| order_data(order) },
       phone: visit.customer&.phone, notes: visit.notes,
       latitude: point&.latitude&.to_f, longitude: point&.longitude&.to_f,
@@ -126,6 +130,7 @@ class OperationsMapData
 
   def order_data(order)
     { id: order.id, status: order.status, fulfillment: order.fulfillment_result, kind: order.operation_kind, date: order.scheduled_date.iso8601,
+      package_count: order.package_count,
       preferred_time: order.preferred_time&.strftime("%H:%M"),
       window_start: order.window_start&.strftime("%H:%M"), window_end: order.window_end&.strftime("%H:%M") }
   end

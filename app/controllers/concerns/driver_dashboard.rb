@@ -6,6 +6,7 @@ module DriverDashboard
   end
 
   def load_dashboard(run_id: params[:run_id])
+    @incident_causes ||= Current.company.incident_causes.active.ordered.to_a
     @driver_inbox ||= DriverInbox.new(Current.user)
     @today ||= Current.company.local_date
     @runs ||= assigned_runs.where(scheduled_date: @today, status: %w[assigned in_progress completed]).order(:id).to_a

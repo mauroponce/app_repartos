@@ -25,11 +25,13 @@ class BundleTest(unittest.TestCase):
             writer = csv.writer(stream)
             writer.writerow(["id", "key", "checksum", "byte_size", "service_name"])
             writer.writerow([1, self.key, base64.b64encode(hashlib.md5(self.data).digest()).decode(), len(self.data), "persistent"])
-        for name in ("primary.dump", "queue.dump"):
+        for name in ("primary.dump",):
             (self.folder / name).write_bytes(b"dump fixture")
         (self.folder / "primary-counts.json").write_text('{"companies":1}')
         self.storage()
         bundle.manifest(self.folder)
+        self.assertEqual(3, json.loads((self.folder / "manifest.json").read_text())["format"])
+        self.assertFalse((self.folder / "queue.dump").exists())
 
     def storage(self, name=None, data=None, link=None):
         with tarfile.open(self.folder / "files.tar.gz", "w:gz") as archive:
@@ -121,6 +123,7 @@ class BundleTest(unittest.TestCase):
             bundle.MAX_EXPANDED = previous
 
     def test_legacy_conversion_keeps_the_original_recovery_date(self):
+        (self.folder / "queue.dump").write_bytes(b"old queue")
         (self.folder / "manifest.txt").write_text("App Repartos backup v1\nUTC: 2020-01-01T03:00:00Z\n")
         names = ["primary.dump", "queue.dump", "files.tar.gz", "manifest.txt"]
         (self.folder / "SHA256SUMS").write_text("".join(f"{bundle.digest(self.folder / name)}  {name}\n" for name in names))
@@ -129,7 +132,16 @@ class BundleTest(unittest.TestCase):
         bundle.legacy_input(self.folder, converted)
         for name in ("blobs.csv", "primary-counts.json"):
             (converted / name).write_bytes((self.folder / name).read_bytes())
-        bundle.manifest(converted)
+        import os
+        old = os.environ.get("BACKUP_FORMAT")
+        os.environ["BACKUP_FORMAT"] = "2"
+        try:
+            bundle.manifest(converted)
+        finally:
+            if old is None:
+                os.environ.pop("BACKUP_FORMAT", None)
+            else:
+                os.environ["BACKUP_FORMAT"] = old
         metadata = json.loads((converted / "manifest.json").read_text())
         self.assertEqual("2020-01-01T03:00:00+00:00", metadata["created_at"])
         self.assertIn("upgraded_at", metadata)

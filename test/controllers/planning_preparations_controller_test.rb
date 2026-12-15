@@ -11,6 +11,51 @@ class PlanningPreparationsControllerTest < ActionDispatch::IntegrationTest
     sign_in_as users(:one)
   end
 
+  test "split saves two drafts atomically and replays without duplicate visits" do
+    @company.update!(vehicles_enabled: true, capacity_control_enabled: true, reload_minutes: 15,
+      depot_latitude: -34.7583, depot_longitude: -58.4148)
+    @order.update!(package_count: 4)
+    other_customer = @company.customers.create!(name: "Segunda parada", address: "Calle 200", city: "Adrogué")
+    other_order = @company.delivery_orders.create!(customer: other_customer, scheduled_date: @date,
+      package_count: 3, delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 3 } ])
+    vehicle = @company.vehicles.create!(name: "Utilitario", kind: "van", package_capacity: 5)
+    segments = [ { generation_key: SecureRandom.uuid, departure: "08:00", order_ids: [ @order.id ] },
+      { generation_key: SecureRandom.uuid, departure: "09:00", order_ids: [ other_order.id ] } ]
+    request = { date: @date.iso8601, delivery_run: { driver_id: users(:driver).id, vehicle_id: vehicle.id }, segments: segments }
+
+    assert_difference -> { @company.delivery_runs.count }, 2 do
+      post daily_planning_split_preparation_path, params: request, as: :json
+      assert_response :success
+    end
+    run_ids = response.parsed_body.fetch("run_ids")
+    assert_equal 2, run_ids.uniq.size
+    assert_equal [ @order.id, other_order.id ].sort, @company.delivery_orders.where(id: [ @order.id, other_order.id ]).pluck(:id).sort
+    assert_equal 2, @company.visits.where(delivery_run_id: run_ids).count
+    assert @company.delivery_runs.where(id: run_ids).all?(&:draft?)
+
+    assert_no_difference -> { @company.delivery_runs.count } do
+      post daily_planning_split_preparation_path, params: request, as: :json
+      assert_response :success
+    end
+    assert_equal run_ids, response.parsed_body.fetch("run_ids")
+    assert_equal 2, @company.visits.where(delivery_run_id: run_ids).count
+  end
+
+  test "split rolls back every draft when a later turn fails" do
+    @company.update!(vehicles_enabled: true, capacity_control_enabled: true, reload_minutes: 15,
+      depot_latitude: -34.7583, depot_longitude: -58.4148)
+    @order.update!(package_count: 4)
+    vehicle = @company.vehicles.create!(name: "Utilitario", kind: "van", package_capacity: 5)
+    request = { date: @date.iso8601, delivery_run: { driver_id: users(:driver).id, vehicle_id: vehicle.id },
+      segments: [ { generation_key: SecureRandom.uuid, departure: "08:00", order_ids: [ @order.id ] },
+        { generation_key: SecureRandom.uuid, departure: "09:00", order_ids: [ 999_999_999 ] } ] }
+    assert_no_difference -> { @company.delivery_runs.count } do
+      post daily_planning_split_preparation_path, params: request, as: :json
+      assert_response :conflict
+    end
+    assert_nil @order.reload.visit_id
+  end
+
   test "save persists the whole preparation once including grouped visit and delivery without publication" do
     2.times do
       post daily_planning_save_preparation_path, params: payload, as: :json

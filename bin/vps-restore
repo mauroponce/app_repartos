@@ -5,45 +5,70 @@ script_root="$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")"
 # shellcheck source=../lib/backup/common.sh
 source "$script_root/lib/backup/common.sh"
 backup_init restore
-[[ "${RESTORE_MAINTENANCE:-}" == 1 && "${RESTORE_CONFIRM:-}" == "$PRIMARY_DATABASE_NAME:$QUEUE_DATABASE_NAME" ]] || { echo 'Detené web/jobs, activá mantenimiento y definí RESTORE_MAINTENANCE=1 y RESTORE_CONFIRM=PRINCIPAL:QUEUE explícitamente' >&2; exit 1; }
+if [[ "${RESTORE_TEST_MODE:-0}" == 1 ]]; then
+  [[ "${BACKUP_PGHOST:-}" == db && "$PRIMARY_DATABASE_NAME" == app_repartos_backup_* ]] || {
+    echo 'RESTORE_TEST_MODE solo admite las bases descartables de pruebas' >&2
+    exit 1
+  }
+fi
+[[ "${RESTORE_MAINTENANCE:-}" == 1 && "${RESTORE_CONFIRM:-}" == "$PRIMARY_DATABASE_NAME" ]] || { echo 'Detené web/jobs, activá mantenimiento y definí RESTORE_MAINTENANCE=1 y RESTORE_CONFIRM=app_repartos_production explícitamente' >&2; exit 1; }
 [[ -z "${RESTORE_STORAGE_SERVICE:-}" || "$RESTORE_STORAGE_SERVICE" == persistent ]] || { echo 'La conversión opcional solo admite RESTORE_STORAGE_SERVICE=persistent' >&2; exit 1; }
-[[ "${APP_UID:-1000}" =~ ^[0-9]+$ && "${APP_GID:-1000}" =~ ^[0-9]+$ ]] || { echo 'UID/GID inválidos' >&2; exit 1; }
+[[ "${APP_OWNER:-deploy:deploy}" =~ ^[a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+$ ]] || { echo 'Propietario de adjuntos inválido' >&2; exit 1; }
+if [[ "${RESTORE_TEST_MODE:-0}" != 1 && "$(readlink /etc/caddy/rutahoy-mode.caddy 2>/dev/null || true)" != /etc/caddy/rutahoy-maintenance.caddy ]]; then
+  echo 'Caddy debe estar en mantenimiento antes de restaurar' >&2; exit 1
+fi
 backup_lock
 for role in web jobs; do
-  [[ -z "$(docker ps --filter label=service=app-repartos --filter "label=role=$role" --format '{{.ID}}')" ]] || { echo "El rol $role sigue activo" >&2; exit 1; }
+  [[ "$(systemctl is-active "rutahoy-$role.service" 2>/dev/null || true)" != active ]] || { echo "El rol $role sigue activo" >&2; exit 1; }
 done
 backup_space
+if [[ -d "${1:-}" && -f "${1}/manifest.txt" ]]; then
+  echo 'Formato 1: convertí y verificá la copia en una máquina aislada antes de la transición de dos bases' >&2
+  exit 1
+fi
 backup_open_source "${1:?Indicá el archivo .tar.age que se verificó}"
 backup_stage="verification"
-"$script_root/bin/verify-backup" "$backup_source"
+python3 "$backup_lib/bundle.py" verify "$backup_source" >/dev/null
+pg_restore --list "$backup_source/primary.dump" >/dev/null
+[[ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["format"])' "$backup_source/manifest.json")" == 3 ]] || { echo 'Una copia antigua con cola separada exige la transición documentada; no se restaura con el flujo unificado' >&2; exit 1; }
 restore_role="${APP_DATABASE_ROLE:-repartos}"
 [[ "$restore_role" =~ ^[a-zA-Z0-9_]+$ ]] || { echo 'Rol PostgreSQL inválido' >&2; exit 1; }
-restore_connections="$(docker exec "$backup_db" psql -X -qAt -U "$backup_user" -d postgres -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_stat_activity WHERE datname IN ('$PRIMARY_DATABASE_NAME','$QUEUE_DATABASE_NAME') AND backend_type = 'client backend'")"
+restore_connections="$(backup_pg psql -X -qAt -U "$backup_user" -d postgres -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_stat_activity WHERE datname = '$PRIMARY_DATABASE_NAME' AND backend_type = 'client backend'")"
 [[ "$restore_connections" == 0 ]] || { echo 'Todavía hay conexiones a las bases de destino. No se inició la restauración.' >&2; exit 1; }
-restore_role_exists="$(docker exec "$backup_db" psql -X -qAt -U "$backup_user" -d postgres -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_roles WHERE rolname='$restore_role'")"
+restore_role_exists="$(backup_pg psql -X -qAt -U "$backup_user" -d postgres -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_roles WHERE rolname='$restore_role'")"
 [[ "$restore_role_exists" == 1 ]] || { echo 'Prepará el rol de aplicación antes de restaurar' >&2; exit 1; }
 restore_files="$(mktemp -d "$(dirname "$backup_storage")/.restore-files-XXXXXX")"
 backup_cleanup_paths+=("$restore_files")
 python3 "$backup_lib/bundle.py" extract-files "$backup_source" "$restore_files"
-chown -R -- "${APP_UID:-1000}:${APP_GID:-1000}" "$restore_files"
+chown -R -- "${APP_OWNER:-deploy:deploy}" "$restore_files"
 # An encrypted safety copy is mandatory before any DROP/restore operation.
-restore_safety_work="$(mktemp -d "$backup_root/.safety-XXXXXX")"
-backup_cleanup_paths+=("$restore_safety_work")
-restore_safety="$backup_root/before-restore-$(date -u +%Y%m%dT%H%M%SZ)-$$.tar.age"
-backup_capture "$restore_safety_work" "$restore_safety"
+restore_existing="$(backup_pg psql -X -qAt -U "$backup_user" -d "$PRIMARY_DATABASE_NAME" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('schema_migrations','ar_internal_metadata')")"
+restore_safety=none
+if (( restore_existing > 0 )); then
+  [[ "$(backup_pg psql -X -qAt -U "$backup_user" -d "$PRIMARY_DATABASE_NAME" -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.solid_queue_jobs') IS NOT NULL")" == t ]] || {
+    echo 'El destino poblado no tiene el esquema unificado. Usá la transición explícita; no se borró nada.' >&2
+    exit 1
+  }
+  restore_safety_work="$(mktemp -d "$backup_root/.safety-XXXXXX")"
+  backup_cleanup_paths+=("$restore_safety_work")
+  restore_safety="$backup_root/before-restore-$(date -u +%Y%m%dT%H%M%SZ)-$$.tar.age"
+  backup_capture "$restore_safety_work" "$restore_safety"
+fi
 backup_stage="production-restore"
-for entry in "primary:$PRIMARY_DATABASE_NAME" "queue:$QUEUE_DATABASE_NAME"; do
-  dump="${entry%%:*}"; database="${entry#*:}"
-  docker exec "$backup_db" dropdb -U "$backup_user" "$database"
-  docker exec "$backup_db" createdb -U "$backup_user" -O "$restore_role" "$database"
-  if ! docker exec -i -e 'PGOPTIONS=-c log_error_verbosity=terse -c log_min_error_statement=panic' "$backup_db" pg_restore -U "$backup_user" --role "$restore_role" --exit-on-error --no-owner --no-acl --dbname "$database" < "$backup_source/$dump.dump" 2>/dev/null; then
-    echo 'Falló la restauración. Conservá mantenimiento y recuperá desde la copia cifrada elegida o previa.' >&2; exit 1
-  fi
-done
+backup_pg dropdb -U "$backup_user" "$PRIMARY_DATABASE_NAME"
+backup_pg createdb -U "$backup_user" -O "$restore_role" "$PRIMARY_DATABASE_NAME"
+if ! backup_pg pg_restore -U "$backup_user" --role "$restore_role" --exit-on-error --no-owner --no-acl --dbname "$PRIMARY_DATABASE_NAME" < "$backup_source/primary.dump" 2>/dev/null; then
+  echo 'Falló la restauración. Conservá mantenimiento y recuperá desde la copia cifrada elegida o previa.' >&2; exit 1
+fi
+restore_check="$(mktemp -d "$backup_root/.restored-check-XXXXXX")"
+backup_cleanup_paths+=("$restore_check")
+backup_pg psql -X -qAt -U "$backup_user" -d "$PRIMARY_DATABASE_NAME" -v ON_ERROR_STOP=1 -c "$backup_blob_sql" > "$restore_check/blobs.csv"
+backup_pg psql -X -qAt -U "$backup_user" -d "$PRIMARY_DATABASE_NAME" -v ON_ERROR_STOP=1 -c "$backup_counts_sql" > "$restore_check/counts.json"
+python3 "$backup_lib/bundle.py" compare-restored "$backup_source" "$restore_check/blobs.csv" "$restore_check/counts.json"
 # Restoring an older snapshot must not resurrect sessions or GPS consent that
 # were revoked after it was taken. Keep offline operation grants intact: users
 # can authenticate again and submit their pending operations normally.
-docker exec -i "$backup_db" psql -X -qAt -U "$backup_user" -d "$PRIMARY_DATABASE_NAME" -v ON_ERROR_STOP=1 <<'SQL'
+backup_pg psql -X -qAt -U "$backup_user" -d "$PRIMARY_DATABASE_NAME" -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 DELETE FROM sessions;
 DO $$
@@ -61,7 +86,7 @@ END $$;
 COMMIT;
 SQL
 if [[ -n "${RESTORE_STORAGE_SERVICE:-}" ]]; then
-  docker exec "$backup_db" psql -X -qAt -U "$backup_user" -d "$PRIMARY_DATABASE_NAME" -v ON_ERROR_STOP=1 -c "UPDATE active_storage_blobs SET service_name = 'persistent'"
+  backup_pg psql -X -qAt -U "$backup_user" -d "$PRIMARY_DATABASE_NAME" -v ON_ERROR_STOP=1 -c "UPDATE active_storage_blobs SET service_name = 'persistent'"
 fi
 [[ ! -e "$backup_storage" ]] || mv "$backup_storage" "$backup_storage.before-restore-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 mv "$restore_files" "$backup_storage"

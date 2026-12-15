@@ -8,7 +8,7 @@ El acceso de empresas comparte un único origen: `/admin` para administración, 
 
 ## Tecnologías
 
-Monolito Rails 8.1, Ruby según [`.ruby-version`](.ruby-version), PostgreSQL 18, ERB/Hotwire (Turbo y Stimulus), Tailwind, Solid Queue, Leaflet/OpenStreetMap y OSRM autohospedado. VROOM es opcional para varias hojas. Docker Compose sirve desarrollo; Kamal prepara un despliegue en un VPS. El mapa de teselas, la geocodificación y OSRM son servicios distintos.
+Monolito Rails 8.1, Ruby según [`.ruby-version`](.ruby-version), PostgreSQL 18, ERB/Hotwire (Turbo y Stimulus), Tailwind, Solid Queue, Leaflet/OpenStreetMap y OSRM autohospedado. VROOM es opcional para varias hojas. Docker Compose sirve desarrollo; [Ubuntu nativo](docs/produccion_ubuntu.md) prepara la producción en un VPS. El mapa de teselas, la geocodificación y OSRM son servicios distintos.
 
 ## Desarrollo local
 
@@ -18,7 +18,7 @@ Requiere Docker Engine y Docker Compose. Desde la raíz:
 docker compose up --build -d
 ```
 
-Abrir <http://localhost:3006>. `setup` prepara las bases nuevas y los estilos; `web`, `worker` y `css` sirven aplicación, jobs y CSS. Solo Rails publica un puerto local. Las bases y los jobs persisten en volúmenes. Los datos de `db:seed` son **exclusivos de desarrollo**; por ejemplo, `admin@repartos.test` / `Repartos-demo-2026` para Distribuidora Sur. No usar esas credenciales en producción.
+Abrir <http://localhost:3006>. `setup` prepara la base única de desarrollo, incluidas las tablas de Solid Queue, y los estilos; `web`, `worker` y `css` sirven aplicación, jobs y CSS. Solo Rails publica un puerto local. La base y los jobs persisten en un volumen. Los datos de `db:seed` son **exclusivos de desarrollo**; por ejemplo, `admin@repartos.test` / `Repartos-demo-2026` para Distribuidora Sur. No usar esas credenciales en producción.
 
 ```sh
 docker compose logs -f web worker
@@ -70,7 +70,7 @@ El panel principal está en `/admin/operaciones`; `/admin/planificar-rutas` reú
 
 - OSRM usa por defecto un recorte AMBA y perfil automóvil. No modela tráfico en vivo ni restricciones de camiones. Las distancias y ETA solo aparecen con cálculo vial válido. [OSRM](docs/osrm.md).
 - Un cliente importado puede conservar **ubicación pendiente** y planificarse manualmente. El formulario de Clientes exige confirmar coordenadas al guardar una ubicación nueva; las importaciones tienen sus propias reglas. [Importación de clientes](docs/importacion_clientes.md).
-- `OSM_TILES_URL` configura teselas OSM independientes de OSRM. El valor de desarrollo es `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; para operación comercial sostenida, preparar una fuente OSM propia, añadir la variable a Kamal y comprobar atribución, caché y política de uso. [Teselas](docs/centro_operaciones.md#teselas-openstreetmap).
-- GPS es voluntario y solo se comparte con la PWA visible y consentimiento válido. Las copias externas R2 cifradas y la restauración requieren configuración y comprobación reales. [GPS](docs/gps_opcional.md), [Kamal](docs/produccion_kamal.md), [backups](docs/backups_r2.md).
+- `OSM_TILES_URL` configura teselas OSM independientes de OSRM. El valor de desarrollo es `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; para operación comercial sostenida, preparar una fuente OSM propia, definir la variable en `/etc/rutahoy/rails.env` y comprobar atribución, caché y política de uso. [Teselas](docs/centro_operaciones.md#teselas-openstreetmap).
+- GPS es voluntario y solo se comparte con la PWA visible y consentimiento válido. Las copias externas R2 cifradas y la restauración requieren configuración y comprobación reales. [GPS](docs/gps_opcional.md), [producción y backups](docs/produccion_ubuntu.md).
 
 No consta despliegue comercial real ni pruebas en Android/iPhone físicos. Antes de un piloto, completar la [matriz de dispositivos](docs/pruebas_dispositivos_piloto.md), validar domicilios/cobertura OSRM y probar una restauración externa.

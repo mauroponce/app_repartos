@@ -1,0 +1,30 @@
+[Unit]
+Description=RutaHoy jobs (Solid Queue)
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=deploy
+Group=deploy
+WorkingDirectory=/srv/rutahoy/current
+EnvironmentFile=/etc/rutahoy/rails.env
+Environment=RAILS_ENV=production
+Environment=PATH=/srv/rutahoy/shared/ruby/3.4.13/bin:/usr/local/bin:/usr/bin:/bin
+Environment=BUNDLE_PATH=/srv/rutahoy/shared/bundle
+Environment=BUNDLE_WITHOUT=development:test
+ExecStart=/srv/rutahoy/current/bin/jobs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=120
+KillSignal=SIGTERM
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/srv/rutahoy/shared /srv/rutahoy/releases
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

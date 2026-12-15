@@ -23,6 +23,7 @@ class DeliverySchedule < ApplicationRecord
   validates :operation_kind, inclusion: { in: %w[visita_semanal pedido_semanal] }
   validates :time_preference, inclusion: { in: %w[none morning afternoon preferred window] }
   validates :visit_order, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
+  validates :package_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
   validate :visit_has_no_merchandise
   validate :protect_finished, on: :update
 

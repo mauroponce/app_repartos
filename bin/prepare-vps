@@ -1,38 +1,134 @@
 #!/usr/bin/env bash
-# Explicit bootstrap for a NEW Ubuntu 24.04 VPS. Run as root after SSH key setup.
-set -euo pipefail
-[[ "$EUID" == 0 ]] || { echo 'Ejecutá como root/sudo' >&2; exit 1; }
+# Bootstrap from a reviewed, locally transferred checkout. Never runs Git code as root.
+set -Eeuo pipefail
+[[ "$EUID" == 0 ]] || { echo 'Ejecutá la instalación inicial con sudo' >&2; exit 1; }
+admin_user="${SUDO_USER:-}"
+[[ -n "$admin_user" && "$admin_user" != root ]] || { echo 'Ejecutá con sudo desde una cuenta administradora con SSH; root por SSH se deshabilitará' >&2; exit 1; }
+admin_home="$(getent passwd "$admin_user" | cut -d: -f6)"
+[[ -s "$admin_home/.ssh/authorized_keys" ]] || { echo 'La cuenta administradora necesita una clave SSH probada antes de continuar' >&2; exit 1; }
 source /etc/os-release
-[[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 ]] || { echo 'Este script está preparado para Ubuntu 24.04 LTS' >&2; exit 1; }
-: "${DEPLOY_SSH_USER:?Indicá el usuario existente de despliegue}"
-: "${SSH_ALLOW_CIDR:?Indicá tu IP/CIDR autorizado para SSH}"
-[[ "$DEPLOY_SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || exit 1
-id "$DEPLOY_SSH_USER" >/dev/null
-deploy_home="$(getent passwd "$DEPLOY_SSH_USER" | cut -d: -f6)"
-[[ -s "$deploy_home/.ssh/authorized_keys" ]] || { echo 'Instalá y verificá primero la clave SSH del usuario de despliegue' >&2; exit 1; }
+[[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 && "$(uname -m)" == x86_64 ]] || { echo 'Se requiere Ubuntu 24.04 x86_64' >&2; exit 1; }
+: "${SSH_ALLOW_CIDR:?Indicá la IP/CIDR autorizada para SSH}"
+app_host="${RUTAHOY_APP_HOST:-}"
+if [[ -z "$app_host" && -r /etc/rutahoy/rails.env ]]; then
+  app_host="$(sed -n 's/^APP_HOST=//p' /etc/rutahoy/rails.env | head -n 1)"
+fi
+app_host="${app_host:-app.rutahoy.com}"
+[[ "$app_host" =~ ^[a-zA-Z0-9.-]+$ ]] || exit 1
+src="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+for path in bin/rutahoy-deploy bin/rutahoy-maintenance bin/rutahoy-predeploy-backup bin/merge-queue-database bin/install-backups config/production/rutahoy-web.service config/production/rutahoy-jobs.service; do
+  [[ -f "$src/$path" ]] || { echo "Falta $path en el paquete de instalación" >&2; exit 1; }
+done
+[[ "$(tr -d '[:space:]' < "$src/.ruby-version")" == 3.4.13 ]] || { echo 'La versión de Ruby del paquete cambió' >&2; exit 1; }
+if ! id deploy >/dev/null 2>&1; then useradd --create-home --shell /bin/bash deploy; fi
+deploy_home="$(getent passwd deploy | cut -d: -f6)"
+[[ -s "$deploy_home/.ssh/authorized_keys" ]] || { echo 'Instalá y probá primero una clave SSH para deploy' >&2; exit 1; }
+
 apt-get update
-apt-get install --no-install-recommends -y ca-certificates curl ufw rsync
-install -m 0755 -d /etc/apt/keyrings
-curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-chmod a+r /etc/apt/keyrings/docker.asc
-cat > /etc/apt/sources.list.d/docker.sources <<EOF
+apt-get install --no-install-recommends -y ca-certificates curl gpg git build-essential pkg-config libssl-dev libreadline-dev zlib1g-dev libyaml-dev libgdbm-dev libffi-dev libpq-dev libvips-dev libjemalloc-dev libboost-all-dev libtbb-dev liblua5.2-dev libstxxl-dev libbz2-dev libxml2-dev libzip-dev libexpat1-dev libprotobuf-dev protobuf-compiler cmake rsync ufw openssl age rclone python3 shellcheck debian-keyring debian-archive-keyring apt-transport-https postgresql-common
+install -d -m 0755 /usr/share/postgresql-common/pgdg
+if [[ ! -s /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc ]]; then
+  curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+fi
+fingerprint="$(gpg --show-keys --with-colons /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc | awk -F: '$1=="fpr" {print $10; exit}')"
+[[ "$fingerprint" == B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8 ]] || { echo 'Huella PGDG inesperada' >&2; exit 1; }
+cat > /etc/apt/sources.list.d/pgdg.sources <<'PGDG'
 Types: deb
-URIs: https://download.docker.com/linux/ubuntu
-Suites: noble
-Components: stable
-Architectures: $(dpkg --print-architecture)
-Signed-By: /etc/apt/keyrings/docker.asc
-EOF
+URIs: https://apt.postgresql.org/pub/repos/apt
+Suites: noble-pgdg
+Architectures: amd64
+Components: main
+Signed-By: /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+PGDG
+install -d -m 0755 /usr/share/keyrings
+curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt -o /etc/apt/sources.list.d/caddy-stable.list
 apt-get update
-apt-get install --no-install-recommends -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-systemctl enable --now docker
-usermod -aG docker "$DEPLOY_SSH_USER"
-install -d -m 0755 /var/lib/app-repartos
-install -d -m 0750 -o 1000 -g 1000 /var/lib/app-repartos/storage
-install -d -m 0755 -o "$DEPLOY_SSH_USER" -g "$(id -gn "$DEPLOY_SSH_USER")" /var/lib/app-repartos/routing
-install -d -m 0750 /var/lib/app-repartos/postgres
+apt-get install --no-install-recommends -y postgresql-18 postgresql-client-18 caddy
+systemctl enable --now postgresql.service caddy.service
+
+root=/srv/rutahoy
+install -d -m 0755 -o deploy -g deploy "$root" "$root/releases" "$root/shared" "$root/shared/storage" "$root/shared/storage/files" "$root/shared/storage/routing" "$root/shared/bundle"
+chmod 0700 "$root/shared/storage/files"
+chmod 0750 "$root/shared/storage/routing" "$root/shared/bundle"
+install -d -m 0750 -o root -g deploy /etc/rutahoy
 install -d -m 0700 /var/backups/app-repartos
-cat > /etc/ssh/sshd_config.d/00-app-repartos.conf <<'SSH'
+ruby_home="$root/shared/ruby/3.4.13"
+if [[ ! -x "$ruby_home/bin/ruby" ]]; then
+  # shellcheck disable=SC2016
+  runuser -u deploy -- env RUTAHOY_ROOT="$root" bash -c '
+    set -Eeuo pipefail
+    tools="$RUTAHOY_ROOT/shared/ruby-build"
+    [[ -d "$tools" ]] || git clone --depth 1 https://github.com/rbenv/ruby-build.git "$tools"
+    "$tools/bin/ruby-build" 3.4.13 "$RUTAHOY_ROOT/shared/ruby/3.4.13"
+  '
+fi
+[[ "$("$ruby_home/bin/ruby" -v)" == ruby\ 3.4.13* ]] || exit 1
+if ! "$ruby_home/bin/gem" list -i bundler -v 2.6.2 >/dev/null; then
+  runuser -u deploy -- env PATH="$ruby_home/bin:/usr/local/bin:/usr/bin:/bin" "$ruby_home/bin/gem" install bundler -v 2.6.2 --no-document
+fi
+install -m 0755 "$src/bin/install-osrm-native" /usr/local/bin/rutahoy-install-osrm-native
+runuser -u deploy -- /usr/local/bin/rutahoy-install-osrm-native
+
+role_exists="$(runuser -u postgres -- psql -X -qAt -d postgres -c "SELECT count(*) FROM pg_roles WHERE rolname='repartos'")"
+rails_env=/etc/rutahoy/rails.env
+if [[ "$role_exists" == 0 ]]; then
+  [[ ! -e "$rails_env" ]] || { echo 'Existe rails.env sin rol; revisá el estado antes de continuar' >&2; exit 1; }
+  db_password="$(openssl rand -hex 32)"
+  runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d postgres -c "CREATE ROLE repartos LOGIN PASSWORD '$db_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION"
+  secret="$(openssl rand -hex 64)"
+  cat > "$rails_env" <<EOF
+RAILS_ENV=production
+TZ=America/Argentina/Buenos_Aires
+DATABASE_URL=postgresql://repartos:$db_password@127.0.0.1:5432/app_repartos_production
+SECRET_KEY_BASE=$secret
+APP_HOST=$app_host
+ACTIVE_STORAGE_SERVICE=persistent
+RAILS_SERVE_STATIC_FILES=1
+RAILS_MAX_THREADS=5
+WEB_CONCURRENCY=1
+JOB_CONCURRENCY=1
+OSRM_URL=http://127.0.0.1:5000
+OSM_TILES_URL=${OSM_TILES_URL:-https://tile.openstreetmap.org/{z}/{x}/{y}.png}
+EOF
+elif [[ ! -s "$rails_env" ]]; then
+  echo 'El rol ya existe pero falta rails.env. Recuperá la contraseña y SECRET_KEY_BASE existentes.' >&2
+  exit 1
+fi
+chown root:deploy "$rails_env"
+chmod 0640 "$rails_env"
+db_exists="$(runuser -u postgres -- psql -X -qAt -d postgres -c "SELECT count(*) FROM pg_database WHERE datname='app_repartos_production'")"
+if [[ "$db_exists" == 0 ]]; then runuser -u postgres -- createdb -O repartos app_repartos_production; fi
+db_owner="$(runuser -u postgres -- psql -X -qAt -d postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='app_repartos_production'")"
+[[ "$db_owner" == repartos ]] || { echo 'La base existe con otro propietario; no se modifica' >&2; exit 1; }
+runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d postgres -c 'REVOKE ALL ON DATABASE app_repartos_production FROM PUBLIC' >/dev/null
+
+install -m 0755 "$src/bin/rutahoy-deploy" /usr/local/bin/rutahoy-deploy
+install -m 0750 "$src/bin/rutahoy-maintenance" /usr/local/sbin/rutahoy-maintenance
+install -m 0750 "$src/bin/rutahoy-predeploy-backup" /usr/local/sbin/rutahoy-predeploy-backup
+install -m 0750 "$src/bin/merge-queue-database" /usr/local/sbin/rutahoy-merge-queue-database
+install -m 0644 "$src/config/production/"*.service /etc/systemd/system/
+install -m 0644 "$src/config/production/rutahoy-normal.caddy" "$src/config/production/rutahoy-maintenance.caddy" /etc/caddy/
+if [[ ! -L /etc/caddy/rutahoy-mode.caddy ]]; then
+  ln -s /etc/caddy/rutahoy-maintenance.caddy /etc/caddy/rutahoy-mode.caddy
+fi
+cat > /etc/caddy/Caddyfile <<EOF
+$app_host {
+  import /etc/caddy/rutahoy-mode.caddy
+}
+EOF
+caddy validate --config /etc/caddy/Caddyfile
+systemctl reload caddy.service
+cat > /etc/sudoers.d/rutahoy-deploy <<'SUDOERS'
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start rutahoy-web.service, /usr/bin/systemctl start rutahoy-jobs.service, /usr/bin/systemctl stop rutahoy-web.service, /usr/bin/systemctl stop rutahoy-jobs.service, /usr/bin/systemctl is-active --quiet rutahoy-jobs.service, /usr/local/sbin/rutahoy-maintenance on, /usr/local/sbin/rutahoy-maintenance off, /usr/local/sbin/rutahoy-predeploy-backup *, /usr/local/sbin/rutahoy-merge-queue-database merge-app_repartos_production_queue
+SUDOERS
+chmod 0440 /etc/sudoers.d/rutahoy-deploy
+visudo -cf /etc/sudoers.d/rutahoy-deploy
+systemctl daemon-reload
+systemctl enable rutahoy-web.service rutahoy-jobs.service rutahoy-osrm.service
+"$src/bin/install-backups"
+
+cat > /etc/ssh/sshd_config.d/00-rutahoy.conf <<'SSH'
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin no
@@ -45,4 +141,4 @@ ufw allow 80/tcp
 ufw allow 443/tcp
 ufw --force enable
 systemctl reload ssh
-echo 'Preparación completa. Conservá esta sesión y comprobá acceso con clave en otra terminal. Volvé a iniciar sesión para activar el grupo docker.'
+echo 'Instalación preparada. Configurá DNS, deploy key y R2; luego ejecutá rutahoy-deploy como deploy.'

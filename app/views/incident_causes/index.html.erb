@@ -1,0 +1,21 @@
+<% content_for :title, "Causas · RutaHoy" %>
+<% content_for :v2_actions do %><button type="button" class="primary" data-incident-causes-new-button><%= v2_icon("Plus", 17) %> Nueva causa</button><% end %>
+<div id="directory"><div class="ixWrap v4-incident-causes" data-controller="incident-causes" data-incident-causes-create-url-value="<%= incident_causes_path %>">
+  <div class="ixIntro"><div><h3>Motivos para reportar</h3><small>El orden de cada grupo se refleja en la vista del conductor. Desactivar una causa conserva el historial.</small></div><button type="button" class="ghost" data-action="incident-causes#preview"><%= v2_icon("Eye", 17) %> Ver como conductor</button></div>
+  <div class="ixPane">
+    <div class="ixFilters"><label class="finder"><%= v2_icon("Search", 17) %><input type="search" placeholder="Buscar causa" aria-label="Buscar causa" data-incident-causes-target="search" data-action="input->incident-causes#filter"></label>
+      <label class="field"><span>Grupo</span><select data-incident-causes-target="group" data-action="change->incident-causes#filter"><option value="all">Todos los grupos</option><% IncidentCause::GROUPS.each do |key, label| %><option value="<%= key %>"><%= label %></option><% end %></select></label>
+      <label class="ixCheck"><input type="checkbox" data-incident-causes-target="inactive" data-action="change->incident-causes#filter"> Mostrar inactivas</label><button type="button" class="link" data-action="incident-causes#clear">Limpiar</button>
+    </div>
+    <div id="causes-list" data-incident-causes-target="list"><%= render "list", causes: @causes %></div>
+  </div>
+  <div class="ixBottom"><small>Causas de <%= Current.company.name %></small><%= link_to "Ver incidencias", incidents_path, class: "link" %></div>
+  <template data-incident-causes-target="formTemplate"><form class="ixCauseForm" autocomplete="off"><div class="modhead between"><h2 id="modtitle">Nueva causa</h2><button type="button" class="icon" data-action="incident-causes#close" aria-label="Cerrar"><%= v2_icon("X") %></button></div><div class="modbody"><p class="bad" role="alert" hidden data-incident-causes-target="error"></p>
+    <label class="field"><span>Nombre de la causa</span><input name="name" type="text" required maxlength="64" placeholder="Ej. Envase abierto"></label>
+    <label class="field"><span>Grupo</span><select name="group"><% IncidentCause::GROUPS.each do |key, label| %><option value="<%= key %>"><%= label %></option><% end %></select></label>
+    <label class="field"><span>Prioridad inicial</span><select name="priority"><option value="normal">Normal</option><option value="urgent">Urgente</option></select></label>
+    <label class="ixCheck"><input name="comment_required" type="checkbox"> Exigir un comentario</label>
+    <label class="ixCheck"><input name="active" type="checkbox" checked> Disponible para reportar</label>
+    <p class="callout">Las causas de mercadería también aparecen en entregas parciales. Las de ruta se pueden reportar sin elegir una parada.</p>
+  </div><div class="modfoot"><button type="button" class="ghost" data-action="incident-causes#close">Cancelar</button><button type="submit" class="primary">Guardar causa</button></div></form></template>
+</div></div>

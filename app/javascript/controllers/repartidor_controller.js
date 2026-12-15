@@ -110,7 +110,7 @@ export default class extends Controller {
 
   openVisit(event) { const id = event.currentTarget.dataset.visitId; this.selectStop(id, true); this.showVisit(id) }
   openNextVisit() { const next = this.deliveryTargets.find(card => card.dataset.status === "pending"); if (next) this.showVisit(next.dataset.visitId) }
-  closeDialog(event) { event.currentTarget.closest("dialog").close(); this.applyWorkUpdates() }
+  closeDialog(event) { const dialog = event.currentTarget.closest("dialog"); dialog.close(); dialog.classList.remove("v4-report-open"); this.applyWorkUpdates() }
 
   resultChanged(event) {
     const form = event.target.form
@@ -353,6 +353,9 @@ export default class extends Controller {
     }))
     const downloaded = packs.length ? `Datos descargados ${new Date(packs.at(-1).downloaded_at).toLocaleString("es-AR")}. ` : "Datos aún sin descargar. "
     this.syncStatusTarget.textContent = `${downloaded}${waiting} pendientes · ${conflicts} requieren atención. ${this.syncing ? "Sincronizando…" : this.networkError ? "Sin confirmar conexión con el servidor." : rows.length && !waiting && !conflicts ? "Sincronizado." : ""}${this.workerReady ? " Acceso offline preparado." : ""}`
+    this.syncStatusTarget.dataset.pendingCount = String(waiting)
+    this.syncStatusTarget.dataset.attentionCount = String(conflicts)
+    this.syncStatusTarget.dataset.syncState = this.syncing ? "syncing" : this.networkError ? "error" : "ready"
     this.syncStatusTarget.parentElement.dataset.error = String(conflicts > 0)
     this.deliveryTargets.forEach(card => {
       card.dataset.status = card.dataset.serverStatus

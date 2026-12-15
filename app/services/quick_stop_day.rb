@@ -5,7 +5,8 @@ class QuickStopDay
     if (order = orders.first)
       return { state: order.visit_id? || !order.editable? ? "assigned" : "existing",
         order_id: order.id, revision: order.updated_at.iso8601(6), items_revision: items_revision(order),
-        operation_kind: order.operation_kind, notes: order.notes, items: items(order) }.merge(timing(order))
+        operation_kind: order.operation_kind, package_count: order.package_count,
+        notes: order.notes, items: items(order) }.merge(timing(order))
     end
     return { state: "cancelled" } if company.delivery_orders.where(customer: customer, scheduled_date: date, status: :cancelled).exists?
 
@@ -15,7 +16,8 @@ class QuickStopDay
     return { state: "multiple" } if schedules.size > 1
     if (schedule = schedules.first)
       return { state: "scheduled", schedule_id: schedule.id, revision: schedule.updated_at.iso8601(6), items_revision: items_revision(schedule),
-        operation_kind: schedule.operation_kind == "visita_semanal" ? "visit" : "delivery", notes: schedule.notes,
+        operation_kind: schedule.operation_kind == "visita_semanal" ? "visit" : "delivery",
+        package_count: schedule.package_count, notes: schedule.notes,
         items: items(schedule) }.merge(timing(schedule))
     end
     { state: "new", items: [], operation_kind: "delivery", notes: nil }.merge(timing(customer, usual: true))

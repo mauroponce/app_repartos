@@ -1,2 +1,3 @@
-<div class="heading"><div><h1>Editar producto</h1><p>Los cambios del catálogo conservan los datos guardados en las entregas.</p></div></div>
-<section class="management-panel"><%= render "form" %></section>
+<%= render "products/v2_directory" %>
+<%= render "products/v2_form" %>
+<% content_for :v2_actions do %><%= link_to v2_icon("Plus", 17) + "Agregar producto", new_product_path, class: "primary" %><% end %>

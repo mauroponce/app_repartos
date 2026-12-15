@@ -6,7 +6,8 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
   include PlanningWorkspaceTestHelper
   setup do
     @company = companies(:one)
-    @date = @company.local_date
+    # Fixture schedules recur on Tuesday and Friday; use a stable empty day.
+    @date = @company.local_date + ((3 - @company.local_date.cwday) % 7)
     @first = create_order
     @second = create_order
   end
@@ -22,8 +23,8 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ @first.id.to_s, @second.id.to_s ], planning_workspace.fetch("orders").map { |order| order.fetch("id") }
     assert_select "#planning-driver-work, .planning-steps, .planning-single-actions, .daily-planning-grid", count: 0
     assert_select "[data-daily-planning-target=mapStatus]"
-    assert_select ".side-nav a[href='#{operations_path}']", text: /Seguimiento/
-    assert_select ".planning-date-strip a", count: 8
+    assert_select ".modTabs a[href^='#{operations_path}']", text: /Seguir/
+    assert_select ".dayctrl a", count: 2
   end
 
   test "empty date starts from a bounded list of active customers" do
@@ -141,7 +142,7 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to daily_planning_path(date: @date, run_id: run.id)
     assert_not_equal old_revision, run.reload.updated_at.iso8601(6)
 
-    patch daily_planning_update_run_path(run_id: run.id), params: { run_revision: old_revision,
+    patch daily_planning_update_run_path(run_id: run.id), params: { date: @date, run_revision: old_revision,
       delivery_run: { name: "Nombre de otra sesión" } }
     assert_redirected_to daily_planning_path(date: @date)
     assert_equal "Borrador compartido", run.reload.name
@@ -153,11 +154,9 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     get daily_planning_path(date: @date)
     assert_response :success
     etag = css_select(".daily-planning").first["data-daily-planning-status-etag-value"]
-    counts_key = css_select("#daily-planning-date-strip").first["data-counts-key"]
 
     orders = 3.times.map { create_order(scheduled_date: tomorrow) }
-    get daily_planning_status_path(date: @date), headers: { "Accept" => "application/json", "If-None-Match" => etag,
-      "X-Date-Counts-Key" => counts_key }
+    get daily_planning_status_path(date: @date), headers: { "Accept" => "application/json", "If-None-Match" => etag }
     assert_response :success
     assert_equal 3, planning_workspace.dig("dateCounts", "orders", tomorrow.iso8601)
     assert_equal 3, planning_workspace.dig("dateCounts", "unassigned", tomorrow.iso8601)
@@ -176,6 +175,96 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_nil planning_workspace.dig("dateCounts", "drafts", tomorrow.iso8601)
     assert_equal 1, planning_workspace.dig("dateCounts", "published", tomorrow.iso8601)
+  end
+
+  test "package edit changes only one dated delivery and preserves its merchandise" do
+    sign_in_as users(:one)
+    next_order = create_order(scheduled_date: @date + 1)
+    items = @first.delivery_order_items.pluck(:description, :quantity, :unit)
+    original_count = @company.delivery_orders.count
+
+    patch daily_planning_update_packages_path(order_id: @first.id), params: {
+      order_revision: @first.updated_at.iso8601(6), package_count: 7 }, as: :json
+
+    assert_response :success
+    assert_equal 7, @first.reload.package_count
+    assert_nil next_order.reload.package_count
+    assert_equal items, @first.delivery_order_items.pluck(:description, :quantity, :unit)
+    assert_equal original_count, @company.delivery_orders.count
+    assert_match(/solo para el/, response.parsed_body.fetch("message"))
+
+    patch daily_planning_update_packages_path(order_id: @first.id), params: {
+      order_revision: @first.updated_at.iso8601(6), package_count: 8 }, as: :json
+    assert_response :success
+    assert_equal original_count, @company.delivery_orders.count
+  end
+
+  test "package edit rejects stale revisions, invalid counts and another company" do
+    sign_in_as users(:one)
+    revision = @first.updated_at.iso8601(6)
+    @first.update!(package_count: 2)
+    [ [ revision, 3 ], [ @first.updated_at.iso8601(6), 0 ], [ @first.updated_at.iso8601(6), "3.5" ] ].each do |stale_or_current, count|
+      patch daily_planning_update_packages_path(order_id: @first.id), params: {
+        order_revision: stale_or_current, package_count: count }, as: :json
+      assert_response :conflict
+      assert_equal 2, @first.reload.package_count
+    end
+    other = companies(:two).delivery_orders.create!(customer: customers(:other_company), scheduled_date: @date,
+      delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 1 } ])
+    patch daily_planning_update_packages_path(order_id: other.id), params: {
+      order_revision: other.updated_at.iso8601(6), package_count: 4 }, as: :json
+    assert_response :conflict
+  end
+
+  test "package edit rolls back excess capacity and rejects a published route" do
+    @company.update!(vehicles_enabled: true, capacity_control_enabled: true)
+    vehicle = @company.vehicles.create!(name: "Kangoo", kind: "van", package_capacity: 5)
+    @first.update!(package_count: 2)
+    @second.update!(package_count: 2)
+    run = @company.delivery_runs.new(name: "Carga controlada", scheduled_date: @date,
+      driver: users(:driver), vehicle: vehicle, status: :draft)
+    DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ @first.id, @second.id ])
+    sign_in_as users(:one)
+    revision = @first.reload.updated_at.iso8601(6)
+    run_revision = run.reload.updated_at.iso8601(6)
+
+    patch daily_planning_update_packages_path(order_id: @first.id), params: {
+      order_revision: revision, package_count: 4 }, as: :json
+    assert_response :conflict
+    assert_equal 2, @first.reload.package_count
+    assert_equal run_revision, run.reload.updated_at.iso8601(6)
+
+    patch daily_planning_update_packages_path(order_id: @first.id), params: {
+      order_revision: revision, package_count: 3 }, as: :json
+    assert_response :success
+    assert_equal 3, @first.reload.package_count
+    assert_not_equal run_revision, response.parsed_body.fetch("run_revision")
+
+    run.update!(status: :assigned)
+    patch daily_planning_update_packages_path(order_id: @first.id), params: {
+      order_revision: @first.reload.updated_at.iso8601(6), package_count: 1 }, as: :json
+    assert_response :conflict
+    assert_equal 3, @first.reload.package_count
+  end
+
+  test "package edit requires fresh confirmation of a pending publication" do
+    @first.update!(package_count: 2)
+    run = @company.delivery_runs.new(name: "Publicación pendiente", scheduled_date: @date,
+      driver: users(:driver), status: :draft)
+    DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ @first.id ])
+    run.update!(status: :assigned)
+    publication = @company.route_publications.create!(delivery_run: run, requested_by: users(:one),
+      state: "pending", input_key: "confirmación anterior")
+    sign_in_as users(:one)
+
+    patch daily_planning_update_packages_path(order_id: @first.id), params: {
+      order_revision: @first.reload.updated_at.iso8601(6), package_count: 3 }, as: :json
+
+    assert_response :success
+    assert_equal 3, @first.reload.package_count
+    assert_equal "failed", publication.reload.state
+    assert_match(/confirmá la publicación nuevamente/, publication.error_message)
+    assert_not run.reload.published_for_follow_up?
   end
 
   test "date counters follow cancellation date changes and prepared recurrence" do
@@ -198,7 +287,7 @@ class DailyPlanningControllerTest < ActionDispatch::IntegrationTest
     assert_nil planning_workspace.dig("dateCounts", "unassigned", later.iso8601)
     version = response.headers.fetch("ETag")
 
-    tuesday = (@date..(@date + 7)).find { |day| day.cwday == 2 }
+    tuesday = (@company.local_date..(@company.local_date + 7)).find { |day| day.cwday == 2 }
     generated = DeliveryOrderGenerator.call(company: @company, date: tuesday)
     assert generated.any?
     get daily_planning_status_path(date: @date), headers: { "Accept" => "application/json", "If-None-Match" => version }

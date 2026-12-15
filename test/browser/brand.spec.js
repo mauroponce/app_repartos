@@ -40,27 +40,31 @@ test("la marca RutaHoy conserva proporción y espacio en acceso, administración
     }
     await login(admin, manager.manager_email, data.password)
     await admin.goto("/admin/operaciones")
-    await expect(admin.locator(".sidebar .brand-logo-name")).toBeVisible()
-    await expect(admin.locator(".sidebar .sidebar-logo")).toHaveAttribute("aria-label", "RutaHoy, Planificar rutas")
-    await expect(admin.locator(".sidebar .branding .brand-logo-symbol")).toHaveCSS("width", "29px")
-    await expect(admin.locator(".sidebar .branding .brand-logo-name")).toHaveCSS("width", "91px")
-    await expect(admin.locator(".sidebar .branding small")).toHaveCount(0)
+    await expect(admin.locator(".side .brand-logo-name")).toBeVisible()
+    await expect(admin.locator(".side .branding [role=img]")).toHaveAttribute("aria-label", "RutaHoy")
+    await expect(admin.locator(".side .brand-logo-symbol")).toHaveCSS("width", "29px")
+    await expect(admin.locator(".side .brand-logo-name")).toHaveCSS("width", "91px")
     await admin.getByRole("button", { name: "Contraer menú" }).click()
-    await expect(admin.locator(".sidebar .collapse use")).toHaveAttribute("href", "#ic-PanelLeftOpen")
-    await expect(admin.getByRole("button", { name: "Expandir menú" })).toHaveAttribute("title", "Expandir menú")
-    await expect(admin.locator(".sidebar .collapse .ic")).toHaveCSS("transform", "none")
-    await expect(admin.locator(".sidebar .brand-logo-name")).toBeHidden()
+    await expect(admin.locator("body")).toHaveClass(/slim/)
+    await expect(admin.locator(".side .collapse use")).toHaveAttribute("href", "#ic-PanelLeftOpen")
+    await expect(admin.locator(".side .brand-logo-name")).toBeHidden()
     await admin.getByRole("button", { name: "Expandir menú" }).click()
-    await expect(admin.locator(".sidebar .collapse use")).toHaveAttribute("href", "#ic-PanelLeftClose")
+    await expect(admin.locator(".side .collapse use")).toHaveAttribute("href", "#ic-PanelLeftClose")
     for (const mode of ["dark", "light"]) {
       await admin.evaluate(value => window.RutaHoyTheme.set(value), mode)
       await admin.screenshot({ path: `${brandDir}/admin-${mode}.png` })
     }
     for (const width of [320, 360, 390]) {
       await admin.setViewportSize({ width, height: 844 })
-      await admin.getByRole("button", { name: "Abrir menú" }).click()
-      await expect(admin.locator(".sidebar .brand-logo-symbol")).toBeVisible()
-      await admin.locator(".mobile-scrim").click({ position: { x: width - 8, y: 100 } })
+      await admin.getByRole("button", { name: "Menú" }).click()
+      const menu = admin.getByRole("dialog", { name: "RutaHoy" })
+      await expect(menu).toBeVisible()
+      await expect(menu.getByRole("link", { name: "Seguimiento" })).toBeVisible()
+      await menu.getByRole("button", { name: "Más opciones" }).click()
+      const tools = admin.getByRole("dialog", { name: "Más opciones" })
+      await expect(tools.locator(".slot")).toHaveCount(5)
+      await expect(tools.getByRole("button", { name: "Probar ejemplos" })).toHaveCount(0)
+      await tools.getByRole("button", { name: "Cerrar" }).click()
     }
 
     const driver = await driverContext.newPage()
@@ -68,11 +72,11 @@ test("la marca RutaHoy conserva proporción y espacio en acceso, administración
     await driver.goto("/repartidor")
     for (const width of [320, 360, 390, 1280]) {
       await driver.setViewportSize({ width, height: 844 })
-      await expect(driver.locator(".header-left .brand-logo-symbol")).toBeVisible()
-      await expect.poll(() => fitsInside(driver.locator(".header-left"), ".header")).toBe(true)
+      await expect(driver.locator(".v4-brand .brand-logo-symbol")).toBeVisible()
+      await expect.poll(() => fitsInside(driver.locator(".v4-brand"), ".v4-head")).toBe(true)
       await expect.poll(async () => {
-        const left = await driver.locator(".header-left").boundingBox()
-        const right = await driver.locator(".header-right").boundingBox()
+        const left = await driver.locator(".v4-brand").boundingBox()
+        const right = await driver.locator(".v4-head-actions").boundingBox()
         return left.x + left.width <= right.x + 1
       }).toBe(true)
     }

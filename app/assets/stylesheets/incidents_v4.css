@@ -1,0 +1,47 @@
+
+html{--ixRed:#b43232;--ixPale:#ffeded}html[data-theme=dark]{--ixRed:#ffaba4;--ixPale:#48272b}
+.ixPhone{display:inline-flex;align-items:center;gap:3px;text-decoration:none;color:var(--link);font-size:13px;min-height:28px;font-weight:600}
+.ixPhone:hover{text-decoration:underline}.ixSep{margin-top:10px;padding-top:10px;border-top:1px solid var(--stroke)}
+.ixMeta,.ixLine,.ixCheck,.ixAttach{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ixTitle h2{font-size:20px}.ixTitle small{margin-top:5px}.ixHot{color:var(--ixRed)}.pill.ixRed{background:var(--ixPale);color:var(--ixRed)}
+.ixText,.ixInset,.ixTimeline p{white-space:pre-wrap;overflow-wrap:anywhere}.ixInset{background:var(--secondary);border:1px solid var(--stroke);padding:14px;border-radius:11px;line-height:1.55}
+.ixLine{justify-content:space-between;padding:11px 0;flex-wrap:nowrap;border-top:1px solid var(--stroke);margin-top:8px}
+.ixLine input{width:77px;height:44px;border-radius:9px;border:1px solid var(--ctrl);background:var(--surface);font-size:16px;text-align:center}
+.field textarea{font:inherit;font-size:14px;font-weight:400;padding:10px 11px;color:var(--text);border:1px solid var(--ctrl);border-radius:9px;background:var(--surface);resize:vertical;width:100%}
+.ixCheck{gap:10px;flex-wrap:nowrap;min-height:34px;font-size:14px}.ixCheck input{width:18px;height:18px;flex:none;margin:0}.ixAttach{position:relative;overflow:hidden;cursor:pointer}.ixAttach input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}.ixAttach:focus-within{outline:2px solid var(--brand)}
+.ixSheet .ixMeta .ghost{font-size:12px;min-height:40px;padding-inline:9px}.ixSheet .modbody{gap:15px}.ixSheet .modbody:after{content:''}.ixSheet .modbody>:empty:not(.ixMap){display:none}.ixSheet .modfoot button{min-height:44px;font-size:13px}
+.ixSheet>.modfoot>form{flex:1;height:auto;max-height:none;display:flex}.ixSheet>.modfoot>form>.primary{width:100%}
+.ixPhoto{width:100%;max-height:280px;object-fit:contain;border-radius:10px;background:var(--secondary)}
+.ixMap{height:165px;isolation:isolate;border-radius:10px;margin-top:6px;background:var(--secondary)}
+.ixTimeline{display:grid;gap:0;padding-top:5px}.ixTimeline h3{margin-bottom:15px}.ixTimeline>div{margin-left:6px;border-left:1px solid var(--ctrl);padding:0 0 19px 18px;font-size:13px;position:relative;overflow-wrap:anywhere}.ixTimeline>div:last-child{border-color:transparent;padding-bottom:0}.ixTimeline>div:before{content:"";position:absolute;left:-5px;top:5px;border-radius:100%;background:var(--primary);width:9px;height:9px;box-shadow:0 0 0 3px var(--surface)}.ixTimeline small{display:inline;margin-left:4px}.ixTimeline p{margin:3px 0;color:var(--muted)}
+@media(max-width:600px){.field textarea{font-size:16px}.ixSheet .modhead h2{font-size:18px}.ixSheet .modfoot{padding:12px}.ixSheet .modfoot button{padding-inline:10px;min-width:0}.ixSheet .pair{gap:7px}}
+
+
+
+.ixWrap{max-width:1480px;margin:auto}.ixPane{background:var(--surface);border-radius:14px;border:1px solid var(--stroke);box-shadow:var(--cardshadow);overflow:hidden}
+.ixTabs,.ixFilters,.ixTab,.ixIntro,.ixBottom,.ixGroupName,.ixChoices,.ixWho{display:flex;align-items:center;gap:10px}
+.ixTabs{overflow:auto;gap:8px;margin-bottom:16px;scrollbar-width:thin}
+.ixTab{border:1px solid transparent;min-height:40px;padding:7px 12px;border-radius:9px;white-space:nowrap;font-size:13px;font-weight:600;color:var(--muted)}
+.ixTab.on{background:var(--surface);color:var(--link);box-shadow:var(--cardshadow);border-color:var(--ctrl)}
+.ixTab:hover,.ixReport:hover,.ixCauseLine:hover{background:var(--secondary);color:var(--link)}
+.ixFilters{align-items:end;padding:17px 20px;gap:12px;flex-wrap:wrap}
+.ixFilters .finder{flex:1;min-width:205px;margin:0;min-height:42px}
+.ixFilters .field{min-width:122px;margin:0}.ixFilters .field span{font-size:12px;color:var(--muted)}
+.ixFilters .field input,.ixFilters .field select{height:42px;min-height:42px;padding-block:5px;font-size:13px}.ixFilters .link{min-height:41px}
+.ixRow,.ixCauseLine{display:grid;grid-template-columns:minmax(108px,.75fr) minmax(165px,2.15fr) minmax(164px,1.5fr) minmax(79px,.8fr) minmax(86px,.9fr) 18px;column-gap:16px;align-items:center;width:100%;padding:17px 21px;border-top:1px solid var(--stroke);font-size:13px;line-height:1.5;text-align:left;overflow-wrap:anywhere}
+.ixRow small{font-size:12px;line-height:1.5;margin-top:3px}.ixRow .face{flex:none}.ixRow .ixSubject b{font-size:14px}.ixReport.hot{box-shadow:inset 3px 0 var(--ixRed)}.ixRow>.ic{color:var(--muted)}
+.ixCols,.ixGroupName{background:var(--secondary);padding-block:11px;font-size:12px;color:var(--muted);font-weight:600}
+.ixBottom{padding:9px 2px;gap:15px;flex-wrap:wrap}.ixBottom small{margin-right:auto;font-size:12px}
+.ixTotal{border-top:1px solid var(--stroke);padding:14px 21px;color:var(--muted);font-size:12px}.ixEmpty{display:grid;text-align:center;justify-items:center;gap:12px;padding:30px;color:var(--muted)}
+.ixChoices{display:grid;grid-template-columns:1fr 1fr;gap:7px}.ixChoices button{font-size:12px;padding-inline:7px;white-space:normal;text-align:center;min-height:40px}
+.ixIntro{justify-content:space-between;gap:12px;margin-bottom:16px}.ixIntro h3{margin-bottom:5px}.ixIntro .ghost{flex:none;font-size:13px}
+.ixGroupName{padding-inline:20px;border-top:1px solid var(--stroke);color:var(--text);font-size:14px}
+.ixCauseLine{grid-template-columns:32px minmax(150px,2fr) .8fr 1.3fr 95px 36px;padding-block:7px}.ixArrows{display:grid;gap:0}.ixArrows .icon{height:24px;width:29px}.ixArrows span{position:absolute;clip-path:inset(50%)}.ixCauseName{font-weight:600;justify-content:start;min-height:40px}.ixToggle{font-weight:600;color:var(--muted);min-height:40px;font-size:12px}.ixToggle.yes{color:var(--ok)}.ixToggle:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
+.navitem .pill{margin-left:auto}.slim .navitem .pill{display:none}
+@media(max-width:1100px){.ixRow{gap:9px;padding-inline:14px;grid-template-columns:97px 1.6fr 1.3fr 75px 89px 15px}.ixWho .face{display:none}.ixFilters{gap:8px;padding:14px}.ixCauseLine{column-gap:8px;padding-inline:10px}.ixTab{padding-inline:8px}}
+@media(max-width:900px){.ixCols{display:none}.ixReport{grid-template-columns:1fr auto auto;grid-template-areas:"s s p" "w a a" "t t t";row-gap:8px}.ixReport>.ic{display:none}.ixSubject{grid-area:s}.ixPriority{grid-area:p;justify-self:end}.ixWho{grid-area:w}.ixAt{grid-area:t;font-size:12px;color:var(--muted)}.ixAt small,.ixWho small{display:inline;margin-left:6px}.ixReport>span:nth-child(5){grid-area:a;justify-self:end}.ixCauseLine{grid-template-columns:31px 1fr auto 37px;gap:4px}.ixArrows{grid-row:span 2}.ixCauseLine small{grid-column:2;grid-row:2}.ixCauseLine .ixToggle{grid-column:3;grid-row:2}.ixFilters .finder{flex-basis:100%}.ixIntro{align-items:start;flex-wrap:wrap}.ixBottom{gap:8px}.ixFilters .field{flex:1;min-width:110px}}
+@media(max-width:540px){.ixTab{font-size:12px;min-height:35px}.ixTabs{margin-bottom:9px}.ixFilters .field{width:42%;flex:1 1 40%}.ixFilters .link{flex:1 1 40%}.ixBottom small{width:100%}.ixFilters .field input{max-width:100%}.ixRow small{font-size:11px}.ixCauseLine .ixCauseName{font-size:12px}.ixFilters .finder input,.ixFilters .field select,.ixFilters .field input{font-size:16px}.ixWho small{display:block;margin:0}.ixChoices button{font-size:12px}.ixIntro small{font-size:12px}}
+.ixManualStep[hidden]{display:none!important}.ixManualReportStep{display:flex;flex-direction:column;height:100%}.ixManualReportStep .modbody{flex:1}.ixManualPicker .modbody{padding-top:2px;padding-bottom:33px}.ixManualPicker .modfoot{padding-top:16px}
+.ixManualPhotos{display:flex;flex-wrap:wrap;gap:9px;margin-top:10px}.ixManualPhoto{display:grid;gap:4px;width:88px}.ixManualPhoto img{width:88px;height:68px;object-fit:cover;border-radius:8px}.ixManualPhoto button{border:0;background:transparent;color:var(--link);font:inherit;cursor:pointer}
+.ixManualHelp{font-size:12px;color:var(--muted);max-width:360px}.ixManualReportStep [data-action="incident-inbox#manualPhotoPick"]{min-height:40px;padding:8px 9px;font-size:12px;gap:5px}
+.ixEditing .modbody>:not(.ixDecisionForm):not(.ixRetryForm){display:none}.ixEditing .modbody>.ixDecisionForm:not([hidden]),.ixEditing .modbody>.ixRetryForm:not([hidden]){display:grid;gap:14px}.ixEditing>.modfoot{display:none}.ixSheet .ixInset small{display:inline-block}.ixSheet .ixChoices>.link{grid-column:1/-1}.ixSheet .ixTimeline{margin-top:8px}.ixStandalone{max-width:650px;margin:20px auto;background:var(--surface);border:1px solid var(--stroke);border-radius:14px}

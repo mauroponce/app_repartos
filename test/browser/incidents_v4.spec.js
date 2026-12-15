@@ -1,0 +1,100 @@
+import { test, expect } from "./playwright_test.js"
+import { railsRunner } from "./rails_runner.js"
+import { mkdirSync } from "node:fs"
+
+const fixture = (action, id = "") => railsRunner("test/browser/fixtures.rb", action, id)
+
+test("administration opens a published stop and records a partial incident with exact quantities", async ({ page }) => {
+  const data = fixture("create")
+  const manager = fixture("operations", data.company_id)
+  const actionErrors = []
+  page.on("console", message => { if (message.type() === "error" && message.text().includes("Error invoking action")) actionErrors.push(message.text()) })
+  try {
+    if (process.env.V4_CAPTURE_DIR) await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto("/session/new")
+    await page.getByLabel("Email", { exact: true }).fill(manager.manager_email)
+    await page.getByLabel("Contraseña", { exact: true }).fill(data.password)
+    await page.getByRole("button", { name: "Ingresar", exact: true }).click()
+    await page.waitForURL(url => !url.pathname.endsWith("/session/new"))
+    await page.goto(`/admin/operaciones?date=${manager.date}`)
+    await page.locator(`.operations-run-select[data-run-id="${data.run_id}"]`).click()
+    await expect(page.getByRole("link", { name: "Reportar incidencia en la ruta" })).toHaveAttribute("href", /report=1/)
+    await page.locator(`.ops-stop-entry[data-stop-id="${data.visit_ids[0]}"]`).getByRole("link", { name: "Reportar incidencia" }).click()
+    const modal = page.locator("#modal")
+    await expect(modal).toBeVisible()
+    await expect(modal.locator('[name="report[visit_id]"]')).toHaveValue(String(data.visit_ids[0]))
+    await modal.locator('[name="report[outcome]"]').selectOption("partial")
+    await modal.getByRole("button", { name: "Continuar" }).click()
+    await modal.locator('[name="report[cause_id]"]').selectOption({ label: "Producto dañado" })
+    await modal.locator(`[data-manual-item="${data.item_ids[0]}"]`).fill("5")
+    await expect(modal.locator(`[data-manual-visit="${data.visit_ids[0]}"] [data-manual-balance]`)).toContainText("15")
+    await modal.locator("[data-manual-photo]").setInputFiles({ name: "foto.png", mimeType: "image/png",
+      buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==", "base64") })
+    await expect(modal.locator(".ixManualPhoto img")).toHaveCount(1)
+    await modal.getByRole("button", { name: "Quitar fotografía foto.png" }).click()
+    await expect(modal.locator(".ixManualPhoto img")).toHaveCount(0)
+    const failReport = route => route.request().method() === "POST" ? route.abort("failed") : route.continue()
+    await page.route("**/admin/incidencias", failReport)
+    await modal.getByRole("button", { name: "Enviar reporte" }).click()
+    await expect(page.locator("#toast")).toContainText("El formulario sigue abierto")
+    await expect(modal).toBeVisible()
+    await expect(modal.getByRole("button", { name: "Enviar reporte" })).toBeEnabled()
+    await page.unroute("**/admin/incidencias", failReport)
+    await modal.getByRole("button", { name: "Enviar reporte" }).click()
+    await expect(page.locator(".ixReport").first()).toContainText("Producto dañado")
+    await expect(modal.locator(".ixTitle")).toContainText("Producto dañado")
+    const footer = modal.locator('[data-incident-inbox-main-footer]')
+    const take = footer.getByRole("button", { name: "Tomar caso" })
+    await expect(modal.locator(".ixDecisionForm")).toBeHidden()
+    await expect(modal.locator(".ixRetryForm")).toBeHidden()
+    await expect(take.locator("svg use")).toHaveAttribute("href", "#ic-UserCheck")
+    await expect(footer.getByRole("button", { name: "Resolver" })).toHaveClass(/ghost/)
+    if (process.env.V4_CAPTURE_DIR) {
+      mkdirSync(process.env.V4_CAPTURE_DIR, { recursive: true })
+      await page.screenshot({ path: `${process.env.V4_CAPTURE_DIR}/admin-detail-open.png` })
+    }
+    await take.click()
+    const resolve = footer.getByRole("button", { name: "Resolver" })
+    await expect(resolve).toHaveClass(/primary/)
+    await expect(resolve.locator("svg use")).toHaveAttribute("href", "#ic-Check")
+    if (process.env.V4_CAPTURE_DIR) await page.screenshot({ path: `${process.env.V4_CAPTURE_DIR}/admin-detail-taken.png` })
+    await modal.getByRole("button", { name: "Añadir nota" }).click()
+    await expect(modal.locator(".ixDecisionForm")).toBeVisible()
+    await modal.locator(".ixDecisionForm").getByRole("button", { name: "Volver" }).click()
+    await expect(modal.locator(".ixDecisionForm")).toBeHidden()
+    await modal.getByRole("button", { name: "Reintentar hoy" }).click()
+    await expect(modal.locator(".ixRetryForm")).toBeVisible()
+    if (process.env.V4_CAPTURE_DIR) await page.screenshot({ path: `${process.env.V4_CAPTURE_DIR}/admin-retry-open.png` })
+    await modal.locator(".ixRetryForm").getByRole("button", { name: "Volver" }).click()
+    await modal.getByRole("button", { name: "Cerrar" }).click()
+    const reportRow = page.locator(".ixReport").first()
+    await reportRow.click()
+    await page.evaluate(async () => {
+      const root = document.querySelector('[data-controller~="incident-inbox"]')
+      await window.Stimulus.getControllerForElementAndIdentifier(root, "incident-inbox").refresh()
+    })
+    await page.keyboard.press("Escape")
+    await expect(modal).toBeHidden()
+    await expect(reportRow).toBeFocused()
+    expect(actionErrors).toEqual([])
+  } finally {
+    fixture("cleanup", data.company_id)
+  }
+})
+
+test("driver sync badge treats zero pending operations as up to date", async ({ page }) => {
+  const data = fixture("create")
+  try {
+    await page.goto("/session/new")
+    await page.getByLabel("Email", { exact: true }).fill(data.email)
+    await page.getByLabel("Contraseña", { exact: true }).fill(data.password)
+    await page.getByRole("button", { name: "Ingresar", exact: true }).click()
+    await page.waitForURL(url => url.pathname === "/repartidor")
+    const status = page.locator('[data-repartidor-target="syncStatus"]')
+    await expect(status).toHaveAttribute("data-pending-count", "0", { timeout: 15000 })
+    await expect(status).toHaveAttribute("data-attention-count", "0")
+    await expect(page.locator("[data-v4-sync-label]")).toHaveText("Al día", { timeout: 5000 })
+  } finally {
+    fixture("cleanup", data.company_id)
+  }
+})

@@ -29,7 +29,7 @@ export default defineConfig({
     url: `http://127.0.0.1:${process.env.PWA_VROOM_HEALTH_PORT || 3199}/health`,
     reuseExistingServer: false
   }, {
-    command: `bin/rails server -b 127.0.0.1 -p ${testPort} -P tmp/pids/pwa-ci.pid`,
+    command: `bin/rails server -b 127.0.0.1 -p ${testPort} -P tmp/pids/pwa-ci-${testPort}.pid`,
     cwd: fileURLToPath(new URL("../../", import.meta.url)),
     url: `http://127.0.0.1:${testPort}/up`,
     env: { RAILS_ENV: "test", PWA_BROWSER_TEST: "1", MULTIVEHICLE_OPTIMIZATION_ENABLED: "true", VROOM_URL: `http://127.0.0.1:${process.env.PWA_VROOM_HEALTH_PORT || 3199}` },

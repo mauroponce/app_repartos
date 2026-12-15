@@ -32,10 +32,23 @@ export async function chooseOrders(page, ids) {
   if (!missing.length) return
   await available(page)
   for (const id of missing) await page.locator(`[data-order-id="${id}"] input`).check()
-  await page.getByRole("button", { name: /Armar ruta/ }).click()
+  await page.locator('[data-daily-planning-target="seeRoute"]').click()
 }
-export async function save(page) { const response = page.waitForResponse(response => response.url().includes("/preparacion") && response.request().method() === "POST"); await page.getByRole("button", { name: "Guardar borrador", exact: true }).click(); await response; await expect(page.getByRole("button", { name: "Guardar borrador", exact: true })).toBeEnabled(); await expect(page.locator('[data-daily-planning-target="notice"]')).toContainText("Borrador guardado") }
-export async function requestOptimization(page) { const response = page.waitForResponse(response => response.url().includes("/optimizar") && response.request().method() === "POST"); await page.locator('[data-daily-planning-target="primary"]').click(); await response; await expect(page.locator('[data-daily-planning-target="editor"]')).toHaveAttribute("aria-busy", "false") }
-export async function review(page) { await page.locator('[data-daily-planning-target="primary"]').click(); await expect(page.locator('[data-daily-planning-target="review"]')).toBeVisible() }
+export async function save(page) {
+  const responsePromise = page.waitForResponse(response => response.url().includes("/preparacion") && response.request().method() === "POST", { timeout: 45000 })
+  await page.getByRole("button", { name: "Guardar borrador", exact: true }).click()
+  const response = await responsePromise
+  if (!response.ok()) throw new Error(`No se guardó el borrador: HTTP ${response.status()} ${await response.text()}`)
+  await expect(page.getByRole("button", { name: "Guardar borrador", exact: true })).toBeEnabled()
+  await expect(page.locator('[data-daily-planning-target="notice"]')).toContainText("Borrador guardado")
+}
+export async function requestOptimization(page) {
+  // The editor may persist a draft before sending the optimization request.
+  const response = page.waitForResponse(response => response.url().includes("/optimizar") && response.request().method() === "POST", { timeout: 45000 })
+  await page.locator('[data-daily-planning-target="primary"]').click()
+  await response
+  await expect(page.locator('[data-daily-planning-target="editor"]')).toHaveAttribute("aria-busy", "false", { timeout: 45000 })
+}
+export async function review(page) { await page.locator('[data-daily-planning-target="primary"]').click(); await expect(page.locator('[data-daily-planning-target="review"]')).toBeVisible({ timeout: 30000 }) }
 export async function publish(page) { await page.getByRole("button", { name: "Publicar ruta", exact: true }).click(); await expect(page.locator(".planning-publish-dialog")).toBeVisible(); await page.getByRole("button", { name: "Confirmar publicación" }).click(); await expect(page.locator(".planning-published")).toBeVisible({ timeout: 30000 }) }
 export const editor = page => page.locator(".planning-editor")

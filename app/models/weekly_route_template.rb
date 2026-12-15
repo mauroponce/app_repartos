@@ -13,6 +13,7 @@ class WeeklyRouteTemplate < ApplicationRecord
   validates :planning_departure, format: { with: /\A(?:[01]\d|2[0-3]):[0-5]\d\z/ }
   validates :series_key, uniqueness: { scope: [ :company_id, :effective_from ] }
   validate -> { same_company(:driver) }
+  validate -> { errors.add(:driver, "debe ser repartidor") if driver && !driver.driver? }
   validate -> { same_company(:vehicle) }
   validate :coherent_dates
 

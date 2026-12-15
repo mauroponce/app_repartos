@@ -1,7 +1,6 @@
 name: app_repartos
 
 x-app: &app
-  build: .
   image: app_repartos-development
   environment:
     RAILS_ENV: development
@@ -81,6 +80,7 @@ services:
     command: ["bin/rails", "db:prepare", "tailwindcss:build"]
   web:
     <<: *app
+    build: .
     ports:
       - "127.0.0.1:3006:3000"
     depends_on:

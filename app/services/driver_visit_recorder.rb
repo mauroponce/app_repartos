@@ -12,6 +12,9 @@ class DriverVisitRecorder
       run = user.company.delivery_runs.where(driver_id: user.id).joins(:visits).find_by!(visits: { id: visit_id })
       run.lock!
       raise Conflict, "Administración está preparando el recorrido definitivo. Actualizá tu ruta cuando esté listo." if run.routing_blocked?
+      if run.vehicle_id && user.company.incidents.unresolved.where(vehicle_blocked: true, delivery_run_id: user.company.delivery_runs.where(vehicle_id: run.vehicle_id).select(:id)).exists?
+        raise Conflict, "El vehículo está detenido por una incidencia. Administración debe resolver o reasignar la hoja."
+      end
       visit = run.visits.find(visit_id)
       visit.lock!
       if offline_proof

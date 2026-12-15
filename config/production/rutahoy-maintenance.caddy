@@ -1,0 +1,3 @@
+header Cache-Control "no-store, max-age=0"
+header Pragma "no-cache"
+respond "RutaHoy está en mantenimiento. Intentá nuevamente en unos minutos." 503

@@ -1,0 +1,8 @@
+<div class="eyebrow">Acceso de repartidor</div>
+<h1>Recibí un enlace de acceso.</h1>
+<p class="auth-description">Ingresá el correo asociado a tu conductor. El enlace para elegir una contraseña vence en 48 horas.</p>
+<%= form_with url: driver_access_requests_path, class: "auth-form" do |form| %>
+  <div class="field"><%= form.label :email_address, "Email" %><%= form.email_field :email_address, required: true, autofocus: true, autocomplete: "email", placeholder: "nombre@empresa.com" %></div>
+  <%= form.submit "Enviar enlace", class: "btn btn-dark" %>
+<% end %>
+<p><%= link_to "Volver a ingresar", new_session_path %></p>

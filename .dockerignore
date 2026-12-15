@@ -9,6 +9,7 @@ config/credentials*.yml.enc
 node_modules
 test-results
 test/browser/test-results
+test/browser/tmp
 playwright-report
 docs
 vendor/bundle

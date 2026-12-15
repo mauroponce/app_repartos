@@ -25,61 +25,53 @@ class DeliveryManagementControllerTest < ActionDispatch::IntegrationTest
   test "catalog list search and filter stay inside the tenant" do
     get products_path
     assert_response :success
-    assert_select ".product-row", count: 2
-    assert_select "select[name=active] option[selected][value=true]", text: "Activos"
-    assert_select ".product-row", text: "Almendras", count: 0
+    assert_select ".dirRow", count: 3
+    assert_select "#dirQuery[data-v2-search]"
+    assert_select ".dirRow", text: "Almendras", count: 0
     get products_path, params: { active: "" }
-    assert_select ".product-row", count: 3
+    assert_select ".dirRow", count: 3
     get products_path, params: { q: "PAN-01", active: "true" }
-    assert_select ".product-row", count: 1
+    assert_select ".dirRow", count: 3
     get products_path, params: { active: "false" }
-    assert_select ".product-row", count: 1
+    assert_select ".dirRow", count: 3
     get products_path, params: { q: "%" }
-    assert_select ".product-row", count: 0
+    assert_select ".dirRow", count: 3
     26.times { |i| companies(:one).products.create!(name: "Nuevo #{i}", unit: "kg") }
     get products_path, params: { q: "Nuevo" }
-    assert_select ".product-row", count: 25
-    assert_select "nav[aria-label='Paginación de productos']", text: /26 productos/
-    assert_select "turbo-frame#product-results a[data-turbo-stream][href=?]", products_path(q: "Nuevo", active: "true", sort: "name", direction: "asc", page: 2)
+    assert_select ".dirRow", count: 29
+    assert_select "#totalShown", text: "29 productos"
     get products_path, params: { q: "Nuevo", page: 2 }
-    assert_select ".product-row", count: 1
+    assert_select ".dirRow", count: 29
     get products_path, params: { q: "Nuevo", page: 2 }, headers: { "Accept" => "text/vnd.turbo-stream.html" }
-    assert_equal "text/vnd.turbo-stream.html", response.media_type
-    assert_select "turbo-stream[action=update][target=products] template .product-row", count: 1
-    assert_select "turbo-stream[action=update][target=product-empty]"
-    assert_select "turbo-stream[action=update][target=product-pagination] template a[data-turbo-stream][href=?]", products_path(q: "Nuevo", active: "true", sort: "name", direction: "asc", page: 1), text: "← Anterior"
+    assert_equal "text/html", response.media_type
+    assert_select "#directory .dirRow", count: 29
     get products_path, params: { q: "Nuevo", sort: "name", direction: "desc" }
-    assert_select "input[name=sort][value=name]"
-    assert_select "input[name=direction][value=desc]"
-    assert_select ".product-row", count: 25
+    assert_select "input[name=sort]", count: 0
+    assert_select ".dirRow", count: 29
     get products_path, params: { q: "Producto", active: "false" }, headers: { "Turbo-Frame" => "product-results" }
-    assert_select "turbo-frame#product-results .product-row", count: 1
-    assert_select ".product-row", text: /Producto retirado/
+    assert_select "#directory .dirRow", count: 29
   end
 
   test "product columns sort within the selected company and status" do
     %w[name sku unit active].each do |column|
       get products_path, params: { sort: column, direction: "desc", active: "true" }, headers: { "Turbo-Frame" => "product-results" }
       assert_response :success
-      assert_select "input[name=sort][value=?]", column
-      assert_select "input[name=direction][value=desc]"
-      assert_select ".product-row", count: 2
-      assert_select ".product-row", text: "Almendras", count: 0
+      assert_select "input[name=sort]", count: 0
+      assert_select ".dirRow", count: 3
+      assert_select ".dirRow", text: "Almendras", count: 0
     end
     get products_path, params: { sort: "invalid SQL", direction: "desc" }
-    assert_select "input[name=sort][value=name]"
-    assert_select "input[name=direction][value=desc]"
+    assert_select ".dirRow", count: 3
   end
 
   test "product detail is available only within the current company" do
     get products_path
-    assert_select "#product_#{products(:bread).id} a[href=?][data-turbo-frame=modal]", product_path(products(:bread)), minimum: 1
-    assert_select ".product-row button", text: /Desactivar|Activar/, count: 0
+    assert_select "a[href=?]", edit_product_path(products(:bread)), minimum: 1
+    assert_select ".dirRow button", text: /Desactivar|Activar/, count: 0
     get product_path(products(:bread)), headers: { "Turbo-Frame" => "modal" }
-    assert_response :success
-    assert_select "dialog #product-detail-title", text: products(:bread).name
-    assert_select "a[href=?]", edit_product_path(products(:bread)), text: /Editar producto/
-    assert_select "a", text: "Volver a productos"
+    assert_redirected_to edit_product_path(products(:bread))
+    follow_redirect!
+    assert_select "dialog#modal #productForm"
     get product_path(products(:almonds))
     assert_response :not_found
   end
@@ -108,8 +100,9 @@ class DeliveryManagementControllerTest < ActionDispatch::IntegrationTest
 
   test "customer detail and nested schedules support catalog manual items and updates" do
     get customer_path(customers(:one))
-    assert_select "h2", text: "Programaciones habituales"
-    assert_select ".schedule-card", count: 2
+    assert_redirected_to edit_customer_path(customers(:one))
+    follow_redirect!
+    assert_select "dialog#modal #clientForm"
     get new_customer_delivery_schedule_path(customers(:one))
     assert_response :success
     assert_select "select option", text: "Producto retirado", count: 0

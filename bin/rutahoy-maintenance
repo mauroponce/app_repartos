@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Installed root-owned; the deploy user may invoke only this narrow operation.
+set -Eeuo pipefail
+[[ "$EUID" == 0 && "$#" == 1 ]] || exit 2
+case "$1" in on) target=/etc/caddy/rutahoy-maintenance.caddy;; off) target=/etc/caddy/rutahoy-normal.caddy;; *) exit 2;; esac
+previous="$(readlink /etc/caddy/rutahoy-mode.caddy || true)"
+ln -sfn "$target" /etc/caddy/rutahoy-mode.caddy
+if ! caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1 || ! systemctl reload caddy.service; then
+  [[ -z "$previous" ]] || ln -sfn "$previous" /etc/caddy/rutahoy-mode.caddy
+  systemctl reload caddy.service || true
+  exit 1
+fi

@@ -48,7 +48,17 @@ if action == "visual_weekly"
     else
       {}
     end
-    CustomerWeeklySettings.new(company: company, customer: customer, data: { "kind" => kind, "days" => days, "items" => items }).apply!
+    CustomerWeeklySettings.new(company: company, customer: customer,
+      data: { "kind" => kind == "fixed" ? "visit" : kind, "days" => days }).apply!
+    if kind == "fixed"
+      customer.delivery_schedules.active.each do |schedule|
+        schedule.update!(operation_kind: "pedido_semanal")
+        items.each_value.with_index do |item, position|
+          schedule.delivery_schedule_items.create!(company: company, description: item.fetch("description"),
+            quantity: item.fetch("quantity"), unit: item.fetch("unit"), position: position)
+        end
+      end
+    end
   end
   { 0 => 12, 1 => 2, 2 => 3, 3 => 2, 4 => 2 }.each do |offset, count|
     date = monday + offset.days
@@ -64,7 +74,8 @@ elsif action == "visual_scale"
   manager = company.users.create!(name: "Administración", email_address: "#{token}@example.test", role: :administrator, password: "Visual-test-2026")
   5.times do |index|
     driver = company.users.create!(name: "Repartidor #{index + 1}", email_address: "#{token}-driver-#{index}@example.test", role: :driver, password: "Visual-test-2026")
-    company.vehicles.create!(name: "Camioneta #{index + 1}", kind: "van", status: "active", usual_driver: driver)
+    vehicle = company.vehicles.create!(name: "Camioneta #{index + 1}", kind: "van", status: "active")
+    driver.update!(usual_vehicle: vehicle)
   end
   60.times do |index|
     customer = company.customers.create!(name: "Comercio #{format('%02d', index + 1)}", address: "Calle #{index + 100}", city: "Banfield",
@@ -398,7 +409,8 @@ elsif action == "daily_concurrent"
 elsif action == "quick_visit_setup"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
-  driver = company.users.driver.first
+  driver = company.users.create!(name: "Repartidor visita rápida", email_address: "quick-visit-#{company.id}@example.test",
+    role: :driver, password: "Offline-test-2026")
   result = QuickStopCreator.call(user: company.users.administrator.first, operation_id: SecureRandom.uuid,
     attributes: { customer_id: company.customers.first.id, operation_kind: "visit", scheduled_date: company.local_date.iso8601,
       destination: "new" })
@@ -426,6 +438,7 @@ elsif action == "daily_many"
   company.update!(routing_workday_minutes: 480)
   date = company.local_date
   third = company.users.create!(name: "Third Driver", email_address: "driver3-#{company.id}@example.test", role: :driver, password: "Offline-test-2026")
+  fourth = company.users.create!(name: "Fourth Driver", email_address: "driver4-#{company.id}@example.test", role: :driver, password: "Offline-test-2026")
   30.times do |index|
     row, column = index.divmod(6)
     customer = company.customers.create!(name: "Comercio #{index + 1}", address: "Punto de prueba #{index + 1}", city: "Adrogué",
@@ -433,7 +446,8 @@ elsif action == "daily_many"
     company.delivery_orders.create!(customer: customer, scheduled_date: date, window_start: "08:00", window_end: "18:00",
       delivery_order_items_attributes: [ { description: "Caja", unit: "box", quantity: 2 } ])
   end
-  puts({ date: date.iso8601, third_driver_id: third.id, third_driver_email: third.email_address }.to_json)
+  puts({ date: date.iso8601, third_driver_id: third.id, third_driver_email: third.email_address,
+    fourth_driver_id: fourth.id, fourth_driver_email: fourth.email_address }.to_json)
 elsif action == "daily_many_calculate"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
@@ -589,7 +603,8 @@ elsif action == "cleanup"
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-%@example.test").exists?
   company.incident_photos.each { |photo| photo.file.purge }
   company.delivery_evidences.each { |evidence| evidence.file.purge; evidence.destroy! }
-  [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, ManualRouteCalculation, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, Incident, DeliveryStatusEvent, DeliveryDispatchChange, DeliveryRunDriverChange, DeliveryRunVehicleChange, DriverProfileLinkEvent, DriverLocation, DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun, WeeklyRouteMember, WeeklyRouteException, WeeklyRouteTemplate, Vehicle, DeliveryScheduleException, DeliveryScheduleItem, DeliverySchedule ].each { |model| model.where(company: company).delete_all }
+  company.users.update_all(usual_vehicle_id: nil)
+  [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, ManualRouteCalculation, IncidentPhoto, InternalNotice, WorkflowEvent, WorkflowCommand, WorkflowTask, Incident, IncidentCause, DeliveryStatusEvent, DeliveryDispatchChange, DeliveryRunDriverChange, DeliveryRunVehicleChange, DriverProfileLinkEvent, DriverLocation, DriverSyncOperation, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun, WeeklyRouteMember, WeeklyRouteException, WeeklyRouteTemplate, VehicleUnavailability, DriverWorkPeriod, Vehicle, DeliveryScheduleException, DeliveryScheduleItem, DeliverySchedule ].each { |model| model.where(company: company).delete_all }
   DriverProfile.where(company: company).delete_all
   Session.where(user_id: company.users.select(:id)).delete_all
   company.customers.delete_all(:delete_all)

@@ -7,7 +7,8 @@ class WeeklyRouteGenerator
       skipped = company.weekly_route_exceptions.where(scheduled_date: date, kind: "skip").pluck(:series_key).to_set
       stopped = company.weekly_route_exceptions.where(kind: "stop", scheduled_date: ..date).pluck(:series_key).to_set
       templates.each do |template|
-        next if skipped.include?(template.series_key) || stopped.include?(template.series_key)
+        next unless RecurrenceRules.template_applicable?(template, date,
+          skipped: skipped.include?(template.series_key), stopped_from: stopped.include?(template.series_key) ? date : nil)
         next if company.delivery_runs.exists?(generation_key: template.generation_key_for(date))
         # The first manually prepared occurrence retains its UUID generation key.
         next if company.delivery_runs.joins(:weekly_route_template).where(scheduled_date: date,

@@ -5,6 +5,9 @@ script_root="$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")"
 # shellcheck source=../lib/backup/common.sh
 source "$script_root/lib/backup/common.sh"
 backup_init verify
+backup_verify_cleanup() {
+  [[ -z "${backup_verify_container:-}" ]] || timeout 15s docker rm -f "$backup_verify_container" >/dev/null 2>&1
+}
 backup_space
 verify_legacy=false
 if [[ "${1:-}" == --upgrade-legacy ]]; then
@@ -24,7 +27,10 @@ for _attempt in {1..60}; do
 done
 [[ "$ready" == 1 ]] || { echo 'La base temporal no inició' >&2; exit 1; }
 backup_stage="temporary-restore"
-for name in primary queue; do
+verify_format="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["format"])' "$backup_source/manifest.json" 2>/dev/null || echo 2)"
+verify_names=(primary)
+if [[ "$verify_format" == 2 ]]; then verify_names+=(queue); backup_counts_sql="$backup_counts_sql_v2"; fi
+for name in "${verify_names[@]}"; do
   docker exec "$backup_verify_container" createdb -U postgres "$name"
   if ! docker exec -i -e 'PGOPTIONS=-c log_error_verbosity=terse -c log_min_error_statement=panic' "$backup_verify_container" pg_restore -U postgres --no-owner --no-acl --exit-on-error --dbname "$name" < "$backup_source/$name.dump" 2>/dev/null; then
     echo "No se pudo restaurar la base temporal $name; revisá versión e integridad del backup" >&2; exit 1
@@ -38,11 +44,13 @@ docker exec "$backup_verify_container" psql -X -qAt -U postgres -d primary -v ON
 if [[ "$verify_legacy" == true ]]; then
   cp "$verify_work/blobs.csv" "$backup_source/blobs.csv"
   cp "$verify_work/counts.json" "$backup_source/primary-counts.json"
-  python3 "$backup_lib/bundle.py" manifest "$backup_source"
+  BACKUP_FORMAT=2 python3 "$backup_lib/bundle.py" manifest "$backup_source"
 else
   python3 "$backup_lib/bundle.py" compare-restored "$backup_source" "$verify_work/blobs.csv" "$verify_work/counts.json"
 fi
-verify_queue_count="$(docker exec "$backup_verify_container" psql -X -qAt -U postgres -d queue -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM solid_queue_jobs')"
+verify_queue_database=primary
+[[ "$verify_format" != 2 ]] || verify_queue_database=queue
+verify_queue_count="$(docker exec "$backup_verify_container" psql -X -qAt -U postgres -d "$verify_queue_database" -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM solid_queue_jobs')"
 [[ "$verify_queue_count" =~ ^[0-9]+$ ]] || { echo 'No se pudo verificar Solid Queue' >&2; exit 1; }
 python3 "$backup_lib/bundle.py" verify "$backup_source" >/dev/null
 python3 - "$backup_source/manifest.json" "$verify_queue_count" <<'PY'

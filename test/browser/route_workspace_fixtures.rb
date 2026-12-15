@@ -39,7 +39,7 @@ elsif action == "inspect"
 elsif action == "cleanup"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "manager-planner-browser-%@example.test").exists?
-  [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, DeliveryStatusEvent, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun ].each { |model| model.where(company: company).delete_all }
+  [ RoutePublication, RoutingCacheEntry, RouteOptimizationProposal, IncidentCause, DeliveryStatusEvent, DeliveryItem, DeliveryOrderItem, DeliveryOrder, Visit, DeliveryRun ].each { |model| model.where(company: company).delete_all }
   Session.where(user_id: company.users.select(:id)).delete_all
   company.customers.delete_all(:delete_all)
   User.where(company: company).delete_all

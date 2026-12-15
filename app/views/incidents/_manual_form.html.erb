@@ -1,0 +1,36 @@
+<div class="modhead between"><h2 id="modtitle" tabindex="-1">Reportar incidencia</h2><button type="button" class="icon" data-action="incident-inbox#close" aria-label="Cerrar"><%= v2_icon("X") %></button></div>
+<%= form_with url: incidents_path, method: :post, class: "ixManualForm", data: { action: "change->incident-inbox#manualChanged input->incident-inbox#manualChanged submit->incident-inbox#manualSubmit submit->incident-inbox#submit" } do |f| %>
+  <%= f.hidden_field :operation_id, value: SecureRandom.uuid %>
+  <section class="ixManualStep ixManualPickerStep">
+    <div class="modbody">
+      <p>Registro manual de Administración · <%= I18n.l(@report_date, format: '%A %-d de %B').downcase %></p>
+      <% if @published_runs.empty? %>
+        <p class="callout">No hay hojas publicadas para esta fecha. Elegí otra fecha en Seguimiento.</p>
+      <% else %>
+        <label class="field"><span>Hoja de ruta</span><%= select_tag "report[delivery_run_id]", options_from_collection_for_select(@published_runs, :id, :name, @selected_run&.id), required: true %></label>
+        <label class="field"><span>Dónde ocurrió</span><select name="report[visit_id]"><option value="">En la ruta</option><% @published_runs.each do |run| %><% run.visits.each do |visit| %><option value="<%= visit.id %>" data-run-id="<%= run.id %>" data-address="<%= visit.customer_address %>" <%= 'hidden' if run != @selected_run %> <%= 'selected' if visit == @selected_visit %>><%= visit.customer_name %> · parada <%= visit.position %></option><% end %><% end %></select></label>
+        <label class="field" data-manual-outcome><span>Resultado</span><select name="report[outcome]" required><option value="route_problem">Problema en ruta</option><option value="failed">No realizada o pendiente</option><option value="partial">Entrega parcial</option><option value="pending_notice">Aviso · dejar pendiente</option></select></label>
+      <% end %>
+    </div>
+    <div class="modfoot"><button type="button" class="ghost" data-action="incident-inbox#close">Cancelar</button><% if @published_runs.any? %><button type="button" class="primary" data-action="incident-inbox#manualContinue">Continuar</button><% else %><%= link_to "Ir a Seguimiento", operations_path, class: "primary" %><% end %></div>
+  </section>
+  <% if @published_runs.any? %>
+    <section class="ixManualStep ixManualReportStep" hidden>
+      <div class="modbody">
+        <div class="ixInset" data-manual-context data-date="<%= I18n.l(@report_date, format: '%a %-d %b').downcase %>"></div>
+        <label class="field"><span>Causa</span><select name="report[cause_id]" required><option value="">Elegí el motivo</option><% @causes.each do |cause| %><option value="<%= cause.id %>" data-group="<%= cause.group %>" data-required="<%= cause.comment_required? %>" <%= 'hidden' if cause.group != 'route' %>><%= cause.name %></option><% end %></select></label>
+        <input type="hidden" name="report[items_json]" value="[]">
+        <% @published_runs.each do |run| %><% run.visits.each do |visit| %><% if visit.delivery_items.any? %>
+          <div class="ixManualItems ixInset" data-manual-visit="<%= visit.id %>" hidden><b>Cantidades entregadas</b><small>Indicá la cantidad real por producto. Se conservará el intento original.</small><% visit.delivery_items.each do |item| %><label class="field"><span><%= item.description %> · previsto <%= quantity_text(item.planned_quantity) %> <%= quantity_unit(item.unit, item.planned_quantity) %></span><input type="number" min="0" max="<%= item.planned_quantity %>" step="<%= DeliveryUnits::DISCRETE.include?(item.unit) ? 1 : '0.001' %>" data-manual-item="<%= item.id %>" data-planned="<%= item.planned_quantity %>" data-unit="<%= quantity_unit(item.unit, item.planned_quantity) %>" inputmode="decimal"></label><% end %><p data-manual-balance role="status"></p><label class="field"><span>Paquetes pendientes para el reintento</span><input type="number" min="1" step="1" name="report[pending_packages]" disabled placeholder="Si la carga no equivale a las unidades"></label></div>
+        <% end %><% end %><% end %>
+        <label class="field"><span>Comentario (opcional)</span><textarea name="report[description]" rows="3" maxlength="4000" placeholder="Escribí un detalle breve…"></textarea></label>
+        <label class="ixCheck" data-manual-pending><input type="checkbox" data-manual-pending-check> Avisar y dejar la parada pendiente</label>
+        <label class="ixCheck"><input type="checkbox" name="report[urgent]" value="true"> Necesito ayuda urgente</label>
+        <label class="ixCheck" data-manual-vehicle><input type="checkbox" name="report[vehicle_blocked]" value="true"> El vehículo no puede continuar</label>
+        <div><button type="button" class="ghost" data-action="incident-inbox#manualPhotoPick"><%= v2_icon("FileUp", 16) %> Adjuntar foto</button><input type="file" name="photos[]" accept="image/jpeg,image/png,image/webp" multiple hidden data-manual-photo data-action="change->incident-inbox#manualPhotoPreview"><div class="ixManualPhotos" data-manual-photos aria-live="polite"></div></div>
+        <small class="ixManualHelp" data-manual-help>La parada quedará como no realizada. Administración podrá coordinar otro intento.</small>
+      </div>
+      <div class="modfoot"><button type="button" class="ghost" data-action="incident-inbox#close">Cancelar</button><button type="submit" class="primary"><%= v2_icon("Send", 16) %> Enviar reporte</button></div>
+    </section>
+  <% end %>
+<% end %>

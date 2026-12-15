@@ -31,7 +31,7 @@ class CommercialPilotTest < ActionDispatch::IntegrationTest
     assert_nil customer.phone
     assert_not customer.located?
     patch customer_path(customer), params: { customer: { city: "Adrogué", latitude: -34.8, longitude: -58.39, location_confirmed: "true" } }
-    assert_redirected_to customer_path(customer)
+    assert_redirected_to customers_path
     assert customer.reload.located?
 
     post products_path, params: { product: { name: "Producto del piloto", sku: "PILOT-01", unit: "box" } }

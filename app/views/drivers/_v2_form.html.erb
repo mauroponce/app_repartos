@@ -1,0 +1,26 @@
+<% days = %w[Lunes Martes Miércoles Jueves Viernes Sábado Domingo] %>
+<% color_names = %w[Azul Verde Violeta Naranja Rosa Turquesa Oliva Gris Rojo Índigo] %>
+<% content_for :v2_dialog do %>
+  <%= form_with model: @driver, scope: :driver, url: @driver.persisted? ? driver_path(@driver) : drivers_path(planning_date: params[:planning_date]), id: "driverForm", autocomplete: "off" do |form| %>
+    <div class="modhead between"><h2 id="modtitle"><%= @driver.persisted? ? "Editar conductor" : "Agregar conductor" %></h2><button type="button" class="icon" data-v2-dialog-close aria-label="Cerrar" title="Cerrar"><%= v2_icon("X", 18) %></button></div>
+    <div class="modbody">
+      <div class="bad" data-error role="alert" <%= "hidden" if @driver.errors.empty? %>><%= @driver.errors.full_messages.to_sentence %></div>
+      <div class="driverTabs"><button type="button" class="tabD" data-v2-driver-tab="general" aria-pressed="true">Datos generales</button><button type="button" class="tabD" data-v2-driver-tab="schedule" aria-pressed="false">Días y horarios</button></div>
+      <div id="generalD" class="formStack">
+        <label class="field"><span>Nombre y apellido</span><%= form.text_field :name, id: "dName", required: true, maxlength: 85, placeholder: "Ej. Camila Acosta" %></label>
+        <label class="field"><span>Teléfono (opcional)</span><%= form.telephone_field :phone, id: "dPhone", maxlength: 40, placeholder: "11 5555 5555" %></label>
+        <label class="field"><span>Correo electrónico (opcional)</span><%= form.email_field :email_address, id: "dMail", placeholder: "camila@ejemplo.com" %></label>
+        <div class="paint"><b>Color del conductor</b><div class="colors"><% DriverSettings::COLORS.each_with_index do |color, index| %><label style="--clr:<%= color %>"><%= form.radio_button :display_color, color, aria: { label: color_names[index] } %><span><%= v2_icon("Check", 15) %></span></label><% end %></div><small>Lo vas a ver junto a su nombre, en el mapa y en las hojas de ruta.</small></div>
+        <% if Current.company.vehicles_enabled? %><div><label class="field"><span>Vehículo habitual (opcional)</span><%= form.select :usual_vehicle_id, [["Sin preferencia", ""]] + Current.company.vehicles.order(:name).map { |vehicle| ["#{vehicle.name}#{vehicle.active? ? '' : " · #{vehicle.shop? ? 'En taller' : 'Inactivo'}"}", vehicle.id] }, {}, id: "dVehicle" %></label><small class="driverVehicleNote">Se sugiere al planificar. Puede compartirse si las vueltas no se superponen.</small></div><% end %>
+        <% if @driver.persisted? %><label class="field"><span>Estado</span><%= form.select :status, [["Activo", "active"], ["Inactivo", "inactive"]], {}, id: "dStatus" %></label><% end %>
+        <button type="button" class="slot" data-v2-driver-tab="schedule"><span class="pic"><%= v2_icon("CalendarClock", 19) %></span><span class="rowtext"><b>Días y horarios</b><small><%= @driver.persisted? ? "Revisá sus días y horarios de trabajo." : "Lunes a viernes de 08:00 a 17:00 · Editar" %></small></span><%= v2_icon("ChevronRight", 17) %></button>
+      </div>
+      <div id="scheduleD" class="formStack" hidden><small>Activá sus días de trabajo.</small><div class="between"><b>Semana habitual</b><button type="button" class="link" data-v2-copy-week><%= v2_icon("Copy", 16) %> Copiar lunes a martes–viernes</button></div><div class="weekGrid">
+        <% days.each_with_index do |day, index| %><% key = (index + 1).to_s; values = @work_days.fetch(key, {}); enabled = ActiveModel::Type::Boolean.new.cast(values["enabled"]) %>
+          <div class="dayEdit"><div class="timeLine"><label class="workSwitch"><%= hidden_field_tag "work_days[#{key}][enabled]", "0" %><%= check_box_tag "work_days[#{key}][enabled]", "1", enabled, id: "w#{key}", class: "works", data: { v2_work_day: key } %><%= day %></label><div id="work<%= key %>" class="workDay" <%= "hidden" unless enabled %>><%= time_field_tag "work_days[#{key}][start]", values["start"] || "08:00", id: "in#{key}", aria: { label: "Entrada del #{day.downcase}" } %><span>a</span><%= time_field_tag "work_days[#{key}][end]", values["end"] || "17:00", id: "out#{key}", aria: { label: "Salida del #{day.downcase}" } %></div><small id="free<%= key %>" <%= "hidden" if enabled %>>No trabaja</small></div></div>
+        <% end %>
+      </div><% unless Current.company.work_schedule_enabled? %><div class="callout">La empresa tiene desactivado el control de turnos. Los horarios quedan guardados.</div><% end %></div>
+    </div>
+    <div class="modfoot"><button type="button" class="ghost" data-v2-dialog-close>Cancelar</button><%= form.button @driver.persisted? ? "Guardar cambios" : "Guardar conductor", class: "primary", type: "submit" %></div>
+  <% end %>
+<% end %>

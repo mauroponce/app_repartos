@@ -3,6 +3,7 @@ es-AR:
     models:
       customer: Cliente
       user: Usuario
+      vehicle: Vehículo
     attributes:
       user:
         name: Nombre y apellido
@@ -11,6 +12,14 @@ es-AR:
         status: Estado
         password: Contraseña
         password_confirmation: Confirmación de contraseña
+        usual_vehicle: Vehículo habitual
+        display_color: Color
+      vehicle:
+        name: Nombre
+        license_plate: Patente
+        package_capacity: Capacidad máxima
+        mileage_km: Kilometraje
+        notes: Notas
       customer:
         name: Nombre del comercio
         contact: Persona de contacto

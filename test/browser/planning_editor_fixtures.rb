@@ -26,6 +26,12 @@ elsif action == "inspect_editor"
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-editor-%@example.test").exists?
   puts({ runs: company.delivery_runs.order(:id).map { |run| { id: run.id, status: run.status, driver_id: run.driver_id, departure: run.planning_departure, order_ids: run.delivery_orders.pluck(:id), proposals: run.route_optimization_proposals.count } },
     orders: company.delivery_orders.order(:id).pluck(:id, :visit_id, :status, :customer_address), customers: company.customers.order(:id).pluck(:id, :latitude, :longitude) }.to_json)
+elsif action == "inspect_packages"
+  company = Company.find(identifier)
+  raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-editor-%@example.test").exists?
+  order = company.delivery_orders.order(:id).first!
+  puts({ package_count: order.package_count, items: order.delivery_order_items.order(:id).pluck(:description, :unit, :quantity),
+    run_count: company.delivery_runs.count }.to_json)
 elsif action == "add_order"
   company = Company.find(identifier)
   raise "Unexpected fixture tenant" unless company.users.where("email_address LIKE ?", "pwa-test-editor-%@example.test").exists?

@@ -108,9 +108,11 @@ class DemoPilotSeeds
 
   def ensure_fleet(drivers: @company.users.driver.order(:id).to_a)
     drivers.each_with_index.map do |driver, index|
-      @company.vehicles.find_or_create_by!(license_plate: "DEMO#{index + 1}AA") do |vehicle|
-        vehicle.assign_attributes(name: "Unidad #{index + 1}", kind: index == 2 ? "car" : "van", usual_driver: driver)
+      vehicle = @company.vehicles.find_or_create_by!(license_plate: "DEMO#{index + 1}AA") do |record|
+        record.assign_attributes(name: "Unidad #{index + 1}", kind: index == 2 ? "car" : "van")
       end
+      driver.update!(usual_vehicle: vehicle) unless driver.usual_vehicle_id == vehicle.id
+      vehicle
     end
   end
 

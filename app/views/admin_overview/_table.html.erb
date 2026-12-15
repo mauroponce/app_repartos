@@ -1,0 +1,5 @@
+<% if rows.any? %>
+  <div class="tblWrap"><table class="flTable"><thead><tr><% headers.each do |header| %><th><%= header %></th><% end %></tr></thead><tbody>
+    <% rows.each do |cells| %><tr><% cells.each_with_index do |cell, index| %><td data-label="<%= headers[index] %>"><%= cell %></td><% end %></tr><% end %>
+  </tbody></table></div>
+<% else %><div class="dash"><%= v2_icon("ClipboardList", 27) %><b><%= empty %></b><%= local_assigns[:action] %></div><% end %>

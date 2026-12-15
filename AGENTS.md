@@ -8,7 +8,7 @@ RutaHoy es un SaaS de planificación y control de repartos para pequeñas distri
 
 Las superficies principales del administrativo son **Planificar rutas** y **Seguimiento**. La publicación efectiva separa ambas: lo sin ruta, los borradores y las publicaciones pendientes o fallidas se resuelven en Planificar; las rutas disponibles para el repartidor se gestionan en Seguimiento. Clientes, Productos, Flota y Configuración son secundarios. El MVP incluye entregas y visitas, recurrencias, importaciones, OSRM individual, publicación explícita, plan de carga, incidencias, reprogramación, PWA offline, auditoría y seguridad multiempresa. No añadir módulos principales sin necesidad comprobada. Dejar fuera ERP, facturación, cobranzas, inventario completo, contabilidad, GPS obligatorio, integraciones a medida, apps nativas y funciones empresariales complejas.
 
-La identidad visual única es Cobalto, con modos Claro y Oscuro y oscuro por defecto. Las variables y reglas para nuevas pantallas están en [la guía Cobalto](docs/diseno_cobalto.md). La preferencia es local del navegador, independiente de la empresa.
+La identidad visual única es Cobalto, con modos Claro y Oscuro. La administración v2 abre en claro sin preferencia previa; acceso, Plataforma y PWA conservan el inicio oscuro. Las variables y reglas para nuevas pantallas están en [la guía Cobalto](docs/diseno_cobalto.md). La preferencia elegida es local del navegador, independiente de la empresa.
 
 El acceso usa un dominio de aplicación compartido: la empresa se obtiene del usuario autenticado, no del host ni de un identificador en la URL. El alta se hace desde Plataforma sin configuración técnica por cliente. Ver [arquitectura multiempresa](docs/arquitectura_multiempresa.md) y [alta de empresas](docs/alta_de_empresas.md).
 
@@ -27,6 +27,6 @@ Guardar un borrador, calcular u optimizar **no publica** una hoja. Publicar exig
 - PWA: [PWA offline](docs/pwa_offline.md); para ubicación, [GPS voluntario](docs/gps_opcional.md).
 - Optimización o cobertura vial: [OSRM](docs/osrm.md).
 - Importaciones: [operación](docs/importacion_operacion.md) o [clientes](docs/importacion_clientes.md), según el flujo.
-- Producción o recuperación: [Kamal](docs/produccion_kamal.md) y [backups](docs/backups_r2.md).
+- Producción o recuperación: [Ubuntu y backups](docs/produccion_ubuntu.md).
 - Pruebas/CI: [CI](docs/ci.md). Piloto: [demo](docs/demo_piloto.md) y [dispositivos físicos](docs/pruebas_dispositivos_piloto.md).
 - CRM comercial, conversión, cancelaciones o MRR: leer [proceso comercial](docs/proceso_comercial.md) antes de cambiar sus reglas.

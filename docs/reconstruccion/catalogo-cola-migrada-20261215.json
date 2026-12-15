@@ -1,0 +1,1556 @@
+{
+    "views": [
+    ],
+    "columns": [
+        {
+            "name": "key",
+            "type": "character varying",
+            "table": "ar_internal_metadata",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "value",
+            "type": "character varying",
+            "table": "ar_internal_metadata",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "created_at",
+            "type": "timestamp(6) without time zone",
+            "table": "ar_internal_metadata",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "updated_at",
+            "type": "timestamp(6) without time zone",
+            "table": "ar_internal_metadata",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "version",
+            "type": "character varying",
+            "table": "schema_migrations",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "id",
+            "type": "bigint",
+            "table": "solid_queue_batch_executions",
+            "default": "nextval('solid_queue_batch_executions_id_seq'::regclass)",
+            "nullable": false
+        },
+        {
+            "name": "job_id",
+            "type": "bigint",
+            "table": "solid_queue_batch_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "batch_id",
+            "type": "bigint",
+            "table": "solid_queue_batch_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "created_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_batch_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "id",
+            "type": "bigint",
+            "table": "solid_queue_batches",
+            "default": "nextval('solid_queue_batches_id_seq'::regclass)",
+            "nullable": false
+        },
+        {
+            "name": "active_job_batch_id",
+            "type": "character varying",
+            "table": "solid_queue_batches",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "description",
+            "type": "character varying",
+            "table": "solid_queue_batches",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "on_finish",
+            "type": "text",
+            "table": "solid_queue_batches",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "on_success",
+            "type": "text",
+            "table": "solid_queue_batches",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "on_failure",
+            "type": "text",
+            "table": "solid_queue_batches",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "metadata",
+            "type": "text",
+            "table": "solid_queue_batches",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "total_jobs",
+            "type": "integer",
+            "table": "solid_queue_batches",
+            "default": "0",
+            "nullable": false
+        },
+        {
+            "name": "completed_jobs",
+            "type": "integer",
+            "table": "solid_queue_batches",
+            "default": "0",
+            "nullable": false
+        },
+        {
+            "name": "failed_jobs",
+            "type": "integer",
+            "table": "solid_queue_batches",
+            "default": "0",
+            "nullable": false
+        },
+        {
+            "name": "enqueued_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_batches",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "finished_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_batches",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "failed_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_batches",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "created_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_batches",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "updated_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_batches",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "id",
+            "type": "bigint",
+            "table": "solid_queue_blocked_executions",
+            "default": "nextval('solid_queue_blocked_executions_id_seq'::regclass)",
+            "nullable": false
+        },
+        {
+            "name": "job_id",
+            "type": "bigint",
+            "table": "solid_queue_blocked_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "queue_name",
+            "type": "character varying",
+            "table": "solid_queue_blocked_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "priority",
+            "type": "integer",
+            "table": "solid_queue_blocked_executions",
+            "default": "0",
+            "nullable": false
+        },
+        {
+            "name": "concurrency_key",
+            "type": "character varying",
+            "table": "solid_queue_blocked_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "expires_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_blocked_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "created_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_blocked_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "id",
+            "type": "bigint",
+            "table": "solid_queue_claimed_executions",
+            "default": "nextval('solid_queue_claimed_executions_id_seq'::regclass)",
+            "nullable": false
+        },
+        {
+            "name": "job_id",
+            "type": "bigint",
+            "table": "solid_queue_claimed_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "process_id",
+            "type": "bigint",
+            "table": "solid_queue_claimed_executions",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "created_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_claimed_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "id",
+            "type": "bigint",
+            "table": "solid_queue_failed_executions",
+            "default": "nextval('solid_queue_failed_executions_id_seq'::regclass)",
+            "nullable": false
+        },
+        {
+            "name": "job_id",
+            "type": "bigint",
+            "table": "solid_queue_failed_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "error",
+            "type": "text",
+            "table": "solid_queue_failed_executions",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "created_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_failed_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "id",
+            "type": "bigint",
+            "table": "solid_queue_jobs",
+            "default": "nextval('solid_queue_jobs_id_seq'::regclass)",
+            "nullable": false
+        },
+        {
+            "name": "queue_name",
+            "type": "character varying",
+            "table": "solid_queue_jobs",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "class_name",
+            "type": "character varying",
+            "table": "solid_queue_jobs",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "arguments",
+            "type": "text",
+            "table": "solid_queue_jobs",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "priority",
+            "type": "integer",
+            "table": "solid_queue_jobs",
+            "default": "0",
+            "nullable": false
+        },
+        {
+            "name": "active_job_id",
+            "type": "character varying",
+            "table": "solid_queue_jobs",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "scheduled_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_jobs",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "finished_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_jobs",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "concurrency_key",
+            "type": "character varying",
+            "table": "solid_queue_jobs",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "created_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_jobs",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "updated_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_jobs",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "batch_id",
+            "type": "bigint",
+            "table": "solid_queue_jobs",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "id",
+            "type": "bigint",
+            "table": "solid_queue_pauses",
+            "default": "nextval('solid_queue_pauses_id_seq'::regclass)",
+            "nullable": false
+        },
+        {
+            "name": "queue_name",
+            "type": "character varying",
+            "table": "solid_queue_pauses",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "created_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_pauses",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "id",
+            "type": "bigint",
+            "table": "solid_queue_processes",
+            "default": "nextval('solid_queue_processes_id_seq'::regclass)",
+            "nullable": false
+        },
+        {
+            "name": "kind",
+            "type": "character varying",
+            "table": "solid_queue_processes",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "last_heartbeat_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_processes",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "supervisor_id",
+            "type": "bigint",
+            "table": "solid_queue_processes",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "pid",
+            "type": "integer",
+            "table": "solid_queue_processes",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "hostname",
+            "type": "character varying",
+            "table": "solid_queue_processes",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "metadata",
+            "type": "text",
+            "table": "solid_queue_processes",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "created_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_processes",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "name",
+            "type": "character varying",
+            "table": "solid_queue_processes",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "id",
+            "type": "bigint",
+            "table": "solid_queue_ready_executions",
+            "default": "nextval('solid_queue_ready_executions_id_seq'::regclass)",
+            "nullable": false
+        },
+        {
+            "name": "job_id",
+            "type": "bigint",
+            "table": "solid_queue_ready_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "queue_name",
+            "type": "character varying",
+            "table": "solid_queue_ready_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "priority",
+            "type": "integer",
+            "table": "solid_queue_ready_executions",
+            "default": "0",
+            "nullable": false
+        },
+        {
+            "name": "created_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_ready_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "id",
+            "type": "bigint",
+            "table": "solid_queue_recurring_executions",
+            "default": "nextval('solid_queue_recurring_executions_id_seq'::regclass)",
+            "nullable": false
+        },
+        {
+            "name": "job_id",
+            "type": "bigint",
+            "table": "solid_queue_recurring_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "task_key",
+            "type": "character varying",
+            "table": "solid_queue_recurring_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "run_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_recurring_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "created_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_recurring_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "id",
+            "type": "bigint",
+            "table": "solid_queue_recurring_tasks",
+            "default": "nextval('solid_queue_recurring_tasks_id_seq'::regclass)",
+            "nullable": false
+        },
+        {
+            "name": "key",
+            "type": "character varying",
+            "table": "solid_queue_recurring_tasks",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "schedule",
+            "type": "character varying",
+            "table": "solid_queue_recurring_tasks",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "command",
+            "type": "character varying(2048)",
+            "table": "solid_queue_recurring_tasks",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "class_name",
+            "type": "character varying",
+            "table": "solid_queue_recurring_tasks",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "arguments",
+            "type": "text",
+            "table": "solid_queue_recurring_tasks",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "queue_name",
+            "type": "character varying",
+            "table": "solid_queue_recurring_tasks",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "priority",
+            "type": "integer",
+            "table": "solid_queue_recurring_tasks",
+            "default": "0",
+            "nullable": true
+        },
+        {
+            "name": "static",
+            "type": "boolean",
+            "table": "solid_queue_recurring_tasks",
+            "default": "true",
+            "nullable": false
+        },
+        {
+            "name": "description",
+            "type": "text",
+            "table": "solid_queue_recurring_tasks",
+            "default": null,
+            "nullable": true
+        },
+        {
+            "name": "created_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_recurring_tasks",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "updated_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_recurring_tasks",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "id",
+            "type": "bigint",
+            "table": "solid_queue_scheduled_executions",
+            "default": "nextval('solid_queue_scheduled_executions_id_seq'::regclass)",
+            "nullable": false
+        },
+        {
+            "name": "job_id",
+            "type": "bigint",
+            "table": "solid_queue_scheduled_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "queue_name",
+            "type": "character varying",
+            "table": "solid_queue_scheduled_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "priority",
+            "type": "integer",
+            "table": "solid_queue_scheduled_executions",
+            "default": "0",
+            "nullable": false
+        },
+        {
+            "name": "scheduled_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_scheduled_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "created_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_scheduled_executions",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "id",
+            "type": "bigint",
+            "table": "solid_queue_semaphores",
+            "default": "nextval('solid_queue_semaphores_id_seq'::regclass)",
+            "nullable": false
+        },
+        {
+            "name": "key",
+            "type": "character varying",
+            "table": "solid_queue_semaphores",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "value",
+            "type": "integer",
+            "table": "solid_queue_semaphores",
+            "default": "1",
+            "nullable": false
+        },
+        {
+            "name": "expires_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_semaphores",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "created_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_semaphores",
+            "default": null,
+            "nullable": false
+        },
+        {
+            "name": "updated_at",
+            "type": "timestamp(6) without time zone",
+            "table": "solid_queue_semaphores",
+            "default": null,
+            "nullable": false
+        }
+    ],
+    "indexes": [
+        {
+            "name": "ar_internal_metadata_pkey",
+            "table": "ar_internal_metadata",
+            "definition": "CREATE UNIQUE INDEX ar_internal_metadata_pkey ON public.ar_internal_metadata USING btree (key)"
+        },
+        {
+            "name": "schema_migrations_pkey",
+            "table": "schema_migrations",
+            "definition": "CREATE UNIQUE INDEX schema_migrations_pkey ON public.schema_migrations USING btree (version)"
+        },
+        {
+            "name": "index_solid_queue_batch_executions_on_batch_id",
+            "table": "solid_queue_batch_executions",
+            "definition": "CREATE INDEX index_solid_queue_batch_executions_on_batch_id ON public.solid_queue_batch_executions USING btree (batch_id)"
+        },
+        {
+            "name": "index_solid_queue_batch_executions_on_job_id",
+            "table": "solid_queue_batch_executions",
+            "definition": "CREATE UNIQUE INDEX index_solid_queue_batch_executions_on_job_id ON public.solid_queue_batch_executions USING btree (job_id)"
+        },
+        {
+            "name": "solid_queue_batch_executions_pkey",
+            "table": "solid_queue_batch_executions",
+            "definition": "CREATE UNIQUE INDEX solid_queue_batch_executions_pkey ON public.solid_queue_batch_executions USING btree (id)"
+        },
+        {
+            "name": "index_solid_queue_batches_on_active_job_batch_id",
+            "table": "solid_queue_batches",
+            "definition": "CREATE UNIQUE INDEX index_solid_queue_batches_on_active_job_batch_id ON public.solid_queue_batches USING btree (active_job_batch_id)"
+        },
+        {
+            "name": "index_solid_queue_batches_on_finished_at",
+            "table": "solid_queue_batches",
+            "definition": "CREATE INDEX index_solid_queue_batches_on_finished_at ON public.solid_queue_batches USING btree (finished_at)"
+        },
+        {
+            "name": "solid_queue_batches_pkey",
+            "table": "solid_queue_batches",
+            "definition": "CREATE UNIQUE INDEX solid_queue_batches_pkey ON public.solid_queue_batches USING btree (id)"
+        },
+        {
+            "name": "index_solid_queue_blocked_executions_for_maintenance",
+            "table": "solid_queue_blocked_executions",
+            "definition": "CREATE INDEX index_solid_queue_blocked_executions_for_maintenance ON public.solid_queue_blocked_executions USING btree (expires_at, concurrency_key)"
+        },
+        {
+            "name": "index_solid_queue_blocked_executions_for_release",
+            "table": "solid_queue_blocked_executions",
+            "definition": "CREATE INDEX index_solid_queue_blocked_executions_for_release ON public.solid_queue_blocked_executions USING btree (concurrency_key, priority, job_id)"
+        },
+        {
+            "name": "index_solid_queue_blocked_executions_on_job_id",
+            "table": "solid_queue_blocked_executions",
+            "definition": "CREATE UNIQUE INDEX index_solid_queue_blocked_executions_on_job_id ON public.solid_queue_blocked_executions USING btree (job_id)"
+        },
+        {
+            "name": "solid_queue_blocked_executions_pkey",
+            "table": "solid_queue_blocked_executions",
+            "definition": "CREATE UNIQUE INDEX solid_queue_blocked_executions_pkey ON public.solid_queue_blocked_executions USING btree (id)"
+        },
+        {
+            "name": "index_solid_queue_claimed_executions_on_job_id",
+            "table": "solid_queue_claimed_executions",
+            "definition": "CREATE UNIQUE INDEX index_solid_queue_claimed_executions_on_job_id ON public.solid_queue_claimed_executions USING btree (job_id)"
+        },
+        {
+            "name": "index_solid_queue_claimed_executions_on_process_id_and_job_id",
+            "table": "solid_queue_claimed_executions",
+            "definition": "CREATE INDEX index_solid_queue_claimed_executions_on_process_id_and_job_id ON public.solid_queue_claimed_executions USING btree (process_id, job_id)"
+        },
+        {
+            "name": "solid_queue_claimed_executions_pkey",
+            "table": "solid_queue_claimed_executions",
+            "definition": "CREATE UNIQUE INDEX solid_queue_claimed_executions_pkey ON public.solid_queue_claimed_executions USING btree (id)"
+        },
+        {
+            "name": "index_solid_queue_failed_executions_on_job_id",
+            "table": "solid_queue_failed_executions",
+            "definition": "CREATE UNIQUE INDEX index_solid_queue_failed_executions_on_job_id ON public.solid_queue_failed_executions USING btree (job_id)"
+        },
+        {
+            "name": "solid_queue_failed_executions_pkey",
+            "table": "solid_queue_failed_executions",
+            "definition": "CREATE UNIQUE INDEX solid_queue_failed_executions_pkey ON public.solid_queue_failed_executions USING btree (id)"
+        },
+        {
+            "name": "index_solid_queue_jobs_for_alerting",
+            "table": "solid_queue_jobs",
+            "definition": "CREATE INDEX index_solid_queue_jobs_for_alerting ON public.solid_queue_jobs USING btree (scheduled_at, finished_at)"
+        },
+        {
+            "name": "index_solid_queue_jobs_for_filtering",
+            "table": "solid_queue_jobs",
+            "definition": "CREATE INDEX index_solid_queue_jobs_for_filtering ON public.solid_queue_jobs USING btree (queue_name, finished_at)"
+        },
+        {
+            "name": "index_solid_queue_jobs_on_active_job_id",
+            "table": "solid_queue_jobs",
+            "definition": "CREATE INDEX index_solid_queue_jobs_on_active_job_id ON public.solid_queue_jobs USING btree (active_job_id)"
+        },
+        {
+            "name": "index_solid_queue_jobs_on_batch_id",
+            "table": "solid_queue_jobs",
+            "definition": "CREATE INDEX index_solid_queue_jobs_on_batch_id ON public.solid_queue_jobs USING btree (batch_id)"
+        },
+        {
+            "name": "index_solid_queue_jobs_on_class_name",
+            "table": "solid_queue_jobs",
+            "definition": "CREATE INDEX index_solid_queue_jobs_on_class_name ON public.solid_queue_jobs USING btree (class_name)"
+        },
+        {
+            "name": "index_solid_queue_jobs_on_finished_at",
+            "table": "solid_queue_jobs",
+            "definition": "CREATE INDEX index_solid_queue_jobs_on_finished_at ON public.solid_queue_jobs USING btree (finished_at)"
+        },
+        {
+            "name": "solid_queue_jobs_pkey",
+            "table": "solid_queue_jobs",
+            "definition": "CREATE UNIQUE INDEX solid_queue_jobs_pkey ON public.solid_queue_jobs USING btree (id)"
+        },
+        {
+            "name": "index_solid_queue_pauses_on_queue_name",
+            "table": "solid_queue_pauses",
+            "definition": "CREATE UNIQUE INDEX index_solid_queue_pauses_on_queue_name ON public.solid_queue_pauses USING btree (queue_name)"
+        },
+        {
+            "name": "solid_queue_pauses_pkey",
+            "table": "solid_queue_pauses",
+            "definition": "CREATE UNIQUE INDEX solid_queue_pauses_pkey ON public.solid_queue_pauses USING btree (id)"
+        },
+        {
+            "name": "index_solid_queue_processes_on_last_heartbeat_at",
+            "table": "solid_queue_processes",
+            "definition": "CREATE INDEX index_solid_queue_processes_on_last_heartbeat_at ON public.solid_queue_processes USING btree (last_heartbeat_at)"
+        },
+        {
+            "name": "index_solid_queue_processes_on_name_and_supervisor_id",
+            "table": "solid_queue_processes",
+            "definition": "CREATE UNIQUE INDEX index_solid_queue_processes_on_name_and_supervisor_id ON public.solid_queue_processes USING btree (name, supervisor_id)"
+        },
+        {
+            "name": "index_solid_queue_processes_on_supervisor_id",
+            "table": "solid_queue_processes",
+            "definition": "CREATE INDEX index_solid_queue_processes_on_supervisor_id ON public.solid_queue_processes USING btree (supervisor_id)"
+        },
+        {
+            "name": "solid_queue_processes_pkey",
+            "table": "solid_queue_processes",
+            "definition": "CREATE UNIQUE INDEX solid_queue_processes_pkey ON public.solid_queue_processes USING btree (id)"
+        },
+        {
+            "name": "index_solid_queue_poll_all",
+            "table": "solid_queue_ready_executions",
+            "definition": "CREATE INDEX index_solid_queue_poll_all ON public.solid_queue_ready_executions USING btree (priority, job_id)"
+        },
+        {
+            "name": "index_solid_queue_poll_by_queue",
+            "table": "solid_queue_ready_executions",
+            "definition": "CREATE INDEX index_solid_queue_poll_by_queue ON public.solid_queue_ready_executions USING btree (queue_name, priority, job_id)"
+        },
+        {
+            "name": "index_solid_queue_ready_executions_on_job_id",
+            "table": "solid_queue_ready_executions",
+            "definition": "CREATE UNIQUE INDEX index_solid_queue_ready_executions_on_job_id ON public.solid_queue_ready_executions USING btree (job_id)"
+        },
+        {
+            "name": "solid_queue_ready_executions_pkey",
+            "table": "solid_queue_ready_executions",
+            "definition": "CREATE UNIQUE INDEX solid_queue_ready_executions_pkey ON public.solid_queue_ready_executions USING btree (id)"
+        },
+        {
+            "name": "index_solid_queue_recurring_executions_on_job_id",
+            "table": "solid_queue_recurring_executions",
+            "definition": "CREATE UNIQUE INDEX index_solid_queue_recurring_executions_on_job_id ON public.solid_queue_recurring_executions USING btree (job_id)"
+        },
+        {
+            "name": "index_solid_queue_recurring_executions_on_task_key_and_run_at",
+            "table": "solid_queue_recurring_executions",
+            "definition": "CREATE UNIQUE INDEX index_solid_queue_recurring_executions_on_task_key_and_run_at ON public.solid_queue_recurring_executions USING btree (task_key, run_at)"
+        },
+        {
+            "name": "solid_queue_recurring_executions_pkey",
+            "table": "solid_queue_recurring_executions",
+            "definition": "CREATE UNIQUE INDEX solid_queue_recurring_executions_pkey ON public.solid_queue_recurring_executions USING btree (id)"
+        },
+        {
+            "name": "index_solid_queue_recurring_tasks_on_key",
+            "table": "solid_queue_recurring_tasks",
+            "definition": "CREATE UNIQUE INDEX index_solid_queue_recurring_tasks_on_key ON public.solid_queue_recurring_tasks USING btree (key)"
+        },
+        {
+            "name": "index_solid_queue_recurring_tasks_on_static",
+            "table": "solid_queue_recurring_tasks",
+            "definition": "CREATE INDEX index_solid_queue_recurring_tasks_on_static ON public.solid_queue_recurring_tasks USING btree (static)"
+        },
+        {
+            "name": "solid_queue_recurring_tasks_pkey",
+            "table": "solid_queue_recurring_tasks",
+            "definition": "CREATE UNIQUE INDEX solid_queue_recurring_tasks_pkey ON public.solid_queue_recurring_tasks USING btree (id)"
+        },
+        {
+            "name": "index_solid_queue_dispatch_all",
+            "table": "solid_queue_scheduled_executions",
+            "definition": "CREATE INDEX index_solid_queue_dispatch_all ON public.solid_queue_scheduled_executions USING btree (scheduled_at, priority, job_id)"
+        },
+        {
+            "name": "index_solid_queue_scheduled_executions_on_job_id",
+            "table": "solid_queue_scheduled_executions",
+            "definition": "CREATE UNIQUE INDEX index_solid_queue_scheduled_executions_on_job_id ON public.solid_queue_scheduled_executions USING btree (job_id)"
+        },
+        {
+            "name": "solid_queue_scheduled_executions_pkey",
+            "table": "solid_queue_scheduled_executions",
+            "definition": "CREATE UNIQUE INDEX solid_queue_scheduled_executions_pkey ON public.solid_queue_scheduled_executions USING btree (id)"
+        },
+        {
+            "name": "index_solid_queue_semaphores_on_expires_at",
+            "table": "solid_queue_semaphores",
+            "definition": "CREATE INDEX index_solid_queue_semaphores_on_expires_at ON public.solid_queue_semaphores USING btree (expires_at)"
+        },
+        {
+            "name": "index_solid_queue_semaphores_on_key",
+            "table": "solid_queue_semaphores",
+            "definition": "CREATE UNIQUE INDEX index_solid_queue_semaphores_on_key ON public.solid_queue_semaphores USING btree (key)"
+        },
+        {
+            "name": "index_solid_queue_semaphores_on_key_and_value",
+            "table": "solid_queue_semaphores",
+            "definition": "CREATE INDEX index_solid_queue_semaphores_on_key_and_value ON public.solid_queue_semaphores USING btree (key, value)"
+        },
+        {
+            "name": "solid_queue_semaphores_pkey",
+            "table": "solid_queue_semaphores",
+            "definition": "CREATE UNIQUE INDEX solid_queue_semaphores_pkey ON public.solid_queue_semaphores USING btree (id)"
+        }
+    ],
+    "database": "rutahoy_v2_verify_mig_queue_20261215b",
+    "triggers": [
+    ],
+    "functions": [
+    ],
+    "relations": [
+        {
+            "kind": "r",
+            "name": "ar_internal_metadata"
+        },
+        {
+            "kind": "r",
+            "name": "schema_migrations"
+        },
+        {
+            "kind": "r",
+            "name": "solid_queue_batch_executions"
+        },
+        {
+            "kind": "r",
+            "name": "solid_queue_batches"
+        },
+        {
+            "kind": "r",
+            "name": "solid_queue_blocked_executions"
+        },
+        {
+            "kind": "r",
+            "name": "solid_queue_claimed_executions"
+        },
+        {
+            "kind": "r",
+            "name": "solid_queue_failed_executions"
+        },
+        {
+            "kind": "r",
+            "name": "solid_queue_jobs"
+        },
+        {
+            "kind": "r",
+            "name": "solid_queue_pauses"
+        },
+        {
+            "kind": "r",
+            "name": "solid_queue_processes"
+        },
+        {
+            "kind": "r",
+            "name": "solid_queue_ready_executions"
+        },
+        {
+            "kind": "r",
+            "name": "solid_queue_recurring_executions"
+        },
+        {
+            "kind": "r",
+            "name": "solid_queue_recurring_tasks"
+        },
+        {
+            "kind": "r",
+            "name": "solid_queue_scheduled_executions"
+        },
+        {
+            "kind": "r",
+            "name": "solid_queue_semaphores"
+        }
+    ],
+    "extensions": [
+        {
+            "name": "plpgsql",
+            "schema": "pg_catalog",
+            "version": "1.0"
+        }
+    ],
+    "constraints": [
+        {
+            "name": "ar_internal_metadata_created_at_not_null",
+            "type": "n",
+            "table": "ar_internal_metadata",
+            "definition": "NOT NULL created_at"
+        },
+        {
+            "name": "ar_internal_metadata_key_not_null",
+            "type": "n",
+            "table": "ar_internal_metadata",
+            "definition": "NOT NULL key"
+        },
+        {
+            "name": "ar_internal_metadata_pkey",
+            "type": "p",
+            "table": "ar_internal_metadata",
+            "definition": "PRIMARY KEY (key)"
+        },
+        {
+            "name": "ar_internal_metadata_updated_at_not_null",
+            "type": "n",
+            "table": "ar_internal_metadata",
+            "definition": "NOT NULL updated_at"
+        },
+        {
+            "name": "schema_migrations_pkey",
+            "type": "p",
+            "table": "schema_migrations",
+            "definition": "PRIMARY KEY (version)"
+        },
+        {
+            "name": "schema_migrations_version_not_null",
+            "type": "n",
+            "table": "schema_migrations",
+            "definition": "NOT NULL version"
+        },
+        {
+            "name": "fk_rails_7c5e073422",
+            "type": "f",
+            "table": "solid_queue_batch_executions",
+            "definition": "FOREIGN KEY (batch_id) REFERENCES solid_queue_batches(id) ON DELETE CASCADE"
+        },
+        {
+            "name": "fk_rails_bc9f981155",
+            "type": "f",
+            "table": "solid_queue_batch_executions",
+            "definition": "FOREIGN KEY (job_id) REFERENCES solid_queue_jobs(id) ON DELETE CASCADE"
+        },
+        {
+            "name": "solid_queue_batch_executions_batch_id_not_null",
+            "type": "n",
+            "table": "solid_queue_batch_executions",
+            "definition": "NOT NULL batch_id"
+        },
+        {
+            "name": "solid_queue_batch_executions_created_at_not_null",
+            "type": "n",
+            "table": "solid_queue_batch_executions",
+            "definition": "NOT NULL created_at"
+        },
+        {
+            "name": "solid_queue_batch_executions_id_not_null",
+            "type": "n",
+            "table": "solid_queue_batch_executions",
+            "definition": "NOT NULL id"
+        },
+        {
+            "name": "solid_queue_batch_executions_job_id_not_null",
+            "type": "n",
+            "table": "solid_queue_batch_executions",
+            "definition": "NOT NULL job_id"
+        },
+        {
+            "name": "solid_queue_batch_executions_pkey",
+            "type": "p",
+            "table": "solid_queue_batch_executions",
+            "definition": "PRIMARY KEY (id)"
+        },
+        {
+            "name": "solid_queue_batches_completed_jobs_not_null",
+            "type": "n",
+            "table": "solid_queue_batches",
+            "definition": "NOT NULL completed_jobs"
+        },
+        {
+            "name": "solid_queue_batches_created_at_not_null",
+            "type": "n",
+            "table": "solid_queue_batches",
+            "definition": "NOT NULL created_at"
+        },
+        {
+            "name": "solid_queue_batches_failed_jobs_not_null",
+            "type": "n",
+            "table": "solid_queue_batches",
+            "definition": "NOT NULL failed_jobs"
+        },
+        {
+            "name": "solid_queue_batches_id_not_null",
+            "type": "n",
+            "table": "solid_queue_batches",
+            "definition": "NOT NULL id"
+        },
+        {
+            "name": "solid_queue_batches_pkey",
+            "type": "p",
+            "table": "solid_queue_batches",
+            "definition": "PRIMARY KEY (id)"
+        },
+        {
+            "name": "solid_queue_batches_total_jobs_not_null",
+            "type": "n",
+            "table": "solid_queue_batches",
+            "definition": "NOT NULL total_jobs"
+        },
+        {
+            "name": "solid_queue_batches_updated_at_not_null",
+            "type": "n",
+            "table": "solid_queue_batches",
+            "definition": "NOT NULL updated_at"
+        },
+        {
+            "name": "fk_rails_4cd34e2228",
+            "type": "f",
+            "table": "solid_queue_blocked_executions",
+            "definition": "FOREIGN KEY (job_id) REFERENCES solid_queue_jobs(id) ON DELETE CASCADE"
+        },
+        {
+            "name": "solid_queue_blocked_executions_concurrency_key_not_null",
+            "type": "n",
+            "table": "solid_queue_blocked_executions",
+            "definition": "NOT NULL concurrency_key"
+        },
+        {
+            "name": "solid_queue_blocked_executions_created_at_not_null",
+            "type": "n",
+            "table": "solid_queue_blocked_executions",
+            "definition": "NOT NULL created_at"
+        },
+        {
+            "name": "solid_queue_blocked_executions_expires_at_not_null",
+            "type": "n",
+            "table": "solid_queue_blocked_executions",
+            "definition": "NOT NULL expires_at"
+        },
+        {
+            "name": "solid_queue_blocked_executions_id_not_null",
+            "type": "n",
+            "table": "solid_queue_blocked_executions",
+            "definition": "NOT NULL id"
+        },
+        {
+            "name": "solid_queue_blocked_executions_job_id_not_null",
+            "type": "n",
+            "table": "solid_queue_blocked_executions",
+            "definition": "NOT NULL job_id"
+        },
+        {
+            "name": "solid_queue_blocked_executions_pkey",
+            "type": "p",
+            "table": "solid_queue_blocked_executions",
+            "definition": "PRIMARY KEY (id)"
+        },
+        {
+            "name": "solid_queue_blocked_executions_priority_not_null",
+            "type": "n",
+            "table": "solid_queue_blocked_executions",
+            "definition": "NOT NULL priority"
+        },
+        {
+            "name": "solid_queue_blocked_executions_queue_name_not_null",
+            "type": "n",
+            "table": "solid_queue_blocked_executions",
+            "definition": "NOT NULL queue_name"
+        },
+        {
+            "name": "fk_rails_9cfe4d4944",
+            "type": "f",
+            "table": "solid_queue_claimed_executions",
+            "definition": "FOREIGN KEY (job_id) REFERENCES solid_queue_jobs(id) ON DELETE CASCADE"
+        },
+        {
+            "name": "solid_queue_claimed_executions_created_at_not_null",
+            "type": "n",
+            "table": "solid_queue_claimed_executions",
+            "definition": "NOT NULL created_at"
+        },
+        {
+            "name": "solid_queue_claimed_executions_id_not_null",
+            "type": "n",
+            "table": "solid_queue_claimed_executions",
+            "definition": "NOT NULL id"
+        },
+        {
+            "name": "solid_queue_claimed_executions_job_id_not_null",
+            "type": "n",
+            "table": "solid_queue_claimed_executions",
+            "definition": "NOT NULL job_id"
+        },
+        {
+            "name": "solid_queue_claimed_executions_pkey",
+            "type": "p",
+            "table": "solid_queue_claimed_executions",
+            "definition": "PRIMARY KEY (id)"
+        },
+        {
+            "name": "fk_rails_39bbc7a631",
+            "type": "f",
+            "table": "solid_queue_failed_executions",
+            "definition": "FOREIGN KEY (job_id) REFERENCES solid_queue_jobs(id) ON DELETE CASCADE"
+        },
+        {
+            "name": "solid_queue_failed_executions_created_at_not_null",
+            "type": "n",
+            "table": "solid_queue_failed_executions",
+            "definition": "NOT NULL created_at"
+        },
+        {
+            "name": "solid_queue_failed_executions_id_not_null",
+            "type": "n",
+            "table": "solid_queue_failed_executions",
+            "definition": "NOT NULL id"
+        },
+        {
+            "name": "solid_queue_failed_executions_job_id_not_null",
+            "type": "n",
+            "table": "solid_queue_failed_executions",
+            "definition": "NOT NULL job_id"
+        },
+        {
+            "name": "solid_queue_failed_executions_pkey",
+            "type": "p",
+            "table": "solid_queue_failed_executions",
+            "definition": "PRIMARY KEY (id)"
+        },
+        {
+            "name": "solid_queue_jobs_class_name_not_null",
+            "type": "n",
+            "table": "solid_queue_jobs",
+            "definition": "NOT NULL class_name"
+        },
+        {
+            "name": "solid_queue_jobs_created_at_not_null",
+            "type": "n",
+            "table": "solid_queue_jobs",
+            "definition": "NOT NULL created_at"
+        },
+        {
+            "name": "solid_queue_jobs_id_not_null",
+            "type": "n",
+            "table": "solid_queue_jobs",
+            "definition": "NOT NULL id"
+        },
+        {
+            "name": "solid_queue_jobs_pkey",
+            "type": "p",
+            "table": "solid_queue_jobs",
+            "definition": "PRIMARY KEY (id)"
+        },
+        {
+            "name": "solid_queue_jobs_priority_not_null",
+            "type": "n",
+            "table": "solid_queue_jobs",
+            "definition": "NOT NULL priority"
+        },
+        {
+            "name": "solid_queue_jobs_queue_name_not_null",
+            "type": "n",
+            "table": "solid_queue_jobs",
+            "definition": "NOT NULL queue_name"
+        },
+        {
+            "name": "solid_queue_jobs_updated_at_not_null",
+            "type": "n",
+            "table": "solid_queue_jobs",
+            "definition": "NOT NULL updated_at"
+        },
+        {
+            "name": "solid_queue_pauses_created_at_not_null",
+            "type": "n",
+            "table": "solid_queue_pauses",
+            "definition": "NOT NULL created_at"
+        },
+        {
+            "name": "solid_queue_pauses_id_not_null",
+            "type": "n",
+            "table": "solid_queue_pauses",
+            "definition": "NOT NULL id"
+        },
+        {
+            "name": "solid_queue_pauses_pkey",
+            "type": "p",
+            "table": "solid_queue_pauses",
+            "definition": "PRIMARY KEY (id)"
+        },
+        {
+            "name": "solid_queue_pauses_queue_name_not_null",
+            "type": "n",
+            "table": "solid_queue_pauses",
+            "definition": "NOT NULL queue_name"
+        },
+        {
+            "name": "solid_queue_processes_created_at_not_null",
+            "type": "n",
+            "table": "solid_queue_processes",
+            "definition": "NOT NULL created_at"
+        },
+        {
+            "name": "solid_queue_processes_id_not_null",
+            "type": "n",
+            "table": "solid_queue_processes",
+            "definition": "NOT NULL id"
+        },
+        {
+            "name": "solid_queue_processes_kind_not_null",
+            "type": "n",
+            "table": "solid_queue_processes",
+            "definition": "NOT NULL kind"
+        },
+        {
+            "name": "solid_queue_processes_last_heartbeat_at_not_null",
+            "type": "n",
+            "table": "solid_queue_processes",
+            "definition": "NOT NULL last_heartbeat_at"
+        },
+        {
+            "name": "solid_queue_processes_name_not_null",
+            "type": "n",
+            "table": "solid_queue_processes",
+            "definition": "NOT NULL name"
+        },
+        {
+            "name": "solid_queue_processes_pid_not_null",
+            "type": "n",
+            "table": "solid_queue_processes",
+            "definition": "NOT NULL pid"
+        },
+        {
+            "name": "solid_queue_processes_pkey",
+            "type": "p",
+            "table": "solid_queue_processes",
+            "definition": "PRIMARY KEY (id)"
+        },
+        {
+            "name": "fk_rails_81fcbd66af",
+            "type": "f",
+            "table": "solid_queue_ready_executions",
+            "definition": "FOREIGN KEY (job_id) REFERENCES solid_queue_jobs(id) ON DELETE CASCADE"
+        },
+        {
+            "name": "solid_queue_ready_executions_created_at_not_null",
+            "type": "n",
+            "table": "solid_queue_ready_executions",
+            "definition": "NOT NULL created_at"
+        },
+        {
+            "name": "solid_queue_ready_executions_id_not_null",
+            "type": "n",
+            "table": "solid_queue_ready_executions",
+            "definition": "NOT NULL id"
+        },
+        {
+            "name": "solid_queue_ready_executions_job_id_not_null",
+            "type": "n",
+            "table": "solid_queue_ready_executions",
+            "definition": "NOT NULL job_id"
+        },
+        {
+            "name": "solid_queue_ready_executions_pkey",
+            "type": "p",
+            "table": "solid_queue_ready_executions",
+            "definition": "PRIMARY KEY (id)"
+        },
+        {
+            "name": "solid_queue_ready_executions_priority_not_null",
+            "type": "n",
+            "table": "solid_queue_ready_executions",
+            "definition": "NOT NULL priority"
+        },
+        {
+            "name": "solid_queue_ready_executions_queue_name_not_null",
+            "type": "n",
+            "table": "solid_queue_ready_executions",
+            "definition": "NOT NULL queue_name"
+        },
+        {
+            "name": "fk_rails_318a5533ed",
+            "type": "f",
+            "table": "solid_queue_recurring_executions",
+            "definition": "FOREIGN KEY (job_id) REFERENCES solid_queue_jobs(id) ON DELETE CASCADE"
+        },
+        {
+            "name": "solid_queue_recurring_executions_created_at_not_null",
+            "type": "n",
+            "table": "solid_queue_recurring_executions",
+            "definition": "NOT NULL created_at"
+        },
+        {
+            "name": "solid_queue_recurring_executions_id_not_null",
+            "type": "n",
+            "table": "solid_queue_recurring_executions",
+            "definition": "NOT NULL id"
+        },
+        {
+            "name": "solid_queue_recurring_executions_job_id_not_null",
+            "type": "n",
+            "table": "solid_queue_recurring_executions",
+            "definition": "NOT NULL job_id"
+        },
+        {
+            "name": "solid_queue_recurring_executions_pkey",
+            "type": "p",
+            "table": "solid_queue_recurring_executions",
+            "definition": "PRIMARY KEY (id)"
+        },
+        {
+            "name": "solid_queue_recurring_executions_run_at_not_null",
+            "type": "n",
+            "table": "solid_queue_recurring_executions",
+            "definition": "NOT NULL run_at"
+        },
+        {
+            "name": "solid_queue_recurring_executions_task_key_not_null",
+            "type": "n",
+            "table": "solid_queue_recurring_executions",
+            "definition": "NOT NULL task_key"
+        },
+        {
+            "name": "solid_queue_recurring_tasks_created_at_not_null",
+            "type": "n",
+            "table": "solid_queue_recurring_tasks",
+            "definition": "NOT NULL created_at"
+        },
+        {
+            "name": "solid_queue_recurring_tasks_id_not_null",
+            "type": "n",
+            "table": "solid_queue_recurring_tasks",
+            "definition": "NOT NULL id"
+        },
+        {
+            "name": "solid_queue_recurring_tasks_key_not_null",
+            "type": "n",
+            "table": "solid_queue_recurring_tasks",
+            "definition": "NOT NULL key"
+        },
+        {
+            "name": "solid_queue_recurring_tasks_pkey",
+            "type": "p",
+            "table": "solid_queue_recurring_tasks",
+            "definition": "PRIMARY KEY (id)"
+        },
+        {
+            "name": "solid_queue_recurring_tasks_schedule_not_null",
+            "type": "n",
+            "table": "solid_queue_recurring_tasks",
+            "definition": "NOT NULL schedule"
+        },
+        {
+            "name": "solid_queue_recurring_tasks_static_not_null",
+            "type": "n",
+            "table": "solid_queue_recurring_tasks",
+            "definition": "NOT NULL static"
+        },
+        {
+            "name": "solid_queue_recurring_tasks_updated_at_not_null",
+            "type": "n",
+            "table": "solid_queue_recurring_tasks",
+            "definition": "NOT NULL updated_at"
+        },
+        {
+            "name": "fk_rails_c4316f352d",
+            "type": "f",
+            "table": "solid_queue_scheduled_executions",
+            "definition": "FOREIGN KEY (job_id) REFERENCES solid_queue_jobs(id) ON DELETE CASCADE"
+        },
+        {
+            "name": "solid_queue_scheduled_executions_created_at_not_null",
+            "type": "n",
+            "table": "solid_queue_scheduled_executions",
+            "definition": "NOT NULL created_at"
+        },
+        {
+            "name": "solid_queue_scheduled_executions_id_not_null",
+            "type": "n",
+            "table": "solid_queue_scheduled_executions",
+            "definition": "NOT NULL id"
+        },
+        {
+            "name": "solid_queue_scheduled_executions_job_id_not_null",
+            "type": "n",
+            "table": "solid_queue_scheduled_executions",
+            "definition": "NOT NULL job_id"
+        },
+        {
+            "name": "solid_queue_scheduled_executions_pkey",
+            "type": "p",
+            "table": "solid_queue_scheduled_executions",
+            "definition": "PRIMARY KEY (id)"
+        },
+        {
+            "name": "solid_queue_scheduled_executions_priority_not_null",
+            "type": "n",
+            "table": "solid_queue_scheduled_executions",
+            "definition": "NOT NULL priority"
+        },
+        {
+            "name": "solid_queue_scheduled_executions_queue_name_not_null",
+            "type": "n",
+            "table": "solid_queue_scheduled_executions",
+            "definition": "NOT NULL queue_name"
+        },
+        {
+            "name": "solid_queue_scheduled_executions_scheduled_at_not_null",
+            "type": "n",
+            "table": "solid_queue_scheduled_executions",
+            "definition": "NOT NULL scheduled_at"
+        },
+        {
+            "name": "solid_queue_semaphores_created_at_not_null",
+            "type": "n",
+            "table": "solid_queue_semaphores",
+            "definition": "NOT NULL created_at"
+        },
+        {
+            "name": "solid_queue_semaphores_expires_at_not_null",
+            "type": "n",
+            "table": "solid_queue_semaphores",
+            "definition": "NOT NULL expires_at"
+        },
+        {
+            "name": "solid_queue_semaphores_id_not_null",
+            "type": "n",
+            "table": "solid_queue_semaphores",
+            "definition": "NOT NULL id"
+        },
+        {
+            "name": "solid_queue_semaphores_key_not_null",
+            "type": "n",
+            "table": "solid_queue_semaphores",
+            "definition": "NOT NULL key"
+        },
+        {
+            "name": "solid_queue_semaphores_pkey",
+            "type": "p",
+            "table": "solid_queue_semaphores",
+            "definition": "PRIMARY KEY (id)"
+        },
+        {
+            "name": "solid_queue_semaphores_updated_at_not_null",
+            "type": "n",
+            "table": "solid_queue_semaphores",
+            "definition": "NOT NULL updated_at"
+        },
+        {
+            "name": "solid_queue_semaphores_value_not_null",
+            "type": "n",
+            "table": "solid_queue_semaphores",
+            "definition": "NOT NULL value"
+        }
+    ]
+}

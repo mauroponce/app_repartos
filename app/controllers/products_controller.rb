@@ -1,24 +1,11 @@
 class ProductsController < ManagementController
+  layout "admin_v2"
+  before_action { @v2_page = :products }
   before_action :set_product, only: [ :show, :edit, :update ]
+  before_action :load_products, only: [ :index, :new, :create, :edit, :update ]
 
   def index
-    @query = params[:q].to_s.strip.first(120)
-    @active_filter = params.key?(:active) ? params[:active].presence_in(%w[true false]) : "true"
-    sort_columns = { "name" => 'LOWER(products.name) COLLATE "es-x-icu"', "sku" => 'LOWER(products.sku) COLLATE "es-x-icu"', "unit" => "CASE products.unit WHEN 'unit' THEN 'unidad' WHEN 'pack' THEN 'paquete' WHEN 'bag' THEN 'bolsa' WHEN 'box' THEN 'caja' WHEN 'kg' THEN 'kilogramo' WHEN 'g' THEN 'gramo' WHEN 'l' THEN 'litro' END", "active" => "CASE WHEN products.active THEN 0 ELSE 1 END" }
-    @sort = params[:sort].presence_in(sort_columns.keys) || "name"
-    @direction = params[:direction] == "desc" ? "desc" : "asc"
-    column = Arel.sql(sort_columns.fetch(@sort))
-    products = Current.company.products.order((@direction == "desc" ? column.desc : column.asc).nulls_last, :id)
-    products = products.search(@query) if @query.present?
-    products = products.where(active: @active_filter == "true") if @active_filter
-    @filtered_count = products.count
-    @pages = [ (@filtered_count / 25.0).ceil, 1 ].max
-    @page = params[:page].to_i.clamp(1, @pages)
-    @products = products.limit(25).offset((@page - 1) * 25)
-    respond_to do |format|
-      format.html
-      format.turbo_stream { render :index, formats: (request.query_parameters.empty? ? :html : :turbo_stream) }
-    end
+    render :index, formats: :html if request.format.turbo_stream?
   end
 
   def new
@@ -27,6 +14,7 @@ class ProductsController < ManagementController
 
   def create
     @product = Current.company.products.new(product_params)
+    @product.unit ||= "unit"
     if @product.save
       redirect_to products_path, notice: "Producto creado correctamente.", status: :see_other
     else
@@ -35,6 +23,7 @@ class ProductsController < ManagementController
   end
 
   def show
+    redirect_to edit_product_path(@product), status: :see_other
   end
 
   def edit
@@ -56,5 +45,9 @@ class ProductsController < ManagementController
 
   def product_params
     params.expect(product: [ :sku, :name, :unit, :package_content_quantity, :package_content_unit, :active ])
+  end
+
+  def load_products
+    @products = Current.company.products.alphabetical.to_a
   end
 end

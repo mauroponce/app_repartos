@@ -1,0 +1,21 @@
+[Unit]
+Description=RutaHoy OSRM local (MLD)
+After=network-online.target
+ConditionPathExists=/srv/rutahoy/shared/storage/routing/current/region.osrm
+
+[Service]
+Type=simple
+User=deploy
+Group=deploy
+ExecStart=/srv/rutahoy/shared/osrm/6.0.0/bin/osrm-routed --algorithm mld --ip 127.0.0.1 --port 5000 --mmap=true --max-table-size 101 /srv/rutahoy/shared/storage/routing/current/region.osrm
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=60
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadOnlyPaths=/srv/rutahoy/shared/storage/routing
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

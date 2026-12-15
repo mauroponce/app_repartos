@@ -1,23 +1,42 @@
-<% content_for :title, "Configuración · RutaHoy" %>
-<% content_for :head do %><meta name="turbo-cache-control" content="no-cache"><% end %>
-<div class="admin-directory directory-settings">
-  <header class="directory-header"><h1>Configuración</h1><div class="directory-header-actions"><%= link_to "Volver a Seguimiento", operations_path, class: "directory-extra-link" %></div></header>
-  <%= render "shared/workspace_mobile_nav", active: :settings %>
-  <div class="directory-body"><div class="directory-box settings-card">
-    <h2>Preparación de rutas</h2><p>Estos valores se usan para calcular y preparar las rutas de tu empresa.</p>
-    <nav class="settings-section-tabs" aria-label="Secciones de configuración"><a href="#empresa-y-rutas">Empresa y rutas</a><a href="#apariencia">Apariencia</a></nav>
-    <section class="management-panel" id="empresa-y-rutas">
-      <h2>Empresa</h2>
-      <%= form_with model: @company, url: company_settings_path, method: :patch, class: "field-grid" do |form| %>
-        <% if @company.errors.any? %><div class="field full validation-errors" role="alert"><%= @company.errors.full_messages.to_sentence %></div><% end %>
-        <div class="field"><%= form.label :name, "Nombre" %><%= form.text_field :name, required: true, maxlength: 255 %></div>
-        <div class="field"><%= form.label :province, "Provincia de operación" %><%= form.select :province, Geocoding::ProvinceBoundary.names, required: true %></div>
-        <div class="field"><%= form.label :time_zone, "Zona horaria" %><%= form.time_zone_select :time_zone, ActiveSupport::TimeZone.all, {}, required: true %></div>
-        <p class="hint full">La provincia no puede cambiarse mientras haya importaciones pendientes.</p>
-        <div class="form-actions full"><%= form.submit "Guardar empresa", class: "btn btn-primary" %></div>
+<section id="directory">
+  <div class="settingsView fleetSettings">
+    <h2>Reglas de la empresa</h2>
+    <p>Se aplican a todas las rutas que prepares. Las hojas publicadas conservan los datos de su salida.</p>
+    <% if @company.errors.any? %><div class="bad" role="alert"><%= @company.errors.full_messages.to_sentence %></div><% end %>
+    <%= form_with model: @company, url: routing_settings_path, method: :patch, data: { v2_policy: true } do |form| %>
+      <label class="policy"><div><b>Usar vehículos</b><small class="below">Pedí un vehículo en cada vuelta y evitá que se reserve a la misma hora.</small></div><%= form.check_box :vehicles_enabled, role: "switch", class: "policyInput", data: { v2_autosubmit: true } %></label>
+    <% end %>
+    <% if @company.vehicles_enabled? %>
+      <%= form_with model: @company, url: routing_settings_path, method: :patch, data: { v2_policy: true } do |form| %>
+        <label class="policy"><div><b>Controlar capacidad en paquetes</b><small class="below">Bloqueá vueltas con exceso de carga o sin capacidad definida.</small></div><%= form.check_box :capacity_control_enabled, role: "switch", class: "policyInput", data: { v2_autosubmit: true } %></label>
       <% end %>
-    </section>
-    <%= render "routing_settings/form" %>
-    <div id="apariencia"><%= render "company_settings/appearance" %></div>
-  </div></div>
-</div>
+    <% end %>
+    <%= form_with model: @company, url: routing_settings_path, method: :patch, data: { v2_policy: true } do |form| %>
+      <label class="policy"><div><b>Respetar turnos</b><small class="below">Controlá días de trabajo y hora de regreso.</small></div><%= form.check_box :work_schedule_enabled, role: "switch", class: "policyInput", data: { v2_autosubmit: true } %></label>
+    <% end %>
+    <p>Un mismo conductor nunca puede tener dos rutas al mismo tiempo.</p>
+    <div class="row"><%= link_to v2_icon("Truck", 17) + "Vehículos", vehicles_path, class: "ghost" %><%= link_to v2_icon("Users", 17) + "Conductores", drivers_path, class: "ghost" %></div>
+    <hr>
+    <h2>Depósito y tiempos</h2>
+    <p>El punto de partida y los tiempos se usan en las estimaciones de tus rutas.</p>
+    <button type="button" class="slot" data-v2-action="depot"><span class="pic"><%= v2_icon("Warehouse", 19) %></span><span class="rowtext"><b>Ubicación del depósito</b><small><%= @company.depot_latitude && @company.depot_longitude ? "#{format('%.5f', @company.depot_latitude)}, #{format('%.5f', @company.depot_longitude)}" : "Sin ubicar" %></small></span><%= v2_icon("ChevronRight", 17) %></button>
+    <%= form_with model: @company, url: routing_settings_path, method: :patch, id: "defaultsForm" do |form| %>
+      <label class="field"><span>Minutos de atención por parada</span><%= form.number_field :routing_service_minutes, id: "service", required: true, min: 1, max: 180 %></label>
+      <label class="field"><span>Minutos para recargar entre vueltas</span><%= form.number_field :reload_minutes, id: "reload", required: true, min: 0, max: 180 %></label>
+      <label class="field"><span>País para buscar direcciones</span><select id="country" name="company[country_code]"><%= v2_country_options(@company.country_code) %></select></label>
+      <%= form.button "Guardar ajustes", type: "submit", class: "primary" %>
+    <% end %>
+    <hr>
+    <h2>Datos y conexión</h2>
+    <p>Los cambios se guardan en RutaHoy. El mapa muestra calles de OpenStreetMap. Buscar una dirección consulta Photon. El cálculo vial consulta OSRM con las coordenadas del recorrido.</p>
+    <% if Current.user.email_address.in?([DemoV2Seeds::ADMIN_EMAIL, DemoV2Seeds::EMPTY_EMAIL]) %><button type="button" class="ghost" data-v2-action="examples"><%= v2_icon("CirclePlay", 16) %> Probar ejemplos</button><% end %>
+    <button type="button" class="ghost" data-v2-action="theme-settings"><%= v2_icon("Moon", 16) %> Cambiar apariencia</button>
+  </div>
+</section>
+<% content_for :v2_aux do %>
+  <%= form_with model: @company, url: routing_settings_path, method: :patch, id: "depotForm" do |form| %>
+    <div class="modhead between"><h2 id="auxtitle">Ubicación del depósito</h2><button type="button" class="icon" data-v2-aux-close aria-label="Cerrar"><%= v2_icon("X", 18) %></button></div>
+    <div class="modbody"><p>Marcá el punto de salida de las rutas.</p><div class="pair"><label class="field"><span>Calle y altura</span><input id="depotStreet" placeholder="Ej. Alsina 420"></label><label class="field"><span>Localidad</span><input id="depotCity" placeholder="Ej. Banfield"></label></div><button type="button" class="link" data-v2-search-depot><%= v2_icon("Search", 16) %> Buscar dirección</button><div id="depotMatches" role="status"></div><div id="depotMap" data-tiles-url="<%= ENV['OSM_TILES_URL'].presence || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' %>" role="application" aria-label="Mapa del depósito"></div><div class="between"><button type="button" class="link" data-v2-use-center><%= v2_icon("Crosshair", 16) %> Usar centro del mapa</button><button type="button" class="link" data-v2-remove-point>Quitar punto</button></div><div class="pair"><label class="field"><span>Latitud</span><%= form.number_field :depot_latitude, step: :any, min: -90, max: 90, id: "depotLat" %></label><label class="field"><span>Longitud</span><%= form.number_field :depot_longitude, step: :any, min: -180, max: 180, id: "depotLng" %></label></div><small>Podés dejar ambos campos vacíos y elegir iniciar en el primer cliente.</small></div>
+    <div class="modfoot"><button type="button" class="ghost" data-v2-aux-close>Cancelar</button><%= form.button "Guardar depósito", type: "submit", class: "primary" %></div>
+  <% end %>
+<% end %>

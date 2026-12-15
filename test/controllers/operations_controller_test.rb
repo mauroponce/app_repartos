@@ -19,7 +19,7 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
       get operations_path
       assert_response :success
       assert_select "[data-count=pending]", text: "1"
-      assert_select ".operations-run", text: /En vivo/
+      assert_select ".operations-run-select[aria-label*='En vivo']", count: 1
       assert_select "turbo-cable-stream-source", count: 1
       assert_select "head meta[name=turbo-cache-control][content=no-cache]", count: 1
       assert_no_match "Comercio Privado Norte", response.body
@@ -299,7 +299,7 @@ class OperationsControllerTest < ActionDispatch::IntegrationTest
     assert_select "[data-operations-target=date][value='#{@company.local_date.iso8601}']"
     get operations_path(date: later)
     get daily_planning_path
-    assert_select "[data-daily-planning-target=date][value='#{tomorrow.iso8601}']"
+    assert_select "#head [data-v2-date='#{tomorrow.iso8601}']"
     get operations_path
     assert_select "[data-operations-target=date][value='#{later.iso8601}']"
   end

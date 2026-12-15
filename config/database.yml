@@ -7,30 +7,14 @@ default: &default
   password: <%= ENV["DATABASE_PASSWORD"] %>
 
 development:
-  primary:
-    <<: *default
-    database: app_repartos_development
-  queue:
-    <<: *default
-    database: app_repartos_development_queue
-    migrations_paths: db/queue_migrate
+  <<: *default
+  database: <%= ENV.fetch("DATABASE_NAME", "app_repartos_development") %>
 
 test:
-  primary:
-    <<: *default
-    database: app_repartos_test
-  queue:
-    <<: *default
-    database: app_repartos_test_queue
-    migrations_paths: db/queue_migrate
+  <<: *default
+  database: <%= ENV.fetch("DATABASE_NAME", "app_repartos_test") %>
 
 production:
-  primary:
-    <<: *default
-    url: <%= ENV["DATABASE_URL"] %>
-    database: app_repartos_production
-  queue:
-    <<: *default
-    url: <%= ENV["QUEUE_DATABASE_URL"] %>
-    database: app_repartos_production_queue
-    migrations_paths: db/queue_migrate
+  <<: *default
+  url: <%= ENV["DATABASE_URL"] %>
+  database: app_repartos_production

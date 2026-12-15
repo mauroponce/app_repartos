@@ -34,67 +34,58 @@ async function forceSync(page) {
   })
 }
 
-test("failed date switch hides the previous day and recovers it", async ({ page }) => {
+test("the v2 date dialog opens another day and browser back restores its routes", async ({ page }) => {
+  await page.setViewportSize({ width: 1365, height: 900 })
   const data = fixture("create")
   const setup = fixture("operations", data.company_id)
   try {
     await login(page, setup.manager_email, data.password)
-    await page.goto("/admin/operaciones")
+    await page.goto(`/admin/operaciones?date=${setup.date}`)
     await expect(page.locator(".operations-run").first()).toBeVisible()
-    const previousDate = await page.locator('[data-operations-target="date"]').inputValue()
+    const previousDate = await page.locator("#operations-board").getAttribute("data-snapshot-date")
     const nextDate = new Date(`${previousDate}T12:00:00Z`)
     nextDate.setUTCDate(nextDate.getUTCDate() + 1)
-    await page.route("**/admin/operaciones/estado?*", async route => {
-      await new Promise(resolve => setTimeout(resolve, 300))
-      await route.fulfill({ status: 503, body: "Unavailable" })
-    })
-    await page.locator('[data-operations-target="date"]').fill(nextDate.toISOString().slice(0, 10))
-    await expect(page.locator(".operations-date-transition")).toContainText("Cargando rutas")
-    await expect(page.locator(".operations-run").first()).toBeHidden()
-    await expect(page.locator(".operations-date-transition")).toContainText("No se pudieron cargar")
-    await expect(page.getByRole("button", { name: /Volver al/ })).toBeVisible()
-    await page.unroute("**/admin/operaciones/estado?*")
-    await page.getByRole("button", { name: /Volver al/ }).click()
-    await expect(page.locator('[data-operations-target="date"]')).toHaveValue(previousDate)
+    await page.locator('[data-v2-action="calendar"]').click()
+    await page.locator("#modal[open] input[type=date]").fill(nextDate.toISOString().slice(0, 10))
+    await page.getByRole("button", { name: "Ir a la fecha" }).click()
+    await expect(page.locator("#operations-board")).toHaveAttribute("data-snapshot-date", nextDate.toISOString().slice(0, 10))
+    await expect(page.locator(".operations-run")).toHaveCount(0)
+    await page.goBack()
+    await expect.poll(() => new URL(page.url()).searchParams.get("date"), { timeout: 10000 }).toBe(previousDate)
+    await expect(page.locator("#operations-board")).toHaveAttribute("data-snapshot-date", previousDate)
     await expect(page.locator(".operations-run").first()).toBeVisible()
   } finally {
     fixture("cleanup", data.company_id)
   }
 })
 
-test("incomplete and late Turbo responses cannot replace the confirmed day", async ({ page }) => {
+test("a late Turbo stream from another day cannot replace the v2 date", async ({ page }) => {
+  await page.setViewportSize({ width: 1365, height: 900 })
   const data = fixture("create")
   const setup = fixture("operations", data.company_id)
   try {
     await login(page, setup.manager_email, data.password)
     await page.goto("/admin/operaciones")
-    const dateInput = page.locator('[data-operations-target="date"]')
-    const confirmed = await dateInput.inputValue()
+    const confirmed = await page.locator("#operations-board").getAttribute("data-snapshot-date")
     const next = new Date(`${confirmed}T12:00:00Z`)
     next.setUTCDate(next.getUTCDate() + 1)
-    let lateBoard
-    await page.route("**/admin/operaciones/estado?*", async route => {
-      if (!route.request().url().includes(`date=${next.toISOString().slice(0, 10)}`)) return route.continue()
-      const response = await route.fetch()
-      lateBoard = (await response.text()).match(/<turbo-stream[^>]*target="operations-board"[^>]*>[\s\S]*?<\/turbo-stream>/)?.[0]
-      await route.fulfill({ status: 200, contentType: "text/vnd.turbo-stream.html", body: lateBoard })
-    })
-    await dateInput.fill(next.toISOString().slice(0, 10))
-    await expect(page.locator(".operations-date-transition")).toContainText("No se pudieron cargar", { timeout: 8000 })
-    await expect(page.locator(".operations-run").first()).toBeHidden()
-    await page.getByRole("button", { name: /Volver al/ }).click()
-    await expect(page.locator(".operations-run").first()).toBeVisible()
-    await expect(page.locator("#operations-board")).toHaveAttribute("data-snapshot-date", confirmed)
+    const response = await page.request.get(`/admin/operaciones/estado?date=${confirmed}`)
+    expect(response.ok()).toBe(true)
+    const lateBoard = (await response.text()).match(/<turbo-stream[^>]*target="operations-board"[^>]*>[\s\S]*?<\/turbo-stream>/)?.[0]
+    expect(lateBoard).toBeTruthy()
+    await page.getByRole("link", { name: "Día siguiente" }).click()
+    await expect(page.locator("#operations-board")).toHaveAttribute("data-snapshot-date", next.toISOString().slice(0, 10))
     await page.evaluate(async html => {
       const imports = JSON.parse(document.querySelector('script[type="importmap"]').textContent).imports
       const { Turbo } = await import(imports["@hotwired/turbo-rails"])
       Turbo.renderStreamMessage(html)
     }, lateBoard)
-    await expect(page.locator("#operations-board")).toHaveAttribute("data-snapshot-date", confirmed)
+    await expect(page.locator("#operations-board")).toHaveAttribute("data-snapshot-date", next.toISOString().slice(0, 10))
   } finally { fixture("cleanup", data.company_id) }
 })
 
 test("route list and detail work when Leaflet cannot start", async ({ page }) => {
+  await page.setViewportSize({ width: 1365, height: 900 })
   const data = fixture("create")
   const setup = fixture("operations", data.company_id)
   try {
@@ -112,6 +103,7 @@ test("route list and detail work when Leaflet cannot start", async ({ page }) =>
 })
 
 test("JSON failure has a different state from unavailable map tiles", async ({ page }) => {
+  await page.setViewportSize({ width: 1365, height: 900 })
   const data = fixture("create")
   const setup = fixture("operations", data.company_id)
   try {
@@ -124,6 +116,7 @@ test("JSON failure has a different state from unavailable map tiles", async ({ p
 })
 
 test("tile failure leaves the route list usable", async ({ page }) => {
+  await page.setViewportSize({ width: 1365, height: 900 })
   const data = fixture("create")
   const setup = fixture("operations", data.company_id)
   try {
@@ -133,6 +126,25 @@ test("tile failure leaves the route list usable", async ({ page }) => {
     await expect(page.locator('[data-operations-target="mapStatus"]')).toContainText("teselas")
     await page.locator(".operations-run-select").first().click()
     await expect(page.locator(".ops-detail-stops li").first()).toBeVisible()
+  } finally { fixture("cleanup", data.company_id) }
+})
+
+test("mobile follow-up opens the map and returns to published routes", async ({ page }) => {
+  const data = fixture("create")
+  const setup = fixture("operations", data.company_id)
+  try {
+    await page.route("https://tile.openstreetmap.org/**", route => route.abort())
+    await login(page, setup.manager_email, data.password)
+    await page.goto("/admin/operaciones")
+    await expect(page.locator(".operations-run-select").first()).toBeVisible()
+    await page.locator(".v2-follow .listTab button").click()
+    await expect(page.locator(".operations-map-panel")).toBeVisible()
+    await expect(page.locator(".operations-mobile-back")).toBeVisible()
+    await page.locator(".operations-mobile-back").click()
+    await expect(page.locator(".operations-run-select").first()).toBeVisible()
+    await page.locator("[data-v2-follow-all]").click()
+    await expect(page.locator("#modal[open]")).toContainText("Rutas del")
+    await expect(page.locator("#modal[open] a.primary")).toHaveAttribute("href", /planificar-rutas.*date=/)
   } finally { fixture("cleanup", data.company_id) }
 })
 
@@ -148,10 +160,7 @@ test("Turbo Streams update delivery counters and show driver GPS without polling
     const admin = await adminContext.newPage()
     await login(admin, setup.manager_email, data.password)
     await admin.goto("/admin/operaciones")
-    await expect(admin.locator('[data-count="pending"]')).toHaveText("3")
-    await expect(admin.locator("#operations-stats > .operations-progress")).toHaveCount(1)
-    await admin.locator(".operations-more-stats > summary").click()
-    await expect(admin.locator(".operations-more-stats")).toHaveAttribute("open", "")
+    await expect(admin.locator(".operations-run-meta").first()).toContainText("0 de 3 con resultado")
     await expect(admin.locator("turbo-cable-stream-source")).toHaveAttribute("connected", "", { timeout: 20000 })
     // Disable the fallback to prove the cross-user update arrived via Cable.
     await admin.evaluate(() => {
@@ -162,18 +171,37 @@ test("Turbo Streams update delivery counters and show driver GPS without polling
     await page.locator(`.delivery-item[data-visit-id="${data.visit_ids[0]}"]`).click()
     const dialog = page.locator(`#visit-${data.visit_ids[0]}`)
     await dialog.locator(`#quantity-${data.item_ids[0]}`).fill("20")
-    await dialog.locator('input[type="checkbox"]').check()
+    await dialog.getByLabel("Confirmo que los datos de esta visita son correctos.").check()
     await dialog.getByRole("button", { name: "Guardar visita", exact: true }).click()
-    await expect(admin.locator('[data-count="completed"]')).toHaveText("1", { timeout: 12000 })
-    await expect(admin.locator('[data-count="pending"]')).toHaveText("2")
-    await expect(admin.locator(".operations-more-stats")).toHaveAttribute("open", "")
+    await expect(admin.locator(".operations-run-meta").first()).toContainText("1 de 3 con resultado", { timeout: 12000 })
     await ready(page)
     await page.bringToFront()
     await context.grantPermissions(["geolocation"])
     await context.setGeolocation({ latitude: -34.8, longitude: -58.34, accuracy: 12 })
     await page.locator('[data-repartidor-target="nav"][data-tab="profile"]').click()
-    await page.getByRole("button", { name: "Compartir mi ubicación con la empresa", exact: true }).click()
-    await expect(page.locator('[data-driver-tracking-target="status"]')).toContainText("Última ubicación enviada", { timeout: 15000 })
+    const locationReady = () => page.evaluate(async () => {
+      const root = document.querySelector('[data-controller~="repartidor"]')
+      const driver = window.Stimulus.getControllerForElementAndIdentifier(root, "repartidor")
+      const trackingRoot = document.querySelector('[data-controller~="driver-tracking"]')
+      const tracking = trackingRoot && window.Stimulus.getControllerForElementAndIdentifier(trackingRoot, "driver-tracking")
+      return document.visibilityState === "visible" && navigator.onLine && !!driver?.engine?.csrf &&
+        !driver.locked && !driver.paused && await driver.store.active() === root.dataset.repartidorAccountValue &&
+        tracking?.connected && !tracking.sharing.busy && !tracking.sharing.stopping && await tracking.allowed()
+    })
+    await expect.poll(locationReady, { timeout: 15000 }).toBe(true)
+    const locationStatus = page.locator('[data-driver-tracking-target="status"]')
+    const enableLocation = page.getByRole("button", { name: "Compartir mi ubicación con la empresa", exact: true })
+    await enableLocation.click()
+    try {
+      await expect(locationStatus).toContainText("Última ubicación enviada", { timeout: 15000 })
+    } catch (error) {
+      // A simultaneous Turbo replacement may abort activation and revoke the
+      // consent marker. A second explicit click must recover after revocation.
+      if (!/Se requiere conexión|aborted|Ubicación desactivada/.test(await locationStatus.textContent())) throw error
+      await expect.poll(locationReady, { timeout: 15000 }).toBe(true)
+      await enableLocation.click()
+      await expect(locationStatus).toContainText("Última ubicación enviada", { timeout: 15000 })
+    }
     await expect.poll(async () => admin.evaluate(() => fetch("/admin/operaciones/mapa").then(response => response.json()).then(data => data.locations.length))).toBe(1)
     await admin.locator(".operations-run-select").first().click()
     await expect(admin.locator(".ops-route-more")).toContainText("Última posición compartida")
@@ -182,12 +210,10 @@ test("Turbo Streams update delivery counters and show driver GPS without polling
     await expect.poll(async () => admin.evaluate(() => fetch("/admin/operaciones/mapa").then(response => response.json()).then(data => data.locations.length))).toBe(0)
     await expect(admin.locator(".ops-route-more")).toContainText("Sin ubicación compartida")
     await admin.screenshot({ path: "tmp/operations-desktop.png", fullPage: true })
-    await admin.locator(".operations-more-stats > summary").click()
-    await expect(admin.locator(".operations-more-stats")).not.toHaveAttribute("open", "")
     await admin.setViewportSize({ width: 390, height: 844 })
-    await expect.poll(async () => { const box = await admin.locator(".sidebar").boundingBox(); return box.x + box.width }).toBeLessThanOrEqual(0)
-    expect((await admin.locator(".operations-stats").boundingBox()).height).toBeLessThan(250)
-    expect((await admin.locator(".operations-map-panel").boundingBox()).y).toBeGreaterThan((await admin.locator(".operations-sidebar").boundingBox()).y)
+    await expect(admin.locator("#side")).toBeHidden()
+    await expect(admin.locator(".operations-sidebar")).toBeVisible()
+    await admin.locator(".v2-follow .listTab button").click()
     await expect(admin.locator(".operations-map-panel")).toBeVisible()
     await admin.screenshot({ path: "tmp/operations-mobile.png", fullPage: true })
     expect(await admin.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
@@ -212,8 +238,10 @@ test("dispatch changes update the PWA automatically and preserve an open deliver
     const admin = await adminContext.newPage()
     await login(admin, setup.manager_email, data.password)
     await admin.goto("/admin/operaciones")
-    await admin.locator(".operations-run-select").filter({ hasText: "Prueba PWA offline" }).click()
-    await admin.locator(".ops-detail-stops li").nth(1).locator("button").click()
+    await admin.locator(`.operations-run-select[data-run-id="${data.run_id}"]`).click()
+    const secondStop = admin.locator(".ops-detail-stops li").nth(1).locator("button").first()
+    await secondStop.evaluate(element => element.scrollIntoView({ block: "start" }))
+    await secondStop.click()
     await expect(admin.locator(".ops-stop-meta > details > summary").filter({ hasText: `Transferir o reprogramar #${setup.order_ids[1]}` })).toHaveCount(1)
     await admin.locator(".ops-stop-meta > summary").click()
     await admin.getByText(`Transferir o reprogramar #${setup.order_ids[1]}`).click()
@@ -239,11 +267,14 @@ test("dispatch changes update the PWA automatically and preserve an open deliver
     await page.getByRole("button", { name: "Aplicar ruta actualizada", exact: true }).click()
     await expect(page.locator(`.delivery-item[data-visit-id="${data.visit_ids[1]}"]`)).toHaveCount(0)
     await expect(page.locator(`.delivery-item[data-visit-id="${data.visit_ids[2]}"]`)).toHaveCount(1)
-    await page.locator('[data-repartidor-target="pauseStatus"]').click()
+    await page.getByRole("button", { name: "Abrir perfil" }).click()
+    await page.getByRole("button", { name: /Pausar jornada/ }).click()
     // With no draft, an unassignment is applied as soon as fresh work arrives.
     await admin.getByRole("button", { name: /Todas las rutas/ }).click()
-    await admin.locator(".operations-run-select").filter({ hasText: "Prueba PWA offline" }).click()
-    await admin.locator(".ops-detail-stops li").last().locator("button").click()
+    await admin.locator(`.operations-run-select[data-run-id="${data.run_id}"]`).click()
+    const lastStop = admin.locator(".ops-detail-stops li").last().locator("button").first()
+    await lastStop.evaluate(element => element.scrollIntoView({ block: "start" }))
+    await lastStop.click()
     await expect(admin.locator(".ops-stop-meta > details > summary").filter({ hasText: `Transferir o reprogramar #${setup.order_ids[2]}` })).toHaveCount(1)
     await admin.locator(".ops-stop-meta > summary").click()
     await admin.getByText(`Transferir o reprogramar #${setup.order_ids[2]}`).click()

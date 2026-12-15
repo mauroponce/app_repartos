@@ -1,0 +1,21 @@
+# Run with bin/rails runner in a local disposable environment. Rails' db:migrate
+# task loads db/schema.rb into an uninitialized database before migrating it;
+# this command exercises the new migrations against truly empty databases.
+abort "Solo desarrollo o test" if Rails.env.production?
+
+host = ENV.fetch("DATABASE_HOST", "localhost")
+abort "Se requiere PostgreSQL local" unless %w[db localhost 127.0.0.1].include?(host)
+
+name = ENV["DATABASE_NAME"]
+abort "Usá un nombre exclusivo rutahoy_v2_*" unless name&.match?(/\Arutahoy_v2_[a-z0-9_]+\z/)
+
+config = ActiveRecord::Base.configurations.configs_for(env_name: Rails.env).sole
+abort "Destino inesperado" unless config.database == name
+
+ActiveRecord::Tasks::DatabaseTasks.with_temporary_connection(config) do
+  ActiveRecord::Tasks::DatabaseTasks.migration_connection_pool.with_connection do |connection|
+    abort "#{config.database} contiene tablas; no se modifica" unless connection.data_sources.empty?
+  end
+  puts "Migrando desde cero: #{config.database} en #{config.host}"
+  ActiveRecord::Tasks::DatabaseTasks.migrate(skip_initialize: true)
+end

@@ -42,7 +42,10 @@ class RepartidorControllerTest < ActionDispatch::IntegrationTest
   test "driver app requires an active driver session and admin pages hide admin navigation on denial" do
     get repartidor_root_path
     assert_response :success
-    assert_select "nav.bottom-nav button", count: 5
+    assert_select "nav.bottom-nav button", count: 3
+    assert_select "nav.bottom-nav button", text: /Mi ruta/
+    assert_select "nav.bottom-nav button", text: /Paradas/
+    assert_select "nav.bottom-nav button", text: /Incidencias/
     assert_select "a[href^='/admin']", count: 0
     assert_select "link[rel=manifest][href=?]", repartidor_manifest_path
     assert_includes response.headers["Cache-Control"], "no-store"

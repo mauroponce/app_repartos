@@ -1,5 +1,8 @@
 class Company < ApplicationRecord
+  SEARCH_COUNTRIES = %w[ar bo br cl co cr ec sv gt hn mx ni pa py pe do uy ve].freeze
   has_many :vehicles, dependent: :restrict_with_error
+  has_many :vehicle_unavailabilities, dependent: :restrict_with_error
+  has_many :driver_work_periods, dependent: :restrict_with_error
   has_many :delivery_run_vehicle_changes, dependent: :restrict_with_error
   has_many :recurring_preparation_requests, dependent: :delete_all
   has_many :manual_route_calculations, dependent: :restrict_with_error
@@ -24,12 +27,15 @@ class Company < ApplicationRecord
   validates :routing_departure, format: { with: /\A(?:[01]\d|2[0-3]):[0-5]\d\z/ }
   validates :routing_preferred_tolerance, numericality: { only_integer: true, in: 0..120 }
   validates :routing_service_minutes, numericality: { only_integer: true, in: 0..240 }
+  validates :reload_minutes, numericality: { only_integer: true, in: 0..180 }
+  validates :country_code, inclusion: { in: SEARCH_COUNTRIES + [ "" ] }
   validates :routing_workday_minutes, numericality: { only_integer: true, in: 60..1440 }, allow_nil: true
   validate do
     errors.add(:base, "Completá ambas coordenadas del depósito") if depot_latitude.nil? != depot_longitude.nil?
     errors.add(:routing_return_to_depot, "requiere un depósito configurado") if routing_return_to_depot && depot_latitude.nil?
   end
   has_many :incidents, dependent: :restrict_with_error
+  has_many :incident_causes, dependent: :restrict_with_error
   has_many :workflow_tasks, dependent: :restrict_with_error
   has_many :workflow_events, dependent: :restrict_with_error
   has_many :internal_notices, dependent: :restrict_with_error

@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# One-time migration from the former separate Solid Queue database. Never run
+# during a normal deploy. Source is retained intact for manual reconciliation.
+set -Eeuo pipefail
+umask 077
+[[ "$EUID" == 0 && "$#" == 1 && "$1" == merge-app_repartos_production_queue ]] || { echo 'Se requiere root y la confirmación merge-app_repartos_production_queue' >&2; exit 1; }
+transition_test="${QUEUE_TRANSITION_TEST_MODE:-0}"
+if [[ "$transition_test" == 1 ]]; then
+  [[ "${BACKUP_PGHOST:-}" == db && "${QUEUE_TRANSITION_PRIMARY:-}" == app_repartos_backup_* && "${QUEUE_TRANSITION_SOURCE:-}" == app_repartos_backup_* ]] || exit 1
+  root="${QUEUE_TRANSITION_ROOT:?}"
+  backup_root="${BACKUP_DIR:?}"
+  storage="${APP_STORAGE_DIR:?}"
+  primary="$QUEUE_TRANSITION_PRIMARY"
+  source_queue="$QUEUE_TRANSITION_SOURCE"
+  export PGHOST="$BACKUP_PGHOST" PGUSER="${POSTGRES_ADMIN_USER:-repartos}"
+else
+  [[ "$(readlink /etc/caddy/rutahoy-mode.caddy 2>/dev/null || true)" == /etc/caddy/rutahoy-maintenance.caddy ]] || { echo 'Activá mantenimiento en Caddy' >&2; exit 1; }
+  for service in rutahoy-web.service rutahoy-jobs.service; do
+    [[ "$(systemctl is-active "$service" 2>/dev/null || true)" != active ]] || { echo "Detené $service" >&2; exit 1; }
+  done
+  root=/srv/rutahoy/shared
+  backup_root=/var/backups/app-repartos
+  primary=app_repartos_production
+  source_queue=app_repartos_production_queue
+  storage=/srv/rutahoy/shared/storage
+  [[ -r /etc/app-repartos/backup.env ]] || { echo 'Configurá R2 y age antes de la transición' >&2; exit 1; }
+  set -a
+  # shellcheck source=/dev/null
+  source /etc/app-repartos/backup.env
+  set +a
+fi
+[[ ! -e "$root/transition-complete" ]] || { echo 'La transición ya fue registrada; no se repite' >&2; exit 1; }
+: "${AGE_RECIPIENT:?Falta AGE_RECIPIENT}"
+: "${BACKUP_RCLONE_REMOTE:?Falta BACKUP_RCLONE_REMOTE}"
+[[ "$BACKUP_RCLONE_REMOTE" =~ ^[a-zA-Z0-9_-]+:.+/.+ ]] || { echo 'R2 debe usar un prefijo privado' >&2; exit 1; }
+tables=(solid_queue_batch_executions solid_queue_batches solid_queue_blocked_executions solid_queue_claimed_executions solid_queue_failed_executions solid_queue_jobs solid_queue_pauses solid_queue_processes solid_queue_ready_executions solid_queue_recurring_executions solid_queue_recurring_tasks solid_queue_scheduled_executions solid_queue_semaphores)
+mkdir -p "$backup_root"
+exec 9>"$backup_root/.backup.lock"
+flock -n 9 || { echo 'Hay un backup/restauración en curso' >&2; exit 1; }
+pg() {
+  if [[ "$transition_test" == 1 ]]; then "$@"; else runuser -u postgres -- "$@"; fi
+}
+
+for database in "$primary" "$source_queue"; do
+  [[ "$(pg psql -X -qAt -d postgres -c "SELECT count(*) FROM pg_database WHERE datname='$database'")" == 1 ]] || { echo "Falta $database" >&2; exit 1; }
+done
+connections="$(pg psql -X -qAt -d postgres -c "SELECT count(*) FROM pg_stat_activity WHERE datname IN ('$primary','$source_queue') AND backend_type='client backend' AND pid <> pg_backend_pid()")"
+[[ "$connections" == 0 ]] || { echo 'Quedan clientes conectados a las bases; detené todas las escrituras' >&2; exit 1; }
+[[ "$(pg psql -X -qAt -d "$source_queue" -c 'SELECT count(*) FROM solid_queue_claimed_executions')" == 0 ]] || { echo 'Hay trabajos reclamados/interrumpidos; reconciliá sus efectos antes de migrar' >&2; exit 1; }
+[[ "$(pg psql -X -qAt -d "$primary" -c "SELECT to_regclass('public.solid_queue_jobs') IS NOT NULL")" == t ]] || { echo 'Aplicá primero la migración nueva de Solid Queue en la base principal' >&2; exit 1; }
+
+catalog_sql="SELECT table_name || ':' || column_name || ':' || data_type || ':' || is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name LIKE 'solid_queue_%' ORDER BY table_name, ordinal_position"
+source_catalog="$(pg psql -X -qAt -d "$source_queue" -c "$catalog_sql")"
+target_catalog="$(pg psql -X -qAt -d "$primary" -c "$catalog_sql")"
+[[ -n "$source_catalog" && "$source_catalog" == "$target_catalog" ]] || { echo 'Los esquemas de cola difieren; no se copiarán datos' >&2; exit 1; }
+index_sql="SELECT tablename || ':' || indexname || ':' || indexdef FROM pg_indexes WHERE schemaname='public' AND tablename LIKE 'solid_queue_%' ORDER BY tablename,indexname"
+[[ "$(pg psql -X -qAt -d "$source_queue" -c "$index_sql")" == "$(pg psql -X -qAt -d "$primary" -c "$index_sql")" ]] || { echo 'Los índices de cola difieren' >&2; exit 1; }
+for table in "${tables[@]}"; do
+  [[ "$(pg psql -X -qAt -d "$primary" -c "SELECT count(*) FROM $table")" == 0 ]] || { echo "Destino $table no está vacío" >&2; exit 1; }
+done
+
+work="$(mktemp -d "$backup_root/.queue-transition-XXXXXX")"
+trap 'rm -rf -- "$work"' EXIT
+echo 'Respaldando ambas bases y adjuntos detenidos antes de copiar la cola'
+pg pg_dump -Fc --no-owner --no-privileges "$primary" > "$work/primary.dump"
+pg pg_dump -Fc --no-owner --no-privileges "$source_queue" > "$work/queue.dump"
+tar -C "$storage" -czf "$work/files.tar.gz" files
+(cd "$work" && sha256sum primary.dump queue.dump files.tar.gz > SHA256SUMS)
+archive="$backup_root/queue-transition-$(date -u +%Y%m%dT%H%M%SZ).tar.age"
+tar -C "$work" -cf - primary.dump queue.dump files.tar.gz SHA256SUMS | age -r "$AGE_RECIPIENT" -o "$archive"
+remote="${BACKUP_RCLONE_REMOTE%/}/$(basename "$archive")"
+rclone copyto "$archive" "$remote" --immutable --quiet
+local_hash="$(sha256sum "$archive" | cut -d' ' -f1)"
+remote_hash="$(rclone cat "$remote" | sha256sum | cut -d' ' -f1)"
+[[ "$local_hash" == "$remote_hash" ]] || { echo 'El respaldo remoto no coincide; no se copió la cola' >&2; exit 1; }
+
+echo 'Copiando solo tablas solid_queue_*, sin schema_migrations ni datos de negocio'
+pg pg_dump -Fc --data-only --no-owner --no-privileges --exclude-table-data=public.solid_queue_processes -t 'public.solid_queue_*' "$source_queue" > "$work/queue-data.dump"
+pg pg_restore --exit-on-error --single-transaction --disable-triggers --no-owner --no-acl --dbname "$primary" "$work/queue-data.dump"
+
+for table in "${tables[@]}"; do
+  target_count="$(pg psql -X -qAt -d "$primary" -c "SELECT count(*) FROM $table")"
+  if [[ "$table" == solid_queue_processes ]]; then
+    [[ "$target_count" == 0 ]] || { echo 'Se copiaron procesos obsoletos' >&2; exit 1; }
+    continue
+  fi
+  source_count="$(pg psql -X -qAt -d "$source_queue" -c "SELECT count(*) FROM $table")"
+  [[ "$source_count" == "$target_count" ]] || { echo "Difieren los recuentos de $table; no reanudes jobs" >&2; exit 1; }
+  source_ids="$(pg psql -X -qAt -d "$source_queue" -c "SELECT coalesce(min(id),0) || ':' || coalesce(max(id),0) FROM $table")"
+  target_ids="$(pg psql -X -qAt -d "$primary" -c "SELECT coalesce(min(id),0) || ':' || coalesce(max(id),0) FROM $table")"
+  [[ "$source_ids" == "$target_ids" ]] || { echo "Difieren IDs de $table; no reanudes jobs" >&2; exit 1; }
+  source_sequence="$(pg psql -X -qAt -d "$source_queue" -c "SELECT pg_get_serial_sequence('$table','id')")"
+  target_sequence="$(pg psql -X -qAt -d "$primary" -c "SELECT pg_get_serial_sequence('$table','id')")"
+  [[ -n "$source_sequence" && -n "$target_sequence" ]] || { echo "Falta la secuencia de $table" >&2; exit 1; }
+  source_sequence_state="$(pg psql -X -qAt -d "$source_queue" -c "SELECT last_value || ':' || is_called FROM $source_sequence")"
+  target_sequence_state="$(pg psql -X -qAt -d "$primary" -c "SELECT last_value || ':' || is_called FROM $target_sequence")"
+  [[ "$source_sequence_state" == "$target_sequence_state" ]] || { echo "Difieren las secuencias de $table; no reanudes jobs" >&2; exit 1; }
+  source_sequence_value="${source_sequence_state%%:*}"
+  source_max_id="${source_ids#*:}"
+  [[ "$source_sequence_value" -ge "$source_max_id" ]] || { echo "La secuencia fuente de $table está atrasada; requiere reconciliación" >&2; exit 1; }
+done
+printf 'source=%s\nbackup=%s\nat=%s\n' "$source_queue" "$archive" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$root/transition-complete"
+if [[ "$transition_test" != 1 ]]; then chown deploy:deploy "$root/transition-complete"; fi
+echo "Transición verificada. Fuente conservada: $source_queue. Respaldo cifrado R2: $(basename "$archive"). Iniciá el deploy normal tras revisar los recuentos."

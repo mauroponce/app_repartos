@@ -5,6 +5,7 @@ class PlanningWorkspace
     @snapshot, @drivers, @vehicles, @preparing = snapshot, drivers, vehicles, preparing
     @company = snapshot.company
     @work = DriverRouteWork.new(snapshot: snapshot, driver: drivers.first || User.new)
+    @work_periods = @company.driver_work_periods.where(weekday: snapshot.date.cwday).index_by(&:driver_id)
   end
 
   def as_json(*)
@@ -12,8 +13,12 @@ class PlanningWorkspace
     orders = @snapshot.orders.select { |order| order.pending? && (order.visit_id.nil? || planning_ids.include?(order.visit.delivery_run_id)) }
     { date: @snapshot.date.iso8601, today: @company.local_date.iso8601, preparing: @preparing,
       customersCount: @company.customers.active.count,
-      drivers: @drivers.map { |driver| { id: driver.id.to_s, name: driver.name } },
-      vehicles: @vehicles.map { |vehicle| { id: vehicle.id.to_s, name: vehicle.label } },
+      drivers: @drivers.map { |driver| { id: driver.id.to_s, name: driver.name, color: driver.display_color, usualVehicleId: driver.usual_vehicle_id&.to_s,
+        workPeriod: (period = @work_periods[driver.id]) && { start: period.starts_at_minute, finish: period.ends_at_minute } } },
+      vehicles: @vehicles.map { |vehicle| { id: vehicle.id.to_s, name: vehicle.label, packageCapacity: vehicle.package_capacity } },
+      capacityControl: @company.vehicles_enabled? && @company.capacity_control_enabled?,
+      workScheduleControl: @company.work_schedule_enabled?, reloadMinutes: @company.reload_minutes,
+      serviceMinutes: @company.routing_service_minutes,
       depot: (@company.depot_latitude && @company.depot_longitude ? { latitude: @company.depot_latitude.to_f, longitude: @company.depot_longitude.to_f } : nil),
       defaults: { departure: @company.routing_departure, origin: @company.depot_latitude && @company.depot_longitude ? "company" : "open", returnToDepot: @company.routing_return_to_depot },
       workday: @company.routing_workday_minutes, orders: orders.map { |order| order_data(order) },
@@ -32,7 +37,9 @@ class PlanningWorkspace
     { id: order.id.to_s, revision: order.updated_at.iso8601(6), runId: order.visit&.delivery_run_id&.to_s, visitId: order.visit_id&.to_s,
       scheduleId: order.delivery_schedule_id&.to_s,
       key: order.planning_key.to_json, kind: order.operation_kind, name: order.customer_name, address: order.customer_address,
-      city: customer.city, time: ApplicationController.helpers.schedule_time(order),
+      city: customer.city, time: ApplicationController.helpers.schedule_time(order), packageCount: order.package_count, serviceMinutes: order.service_minutes,
+      timePreference: order.time_preference, preferredTime: order.preferred_time&.strftime("%H:%M"),
+      windowStart: order.window_start&.strftime("%H:%M"), windowEnd: order.window_end&.strftime("%H:%M"),
       timeGroup: order.time_preference.in?(%w[morning afternoon]) ? order.time_preference : (time = order.preferred_time || order.window_start) ? (time.hour < 12 ? "morning" : "afternoon") : "unknown",
       items: order.delivery_order_items.map { |item| { description: item.description, quantity: item.quantity.to_f, unit: item.unit } },
       profile: order.driver_profile&.name, driverId: order.driver_profile&.user_id&.to_s,
@@ -51,7 +58,8 @@ class PlanningWorkspace
     proposal = run.route_optimization_proposals.max_by(&:id) if planning
     readiness = RouteOptimization::Readiness.new(run: run, proposal: proposal)
     calculation = run.manual_route_calculation if planning
-    { id: run.id.to_s, name: run.name, nameAuto: run.name_auto?, driverId: run.driver_id&.to_s, driverName: run.driver&.name,
+    { id: run.id.to_s, name: run.name, nameAuto: run.name_auto?, generationKey: run.generation_key,
+      driverId: run.driver_id&.to_s, driverName: run.driver&.name,
       weekly: run.weekly_route_template_id.present?, weeklyAuto: run.weekly_route_auto,
       weeklyEffectiveFrom: run.weekly_route_template&.effective_from&.iso8601,
       weeklyEffectiveUntil: run.weekly_route_template&.effective_until&.iso8601,

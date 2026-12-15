@@ -1,0 +1,21 @@
+<% selected_ids = if params.dig(:vehicle, :usual_driver_ids)
+  Array(params.dig(:vehicle, :usual_driver_ids)).map(&:to_s)
+else
+  @vehicle.usual_drivers.active.pluck(:id).map(&:to_s)
+end %>
+<% content_for :v2_dialog do %>
+  <%= form_with model: @vehicle, id: "vehicleForm", autocomplete: "off" do |form| %>
+    <div class="modhead between"><h2 id="modtitle"><%= @vehicle.persisted? ? "Editar vehículo" : "Agregar vehículo" %></h2><button type="button" class="icon" data-v2-dialog-close aria-label="Cerrar" title="Cerrar"><%= v2_icon("X", 18) %></button></div>
+    <div class="modbody"><div class="bad" data-error role="alert" <%= "hidden" if @vehicle.errors.empty? %>><%= @vehicle.errors.full_messages.to_sentence %></div>
+      <div class="editHero"><%= render "vehicles/v2_truck", vehicle: @vehicle %><div><strong><%= @vehicle.name.presence || "Nuevo vehículo" %></strong><small class="below"><%= @vehicle.license_plate.presence || "Identificalo por su nombre." %></small></div></div>
+      <label class="field"><span>Nombre</span><%= form.text_field :name, id: "vName", required: true, autofocus: @vehicle.errors.empty?, maxlength: 65, placeholder: "Ej. Kangoo blanca" %></label>
+      <div class="pair"><label class="field"><span>Patente (opcional)</span><%= form.text_field :license_plate, id: "vPlate", maxlength: 16, placeholder: "AE 123 AB" %></label><label class="field"><span>Tipo</span><%= form.select :kind, Vehicle::KINDS.map { |code, label| [ label, code ] }, {}, id: "vType" %></label></div>
+      <div class="packField"><label class="field"><span>Capacidad Máxima</span><%= form.number_field :package_capacity, id: "vCap", min: 1, step: 1, max: 999999, required: Current.company.vehicles_enabled? && Current.company.capacity_control_enabled?, placeholder: "Ej. 80" %></label><small>En paquetes. <%= Current.company.vehicles_enabled? && Current.company.capacity_control_enabled? ? "Si la carga supera este valor, vas a poder cambiar de vehículo o dividirla." : "El control de capacidad está desactivado." %></small></div>
+      <label class="field"><span>Disponibilidad</span><%= form.select :status, [["Disponible", "active"], ["En taller", "shop"], ["Inactivo", "inactive"]], {}, id: "vState" %></label>
+      <label class="field"><span>No disponible el día (opcional)</span><%= date_field_tag "vehicle[unavailability_date]", @unavailability_date, id: "vOff" %></label><%= hidden_field_tag "vehicle[unavailability_id]", @unavailability_id || @unavailability&.id %>
+      <div class="block"><b>Conductores habituales</b><small class="below">Se sugiere al elegir conductor. El vehículo se reserva al guardar una ruta.</small><div class="driversPick"><%= hidden_field_tag "vehicle[usual_driver_ids][]", "" %><% Current.company.users.driver.active.alphabetical.includes(:usual_vehicle).each do |driver| %><label><%= check_box_tag "vehicle[usual_driver_ids][]", driver.id, selected_ids.include?(driver.id.to_s), id: "vehicle_usual_driver_#{driver.id}" %><span class="whoName"><i class="dotWho" style="--clr:<%= driver.display_color || '#2362d4' %>;--sz:10px"></i><%= driver.name %></span><% if driver.usual_vehicle && driver.usual_vehicle_id != @vehicle.id %><small><%= driver.usual_vehicle.license_plate.presence || driver.usual_vehicle.name %></small><% end %></label><% end %></div></div>
+      <details class="extras"><summary>Kilometraje y notas</summary><label class="field"><span>Kilometraje actual (km)</span><%= form.number_field :mileage_km, id: "vKm", min: 0, step: 1 %></label><label class="field"><span>Notas</span><%= form.text_field :notes, id: "vNote", maxlength: 180 %></label></details>
+    </div>
+    <div class="modfoot"><button type="button" class="ghost" data-v2-dialog-close>Cancelar</button><%= form.button @vehicle.persisted? ? "Guardar cambios" : "Guardar vehículo", class: "primary", type: "submit" %></div>
+  <% end %>
+<% end %>

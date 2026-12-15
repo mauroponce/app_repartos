@@ -12,11 +12,11 @@ backup_snapshot_output=""
 backup_init() {
   backup_action="${1:-backup}"
   backup_root="${BACKUP_DIR:-/var/backups/app-repartos}"
-  backup_storage="${APP_STORAGE_DIR:-/var/lib/app-repartos/storage}"
-  backup_db="${POSTGRES_CONTAINER:-app-repartos-db}"
+  backup_storage="${APP_STORAGE_DIR:-/srv/rutahoy/shared/storage}"
   backup_user="${POSTGRES_ADMIN_USER:-postgres}"
   export PRIMARY_DATABASE_NAME="${PRIMARY_DATABASE_NAME:-app_repartos_production}"
-  export QUEUE_DATABASE_NAME="${QUEUE_DATABASE_NAME:-app_repartos_production_queue}"
+  export BACKUP_APP_VERSION="${BACKUP_APP_VERSION:-$(cat /srv/rutahoy/current/.rutahoy-sha 2>/dev/null || printf unknown)}"
+  if [[ -n "${BACKUP_PGHOST:-}" ]]; then export PGHOST="$BACKUP_PGHOST"; fi
   backup_remote="${BACKUP_RCLONE_REMOTE:-}"
   backup_keep="${BACKUP_KEEP:-7}"
   backup_remote_days="${BACKUP_REMOTE_RETENTION_DAYS:-30}"
@@ -31,11 +31,8 @@ backup_init() {
   for value in "$backup_keep" "$backup_remote_days" "${BACKUP_MAX_AGE_HOURS:-36}"; do
     [[ "$value" =~ ^[1-9][0-9]*$ ]] || { echo 'La retención y antigüedad deben ser enteros positivos' >&2; return 1; }
   done
-  [[ "$PRIMARY_DATABASE_NAME" =~ ^[a-zA-Z0-9_]+$ && "$QUEUE_DATABASE_NAME" =~ ^[a-zA-Z0-9_]+$ ]] || { echo 'Nombre de base inválido' >&2; return 1; }
-  [[ "$PRIMARY_DATABASE_NAME" != "$QUEUE_DATABASE_NAME" ]] || { echo 'Principal y Solid Queue requieren bases diferentes' >&2; return 1; }
-  for database in "$PRIMARY_DATABASE_NAME" "$QUEUE_DATABASE_NAME"; do
-    [[ "$database" != postgres && "$database" != template0 && "$database" != template1 ]] || { echo 'No se admiten bases de sistema como destino' >&2; return 1; }
-  done
+  [[ "$PRIMARY_DATABASE_NAME" =~ ^[a-zA-Z0-9_]+$ ]] || { echo 'Nombre de base inválido' >&2; return 1; }
+  [[ "$PRIMARY_DATABASE_NAME" != postgres && "$PRIMARY_DATABASE_NAME" != template0 && "$PRIMARY_DATABASE_NAME" != template1 ]] || { echo 'No se admiten bases de sistema como destino' >&2; return 1; }
   mkdir -p "$backup_root"
   chmod 700 "$backup_root"
   trap 'backup_exit $?' EXIT
@@ -84,7 +81,7 @@ backup_exit() {
   set +e
   if [[ -n "$backup_snapshot_input" ]]; then printf 'ROLLBACK;\n\\q\n' 1>&"$backup_snapshot_input" 2>/dev/null; fi
   [[ -z "$backup_snapshot_pid" ]] || kill "$backup_snapshot_pid" 2>/dev/null
-  [[ -z "${backup_verify_container:-}" ]] || timeout 15s docker rm -f "$backup_verify_container" >/dev/null 2>&1
+  if declare -F backup_verify_cleanup >/dev/null; then backup_verify_cleanup; fi
   for path in "${backup_cleanup_paths[@]}"; do [[ -z "$path" ]] || rm -rf -- "$path"; done
   if ((status != 0)); then backup_write_state failed; backup_notify failed; fi
 }
@@ -108,9 +105,17 @@ if not sys.argv[2].isdigit() or shutil.disk_usage(sys.argv[1]).free < int(sys.ar
 PY
 }
 
+backup_pg() {
+  if [[ -n "${BACKUP_PGHOST:-}" ]]; then
+    "$@"
+  else
+    runuser -u postgres -- "$@"
+  fi
+}
+
 backup_snapshot_start() {
   local database="$1"
-  coproc BACKUP_SNAPSHOT { trap - EXIT; docker exec -i "$backup_db" psql -X -qAt -v ON_ERROR_STOP=1 -U "$backup_user" -d "$database"; }
+  coproc BACKUP_SNAPSHOT { trap - EXIT; backup_pg psql -X -qAt -v ON_ERROR_STOP=1 -U "$backup_user" -d "$database"; }
   # Bash creates the PID variable for the named coprocess.
   # shellcheck disable=SC2153
   backup_snapshot_pid="$BACKUP_SNAPSHOT_PID"
@@ -122,7 +127,7 @@ backup_snapshot_start() {
 }
 
 backup_snapshot_query() {
-  docker exec "$backup_db" psql -X -qAt -v ON_ERROR_STOP=1 -U "$backup_user" -d "$PRIMARY_DATABASE_NAME" \
+  backup_pg psql -X -qAt -v ON_ERROR_STOP=1 -U "$backup_user" -d "$PRIMARY_DATABASE_NAME" \
     -c "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET TRANSACTION SNAPSHOT '$backup_snapshot'; $1; COMMIT;"
 }
 
@@ -135,7 +140,8 @@ backup_snapshot_finish() {
 }
 
 backup_blob_sql='COPY (SELECT id, key, checksum, byte_size, service_name FROM active_storage_blobs ORDER BY key) TO STDOUT WITH CSV HEADER'
-backup_counts_sql="SELECT json_build_object('companies',(SELECT count(*) FROM companies),'users',(SELECT count(*) FROM users),'customers',(SELECT count(*) FROM customers),'delivery_orders',(SELECT count(*) FROM delivery_orders),'visits',(SELECT count(*) FROM visits),'driver_sync_operations',(SELECT count(*) FROM driver_sync_operations))"
+backup_counts_sql_v2="SELECT json_build_object('companies',(SELECT count(*) FROM companies),'users',(SELECT count(*) FROM users),'customers',(SELECT count(*) FROM customers),'delivery_orders',(SELECT count(*) FROM delivery_orders),'visits',(SELECT count(*) FROM visits),'driver_sync_operations',(SELECT count(*) FROM driver_sync_operations))"
+backup_counts_sql="${backup_counts_sql_v2%?},'solid_queue_jobs',(SELECT count(*) FROM solid_queue_jobs))"
 
 backup_capture() {
   local work="$1" target="$2" disk_size database_size needed
@@ -145,18 +151,16 @@ backup_capture() {
   backup_stage="space"
   disk_size=0
   [[ ! -d "$backup_storage/files" ]] || disk_size="$(du -sb "$backup_storage/files" | cut -f1)"
-  database_size="$(docker exec "$backup_db" psql -X -qAt -v ON_ERROR_STOP=1 -U "$backup_user" -d postgres -c "SELECT pg_database_size('$PRIMARY_DATABASE_NAME') + pg_database_size('$QUEUE_DATABASE_NAME')")"
+  database_size="$(backup_pg psql -X -qAt -v ON_ERROR_STOP=1 -U "$backup_user" -d postgres -c "SELECT pg_database_size('$PRIMARY_DATABASE_NAME')")"
   [[ "$database_size" =~ ^[0-9]+$ ]] || return 1
   needed=$((disk_size * 3 + database_size * 2 + ${BACKUP_MIN_FREE_BYTES:-536870912}))
   backup_space "$needed"
   backup_stage="primary-dump"
   backup_snapshot_start "$PRIMARY_DATABASE_NAME"
-  if ! docker exec "$backup_db" pg_dump -U "$backup_user" -Fc --no-owner --no-privileges --snapshot "$backup_snapshot" "$PRIMARY_DATABASE_NAME" > "$work/primary.dump" 2>/dev/null; then echo 'Falló el dump principal' >&2; return 1; fi
+  if ! backup_pg pg_dump -U "$backup_user" -Fc --no-owner --no-privileges --snapshot "$backup_snapshot" "$PRIMARY_DATABASE_NAME" > "$work/primary.dump" 2>/dev/null; then echo 'Falló el dump principal' >&2; return 1; fi
   backup_snapshot_query "$backup_blob_sql" > "$work/blobs.csv"
   backup_snapshot_query "$backup_counts_sql" > "$work/primary-counts.json"
   backup_snapshot_finish
-  backup_stage="queue-dump"
-  if ! docker exec "$backup_db" pg_dump -U "$backup_user" -Fc --no-owner --no-privileges "$QUEUE_DATABASE_NAME" > "$work/queue.dump" 2>/dev/null; then echo 'Falló el dump de Solid Queue' >&2; return 1; fi
   backup_stage="files"
   python3 "$backup_lib/bundle.py" media-keys "$work/blobs.csv" "$work/media-keys.txt"
   local media_bytes
@@ -174,13 +178,13 @@ backup_capture() {
   tar -czf "$work/files.tar.gz" "${tar_args[@]}"
   backup_stage="integrity"
   export BACKUP_POSTGRES_VERSION
-  BACKUP_POSTGRES_VERSION="$(docker exec "$backup_db" pg_dump --version)"
+  BACKUP_POSTGRES_VERSION="$(pg_dump --version)"
   python3 "$backup_lib/bundle.py" manifest "$work"
   python3 "$backup_lib/bundle.py" verify "$work" >/dev/null
   backup_stage="encryption"
   local temporary="$target.creating"
   backup_cleanup_paths+=("$temporary")
-  tar -C "$work" -cf - primary.dump queue.dump files.tar.gz blobs.csv primary-counts.json manifest.json files.json SHA256SUMS | age -r "$AGE_RECIPIENT" -o "$temporary"
+  tar -C "$work" -cf - primary.dump files.tar.gz blobs.csv primary-counts.json manifest.json files.json SHA256SUMS | age -r "$AGE_RECIPIENT" -o "$temporary"
   python3 - "$temporary" "$target" <<'PY'
 import os,sys
 with open(sys.argv[1],'rb') as stream: os.fsync(stream.fileno())

@@ -22,7 +22,7 @@
         <p>Confirmá solo si corresponde a <%= @driver.name %> (<%= @driver.email_address %>). El vínculo se usará para sugerir pedidos futuros; no reasigna rutas ni publica.</p>
         <% @profile_candidates.each do |profile| %>
           <div class="drawer-data-row" id="driver-profile-<%= profile.id %>"><strong><%= profile.name %> · perfil #<%= profile.id %></strong><span><%= @profile_order_counts.fetch(profile.id, 0) %> pedidos libres del <%= l(@profile_date, format: '%-d/%-m') %></span>
-            <%= button_to "Vincular con #{@driver.name}", link_profile_driver_path(@driver), params: { profile_id: profile.id, profile_revision: profile.updated_at.iso8601(6), date: @profile_date.iso8601 }, class: "btn btn-white btn-sm", data: { turbo_confirm: "¿Confirmás que el perfil «#{profile.name}» corresponde a #{@driver.name} (#{@driver.email_address})?" } %>
+            <%= button_to "Vincular con #{@driver.name}", link_profile_driver_path(@driver), params: { profile_id: profile.id, profile_revision: profile.updated_at.iso8601(6), date: @profile_date.iso8601 }, class: "btn btn-white btn-sm", form: { data: { turbo_confirm: "¿Confirmás que el perfil «#{profile.name}» corresponde a #{@driver.name} (#{@driver.email_address})?", turbo_frame: "_top" } } %>
           </div>
         <% end %>
       </details>

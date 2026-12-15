@@ -1,6 +1,7 @@
 # Pin npm packages by running ./bin/importmap
 
 pin "application"
+pin "admin_v2_map"
 pin "photon_places"
 pin_all_from "app/javascript/offline", under: "offline"
 pin "leaflet", to: "leaflet.js", preload: false

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+[[ "$EUID" == 0 && "$#" == 1 && "$1" =~ ^[0-9a-f]{40}$ ]] || exit 2
+[[ -r /etc/app-repartos/backup.env ]] || { echo 'Falta configurar R2 en /etc/app-repartos/backup.env' >&2; exit 1; }
+set -a
+# Trusted, root-owned configuration; no data from the release is executed as root.
+# shellcheck source=/dev/null
+source /etc/app-repartos/backup.env
+set +a
+export BACKUP_APP_VERSION="$1"
+unset BACKUP_LOCAL_ONLY
+exec /usr/local/lib/app-repartos/bin/vps-backup

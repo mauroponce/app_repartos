@@ -28,6 +28,9 @@ production:
   reconcile_delivery_incidents:
     class: ReconcileDeliveryIncidentsJob
     schedule: every 6 hours at minute 45
+  incident_alerts:
+    class: IncidentAlertsJob
+    schedule: every 5 minutes
   driver_location_retention:
     class: DriverLocationRetentionJob
     schedule: every hour at minute 22

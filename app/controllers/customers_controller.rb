@@ -1,38 +1,17 @@
 class CustomersController < ApplicationController
+  layout "admin_v2", only: [ :index, :new, :create, :edit, :update, :order ]
+  before_action(only: [ :index, :new, :create, :edit, :update, :order ]) { @v2_page = :clients }
   before_action :require_customer_management
   before_action :set_filters, only: [ :index, :autocomplete ]
-  before_action :set_customer, only: [ :show, :edit, :update ]
-  before_action :load_products, only: [ :new, :create, :edit, :update ]
+  before_action :set_customer, only: [ :show, :edit, :update, :order ]
+  before_action :load_products, only: [ :new, :create, :edit, :update, :order ]
+  before_action :load_v2_directory, only: [ :index, :new, :create, :edit, :update, :order ]
 
   def index
-    @date = Current.company.local_date
-    @drafts = []
-    @quick_customer = Current.company.customers.active.find_by(id: params[:quick_customer_id]) if params[:quick_customer_id].present?
-    directory = Current.company.customers
-    @total = directory.count
-    @active = directory.active.count
-    @cities = directory.distinct.count(:city)
-    @inactive = directory.inactive.count
-    sort_columns = { "name" => "LOWER(customers.name) COLLATE \"es-x-icu\"", "contact" => "LOWER(customers.contact) COLLATE \"es-x-icu\"",
-      "address" => "LOWER(customers.address) COLLATE \"es-x-icu\"", "phone" => "LOWER(customers.phone) COLLATE \"es-x-icu\"", "status" => "customers.status" }
-    @sort = params[:sort].presence_in(sort_columns.keys) || "name"
-    @direction = params[:direction] == "desc" ? "desc" : "asc"
-    column = Arel.sql(sort_columns.fetch(@sort))
-    filtered = filtered_customers.reorder((@direction == "desc" ? column.desc : column.asc).nulls_last, :id)
-    @filtered_count = filtered.count
-    @pages = [ (@filtered_count / 25.0).ceil, 1 ].max
-    @page = params[:page].to_i.clamp(1, @pages)
-    @customers = filtered.includes(:delivery_schedules).limit(25).offset((@page - 1) * 25)
-    respond_to do |format|
-      format.html
-      format.turbo_stream do
-        if request.query_parameters.empty? || params[:quick_customer_id].present?
-          render :index, formats: :html, content_type: "text/html"
-        else
-          render :index, formats: :turbo_stream
-        end
-      end
+    if params[:quick_customer_id].present? && (customer = Current.company.customers.active.find_by(id: params[:quick_customer_id]))
+      return redirect_to order_customer_path(customer), status: :see_other
     end
+    render :index, formats: :html if request.format.turbo_stream?
   end
 
   def autocomplete
@@ -69,7 +48,12 @@ class CustomersController < ApplicationController
       false
     end
     if created
-      redirect_to (params[:return_to_order] == "1" ? customers_path(quick_customer_id: @customer.id) : @planning_return || customer_path(@customer, created: "1", planning_date: params[:planning_date], planning_driver_id: params[:planning_driver_id])),
+      return_path = if params[:return_to_order] == "1"
+        @planning_return ? daily_planning_path(date: planning_date, quick_customer_id: @customer.id) : customers_path(quick_customer_id: @customer.id)
+      else
+        @planning_return || customers_path
+      end
+      redirect_to return_path,
         notice: (@customer.routing_location? ? "Cliente guardado." : "Cliente guardado · Falta marcar el punto para calcular el recorrido."), status: :see_other
     else
       render :new, status: :unprocessable_entity
@@ -77,16 +61,18 @@ class CustomersController < ApplicationController
   end
 
   def show
-    @created_date = begin
-      [ params[:planning_date].present? ? Date.iso8601(params[:planning_date].to_s) : Current.company.local_date,
-        Current.company.local_date ].max
+    redirect_to edit_customer_path(@customer), status: :see_other
+  end
+
+  def order
+    raise ActiveRecord::RecordNotFound unless @customer.active?
+    @order_date = begin
+      Date.iso8601(params[:date].to_s)
     rescue Date::Error
       Current.company.local_date
     end
-    @created_driver_id = Current.company.users.active.driver.find_by(id: params[:planning_driver_id])&.id if params[:planning_driver_id].present?
-    @delivery_schedules = @customer.delivery_schedules.includes(:delivery_schedule_items).order(:weekday, :preferred_time, :id)
-    @upcoming_orders = @customer.delivery_orders.where(scheduled_date: Current.company.local_date..).where.not(status: :cancelled).order(:scheduled_date, :id).limit(5)
-    @recent_orders = @customer.delivery_orders.where(scheduled_date: ...Current.company.local_date).order(scheduled_date: :desc, id: :desc).limit(5)
+    @order_date = Current.company.local_date if @order_date < Current.company.local_date
+    @order_day = QuickStopDay.call(company: Current.company, customer: @customer, date: @order_date)
   end
 
   def edit
@@ -113,13 +99,19 @@ class CustomersController < ApplicationController
       false
     end
     if saved
-      redirect_to @planning_return || customer_path(@customer), notice: "Cliente actualizado correctamente.", status: :see_other
+      redirect_to @planning_return || customers_path, notice: "Cliente actualizado correctamente.", status: :see_other
     else
       render :edit, status: :unprocessable_entity
     end
   end
 
   private
+
+  def load_v2_directory
+    @customers = Current.company.customers.includes(:company, :delivery_schedules).to_a.sort_by do |customer|
+      [ Geocoding::Address.fold(customer.name), Geocoding::Address.fold(customer.address), customer.id ]
+    end
+  end
 
   def load_products
     @products = Current.company.products.active.alphabetical

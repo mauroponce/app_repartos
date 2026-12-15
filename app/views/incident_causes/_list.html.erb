@@ -1,0 +1,16 @@
+<% IncidentCause::GROUPS.each do |group, label| %>
+  <% rows = causes.select { |cause| cause.group == group } %>
+  <section class="ixCauseGroup" data-group="<%= group %>">
+    <div class="ixGroupName"><%= v2_icon({ "visit" => "MapPin", "goods" => "Package", "route" => "Truck" }.fetch(group), 17) %><%= label %> <%= v2_pill(rows.count(&:active?), "grey") %></div>
+    <% rows.each_with_index do |cause, index| %>
+      <div class="ixCauseLine" data-incident-causes-target="row" data-id="<%= cause.id %>" data-url="<%= incident_cause_path(cause) %>" data-move-url="<%= move_incident_cause_path(cause) %>" data-name="<%= cause.name %>" data-group="<%= cause.group %>" data-priority="<%= cause.priority %>" data-comment-required="<%= cause.comment_required? %>" data-active="<%= cause.active? %>" data-version="<%= cause.lock_version %>" <%= 'hidden' unless cause.active? %>>
+        <span class="ixArrows"><button type="button" class="icon" data-action="incident-causes#move" data-direction="up" aria-label="Subir <%= cause.name %>" <%= 'disabled' if index.zero? %>><%= v2_icon("ChevronUp", 16) %></button><button type="button" class="icon" data-action="incident-causes#move" data-direction="down" aria-label="Bajar <%= cause.name %>" <%= 'disabled' if index == rows.length - 1 %>><%= v2_icon("ChevronDown", 16) %></button></span>
+        <button type="button" class="ixCauseName" data-action="incident-causes#edit"><%= cause.name %></button>
+        <span><%= v2_pill(cause.priority == "urgent" ? "Urgente" : "Normal", cause.priority == "urgent" ? "ixRed" : "grey") %></span>
+        <small>Comentario <%= cause.comment_required? ? "obligatorio" : "opcional" %></small>
+        <button type="button" class="ixToggle <%= 'yes' if cause.active? %>" data-action="incident-causes#toggle"><%= cause.active? ? "Activa" : "Inactiva" %></button>
+        <button type="button" class="icon" data-action="incident-causes#edit" aria-label="Editar <%= cause.name %>"><%= v2_icon("Pencil", 17) %></button>
+      </div>
+    <% end %>
+  </section>
+<% end %>

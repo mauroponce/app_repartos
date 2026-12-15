@@ -26,6 +26,10 @@ Rails.application.routes.draw do
     root to: "dashboard#index"
   end
   resource :session, only: [ :new, :create, :destroy ]
+  get "acceso-repartidor", to: "driver_access#new", as: :new_driver_access
+  post "acceso-repartidor", to: "driver_access#create", as: :driver_access_requests
+  get "acceso-repartidor/:token", to: "driver_access#edit", as: :edit_driver_access
+  patch "acceso-repartidor/:token", to: "driver_access#update", as: :driver_access
   get "up" => "rails/health#show", as: :rails_health_check
   get "/repartidor/manifest.webmanifest", to: "repartidor_pwa#manifest", as: :repartidor_manifest, defaults: { format: :json }
   get "/repartidor/service-worker.js", to: "repartidor_pwa#service_worker", as: :repartidor_service_worker
@@ -47,10 +51,22 @@ Rails.application.routes.draw do
   get "/repartidor/hojas/:id", to: "repartidor#upcoming", as: :repartidor_run
   patch "/repartidor/visitas/:id", to: "repartidor#update", as: :repartidor_visit
   scope "/admin" do
+    post "ejemplos/:sample", to: "example_switch#switch", as: :admin_example_switch if Rails.env.development? || Rails.env.test?
+    get "agenda-v2", to: "admin_overview#agenda", as: :admin_agenda
+    get "asignaciones-v2", to: "admin_overview#assignments", as: :admin_assignments
+    get "rutas-semanales-v2", to: "admin_overview#weekly_routes", as: :admin_weekly_routes
+    get "hojas-de-ruta-v2", to: "admin_overview#sheets", as: :admin_sheets
+    get "resumen-del-dia-v2", to: "admin_overview#daily_report", as: :admin_daily_report
+    get "uso-de-flota-v2", to: "admin_overview#fleet_usage", as: :admin_fleet_usage
     resource :company_settings, path: "configuracion-empresa", only: [ :edit, :update ]
     resource :routing_settings, path: "configuracion-rutas", only: [ :edit, :update ]
-    resources :incidents, path: "incidencias", only: [ :index, :show ] do
+    resources :incidents, path: "incidencias", only: [ :index, :new, :create, :show ] do
       post :act, on: :member, path: "acciones"
+      post :publish_retry, on: :member, path: "publicar-reintento"
+      get :retry_preview, on: :member, path: "prever-reintento"
+    end
+    resources :incident_causes, path: "causas", only: [ :index, :create, :update ] do
+      post :move, on: :member
     end
     resources :workflow_tasks, path: "tareas", only: [ :index, :new, :create, :show, :update ]
     post "avisos/:id/leido", to: "workflow_tasks#read_notice", as: :read_internal_notice
@@ -69,6 +85,8 @@ Rails.application.routes.draw do
     post "planificar-rutas/preparar", to: "daily_planning#prepare", as: :daily_planning_prepare
     get "planificar-rutas/estado", to: "daily_planning#status", as: :daily_planning_status
     post "planificar-rutas/preparacion", to: "daily_planning#save_preparation", as: :daily_planning_save_preparation
+    post "planificar-rutas/dividir", to: "daily_planning#split_preparation", as: :daily_planning_split_preparation
+    patch "planificar-rutas/obligaciones/:order_id/paquetes", to: "daily_planning#update_packages", as: :daily_planning_update_packages
     patch "planificar-rutas/clientes/:customer_id/ubicacion", to: "daily_planning#locate", as: :daily_planning_locate
     get "planificar-rutas/seleccion", to: "daily_planning#selection_status", as: :daily_planning_selection_status
     post "planificar-rutas/asignar", to: "daily_planning#assign", as: :daily_planning_assign
@@ -99,6 +117,7 @@ Rails.application.routes.draw do
     resources :vehicles, path: "vehiculos", only: %i[index new create edit update], path_names: { new: "nuevo", edit: "editar" }
     resources :customers, path: "clientes", only: [ :index, :new, :create, :show, :edit, :update ], path_names: { new: "nuevo", edit: "editar" } do
       get :autocomplete, on: :collection, path: "sugerencias"
+      get :order, on: :member, path: "pedido/nuevo"
     end
     resources :products, path: "productos", except: [ :destroy ], path_names: { new: "nuevo", edit: "editar" }
     resources :operation_imports, path: "importar-operacion", only: %i[index new create show] do

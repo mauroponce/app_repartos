@@ -12,7 +12,8 @@ import sys
 import tarfile
 from datetime import datetime, timezone
 
-FILES = {"primary.dump", "queue.dump", "files.tar.gz", "blobs.csv", "primary-counts.json", "manifest.json", "files.json"}
+FILES_V2 = {"primary.dump", "queue.dump", "files.tar.gz", "blobs.csv", "primary-counts.json", "manifest.json", "files.json"}
+FILES_V3 = FILES_V2 - {"queue.dump"}
 KEY = re.compile(r"[A-Za-z0-9_-]{1,255}\Z")
 MAX_FILES = int(os.environ.get("BACKUP_MAX_FILES", "200000"))
 MAX_EXPANDED = int(os.environ.get("BACKUP_MAX_EXPANDED_BYTES", str(1024 ** 4)))
@@ -112,35 +113,45 @@ def inspect_files(folder, write=False):
 
 def manifest(folder):
     storage = inspect_files(folder, write=True)
-    result = {"format": 2, "created_at": datetime.now(timezone.utc).isoformat(),
+    backup_format = int(os.environ.get("BACKUP_FORMAT", "3"))
+    if backup_format not in (2, 3):
+        fail("Unsupported backup format")
+    result = {"format": backup_format, "created_at": datetime.now(timezone.utc).isoformat(),
               "app_version": os.environ.get("BACKUP_APP_VERSION", "unknown"),
               "postgres_version": os.environ.get("BACKUP_POSTGRES_VERSION", "unknown"),
               "primary_database": os.environ.get("PRIMARY_DATABASE_NAME", "app_repartos_production"),
-              "queue_database": os.environ.get("QUEUE_DATABASE_NAME", "app_repartos_production_queue"),
-              "consistency": "primary-and-blob-catalog-shared-snapshot; queue-independent; files-verified-non-atomic",
+              "consistency": "database-and-blob-catalog-shared-snapshot; files-verified-non-atomic",
               "primary_counts": json_file(folder / "primary-counts.json"), "storage": storage}
+    if backup_format == 2:
+        result["queue_database"] = os.environ.get("QUEUE_DATABASE_NAME", "app_repartos_production_queue")
+        result["consistency"] = "primary-and-blob-catalog-shared-snapshot; queue-independent; files-verified-non-atomic"
     if (folder / "legacy-source.json").exists():
         result["upgraded_at"] = result["created_at"]
         result["created_at"] = json_file(folder / "legacy-source.json")["created_at"]
         result["source_format"] = 1
     (folder / "manifest.json").write_text(json.dumps(result, sort_keys=True) + "\n")
-    (folder / "SHA256SUMS").write_text("".join(f"{digest(folder / name)}  {name}\n" for name in sorted(FILES)))
+    files = FILES_V2 if backup_format == 2 else FILES_V3
+    (folder / "SHA256SUMS").write_text("".join(f"{digest(folder / name)}  {name}\n" for name in sorted(files)))
 
 
 def verify(folder):
+    backup_format = json_file(folder / "manifest.json").get("format")
+    files = {2: FILES_V2, 3: FILES_V3}.get(backup_format)
+    if files is None:
+        fail("Unsupported backup format")
     checksum_file = folder / "SHA256SUMS"
     if checksum_file.is_symlink() or not checksum_file.is_file() or checksum_file.stat().st_size > 4096:
         fail("Invalid checksum file")
     seen = set()
     for line in checksum_file.read_text().splitlines():
         match = re.fullmatch(r"([0-9a-f]{64})  ([a-zA-Z0-9_.-]+)", line)
-        if not match or match[2] not in FILES or match[2] in seen:
+        if not match or match[2] not in files or match[2] in seen:
             fail("Invalid checksum entry")
         seen.add(match[2])
         path = folder / match[2]
         if path.is_symlink() or not path.is_file() or digest(path) != match[1]:
             fail("Bundle checksum mismatch")
-    if seen != FILES or json_file(folder / "manifest.json").get("format") != 2:
+    if seen != files:
         fail("Unsupported or incomplete backup")
     result = inspect_files(folder)
     if result != json_file(folder / "manifest.json")["storage"]:
@@ -153,7 +164,7 @@ def extract_bundle(source, destination):
     with tarfile.open(source, "r|") as archive:
         for member in archive:
             name = safe_name(member.name)
-            if name not in FILES | {"SHA256SUMS"} or name in seen or not member.isfile():
+            if name not in FILES_V2 | {"SHA256SUMS"} or name in seen or not member.isfile():
                 fail("Unexpected or unsafe bundle member")
             seen.add(name)
             size += member.size
@@ -161,7 +172,7 @@ def extract_bundle(source, destination):
                 fail("Bundle exceeds restore limit")
             with (destination / name).open("xb") as target:
                 shutil.copyfileobj(archive.extractfile(member), target, 1024 ** 2)
-    if seen != FILES | {"SHA256SUMS"}:
+    if seen not in (FILES_V2 | {"SHA256SUMS"}, FILES_V3 | {"SHA256SUMS"}):
         fail("Incomplete encrypted bundle")
 
 

@@ -3,7 +3,7 @@ Description=Daily App Repartos encrypted backup
 
 [Timer]
 OnCalendar=*-*-* 03:20:00 America/Argentina/Buenos_Aires
-RandomizedDelaySec=15m
+AccuracySec=1s
 Persistent=true
 Unit=app-repartos-backup.service
 

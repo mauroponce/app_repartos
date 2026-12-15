@@ -8,6 +8,8 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
-    "fake-indexeddb": "^6.2.8"
+    "fake-indexeddb": "^6.2.8",
+    "pixelmatch": "^8.0.0",
+    "pngjs": "^7.0.0"
   }
 }

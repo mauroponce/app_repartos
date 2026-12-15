@@ -44,6 +44,30 @@ class DeliveryFollowUpTest < ActionDispatch::IntegrationTest
     assert_select "a[href=?]", delivery_order_path(@order)
   end
 
+  test "result dialog reads planned quantities and records only confirmed actual quantities" do
+    get edit_delivery_run_visit_path(@run, @visit), as: :json
+    assert_response :success
+    assert_equal @visit.customer_name, response.parsed_body.fetch("customer_name")
+    assert_equal @visit.delivery_items.first.planned_quantity.to_s, response.parsed_body.fetch("items").first.fetch("planned_quantity")
+
+    item = @visit.delivery_items.first
+    patch delivery_run_visit_path(@run, @visit), params: { visit: { receipt_version: 1, status: "completed",
+      delivery_items_attributes: [ { id: item.id, delivered_quantity: 18 } ] } }, as: :json
+    assert_response :unprocessable_entity
+    assert @visit.reload.pending?
+
+    patch delivery_run_visit_path(@run, @visit), params: { visit: { receipt_version: 1, status: "completed",
+      failure_reason: "shortage", delivery_items_attributes: [ { id: item.id, delivered_quantity: 18 } ] } }, as: :json
+    assert_response :success
+    assert_equal "completed", response.parsed_body.fetch("status")
+    assert_equal 18, item.reload.delivered_quantity
+    assert @order.reload.needs_attention?
+
+    patch delivery_run_visit_path(@run, @visit), params: { visit: { receipt_version: 1, status: "pending" } }, as: :json
+    assert_response :unprocessable_entity
+    assert_equal "completed", @visit.reload.status
+  end
+
   test "failed admin outcomes reject positive quantities and repeated edits preserve audit" do
     patch delivery_run_visit_path(@run, @visit), params: { visit: { status: "closed", delivery_items_attributes: [ { id: @visit.delivery_items.first.id, delivered_quantity: 2 } ] } }
     assert_response :unprocessable_entity

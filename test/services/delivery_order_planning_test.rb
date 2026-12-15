@@ -1,6 +1,30 @@
 require "test_helper"
 
 class DeliveryOrderPlanningTest < ActiveSupport::TestCase
+  test "empty delivery templates do not break generation and visits project once" do
+    company = companies(:one)
+    date = company.local_date + 2.days
+    customer = company.customers.create!(name: "Visita recurrente", address: "Mitre 901", city: "Adrogué")
+    visit = company.delivery_schedules.create!(customer: customer, weekday: date.cwday, starts_on: date,
+      operation_kind: "visita_semanal", package_count: 0)
+    company.delivery_schedules.create!(customer: customer, weekday: date.cwday, starts_on: date,
+      operation_kind: "pedido_semanal")
+
+    projected = PlanningOccurrences.new(company: company, from: date, to: date).occurrences.select { |row| row.customer_id == customer.id }
+    assert_equal [ [ visit.id ] ], projected.map(&:schedule_ids)
+    assert_difference "company.delivery_orders.where(customer: customer).count", 1 do
+      DeliveryOrderGenerator.call(company: company, date: date)
+    end
+    order = company.delivery_orders.find_by!(customer: customer, scheduled_date: date)
+    assert order.visit_kind?
+    assert_equal 0, order.package_count
+    assert_no_difference "company.delivery_orders.where(customer: customer).count" do
+      DeliveryOrderGenerator.call(company: company, date: date)
+    end
+    realized = PlanningOccurrences.new(company: company, from: date, to: date).occurrences.select { |row| row.customer_id == customer.id }
+    assert_equal [ [ order.id ] ], realized.map(&:order_ids)
+  end
+
   def manual_order(time: "09:00", customer: customers(:one), **attributes)
     order = companies(:one).delivery_orders.new({ customer: customer, scheduled_date: "2026-11-17", preferred_time: time }.merge(attributes))
     order.delivery_order_items.build(description: "Manual", quantity: 2, unit: "box")

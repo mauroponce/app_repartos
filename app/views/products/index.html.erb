@@ -1,10 +1,2 @@
-<% content_for :title, "Productos · RutaHoy" %>
-<div class="admin-directory directory-products">
-  <header class="directory-header"><h1>Productos</h1><div class="directory-header-actions"><%= link_to "Importar CSV / Excel", new_product_import_path, class: "directory-extra-link" %><%= link_to new_product_path, class: "btn btn-primary" do %>＋ Agregar producto<% end %></div></header>
-  <%= render "shared/workspace_mobile_nav", active: :products %>
-  <div class="directory-body" data-rh-ui="directorio"><section class="directory-box" data-rh-ui="contenedor" data-controller="product-filter" aria-label="Directorio de productos">
-    <p class="directory-intro">Usá los productos para preparar entregas fijas o pedidos puntuales.</p>
-    <div class="directory-tools"><%= form_with url: products_path, method: :get, class: "directory-filter-form", data: { turbo_frame: "product-results", product_filter_target: "form" } do |form| %><%= hidden_field_tag :sort, @sort, data: { product_filter_target: "sort" } %><%= hidden_field_tag :direction, @direction, data: { product_filter_target: "direction" } %><div class="field-search directory-search" data-rh-ui="filtroDirectorio"><%= icon("search", "sm") %><%= form.search_field :q, value: @query, placeholder: "Buscar producto", aria: { label: "Buscar productos" }, autocomplete: "off", maxlength: 120, data: { product_filter_target: "query", action: "input->product-filter#search" } %></div><details class="directory-filter-menu"><summary>Filtros</summary><label>Estado <%= form.select :active, [["Activos", "true"], ["Todos", ""], ["Inactivos", "false"]], { selected: @active_filter }, aria: { label: "Estado del producto" }, data: { action: "change->product-filter#submit" } %></label></details><% end %></div>
-    <%= turbo_frame_tag "product-results", data: { controller: "preserve-scroll", action: "turbo:before-frame-render->preserve-scroll#capture turbo:frame-render->preserve-scroll#restore" } do %><p class="directory-count" id="directory-count"><%= @filtered_count %> <%= @filtered_count == 1 ? "producto" : "productos" %></p><div id="products" class="directory-list"><%= render @products %></div><div id="product-empty"><%= render "empty" if @products.empty? %></div><%= render "pagination" %><% end %>
-  </section></div>
-</div>
+<%= render "products/v2_directory" %>
+<% content_for :v2_actions do %><%= link_to v2_icon("Plus", 17) + "Agregar producto", new_product_path, class: "primary" %><% end %>

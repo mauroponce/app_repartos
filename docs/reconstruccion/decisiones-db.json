@@ -1,0 +1,730 @@
+{
+  "base": "a47e9bb0aee02ea70111b4659555605e800a54da",
+  "tablas": {
+    "cola.solid_queue_batch_executions": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Tabla interna solid_queue_batch_executions de Solid Queue para persistir trabajos, reservas, recurrencias o semáforos; el adaptador activo la requiere.",
+      "uso": "config/application.rb; config/recurring.yml; app/jobs/customer_import_job.rb",
+      "prueba": "test/browser/onboarding_queue_check.rb",
+      "destinos": []
+    },
+    "cola.solid_queue_batches": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Tabla interna solid_queue_batches de Solid Queue para persistir trabajos, reservas, recurrencias o semáforos; el adaptador activo la requiere.",
+      "uso": "config/application.rb; config/recurring.yml; app/jobs/customer_import_job.rb",
+      "prueba": "test/browser/onboarding_queue_check.rb",
+      "destinos": []
+    },
+    "cola.solid_queue_blocked_executions": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Tabla interna solid_queue_blocked_executions de Solid Queue para persistir trabajos, reservas, recurrencias o semáforos; el adaptador activo la requiere.",
+      "uso": "config/application.rb; config/recurring.yml; app/jobs/customer_import_job.rb",
+      "prueba": "test/browser/onboarding_queue_check.rb",
+      "destinos": []
+    },
+    "cola.solid_queue_claimed_executions": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Tabla interna solid_queue_claimed_executions de Solid Queue para persistir trabajos, reservas, recurrencias o semáforos; el adaptador activo la requiere.",
+      "uso": "config/application.rb; config/recurring.yml; app/jobs/customer_import_job.rb",
+      "prueba": "test/browser/onboarding_queue_check.rb",
+      "destinos": []
+    },
+    "cola.solid_queue_failed_executions": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Tabla interna solid_queue_failed_executions de Solid Queue para persistir trabajos, reservas, recurrencias o semáforos; el adaptador activo la requiere.",
+      "uso": "config/application.rb; config/recurring.yml; app/jobs/customer_import_job.rb",
+      "prueba": "test/browser/onboarding_queue_check.rb",
+      "destinos": []
+    },
+    "cola.solid_queue_jobs": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Tabla interna solid_queue_jobs de Solid Queue para persistir trabajos, reservas, recurrencias o semáforos; el adaptador activo la requiere.",
+      "uso": "config/application.rb; config/recurring.yml; app/jobs/customer_import_job.rb",
+      "prueba": "test/browser/onboarding_queue_check.rb",
+      "destinos": []
+    },
+    "cola.solid_queue_pauses": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Tabla interna solid_queue_pauses de Solid Queue para persistir trabajos, reservas, recurrencias o semáforos; el adaptador activo la requiere.",
+      "uso": "config/application.rb; config/recurring.yml; app/jobs/customer_import_job.rb",
+      "prueba": "test/browser/onboarding_queue_check.rb",
+      "destinos": []
+    },
+    "cola.solid_queue_processes": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Tabla interna solid_queue_processes de Solid Queue para persistir trabajos, reservas, recurrencias o semáforos; el adaptador activo la requiere.",
+      "uso": "config/application.rb; config/recurring.yml; app/jobs/customer_import_job.rb",
+      "prueba": "test/browser/onboarding_queue_check.rb",
+      "destinos": []
+    },
+    "cola.solid_queue_ready_executions": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Tabla interna solid_queue_ready_executions de Solid Queue para persistir trabajos, reservas, recurrencias o semáforos; el adaptador activo la requiere.",
+      "uso": "config/application.rb; config/recurring.yml; app/jobs/customer_import_job.rb",
+      "prueba": "test/browser/onboarding_queue_check.rb",
+      "destinos": []
+    },
+    "cola.solid_queue_recurring_executions": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Tabla interna solid_queue_recurring_executions de Solid Queue para persistir trabajos, reservas, recurrencias o semáforos; el adaptador activo la requiere.",
+      "uso": "config/application.rb; config/recurring.yml; app/jobs/customer_import_job.rb",
+      "prueba": "test/browser/onboarding_queue_check.rb",
+      "destinos": []
+    },
+    "cola.solid_queue_recurring_tasks": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Tabla interna solid_queue_recurring_tasks de Solid Queue para persistir trabajos, reservas, recurrencias o semáforos; el adaptador activo la requiere.",
+      "uso": "config/application.rb; config/recurring.yml; app/jobs/customer_import_job.rb",
+      "prueba": "test/browser/onboarding_queue_check.rb",
+      "destinos": []
+    },
+    "cola.solid_queue_scheduled_executions": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Tabla interna solid_queue_scheduled_executions de Solid Queue para persistir trabajos, reservas, recurrencias o semáforos; el adaptador activo la requiere.",
+      "uso": "config/application.rb; config/recurring.yml; app/jobs/customer_import_job.rb",
+      "prueba": "test/browser/onboarding_queue_check.rb",
+      "destinos": []
+    },
+    "cola.solid_queue_semaphores": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Tabla interna solid_queue_semaphores de Solid Queue para persistir trabajos, reservas, recurrencias o semáforos; el adaptador activo la requiere.",
+      "uso": "config/application.rb; config/recurring.yml; app/jobs/customer_import_job.rb",
+      "prueba": "test/browser/onboarding_queue_check.rb",
+      "destinos": []
+    },
+    "principal.active_storage_attachments": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Infraestructura Active Storage active_storage_attachments para adjuntos de evidencias, incidencias e importaciones, incluidos ciclos de purge.",
+      "uso": "app/models/delivery_evidence.rb; app/models/incident_photo.rb; app/models/operation_import.rb",
+      "prueba": "test/services/delivery_evidence_test.rb",
+      "destinos": []
+    },
+    "principal.active_storage_blobs": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Infraestructura Active Storage active_storage_blobs para adjuntos de evidencias, incidencias e importaciones, incluidos ciclos de purge.",
+      "uso": "app/models/delivery_evidence.rb; app/models/incident_photo.rb; app/models/operation_import.rb",
+      "prueba": "test/services/delivery_evidence_test.rb",
+      "destinos": []
+    },
+    "principal.active_storage_variant_records": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Infraestructura Active Storage active_storage_variant_records para adjuntos de evidencias, incidencias e importaciones, incluidos ciclos de purge.",
+      "uso": "app/models/delivery_evidence.rb; app/models/incident_photo.rb; app/models/operation_import.rb",
+      "prueba": "test/services/delivery_evidence_test.rb",
+      "destinos": []
+    },
+    "principal.companies": {
+      "estado": "bloque modificado",
+      "columnasAgregadas": [
+        "vehicles_enabled",
+        "capacity_control_enabled",
+        "work_schedule_enabled",
+        "reload_minutes",
+        "country_code"
+      ],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Empresa propietaria, zona horaria y parámetros operativos compartidos.",
+      "uso": "app/models/company.rb; app/services/demo_onboarding_seeds.rb",
+      "prueba": "test/integration/platform_onboarding_test.rb",
+      "destinos": []
+    },
+    "principal.customer_import_rows": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Filas revisables y decisiones de importación de clientes antes de confirmar.",
+      "uso": "app/models/customer_import_row.rb; app/controllers/customer_import_rows_controller.rb",
+      "prueba": "test/jobs/customer_import_job_test.rb",
+      "destinos": []
+    },
+    "principal.customer_imports": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Estado y archivo de origen de cada importación de clientes.",
+      "uso": "app/models/customer_import.rb; app/services/customer_import_reader.rb",
+      "prueba": "test/jobs/customer_import_job_test.rb",
+      "destinos": []
+    },
+    "principal.customers": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Identidad y dirección actual de los clientes de cada empresa.",
+      "uso": "app/models/customer.rb; app/services/customer_import_reader.rb",
+      "prueba": "test/integration/delivery_planning_flow_test.rb",
+      "destinos": []
+    },
+    "principal.delivery_dispatch_changes": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Historial de traslados de pedidos entre hojas y sus motivos.",
+      "uso": "app/models/delivery_dispatch_change.rb; app/services/operations_closure_rescheduler.rb",
+      "prueba": "test/services/operations_dispatch_test.rb",
+      "destinos": []
+    },
+    "principal.delivery_evidences": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Fotos y firmas recibidas por la PWA con retención y vínculo a la visita.",
+      "uso": "app/models/delivery_evidence.rb; app/services/delivery_evidence_uploader.rb",
+      "prueba": "test/services/delivery_evidence_test.rb",
+      "destinos": []
+    },
+    "principal.delivery_items": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Cantidades solicitadas y entregadas por intento de visita.",
+      "uso": "app/models/delivery_item.rb; app/services/delivery_order_backfill.rb",
+      "prueba": "test/services/delivery_fulfillment_test.rb",
+      "destinos": []
+    },
+    "principal.delivery_order_items": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Líneas de mercancía solicitada antes de la ejecución.",
+      "uso": "app/models/delivery_order_item.rb; app/services/delivery_order_backfill.rb",
+      "prueba": "test/services/delivery_fulfillment_test.rb",
+      "destinos": []
+    },
+    "principal.delivery_orders": {
+      "estado": "bloque modificado",
+      "columnasAgregadas": [
+        "package_count"
+      ],
+      "columnasRetiradas": [],
+      "decision": "rediseñar",
+      "motivo": "Obligaciones puntuales o materializadas de una recurrencia; paquetes físicos explícitos.",
+      "uso": "app/models/delivery_order.rb; app/services/delivery_order_backfill.rb",
+      "prueba": "test/services/planning_occurrences_test.rb",
+      "destinos": []
+    },
+    "principal.delivery_run_driver_changes": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Historial de reasignación de conductor con versión y motivo.",
+      "uso": "app/models/delivery_run_driver_change.rb; app/services/operations_driver_assignment.rb",
+      "prueba": "test/services/operations_driver_assignment_test.rb",
+      "destinos": []
+    },
+    "principal.delivery_run_vehicle_changes": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Historial de cambios de vehículo con versión y motivo.",
+      "uso": "app/models/delivery_run_vehicle_change.rb; app/services/operations_news.rb",
+      "prueba": "test/models/postgresql_tenant_foreign_keys_test.rb",
+      "destinos": []
+    },
+    "principal.delivery_runs": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Vueltas fechadas con borrador, publicación y ejecución.",
+      "uso": "app/models/delivery_run.rb; app/services/delivery_order_editor.rb",
+      "prueba": "test/services/planning_occurrences_test.rb",
+      "destinos": []
+    },
+    "principal.delivery_schedule_exceptions": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Omisiones puntuales de una obligación semanal.",
+      "uso": "app/models/delivery_schedule_exception.rb; app/services/delivery_order_generator.rb",
+      "prueba": "test/services/planning_occurrences_test.rb",
+      "destinos": []
+    },
+    "principal.delivery_schedule_items": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Productos y cantidades previstos para una obligación semanal.",
+      "uso": "app/models/delivery_schedule_item.rb; app/services/customer_weekly_settings.rb",
+      "prueba": "test/services/delivery_run_generator_test.rb",
+      "destinos": []
+    },
+    "principal.delivery_schedules": {
+      "estado": "bloque modificado",
+      "columnasAgregadas": [
+        "package_count"
+      ],
+      "columnasRetiradas": [],
+      "decision": "rediseñar",
+      "motivo": "Reglas semanales de visitas o pedidos; paquete físico opcional.",
+      "uso": "app/models/delivery_schedule.rb; app/services/customer_weekly_settings.rb",
+      "prueba": "test/services/planning_occurrences_test.rb",
+      "destinos": []
+    },
+    "principal.delivery_status_events": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Auditoría de cambios de estado de pedidos y visitas.",
+      "uso": "app/models/delivery_status_event.rb; app/services/delivery_order_backfill.rb",
+      "prueba": "test/services/delivery_fulfillment_test.rb",
+      "destinos": []
+    },
+    "principal.driver_locations": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Última posición compartida voluntariamente durante la jornada.",
+      "uso": "app/models/driver_location.rb; app/services/driver_location_sharing.rb",
+      "prueba": "test/integration/onboarding_pwa_test.rb",
+      "destinos": []
+    },
+    "principal.driver_profile_link_events": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Auditoría de vínculo entre nombre importado y usuario conductor.",
+      "uso": "app/models/driver_profile_link_event.rb; app/services/driver_profile_linker.rb",
+      "prueba": "test/controllers/drivers_controller_test.rb",
+      "destinos": []
+    },
+    "principal.driver_profiles": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Identidad externa de conductor proveniente de planillas, vinculable a un usuario.",
+      "uso": "app/models/driver_profile.rb; app/services/driver_profile_linker.rb",
+      "prueba": "test/services/delivery_concurrency_test.rb",
+      "destinos": []
+    },
+    "principal.driver_sync_operations": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Idempotencia de eventos enviados por la PWA offline.",
+      "uso": "app/models/driver_sync_operation.rb; app/services/delivery_evidence_uploader.rb",
+      "prueba": "test/integration/onboarding_pwa_test.rb",
+      "destinos": []
+    },
+    "principal.geocoding_cache_entries": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Resultados reutilizables de geocodificación con proveedor y vigencia.",
+      "uso": "app/models/geocoding_cache_entry.rb; app/services/geocoding/cache.rb",
+      "prueba": "test/services/geocoding/providers_test.rb",
+      "destinos": []
+    },
+    "principal.geocoding_provider_states": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Estado y límites de proveedores de geocodificación.",
+      "uso": "app/models/geocoding_provider_state.rb; app/services/geocoding/gemini.rb",
+      "prueba": "test/services/geocoding/providers_test.rb",
+      "destinos": []
+    },
+    "principal.incident_photos": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Fotografías de incidencias con retención y autorización multiempresa.",
+      "uso": "app/models/incident_photo.rb; app/services/incident_recorder.rb",
+      "prueba": "test/services/workflow_photo_uploads_test.rb",
+      "destinos": []
+    },
+    "principal.incidents": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Incidencias operativas registradas y su resolución.",
+      "uso": "app/models/incident.rb; app/services/demo_pilot_seeds.rb",
+      "prueba": "test/services/internal_workflows_test.rb",
+      "destinos": []
+    },
+    "principal.internal_notices": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Avisos internos de coordinación y lectura por destinatario.",
+      "uso": "app/models/internal_notice.rb; app/services/driver_inbox.rb",
+      "prueba": "test/services/internal_workflows_test.rb",
+      "destinos": []
+    },
+    "principal.manual_route_calculations": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Estimaciones OSRM de una hoja manual y su vigencia.",
+      "uso": "app/models/manual_route_calculation.rb; app/services/demo_pilot_routes.rb",
+      "prueba": "test/services/manual_route_calculator_test.rb",
+      "destinos": []
+    },
+    "principal.operation_import_groups": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Agrupación y decisiones de reconciliación de entregas importadas.",
+      "uso": "app/models/operation_import_group.rb; app/services/operation_imports/processor.rb",
+      "prueba": "test/services/delivery_concurrency_test.rb",
+      "destinos": []
+    },
+    "principal.operation_import_rows": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Filas originales y normalizadas de la importación operativa.",
+      "uso": "app/models/operation_import_row.rb; app/services/operation_imports/processor.rb",
+      "prueba": "test/services/delivery_concurrency_test.rb",
+      "destinos": []
+    },
+    "principal.operation_imports": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Archivo, progreso y estado de importación operativa.",
+      "uso": "app/models/operation_import.rb; app/services/operation_imports/content.rb",
+      "prueba": "test/jobs/operation_import_maintenance_job_test.rb",
+      "destinos": []
+    },
+    "principal.platform_admins": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Administradores propios de Plataforma, separados de usuarios de empresas.",
+      "uso": "app/models/platform_admin.rb; app/services/demo_onboarding_seeds.rb",
+      "prueba": "test/integration/platform_onboarding_test.rb",
+      "destinos": []
+    },
+    "principal.platform_prospect_activities": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Historial comercial de cada prospecto.",
+      "uso": "app/models/platform_prospect_activity.rb; app/controllers/platform/dashboard_controller.rb",
+      "prueba": "test/integration/platform_crm_test.rb",
+      "destinos": []
+    },
+    "principal.platform_prospect_import_rows": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Filas de la carga comercial revisable.",
+      "uso": "app/models/platform_prospect_import_row.rb; app/models/company.rb",
+      "prueba": "test/integration/platform_crm_test.rb",
+      "destinos": []
+    },
+    "principal.platform_prospect_imports": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Proceso y archivo de carga comercial de Plataforma.",
+      "uso": "app/models/platform_prospect_import.rb; app/services/platform_prospect_importer.rb",
+      "prueba": "test/integration/platform_crm_test.rb",
+      "destinos": []
+    },
+    "principal.platform_prospects": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Prospectos, estado comercial, precio y vínculo con empresa.",
+      "uso": "app/models/platform_prospect.rb; app/services/platform_prospect_commercial.rb",
+      "prueba": "test/integration/platform_crm_test.rb",
+      "destinos": []
+    },
+    "principal.platform_sessions": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Sesiones de Plataforma separadas de las sesiones de empresas.",
+      "uso": "app/models/platform_session.rb; app/controllers/platform/base_controller.rb",
+      "prueba": "test/integration/platform_onboarding_test.rb",
+      "destinos": []
+    },
+    "principal.product_imports": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Archivo y previsualización de catálogo de productos.",
+      "uso": "app/models/product_import.rb; app/services/customer_import_reader.rb",
+      "prueba": "test/services/product_importer_test.rb",
+      "destinos": []
+    },
+    "principal.products": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Catálogo de mercadería por empresa, sin inventario completo.",
+      "uso": "app/models/product.rb; app/services/customer_import_reader.rb",
+      "prueba": "test/services/product_importer_test.rb",
+      "destinos": []
+    },
+    "principal.recurring_preparation_requests": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Idempotencia y progreso de preparación explícita de próximas obligaciones.",
+      "uso": "app/models/recurring_preparation_request.rb; app/controllers/daily_planning_controller.rb",
+      "prueba": "test/services/recurring_quick_stops_test.rb",
+      "destinos": []
+    },
+    "principal.route_optimization_proposals": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Propuestas de orden vial calculado y confirmación vigente.",
+      "uso": "app/models/route_optimization_proposal.rb; app/services/driver_route_map_data.rb",
+      "prueba": "test/services/route_optimization/proposals_test.rb",
+      "destinos": []
+    },
+    "principal.route_publications": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Estado transaccional de publicación y bloqueo de hojas.",
+      "uso": "app/models/route_publication.rb; app/services/demo_onboarding_seeds.rb",
+      "prueba": "test/services/weekly_occurrence_omission_test.rb",
+      "destinos": []
+    },
+    "principal.routing_cache_entries": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Cache vial por datos de entrada para limitar costo y llamadas.",
+      "uso": "app/models/routing_cache_entry.rb; app/services/route_optimization/problem.rb",
+      "prueba": "test/services/route_optimization/cache_test.rb",
+      "destinos": []
+    },
+    "principal.sessions": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Sesiones autenticadas de usuarios de empresa y revocación.",
+      "uso": "app/models/session.rb; app/services/driver_location_sharing.rb",
+      "prueba": "test/controllers/sessions_controller_test.rb",
+      "destinos": []
+    },
+    "principal.users": {
+      "estado": "bloque modificado",
+      "columnasAgregadas": [
+        "display_color",
+        "usual_vehicle_id",
+        "work_schedule_configured"
+      ],
+      "columnasRetiradas": [],
+      "decision": "rediseñar",
+      "motivo": "Administradores, supervisores y conductores operativos; credenciales solo cuando se emiten. El indicador de horarios configurados distingue un franco explícito de un conductor heredado sin turnos cargados.",
+      "uso": "app/models/user.rb; app/services/demo_onboarding_seeds.rb",
+      "prueba": "test/models/user_test.rb; test/services/planning_occurrences_test.rb",
+      "destinos": []
+    },
+    "principal.vehicles": {
+      "estado": "bloque modificado",
+      "columnasAgregadas": [
+        "package_capacity",
+        "mileage_km",
+        "notes"
+      ],
+      "columnasRetiradas": [
+        "usual_driver_id"
+      ],
+      "decision": "rediseñar",
+      "motivo": "Flota, capacidad física en paquetes y preferencia compartida por conductores.",
+      "uso": "app/models/vehicle.rb; app/services/delivery_route_optimizer.rb",
+      "prueba": "test/controllers/vehicles_controller_test.rb",
+      "destinos": []
+    },
+    "principal.visits": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Paradas ejecutables de una vuelta y sus resultados históricos.",
+      "uso": "app/models/visit.rb; app/services/delivery_order_backfill.rb",
+      "prueba": "test/services/delivery_fulfillment_test.rb",
+      "destinos": []
+    },
+    "principal.weekly_route_exceptions": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Omisión o finalización puntual de una serie de vueltas.",
+      "uso": "app/models/weekly_route_exception.rb; app/services/planning_occurrences.rb",
+      "prueba": "test/services/weekly_route_management_test.rb",
+      "destinos": []
+    },
+    "principal.weekly_route_members": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Obligaciones semanales incluidas en la versión de una ruta recurrente.",
+      "uso": "app/models/weekly_route_member.rb; app/services/planning_occurrences.rb",
+      "prueba": "test/services/planning_occurrences_test.rb",
+      "destinos": []
+    },
+    "principal.weekly_route_templates": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Versiones futuras de una ruta recurrente sin materializar cada fecha.",
+      "uso": "app/models/weekly_route_template.rb; app/services/planning_occurrences.rb",
+      "prueba": "test/services/planning_occurrences_test.rb",
+      "destinos": []
+    },
+    "principal.workflow_commands": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Idempotencia de comandos internos y reintentos.",
+      "uso": "app/models/workflow_command.rb; app/services/incident_recorder.rb",
+      "prueba": "test/services/internal_workflows_test.rb",
+      "destinos": []
+    },
+    "principal.workflow_events": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Auditoría inmutable de cambios de trabajo interno.",
+      "uso": "app/models/workflow_event.rb; app/services/incident_recorder.rb",
+      "prueba": "test/services/internal_workflows_test.rb",
+      "destinos": []
+    },
+    "principal.workflow_tasks": {
+      "estado": "mismo bloque",
+      "columnasAgregadas": [],
+      "columnasRetiradas": [],
+      "decision": "conservar",
+      "motivo": "Tareas de coordinación entre administración y repartidores.",
+      "uso": "app/models/workflow_task.rb; app/services/driver_inbox.rb",
+      "prueba": "test/services/internal_workflows_test.rb",
+      "destinos": []
+    },
+    "principal.driver_work_periods": {
+      "estado": "nueva",
+      "columnasAgregadas": [
+        "company_id",
+        "driver_id",
+        "weekday",
+        "starts_at_minute",
+        "ends_at_minute",
+        "created_at",
+        "updated_at"
+      ],
+      "columnasRetiradas": [],
+      "decision": "crear",
+      "motivo": "Días y horarios laborales locales del conductor para planificar disponibilidad.",
+      "uso": "app/models/driver_work_period.rb; app/services/driver_settings.rb",
+      "prueba": "test/services/driver_settings_test.rb",
+      "destinos": []
+    },
+    "principal.vehicle_unavailabilities": {
+      "estado": "nueva",
+      "columnasAgregadas": [
+        "company_id",
+        "vehicle_id",
+        "on_date",
+        "reason",
+        "created_at",
+        "updated_at"
+      ],
+      "columnasRetiradas": [],
+      "decision": "crear",
+      "motivo": "Fechas concretas de indisponibilidad del vehículo.",
+      "uso": "app/models/vehicle_unavailability.rb; app/services/planning_occurrences.rb",
+      "prueba": "test/services/planning_occurrences_test.rb",
+      "destinos": []
+    }
+  }
+}

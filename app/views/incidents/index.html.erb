@@ -1,14 +1,33 @@
 <% content_for :title, "Incidencias · RutaHoy" %>
-<div class="heading"><div><div class="eyebrow">Comunicación interna</div><h1>Incidencias</h1><p>Problemas de la jornada, decisiones y seguimientos trazables.</p></div></div>
-<%= render "workflows/live" %>
-<%= form_with url: incidents_path, method: :get, class: "workflow-filters" do |f| %>
-  <div class="field"><%= f.label :start_on, "Desde" %><%= f.date_field :start_on, value: params[:start_on] %></div><div class="field"><%= f.label :end_on, "Hasta" %><%= f.date_field :end_on, value: params[:end_on] %></div>
-  <% { kind: ["Tipo", Incident::KINDS], priority: ["Prioridad", Incident::PRIORITIES], status: ["Estado", Incident::STATUSES.merge("overdue" => "Vencidas")] }.each do |key, (label, options)| %><div class="field"><%= f.label key, label %><%= f.select key, options.map { |value, text| [text, value] }, { include_blank: "Todos", selected: params[key] } %></div><% end %>
-  <% { driver_id: ["Repartidor", @staff.select(&:driver?)], assigned_to_id: ["Responsable", @staff.select(&:manages_customers?)], customer_id: ["Cliente", @customers], delivery_run_id: ["Ruta", @runs] }.each do |key, (label, options)| %><div class="field"><%= f.label key, label %><%= f.collection_select key, options, :id, :name, { include_blank: "Todos", selected: params[key] }, data: workflow_select_data(key) %></div><% end %><%= f.submit "Filtrar", class: "btn btn-dark" %><%= link_to "Limpiar", incidents_path, class: "text-action" %>
-<% end %>
-<div id="workflow-results">
-  <div class="report-kpis"><% Incident::STATUSES.each do |key, label| %><%= link_to incidents_path(status: key), class: "report-kpi" do %><span><%= label %></span><strong><%= @counts.fetch(key, 0) %></strong><% end %><% end %><%= link_to incidents_path(status: "overdue"), class: "report-kpi" do %><span>Vencidas</span><strong><%= @overdue %></strong><% end %></div>
-  <section class="management-panel"><div class="table-scroll"><table class="data-table"><thead><tr><th>Incidencia</th><th>Contexto</th><th>Prioridad / estado</th><th>Responsable</th><th>Fecha / vence</th></tr></thead><tbody>
-    <% @incidents.each do |incident| %><tr><td><%= link_to "##{incident.id} · #{Incident::KINDS.fetch(incident.kind)}", incident_path(incident), class: "text-action" %></td><td><%= incident.customer&.name || "Sin cliente" %><br><%= incident.driver&.name || "Autoría de reparto desconocida" %><br><%= incident.delivery_run&.name %></td><td><%= Incident::PRIORITIES.fetch(incident.priority) %><br><%= workflow_badge(incident) %><%= " · Vencida" if incident.overdue? %></td><td><%= incident.assigned_to&.name || "Sin asignar" %></td><td><%= workflow_date(incident.occurred_at) %><br><%= workflow_date(incident.due_at) if incident.due_at %></td></tr><% end %>
-  </tbody></table></div><% if @incidents.empty? %><div class="empty"><h2>No hay incidencias para estos filtros</h2><p>Los reportes de los repartidores y los resultados problemáticos de las visitas aparecerán acá.</p></div><% end %><%= render "workflows/pagination" %></section>
-</div>
+<% content_for :v2_actions do %><button type="button" class="primary" data-action="incident-inbox#new"><%= v2_icon("Plus", 17) %> Reportar</button><% end %>
+<div id="directory"><div class="ixWrap" data-incident-inbox-index-url-value="<%= incidents_path %>">
+  <div class="ixTabs" role="tablist" aria-label="Estado de las incidencias">
+    <% { "all" => "Todas", "pending" => "Pendientes", "working" => "En gestión", "resolved" => "Resueltas", "dismissed" => "Descartadas" }.each do |key, label| %>
+      <% count = case key; when "pending" then @filtered_counts.values_at("open", "needs_decision").compact.sum; when "working" then @filtered_counts.fetch("follow_up", 0); when "resolved" then @filtered_counts.fetch("resolved", 0); when "dismissed" then @filtered_counts.fetch("dismissed", 0); else @filtered_counts.values.sum; end %>
+      <%= link_to incidents_path(request.query_parameters.merge(tab: key)), class: [ "ixTab", ("on" if (params[:tab].presence || "all") == key) ], role: "tab", aria: { selected: (params[:tab].presence || "all") == key }, data: { action: "incident-inbox#navigate" } do %><%= label %><%= v2_pill(count, ("grey" unless (params[:tab].presence || "all") == key)) %><% end %>
+    <% end %>
+  </div>
+  <div class="ixPane">
+    <%= form_with url: incidents_path, method: :get, class: "ixFilters", data: { action: "input->incident-inbox#filter change->incident-inbox#filter" } do |f| %>
+      <%= f.hidden_field :tab, value: params[:tab].presence || "all" %>
+      <label class="finder"><%= v2_icon("Search", 17) %><%= f.search_field :q, value: params[:q], placeholder: "Buscar cliente, causa o número", aria: { label: "Buscar" } %></label>
+      <label class="field"><span>Conductor</span><%= f.select :driver_id, options_from_collection_for_select(@staff.select(&:driver?), :id, :name, params[:driver_id]), include_blank: "Todos los conductores" %></label>
+      <label class="field"><span>Prioridad</span><%= f.select :priority_filter, options_for_select([["Todas", ""], ["Normales", "normal"], ["Urgentes", "urgent"], ["Automáticas", "automatic"]], params[:priority_filter]) %></label>
+      <label class="field"><span>Fecha</span><%= f.date_field :start_on, value: params[:start_on] %></label>
+      <%= link_to "Limpiar", incidents_path, class: "link", data: { action: "incident-inbox#navigate" } %>
+    <% end %>
+    <div class="ixRow ixCols"><span>Reporte</span><span>Incidencia</span><span>Conductor</span><span>Prioridad</span><span>Estado</span><span></span></div>
+    <% @visible_incidents.each do |incident| %>
+      <%= button_tag type: "button", class: [ "ixRow", "ixReport", ("hot" if incident.priority == "urgent" && !incident.terminal?) ], data: { action: "incident-inbox#open", url: incident_path(incident, panel: 1) } do %>
+        <span class="ixAt"><b><%= v4_incident_time(incident) %></b><small><%= v4_incident_date(incident) %> · #<%= incident.id %></small></span>
+        <span class="ixSubject"><b><%= incident.display_cause %></b><small><%= v4_incident_label(incident) %> · <%= v4_incident_outcome(incident) %></small></span>
+        <span class="ixWho"><span class="face" style="--clr:<%= incident.driver&.display_color || '#3166d2' %>"><%= incident.driver&.name&.split&.first(2)&.map(&:first)&.join&.upcase %></span><span><%= incident.driver&.name || "Administración" %><small><%= incident.delivery_run&.vehicle&.license_plate %> · <%= incident.delivery_run&.planning_departure %></small></span></span>
+        <span class="ixPriority"><%= v2_pill(incident.priority == "urgent" ? "Urgente" : "Normal", incident.priority == "urgent" ? "ixRed" : "grey") %></span>
+        <span><%= v2_pill(v4_incident_status(incident), incident.terminal? ? "grey" : "") %></span><%= v2_icon("ChevronRight", 16) %>
+      <% end %>
+    <% end %>
+    <% if @visible_incidents.empty? %><div class="ixEmpty"><%= v2_icon("CircleCheck", 26) %><h3>No hay incidencias para estos filtros</h3><%= link_to "Ver todas", incidents_path, class: "link", data: { action: "incident-inbox#navigate" } %></div><% end %>
+    <div class="ixTotal"><%= v2_count(@visible_incidents.size, "incidencia") %> · <%= v2_count(@visible_incidents.count { |item| item.priority == "urgent" && !item.terminal? }, "urgente pendiente", "urgentes sin resolver") %></div>
+  </div>
+  <div class="ixBottom"><small>Incidencias de <%= Current.company.name %></small><%= link_to v2_icon("Bell", 16) + " Alertas automáticas", incidents_path(priority_filter: "automatic"), class: "link", data: { action: "incident-inbox#navigate" } %><%= link_to v2_icon("ListChecks", 16) + " Administrar causas", incident_causes_path, class: "link" %></div>
+</div></div>

@@ -13,11 +13,13 @@ class OperationsMapDataTest < ActiveSupport::TestCase
 
   test "map includes verified stops without driver GPS and excludes other companies" do
     order = create_order
+    users(:driver).update!(display_color: "#2362d4")
     run = @company.delivery_runs.new(name: "Mapa", scheduled_date: @date, driver: users(:driver), status: :assigned)
     DeliveryRunPlanner.call(company: @company, delivery_run: run, order_ids: [ order.id ])
     foreign = companies(:two).delivery_runs.create!(name: "Privada", scheduled_date: @date, driver: users(:other_driver), status: :assigned)
     data = OperationsMapData.new(snapshot: OperationsSnapshot.new(company: @company)).as_json
     assert_equal [ run.id ], data[:runs].map { |row| row[:id] }
+    assert_equal "#2362d4", data[:runs].first[:color]
     assert_equal 1, data[:runs].first[:total_stops]
     assert_equal order.id, data[:runs].first[:stops].first[:order_ids].first
     assert data[:runs].first[:stops].first[:latitude]

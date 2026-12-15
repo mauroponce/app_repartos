@@ -1,13 +1,18 @@
 class OperationsController < ManagementController
+  layout "admin_v2", only: %i[show bulk_transfer]
   before_action -> { response.headers["Cache-Control"] = "no-store" }
 
   def show
+    @v2_page = :follow
+    @date = requested_date
     session[date_session_key] = requested_date.iso8601
     load_show
     @reprogrammed_order = Current.company.delivery_orders.find_by(id: params[:reprogrammed_order_id]) if params[:reprogrammed_order_id].present?
   end
 
   def load_show
+    @v2_page = :follow
+    @date = requested_date
     @snapshot = OperationsSnapshot.new(company: Current.company, date: requested_date)
     @getting_started = {
       depot: Current.company.depot_latitude.present? && Current.company.depot_longitude.present?,

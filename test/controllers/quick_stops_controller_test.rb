@@ -11,7 +11,7 @@ class QuickStopsControllerTest < ActionDispatch::IntegrationTest
     get daily_planning_path(date: @date)
     assert_response :success
     assert_select "button", text: /Agregar parada/
-    assert_select ".quick-stop-panel[role=region]"
+    assert_select "dialog#orderModal.drawer form#orderForm #chooser #clientInput[role=combobox]"
     assert_difference [ "Customer.count", "DeliveryOrder.count", "DeliveryRun.count", "Visit.count" ], 1 do
       post quick_stops_path, params: { operation_id: SecureRandom.uuid, quick_stop: {
         customer: { name: "Kiosco Rápido", address: "Calle 321", city: "Adrogué" },
@@ -114,11 +114,13 @@ class QuickStopsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "customers directory opens its own quick panel and day lookup stays tenant scoped" do
+  test "customers directory opens its v2 order drawer and day lookup stays tenant scoped" do
     get customers_path
     assert_response :success
-    assert_select '.quick-stop-panel[data-quick-stop-context-value="customers"]'
-    assert_select '.customer-row .directory-action[data-action="click->customer-orders#open"]'
+    assert_select "#directory .dirRow a[href=?]", order_customer_path(customers(:one)), text: /Cargar pedido/
+    get order_customer_path(customers(:one))
+    assert_response :success
+    assert_select "dialog#modal.drawer form#orderForm #chooser #clientInput[role=combobox]"
 
     get quick_stop_day_path(customer_id: customers(:one).id, date: @date.iso8601), as: :json
     assert_response :success
@@ -145,6 +147,35 @@ class QuickStopsControllerTest < ActionDispatch::IntegrationTest
     assert order.delivery_kind?
     assert_equal "10:30", order.preferred_time.strftime("%H:%M")
     assert_equal [ "Agua mineral" ], order.delivery_order_items.pluck(:description)
+  end
+
+  test "v2 customer order records physical packages separately from merchandise units and is idempotent" do
+    @company.update!(vehicles_enabled: true, capacity_control_enabled: true)
+    customer = @company.customers.create!(name: "Cliente de paquete físico", address: "Alsina 994", city: "Adrogué")
+    operation = SecureRandom.uuid
+    payload = { operation_id: operation, quick_stop: { source: "customers", customer_id: customer.id,
+      scheduled_date: @date.iso8601, operation_kind: "delivery", package_count: "9",
+      items: [ { product_id: products(:bread).id, description: "Pan lactal", quantity: "3", unit: "box" } ] } }
+    assert_no_difference "DeliveryRun.count" do
+      assert_difference "DeliveryOrder.count", 1 do
+        post quick_stops_path, params: payload, as: :json
+        assert_response :success
+      end
+    end
+    order = @company.delivery_orders.find(response.parsed_body.dig("result", "order_id"))
+    assert_equal 9, order.package_count
+    assert_equal "box", order.delivery_order_items.sole.unit
+    assert_equal 3, order.delivery_order_items.sole.quantity
+    assert_nil order.visit_id
+    assert_no_difference "DeliveryOrder.count" do
+      post quick_stops_path, params: payload, as: :json
+      assert_response :success
+    end
+    assert_equal order.id, response.parsed_body.dig("result", "order_id")
+    post quick_stops_path, params: { operation_id: SecureRandom.uuid,
+      quick_stop: payload.fetch(:quick_stop).merge(scheduled_date: (@date + 1).iso8601, package_count: "") }, as: :json
+    assert_response :unprocessable_entity
+    assert_match(/paquetes físicos/, response.parsed_body.fetch("error"))
   end
 
   test "customers quick panel rejects a stale daily order without changing it" do

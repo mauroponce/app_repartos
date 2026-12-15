@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+# Stable entrypoint installed at /usr/local/bin. Runs as deploy, never as root.
+set -Eeuo pipefail
+umask 077
+
+[[ "$(id -un)" == deploy || "${RUTAHOY_TEST_MODE:-}" == 1 ]] || { echo 'Ejecutá rutahoy-deploy como usuario deploy' >&2; exit 1; }
+[[ "$#" == 0 ]] || { echo 'rutahoy-deploy no recibe argumentos' >&2; exit 2; }
+root=/srv/rutahoy
+config=/etc/rutahoy/rails.env
+remote=git@github.com:mauroponce/app_repartos.git
+if [[ "${RUTAHOY_TEST_MODE:-}" == 1 ]]; then
+  root="${RUTAHOY_TEST_ROOT:?}"
+  config="${RUTAHOY_TEST_ENV:?}"
+  remote="${RUTAHOY_TEST_REMOTE:?}"
+fi
+[[ -r "$config" ]] || { echo "Falta $config" >&2; exit 1; }
+set -a
+# This file is installed outside releases and owned by root in production.
+# shellcheck source=/dev/null
+source "$config"
+set +a
+export RAILS_ENV=production BUNDLE_PATH="$root/shared/bundle" BUNDLE_WITHOUT=development:test BUNDLE_FROZEN=true
+export PATH="$root/shared/ruby/3.4.13/bin:/usr/local/bin:/usr/bin:/bin"
+[[ "$(ruby -v)" == ruby\ 3.4.13* ]] || { echo 'Se requiere Ruby 3.4.13' >&2; exit 1; }
+for tool in git bundle curl flock sha256sum psql; do command -v "$tool" >/dev/null || { echo "Falta $tool" >&2; exit 1; }; done
+[[ -d "$root/releases" && -d "$root/shared" && -w "$root/releases" && -w "$root/shared" ]] || { echo 'Directorios o permisos de RutaHoy inválidos' >&2; exit 1; }
+[[ "${APP_HOST:-}" =~ ^[a-zA-Z0-9.-]+$ ]] || { echo 'Configurá APP_HOST' >&2; exit 1; }
+
+exec 9>"$root/shared/deploy.lock"
+flock -n 9 || { echo 'Ya hay un despliegue en curso' >&2; exit 1; }
+started_at=$SECONDS
+phase=prepare
+previous=''
+target=''
+maintenance=false
+stopped=false
+migration_started=false
+release_tmp=''
+state="$root/shared/deploy.state"
+control() {
+  if [[ "${RUTAHOY_TEST_MODE:-}" == 1 ]]; then "${RUTAHOY_TEST_CONTROL:?}" "$@"; else sudo -n "$@"; fi
+}
+stage() { printf '[RutaHoy] %s\n' "$*"; }
+healthy_web() { curl -fsS --max-time 5 http://127.0.0.1:3000/up >/dev/null; }
+health_attempts=60
+health_wait=2
+if [[ "${RUTAHOY_TEST_MODE:-}" == 1 ]]; then health_attempts=1; health_wait=0; fi
+write_state() { printf 'phase=%s\nprevious=%s\ntarget=%s\n' "$phase" "$previous" "$target" > "$state"; }
+recover_before_migration() {
+  if [[ -n "$previous" && -d "$root/releases/$previous" ]]; then
+    ln -sfn "$root/releases/$previous" "$root/.current-recover-$$"
+    mv -Tf "$root/.current-recover-$$" "$root/current"
+    control systemctl start rutahoy-web.service || true
+    if healthy_web && control systemctl start rutahoy-jobs.service; then
+      if control /usr/local/sbin/rutahoy-maintenance off; then rm -f "$state"; fi
+    else
+      control systemctl stop rutahoy-jobs.service || true
+    fi
+  fi
+}
+on_exit() {
+  status=$?
+  trap - EXIT
+  if [[ -n "$release_tmp" && -d "$release_tmp" ]]; then rm -rf -- "$release_tmp"; fi
+  rm -f "$root/.current-next-$$" "$root/.previous-next-$$" "$root/.current-recover-$$" || true
+  if (( status != 0 )); then
+    if [[ "$migration_started" == true ]]; then
+      control /usr/local/sbin/rutahoy-maintenance on || true
+      stage 'Fallo después de iniciar migraciones: mantenimiento activo y jobs detenidos. Revisá journalctl y docs/produccion_ubuntu.md antes de recuperar.' >&2
+      control systemctl stop rutahoy-jobs.service || true
+    elif [[ "$maintenance" == true || "$stopped" == true ]]; then
+      stage 'Fallo antes de migrar: recuperando servicios anteriores.' >&2
+      recover_before_migration
+    fi
+  fi
+  exit "$status"
+}
+trap on_exit EXIT
+trap 'stage "Interrupción recibida; registrando el estado para recuperación" >&2; exit 130' INT TERM HUP
+
+if [[ -s "$state" ]]; then
+  stage "Hay un intento anterior: $(tr '\n' ' ' < "$state")"
+  if grep -q '^phase=migrating\|^phase=activated' "$state"; then
+    echo 'El esquema pudo cambiar. Mantené mantenimiento y consultá recuperación manual antes de continuar.' >&2
+    exit 1
+  fi
+  if [[ -L "$root/current" ]] && ! healthy_web; then
+    echo 'La versión anterior no responde. Revisá el intento antes de reanudar.' >&2
+    exit 1
+  fi
+  rm -f "$state"
+fi
+
+stage 'Verificando espacio, configuración y remoto Git'
+available="$(df -Pk "$root" | awk 'NR==2 {print $4}')"
+[[ "$available" =~ ^[0-9]+$ && "$available" -ge "${RUTAHOY_MIN_FREE_KB:-2097152}" ]] || { echo 'Espacio insuficiente para una versión y backup' >&2; exit 1; }
+repo="$root/shared/repository.git"
+[[ -d "$repo" ]] || git init --bare --quiet "$repo"
+git -C "$repo" fetch --no-tags --quiet "$remote" refs/heads/main
+target="$(git -C "$repo" rev-parse 'FETCH_HEAD^{commit}')"
+[[ "$target" =~ ^[0-9a-f]{40}$ ]] || exit 1
+if [[ -L "$root/current" ]]; then
+  active_path="$(readlink -f "$root/current")"
+  [[ "$active_path" == "$root/releases/"* ]] || { echo 'current apunta fuera de releases' >&2; exit 1; }
+  previous="$(basename "$active_path")"
+  [[ "$previous" =~ ^[0-9a-f]{40}$ ]] || { echo 'SHA activo inválido' >&2; exit 1; }
+fi
+stage "Versión activa: ${previous:-ninguna}; objetivo main: $target"
+preexisting_data=false
+if [[ -z "$previous" ]]; then
+  tables="$(psql "$DATABASE_URL" -X -qAt -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename <> 'schema_migrations'")"
+  [[ "$tables" == 0 || -f "$root/shared/transition-complete" ]] || { echo 'La base contiene datos previos. Ejecutá la transición explícita de la cola antes del primer deploy.' >&2; exit 1; }
+  if (( tables > 0 )); then preexisting_data=true; fi
+fi
+if [[ "$previous" == "$target" ]]; then
+  if healthy_web && control systemctl is-active --quiet rutahoy-jobs.service; then
+    stage 'El commit ya está activo y saludable. No se reinició ningún servicio.'
+    exit 0
+  fi
+  echo 'El commit está activo pero no saludable. Revisá servicios y estado antes de repetir el deploy.' >&2
+  exit 1
+fi
+
+release="$root/releases/$target"
+if [[ ! -d "$release" ]]; then
+  release_tmp="$root/releases/.$target.building.$$"
+  mkdir "$release_tmp"
+  git -C "$repo" archive "$target" | tar -x -C "$release_tmp"
+  printf '%s\n' "$target" > "$release_tmp/.rutahoy-sha"
+  mv -T "$release_tmp" "$release"
+  release_tmp=''
+fi
+[[ "$(cat "$release/.rutahoy-sha")" == "$target" ]] || { echo 'Release incompleto o modificado' >&2; exit 1; }
+mkdir -p "$release/storage"
+for dir in files routing; do
+  [[ -d "$root/shared/storage/$dir" ]] || mkdir -p "$root/shared/storage/$dir"
+  if [[ -L "$release/storage/$dir" ]]; then
+    [[ "$(readlink "$release/storage/$dir")" == "$root/shared/storage/$dir" ]] || { echo "Enlace storage/$dir inesperado" >&2; exit 1; }
+  else
+    [[ ! -e "$release/storage/$dir" ]] || { echo "El release contiene storage/$dir" >&2; exit 1; }
+    ln -s "$root/shared/storage/$dir" "$release/storage/$dir"
+  fi
+done
+mkdir -p "$release/tmp" "$release/log"
+cd "$release"
+[[ "$(tr -d '[:space:]' < .ruby-version)" == 3.4.13 ]] || { echo 'La versión de Ruby del commit no coincide con el VPS' >&2; exit 1; }
+[[ -s Gemfile.lock ]] || exit 1
+stage 'Instalando dependencias congeladas y compilando assets antes del corte'
+bundle config set --local path "$BUNDLE_PATH"
+bundle config set --local without 'development test'
+bundle check || bundle install --jobs 4
+bundle check
+RAILS_ENV=production bin/rails assets:precompile
+[[ -s public/assets/.manifest.json ]] || { echo 'Propshaft no generó manifest' >&2; exit 1; }
+find public/assets -maxdepth 1 -type f -name 'application-*.css' -print -quit | grep -q . || { echo 'Falta CSS compilado' >&2; exit 1; }
+find public/assets -type f -printf '%P\n' | sort > .rutahoy-assets
+if [[ -n "$previous" && -d "$root/releases/$previous/public/assets" ]]; then
+  old_assets="$root/releases/$previous/.rutahoy-assets"
+  if [[ -f "$old_assets" ]]; then
+    while IFS= read -r file; do
+      [[ -f "$root/releases/$previous/public/assets/$file" ]] || continue
+      mkdir -p "public/assets/$(dirname "$file")"
+      cp -n "$root/releases/$previous/public/assets/$file" "public/assets/$file"
+    done < "$old_assets"
+  fi
+fi
+stage 'Assets preparados; iniciando corte controlado'
+phase=maintenance; write_state
+control /usr/local/sbin/rutahoy-maintenance on
+maintenance=true
+control systemctl stop rutahoy-jobs.service
+control systemctl stop rutahoy-web.service
+stopped=true
+
+if [[ -n "$previous" || "$preexisting_data" == true ]]; then
+  backup_sha="${previous:-$target}"
+  stage "Creando copia cifrada previa para $backup_sha"
+  control /usr/local/sbin/rutahoy-predeploy-backup "$backup_sha"
+else
+  stage 'Primera instalación: se omite la copia previa de una base vacía'
+fi
+
+phase=migrating; write_state; migration_started=true
+stage 'Preparando la base única y verificando migraciones'
+RAILS_ENV=production bin/rails db:prepare
+RAILS_ENV=production bin/rails db:abort_if_pending_migrations
+RAILS_ENV=production bin/rails runner 'abort "Faltan tablas" unless Company.table_exists? && SolidQueue::Job.table_exists?; abort "Base inesperada" unless ActiveRecord::Base.connection_db_config.database == "app_repartos_production"'
+
+phase=activated; write_state
+if [[ -n "$previous" ]]; then
+  ln -s "$root/releases/$previous" "$root/.previous-next-$$"
+  mv -Tf "$root/.previous-next-$$" "$root/previous"
+fi
+ln -s "$release" "$root/.current-next-$$"
+mv -Tf "$root/.current-next-$$" "$root/current"
+heartbeat_since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+stage 'Iniciando Puma y verificando /up en loopback'
+control systemctl start rutahoy-web.service
+ready=false
+for ((attempt=0; attempt<health_attempts; attempt++)); do if healthy_web; then ready=true; break; fi; sleep "$health_wait"; done
+[[ "$ready" == true ]] || { echo 'Puma no respondió dentro de 120 segundos' >&2; exit 1; }
+control systemctl start rutahoy-jobs.service
+ready=false
+for ((attempt=0; attempt<health_attempts; attempt++)); do if JOBS_STARTED_AFTER="$heartbeat_since" bin/jobs-healthy >/dev/null 2>&1; then ready=true; break; fi; sleep "$health_wait"; done
+[[ "$ready" == true ]] || { echo 'Solid Queue no registró heartbeat nuevo' >&2; exit 1; }
+control /usr/local/sbin/rutahoy-maintenance off
+maintenance=false
+asset="$(find public/assets -maxdepth 1 -type f -name 'application-*.css' -printf '%f\n' | head -n 1)"
+public_ready=false
+for ((attempt=0; attempt<6; attempt++)); do
+  if curl -fsS --max-time 15 "https://$APP_HOST/up" >/dev/null &&
+     curl -fsS --max-time 15 "https://$APP_HOST/repartidor/manifest.webmanifest" >/dev/null &&
+     curl -fsS --max-time 15 "https://$APP_HOST/repartidor/service-worker.js" >/dev/null &&
+     curl -fsS --max-time 15 "https://$APP_HOST/assets/$asset" >/dev/null; then
+    public_ready=true
+    break
+  fi
+  sleep 5
+done
+[[ "$public_ready" == true ]] || { echo 'HTTPS, asset o PWA no respondieron correctamente' >&2; exit 1; }
+if [[ ! -f "$root/shared/storage/routing/current/region.osrm" ]] ||
+   ! curl -fsS --max-time 5 'http://127.0.0.1:5000/nearest/v1/driving/-58.3816,-34.6037' >/dev/null 2>&1; then
+  stage 'Advertencia: OSRM no está disponible; la planificación manual sigue operativa.'
+fi
+rm -f "$state"
+for old_release in "$root"/releases/*; do
+  [[ -d "$old_release" ]] || continue
+  old_sha="$(basename "$old_release")"
+  [[ "$old_sha" == "$target" || "$old_sha" == "$previous" ]] || rm -rf -- "$old_release"
+done
+duration=$((SECONDS - started_at))
+stage "Deploy correcto: $target; duración ${duration}s. OSRM se mantiene independiente."

@@ -1,3 +1,4 @@
+import { syncNow } from "./driver_test_helpers.js"
 import { test, expect } from "./playwright_test.js"
 import { execFileSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
@@ -27,9 +28,7 @@ test("Excel onboarding is asynchronous and repeated external codes never overwri
   try {
     await login(page, data.email, data.password)
     await page.waitForURL(/\/admin\/?$/)
-    await page.goto("/admin/clientes")
-    await page.getByRole("button", { name: "Abrir menú" }).click()
-    await page.getByRole("link", { name: "Importar clientes", exact: true }).click()
+    await page.goto("/admin/importaciones-clientes/new")
     await page.locator('input[type="file"]').setInputFiles(fileURLToPath(new URL("../fixtures/files/customers.xlsx", import.meta.url)))
     await page.getByRole("button", { name: "Cargar y leer planilla", exact: true }).click()
     await page.waitForURL(/importaciones-clientes\/\d+/)
@@ -95,7 +94,7 @@ test("GPS stays off with browser permission and an offline stop survives reload 
     await expect(page.locator('[data-driver-tracking-target="button"]')).toHaveAttribute("aria-pressed", "false")
     expect(await page.evaluate(() => window.gpsCalls)).toBe(0)
     await context.setOffline(false)
-    await page.getByRole("button", { name: "Sincronizar ahora" }).click()
+    await syncNow(page)
     await expect.poll(() => page.evaluate(async () => (await (await fetch("/repartidor/api/v1/location", { cache: "no-store" })).json()).sharing), { timeout: 15000 }).toBe(false)
     expect(await page.evaluate(() => window.gpsCalls)).toBe(0)
   } finally { await context.setOffline(false); fixture("cleanup", data.company_id) }

@@ -1,0 +1,7 @@
+<% content_for :v2_dialog do %>
+  <%= form_with model: @product, id: "productForm", autocomplete: "off" do |form| %>
+    <div class="modhead between"><h2 id="modtitle"><%= @product.persisted? ? "Editar producto" : "Agregar producto" %></h2><button type="button" class="icon" data-v2-dialog-close aria-label="Cerrar" title="Cerrar"><%= v2_icon("X", 18) %></button></div>
+    <div class="modbody"><div class="bad" data-error role="alert" <%= "hidden" if @product.errors.empty? %>><%= @product.errors.full_messages.to_sentence %></div><label class="field"><span>Nombre del producto</span><%= form.text_field :name, id: "productName", required: true, autofocus: @product.errors.empty?, maxlength: 80 %></label><div class="callout"><%= v2_icon("Info", 16) %><div>La cantidad y la unidad se completan al cargar una entrega.</div></div></div>
+    <div class="modfoot"><button type="button" class="ghost" data-v2-dialog-close>Cancelar</button><%= form.button "Guardar producto", class: "primary", type: "submit" %></div>
+  <% end %>
+<% end %>

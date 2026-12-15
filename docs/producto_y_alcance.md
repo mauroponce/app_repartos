@@ -16,7 +16,7 @@ Las decisiones de embudo, prueba, contratación, cancelación y métricas están
 
 La prioridad es **simplicidad de uso antes que cantidad de funciones**. Una jornada habitual debe poder prepararse con pocos pasos, con estados claros de borrador, cálculo, publicación y sincronización. Mostrar pedidos y paradas como cantidades distintas; conservar la selección y el contexto al actualizar; explicar datos desconocidos en vez de estimarlos sin fundamento. El [recorrido de cinco camionetas](guia_cinco_camionetas.md) sirve como referencia de UX administrativa y reparto.
 
-La única identidad visual es [Cobalto](diseno_cobalto.md), con modos Claro y Oscuro. El primer ingreso abre en oscuro y la preferencia se conserva localmente en el navegador, también para acceso, Plataforma y PWA; no es una marca por empresa.
+La única identidad visual es [Cobalto](diseno_cobalto.md), con modos Claro y Oscuro. La primera apertura de la administración v2 muestra Vehículos en modo claro; acceso, Plataforma y PWA conservan su modo inicial propio. Una elección explícita se comparte entre superficies y se conserva localmente en el navegador; no es una marca por empresa.
 
 No buscamos construir un Onfleet o SimpliRoute más barato, sino el mejor software posible para esta pequeña distribuidora argentina. Buscamos sencillez, puesta en marcha rápida, Excel como entrada, recurrencias, productos y cantidades, planes de carga, operación sin GPS obligatorio y precio simple y predecible. Son **ventajas buscadas**, no superioridad comercial, de rendimiento u optimización ya demostrada. La validación con clientes reales sigue pendiente.
 
@@ -37,7 +37,7 @@ Quedan fuera por defecto ERP, facturación, cobranzas, contabilidad, inventario 
 - Calcular y optimizar no publican. La publicación requiere revisión humana y validación transaccional. Sin geometría vial vigente no se muestran recorridos ni kilómetros inventados. [Planificador](planificador.md).
 - La PWA conserva operaciones offline, pero una visita local aún no está confirmada en el servidor. GPS es voluntario, visible y no proporciona seguimiento de fondo. No se ha comprobado la PWA en Android/iPhone físicos. [PWA](pwa_offline.md) y [pruebas físicas](pruebas_dispositivos_piloto.md).
 - El plan de carga suma cantidades solicitadas por producto y unidad; no calcula peso/capacidad física ni mueve inventario. Una visita realizada puede contener una entrega parcial. [Entregas y auditoría](entregas_y_auditoria.md).
-- La infraestructura de producción está documentada y validada en pruebas locales; **no consta un despliegue comercial real**. Cuenta R2, restauración externa, cobertura de clientes reales y prueba física siguen pendientes. [Producción](produccion_kamal.md).
+- La infraestructura de producción está documentada y validada en pruebas locales; **no consta un despliegue comercial real**. Cuenta R2, restauración externa, cobertura de clientes reales y prueba física siguen pendientes. [Producción](produccion_ubuntu.md).
 
 ## Decidir una función nueva
 

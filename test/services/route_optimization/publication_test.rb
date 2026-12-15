@@ -51,6 +51,38 @@ class RouteOptimizationPublicationTest < ActiveSupport::TestCase
     assert_equal @manager.id, proposal.applied_by_id
   end
 
+  test "publication rechecks package capacity after a draft changes" do
+    vehicle = @company.vehicles.create!(name: "Camioneta", kind: "van", package_capacity: 10)
+    @company.update!(vehicles_enabled: true, capacity_control_enabled: true)
+    @run.update!(vehicle: vehicle)
+    @run.delivery_orders.each { |order| order.update!(package_count: 4) }
+
+    error = assert_raises(ArgumentError) { RoutePublication.use_manual!(user: @manager, run: @run) }
+    assert_match(/capacity_exceeded/, error.message)
+    assert_equal "draft", @run.reload.status
+    assert_nil @run.route_publication
+
+    vehicle.update!(package_capacity: 12)
+    RoutePublication.use_manual!(user: @manager, run: @run)
+    assert_equal "assigned", @run.reload.status
+  end
+
+  test "automatic publication stays blocked if capacity shrinks while calculating" do
+    vehicle = @company.vehicles.create!(name: "Furgón", kind: "van", package_capacity: 12)
+    @company.update!(vehicles_enabled: true, capacity_control_enabled: true)
+    @run.update!(vehicle: vehicle)
+    @run.delivery_orders.each { |order| order.update!(package_count: 4) }
+
+    proposal = confirm
+    vehicle.update!(package_capacity: 10)
+    finish(proposal)
+
+    assert_equal "failed", @publication.reload.state
+    assert_match(/capacity_exceeded/, @publication.error_message)
+    assert_equal "draft", @run.reload.status
+    assert_not_includes @company.delivery_runs.published_to_driver, @run
+  end
+
   test "duplicates before and after completion do not create another proposal or perform calculation" do
     confirm
     2.times { RoutePublication.request!(user: @manager, run: @run.reload); prepare }

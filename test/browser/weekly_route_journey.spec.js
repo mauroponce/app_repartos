@@ -15,7 +15,7 @@ test("una ruta semanal genera el lunes siguiente y exige confirmar la publicaciÃ
     await expect(page.locator(".planning-available-order")).toHaveCount(12)
     await page.locator('[data-action="daily-planning#selectVisible"]').click()
     await page.locator('[data-daily-planning-target="seeRoute"]').click()
-    await page.locator("#planning-driver").selectOption({ label: "Camila Acosta" })
+    await page.locator("#planning-driver").selectOption({ label: "Camila Acosta Â· Franco" })
     await expect(page.locator('[name="planning-frequency"]:checked')).toHaveValue("weekly")
     await page.getByRole("button", { name: "Guardar borrador", exact: true }).click()
     await expect(page.locator(".planning-notice")).toContainText("Borrador guardado", { timeout: 30000 })
@@ -30,7 +30,7 @@ test("una ruta semanal genera el lunes siguiente y exige confirmar la publicaciÃ
       await login(other, data.email, data.password)
       await other.goto(`/admin/planificar-rutas?date=${followingDate}`)
       await expect(other.locator(".planning-stop")).toHaveCount(12, { timeout: 30000 })
-      await expect(other.locator(".planning-day-summary")).toContainText("1 borrador")
+      await expect(other.locator('[data-daily-planning-target="daySummary"]')).toContainText("1 borrador")
     } finally { await otherContext.close() }
     const following = fixture("visual_weekly_inspect", data.company_id).runs.find(run => run.date === followingDate)
     expect(following.id).not.toBe(monday.id)

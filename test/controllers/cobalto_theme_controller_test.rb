@@ -20,19 +20,15 @@ class CobaltoThemeControllerTest < ActionDispatch::IntegrationTest
     assert_select ".auth-brand .brand-logo-symbol", count: 1
   end
 
-  test "administration has one switch in navigation and selectable appearance previews" do
+  test "administration has one local appearance switch and settings action" do
     sign_in_as users(:one)
     get edit_company_settings_path
     assert_response :success
-    assert_select "aside.sidebar [data-theme-toggle]", count: 1
-    assert_select "aside.sidebar a.sidebar-logo[aria-label='RutaHoy, Planificar rutas'] .brand-logo-symbol", count: 1
-    assert_select "aside.sidebar .sidebar-logo .brand-logo-name", count: 1
-    assert_select ".appearance-example-logo .brand-logo-symbol", count: 2
-    assert_select ".appearance-option[data-theme-choice]", count: 2
-    assert_select ".appearance-example--light", count: 1
-    assert_select ".appearance-example--dark", count: 1
-    assert_select "form[action='#{company_settings_path}']", count: 1
-    assert_select "form[action='#{routing_settings_path}']", count: 1
+    assert_select "aside.side [data-v2-action=theme]", count: 1
+    assert_select "aside.side .branding .brand-logo-symbol", count: 1
+    assert_select "aside.side .branding .brand-logo-name", count: 1
+    assert_select "button[data-v2-action=theme-settings]", count: 1
+    assert_select "form[action='#{routing_settings_path}']", minimum: 1
   end
 
   test "driver has the shared switch without access to company settings" do

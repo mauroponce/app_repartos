@@ -1,7 +1,7 @@
 class VisitsController < ManagementController
   before_action :set_run
   before_action :set_visit, only: [ :edit, :update ]
-  before_action :load_options
+  before_action :load_options, unless: -> { request.format.json? }
 
   def new
     @visit = @delivery_run.visits.new(company: Current.company, position: @delivery_run.visits.maximum(:position).to_i + 1)
@@ -35,6 +35,15 @@ class VisitsController < ManagementController
   end
 
   def edit
+    return unless request.format.json?
+
+    render json: {
+      id: @visit.id, customer_name: @visit.customer_name, status: @visit.status,
+      items: @visit.delivery_items.order(:id).map do |item|
+        { id: item.id, description: item.description, planned_quantity: item.planned_quantity.to_s,
+          delivered_quantity: item.delivered_quantity&.to_s, unit: item.unit }
+      end
+    }
   end
 
   def update
@@ -59,9 +68,15 @@ class VisitsController < ManagementController
       end
     end
     if saved
-      redirect_to delivery_run_path(@delivery_run), notice: "Visita y cantidades guardadas correctamente.", status: :see_other
+      respond_to do |format|
+        format.html { redirect_to delivery_run_path(@delivery_run), notice: "Visita y cantidades guardadas correctamente.", status: :see_other }
+        format.json { render json: { id: @visit.id, status: @visit.status, recorded_at: @visit.recorded_at } }
+      end
     else
-      render :edit, status: :unprocessable_entity
+      respond_to do |format|
+        format.html { render :edit, status: :unprocessable_entity }
+        format.json { render json: { errors: @visit.errors.full_messages }, status: :unprocessable_entity }
+      end
     end
   end
 

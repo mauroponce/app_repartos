@@ -35,6 +35,7 @@ module DriverApi
           render json: { version: 4, account: account, csrf_token: form_authenticity_token,
             downloaded_at: Time.current.iso8601, packages: packages }
         end
+        Current.user.update_columns(last_work_sync_at: Time.current) if response.status.in?([ 200, 304 ])
       end
 
       def create

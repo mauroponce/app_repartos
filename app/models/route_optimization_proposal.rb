@@ -99,6 +99,8 @@ class RouteOptimizationProposal < ApplicationRecord
       # execution snapshot checked again by apply! under these same locks.
       update!(fingerprint: problem.fingerprint)
       apply!(user: publication.requested_by)
+      current.reload
+      PlanningRules.assert_existing_run!(run: current, orders: current.delivery_orders.to_a)
       publication.update!(state: "ready", error_message: nil)
       current.reload.update!(status: :assigned) if current.draft?
     end

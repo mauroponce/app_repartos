@@ -7,6 +7,7 @@ class RepartidorController < ApplicationController
   rescue_from DriverOperationSync::Unauthorized, with: :request_authentication
 
   def index
+    IncidentCause.ensure_defaults!(Current.company)
     DriverWorkSnapshot.consistent_read do
       load_dashboard
       render :index

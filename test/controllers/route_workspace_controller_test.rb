@@ -123,7 +123,7 @@ class RouteWorkspaceControllerTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
     assert draft.reload.draft?
     post manual_delivery_run_route_publication_path(draft), params: { review_key: RoutePublication.review_key(draft) }
-    assert draft.reload.assigned?
+    assert draft.reload.assigned?, "status=#{response.status}, location=#{response.location}, flash=#{flash.to_hash.inspect}, body=#{response.body}"
   end
 
   test "published driver changes require the audited operations flow" do

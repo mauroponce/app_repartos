@@ -27,8 +27,8 @@ Empezar por [producto y alcance](producto_y_alcance.md). Este índice señala la
 | [Importación de clientes](importacion_clientes.md) | Geocodificación, cuotas, revisión y ejemplos. | Fuente técnica |
 | [Sincronización y rendimiento](sincronizacion_rendimiento.md) | ETag y lectura consistente; mediciones fechadas solo como referencia. | Fuente técnica y evidencia histórica |
 | [CI](ci.md) | Comandos de pruebas, lint, auditorías y navegador. | Procedimiento vigente |
-| [Kamal](produccion_kamal.md) | VPS, secretos, despliegue y actualización. | Procedimiento de producción |
-| [Backups](backups_r2.md) | Cifrado, comprobación y restauración. | Procedimiento de recuperación |
+| [Producción Ubuntu](produccion_ubuntu.md) | VPS, secretos, deploy manual, backups y recuperación. | Procedimiento de producción |
+| [Backups R2](backups_r2.md) | Formatos anteriores y referencia a la guía vigente. | Histórico |
 | [Geocodificación](../config/geocoding/README.md) | Datos provinciales y actualización de límites. | Documentación local del componente |
 
 ## Validación comercial

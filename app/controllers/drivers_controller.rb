@@ -1,34 +1,11 @@
 class DriversController < ManagementController
+  layout "admin_v2", only: %i[index new create edit update]
   before_action :set_filters, only: [ :index, :autocomplete ]
   before_action :set_driver, only: [ :show, :edit, :update, :destroy, :link_profile ]
 
   def index
-    created_id = flash[:driver_created_id]
-    flash.delete(:driver_created_id)
-    @created_driver = Current.company.users.driver.active.find_by(id: created_id) if created_id
-    @has_customers = Current.company.customers.active.exists? if @created_driver
-    @driver_access_url = if @created_driver
-      Rails.env.production? ? repartidor_root_url(host: ENV.fetch("APP_HOST"), protocol: "https") : repartidor_root_url
-    end
-    directory = Current.company.users.driver
-    @total = directory.count
-    @active = directory.active.count
-    @inactive = directory.inactive.count
-    @assigned = Current.company.delivery_runs.where(status: [ :assigned, :in_progress ]).distinct.count(:driver_id)
-    sort_columns = { "name" => 'LOWER(users.name) COLLATE "es-x-icu"', "email" => 'LOWER(users.email_address) COLLATE "es-x-icu"', "phone" => 'LOWER(users.phone) COLLATE "es-x-icu"', "runs" => "(SELECT COUNT(*) FROM delivery_runs WHERE delivery_runs.driver_id = users.id AND delivery_runs.company_id = users.company_id)", "status" => "users.status" }
-    @sort = params[:sort].presence_in(sort_columns.keys) || "name"
-    @direction = params[:direction] == "desc" ? "desc" : "asc"
-    column = Arel.sql(sort_columns.fetch(@sort))
-    filtered = filtered_drivers.reorder((@direction == "desc" ? column.desc : column.asc).nulls_last, :id)
-    @filtered_count = filtered.count
-    @pages = [ (@filtered_count / 25.0).ceil, 1 ].max
-    @page = params[:page].to_i.clamp(1, @pages)
-    @drivers = filtered.limit(25).offset((@page - 1) * 25)
-    @run_counts = Current.company.delivery_runs.where(driver_id: @drivers.map(&:id)).group(:driver_id).count
-    respond_to do |format|
-      format.html
-      format.turbo_stream { render :index, formats: (request.query_parameters.empty? ? :html : :turbo_stream) }
-    end
+    load_v2_directory
+    render :index, formats: :html if request.format.turbo_stream?
   end
 
   def autocomplete
@@ -39,29 +16,27 @@ class DriversController < ManagementController
 
   def new
     @driver = Current.company.users.driver.new
+    @driver.display_color = DriverSettings::COLORS.find { |color| !Current.company.users.driver.exists?(display_color: color) } || DriverSettings::COLORS.first
+    @work_days = default_work_days
     @planning_return = planning_return_path
+    load_v2_directory
   end
 
   def create
-    @planning_return = planning_return_path
-    attributes = driver_params
+    attributes = driver_params.to_h.symbolize_keys.except(:password, :password_confirmation)
     invalid_status = attributes.key?(:status) && attributes[:status] != "active"
-    @driver = Current.company.users.new(attributes.except(:status).merge(role: :driver, status: :active))
+    @driver = Current.company.users.new(role: :driver, status: :active)
     if invalid_status
+      @driver.assign_attributes(attributes.except(:status))
       @driver.errors.add(:status, "debe ser Activo")
-      return render_create_errors
+      return render_v2_errors(:new)
     end
-    if @driver.save
-      flash[:driver_created_id] = @driver.id
-      redirect_to @planning_return || drivers_path, notice: ("Repartidor guardado. Agregá un cliente para planificar." if @planning_return), status: :see_other
-    else
-      render_create_errors
-    end
-  rescue ActiveRecord::RecordNotUnique
-    raise unless User.exists?(email_address: @driver.email_address)
-
-    @driver.errors.add(:email_address, :taken)
-    render_create_errors
+    DriverSettings.save!(company: Current.company, driver: @driver,
+      attributes: attributes.except(:status), work_days: raw_work_days || default_work_days)
+    redirect_to planning_return_path || drivers_path(date: params[:date]), notice: "Conductor guardado.", status: :see_other
+  rescue ArgumentError, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => error
+    @driver.errors.add(:base, error.message) if @driver.errors.empty?
+    render_v2_errors(:new)
   end
 
   def show
@@ -89,16 +64,19 @@ class DriversController < ManagementController
   end
 
   def edit
+    @work_days = work_days_for(@driver)
+    load_v2_directory
   end
 
   def update
-    attributes = driver_params
+    attributes = driver_params.to_h.symbolize_keys
     attributes = attributes.except(:password, :password_confirmation) if attributes[:password].blank? && attributes[:password_confirmation].blank?
-    if @driver.update(attributes)
-      redirect_to driver_path(@driver), notice: "Repartidor actualizado correctamente.", status: :see_other
-    else
-      render :edit, status: :unprocessable_entity
-    end
+    DriverSettings.save!(company: Current.company, driver: @driver,
+      attributes: attributes, work_days: raw_work_days)
+    redirect_to drivers_path(date: params[:date]), notice: "Conductor actualizado.", status: :see_other
+  rescue ArgumentError, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => error
+    @driver.errors.add(:base, error.message) if @driver.errors.empty?
+    render_v2_errors(:edit)
   end
 
   def destroy
@@ -112,6 +90,41 @@ class DriversController < ManagementController
   end
 
   private
+
+  def load_v2_directory
+    @v2_page = :people
+    @date = params[:date].present? ? Date.iso8601(params[:date]) : Current.company.local_date
+    @drivers = Current.company.users.driver.active.alphabetical.includes(:usual_vehicle, :driver_work_periods).to_a
+    @working_count = @drivers.count { |driver| driver.driver_work_periods.any? { |period| period.weekday == @date.cwday } }
+    @projection = PlanningOccurrences.new(company: Current.company, from: @date, to: @date)
+  rescue Date::Error
+    raise ActionController::BadRequest, "Fecha inválida"
+  end
+
+  def default_work_days
+    (1..7).to_h { |day| [ day.to_s, { "enabled" => day <= 5 ? "1" : "0", "start" => "08:00", "end" => "17:00" } ] }
+  end
+
+  def work_days_for(driver)
+    periods = driver.driver_work_periods.index_by(&:weekday)
+    (1..7).to_h do |day|
+      period = periods[day]
+      [ day.to_s, { "enabled" => period ? "1" : "0",
+        "start" => period ? "%02d:%02d" % [ period.starts_at_minute / 60, period.starts_at_minute % 60 ] : "08:00",
+        "end" => period ? "%02d:%02d" % [ period.ends_at_minute / 60, period.ends_at_minute % 60 ] : "17:00" } ]
+    end
+  end
+
+  def raw_work_days
+    params[:work_days]&.to_unsafe_h
+  end
+
+  def render_v2_errors(view)
+    @work_days = raw_work_days || (view == :new ? default_work_days : work_days_for(@driver))
+    @planning_return = planning_return_path if view == :new
+    load_v2_directory
+    render view, status: :unprocessable_entity
+  end
 
   def planning_return_path
     return if params[:planning_date].blank?
@@ -142,7 +155,7 @@ class DriversController < ManagementController
   end
 
   def driver_params
-    params.expect(driver: [ :name, :email_address, :phone, :status, :password, :password_confirmation ])
+    params.expect(driver: [ :name, :email_address, :phone, :status, :display_color, :usual_vehicle_id, :password, :password_confirmation ])
   end
 
   def render_create_errors

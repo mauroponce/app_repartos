@@ -16,11 +16,12 @@
     <%= tag.link rel: "manifest", href: repartidor_manifest_path %>
     <link rel="icon" href="/repartidor/icon-192.png" type="image/png">
     <link rel="apple-touch-icon" href="/repartidor/apple-touch-icon.png">
-    <%= stylesheet_link_tag "leaflet", "repartidor", "cobalto", "data-turbo-track": "reload" %>
+    <%= stylesheet_link_tag "leaflet", "repartidor", "cobalto", "driver_v4", "data-turbo-track": "reload" %>
     <%= javascript_importmap_tags %>
   </head>
   <body data-turbo="false" data-app-surface="driver">
     <%= render "repartidor/icons" %>
+    <%= render "shared/v2_icons" %>
     <%= yield %>
   </body>
 </html>

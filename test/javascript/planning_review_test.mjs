@@ -7,7 +7,7 @@ const archivo = 'app/javascript/controllers/daily_planning_controller.js'
 const codigo = readFileSync(archivo,'utf8').replace(/^import .*$/gm,'').replace('export default class extends Controller','class Plan extends Controller')+'\nPlan'
 function nodo() {
   const hijos=new Map()
-  return {dataset:{},style:{},hidden:false,childElementCount:0,value:'',textContent:'',innerHTML:'',
+  return {dataset:{},style:{setProperty(){}},hidden:false,childElementCount:0,value:'',textContent:'',innerHTML:'',
     classList:{toggle(){},add(){},remove(){}},setAttribute(){},focus(){},showModal(){this.open=true},close(){this.open=false},
     querySelectorAll(){return []},contains(){return false},
     querySelector(q){if(!hijos.has(q)) hijos.set(q,nodo());return hijos.get(q)}
@@ -16,11 +16,11 @@ function nodo() {
 function entorno() {
   const dia='2026-12-14'
   const ruta={id:'7',name:'Ruta de Camila · 14/12/2026',driverId:'1',driverName:'Camila',vehicleId:'',origin:'company',departure:'08:00',returnToDepot:false,weekly:true,editable:true,published:false,revision:'v1',reviewKey:'A',orderIds:['10','20'],stopIds:['110','120'],publishUrl:'/simulado/publicar',optimizeUrl:'/simulado/calcular'}
-  const estado={date:dia,today:dia,customersCount:2,drivers:[{id:'1',name:'Camila'}],depot:{latitude:-34,longitude:-58},defaults:{departure:'08:00',origin:'company'},runs:[ruta],orders:ruta.orderIds.map((id,i)=>({id,runId:'7',key:id,visitId:ruta.stopIds[i],customerId:id,scheduleId:i===0?'8':null,name:i?'Pedido puntual':'Visita semanal',city:'Temperley',kind:i?'delivery':'visit',items:i?[{unit:'box',quantity:2}]:[]}))}
+  const estado={date:dia,today:dia,customersCount:2,drivers:[{id:'1',name:'Camila'}],vehicles:[],capacityControl:false,depot:{latitude:-34,longitude:-58},defaults:{departure:'08:00',origin:'company'},runs:[ruta],orders:ruta.orderIds.map((id,i)=>({id,runId:'7',key:id,visitId:ruta.stopIds[i],customerId:id,scheduleId:i===0?'8':null,name:i?'Pedido puntual':'Visita semanal',city:'Temperley',kind:i?'delivery':'visit',items:i?[{unit:'box',quantity:2}]:[]}))}
   const resultados=[]
   const Plan=runInNewContext(codigo, {
     Controller:class{},location:{origin:'https://simulado.invalid',pathname:'/admin/planificar-rutas',href:'https://simulado.invalid/admin/planificar-rutas'},
-    crypto:{randomUUID:()=>'id-local'},document:{activeElement:null},history:{replaceState(){}},URL,URLSearchParams,AbortController,AbortSignal,
+    crypto:{randomUUID:()=>'id-local'},document:{activeElement:null,querySelector(){return null}},history:{replaceState(){}},URL,URLSearchParams,AbortController,AbortSignal,
     fetch:async()=>({ok:true,status:200,json:async()=>structuredClone(estado),headers:{get(){return ''}}})
   })
   const p=new Plan()

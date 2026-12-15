@@ -1,5 +1,5 @@
 class WorkflowActions
-  INCIDENT_ACTIONS = { "request_info" => "Solicitar más información", "retry" => "Reintentar entrega", "reprogram" => "Reprogramar entrega", "return" => "Devolver al depósito", "follow_up" => "Seguimiento asignado", "decision" => "Decisión registrada", "resolve" => "Resolver", "dismiss" => "Descartar", "assign" => "Asignar responsable" }.freeze
+  INCIDENT_ACTIONS = { "take" => "Tomar caso", "note" => "Nota para el conductor", "request_info" => "Solicitar más información", "retry" => "Reintentar entrega", "reprogram" => "Reprogramar entrega", "return" => "Devolver al depósito", "follow_up" => "Seguimiento asignado", "decision" => "Decisión registrada", "resolve" => "Resolver", "dismiss" => "Descartar", "assign" => "Asignar responsable" }.freeze
 
   def initialize(user)
     @user, @company = user, user.company
@@ -61,21 +61,28 @@ class WorkflowActions
       check_version!(incident, values[:version])
       raise WorkflowCommands::Conflict, "La incidencia ya está cerrada" if incident.terminal?
       action, message = values[:action].to_s, values[:message].to_s.strip
-      raise ArgumentError, "Elegí una acción y registrá el motivo o instrucción" unless INCIDENT_ACTIONS.key?(action) && message.present? && message.length <= 4000
+      raise ArgumentError, "Elegí una acción y registrá el motivo o instrucción" unless INCIDENT_ACTIONS.key?(action) && (action == "take" || message.present?) && message.length <= 4000
+      message = "Tomó el caso." if action == "take"
+      raise WorkflowCommands::Conflict, "El caso ya está tomado" if action == "take" && (incident.assigned_to_id || incident.status == "follow_up")
       changes = {}
       if values[:responsible_id].present?
         incident.assigned_to = @company.users.active.where(role: %w[administrator supervisor]).find(values[:responsible_id])
       end
       recovery_ids = reprogram(incident, values[:date], message) if action == "reprogram"
       task = nil
-      if action.in?(%w[request_info retry reprogram return follow_up])
+      if action == "take"
+        incident.assigned_to = @user
+        incident.status = "follow_up"
+      elsif action == "note"
+        incident.status = "follow_up" if incident.status == "open"
+      elsif action.in?(%w[request_info retry reprogram return follow_up])
         assignee_id = values[:assignee_id].presence || incident.driver_id || incident.reporter_id
         task = build_task({ title: "#{INCIDENT_ACTIONS.fetch(action)} · Incidencia ##{incident.id}", description: message,
           category: "operational", priority: incident.priority, assignee_id: assignee_id, due_at: values[:due_at], incident_id: incident.id }, "incident:#{incident.id}:#{operation_id}")
         incident.status = "follow_up"
       elsif action.in?(%w[resolve dismiss])
         incident.assign_attributes(status: action == "resolve" ? "resolved" : "dismissed", resolved_at: Time.current, resolution: message)
-      else
+      elsif action != "note"
         incident.status = "open"
       end
       incident.due_at = values[:due_at] if values[:due_at].present?

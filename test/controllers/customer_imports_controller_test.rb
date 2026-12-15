@@ -9,7 +9,7 @@ class CustomerImportsControllerTest < ActionDispatch::IntegrationTest
 
   test "upload map review manual correction and asynchronous confirmation complete the wizard" do
     get customers_path
-    assert_select "a[href=?]", new_customer_import_path, text: "Importar clientes"
+    assert_select "a[href=?]", new_customer_import_path, count: 0
     get template_customer_imports_path
     assert_response :success
     Tempfile.create([ "customers", ".csv" ]) do |file|

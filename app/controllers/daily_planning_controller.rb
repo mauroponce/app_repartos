@@ -1,20 +1,32 @@
 class DailyPlanningController < ManagementController
+  layout "admin_v2", only: :show
   before_action -> { response.headers["Cache-Control"] = "no-store" }
 
   def show
+    @v2_page = :plan
     @date = requested_date
     WeeklyRouteGenerator.call(company: Current.company, date: @date) if @date >= Current.company.local_date
     @quick_customer = Current.company.customers.active.find_by(id: params[:quick_customer_id]) if params[:quick_customer_id].present?
     @quick_kind = params[:quick_kind] == "visit" ? "visit" : "delivery"
+    @customer = @quick_customer
+    @order_date = @date
+    @order_day = @quick_customer ? QuickStopDay.call(company: Current.company, customer: @quick_customer, date: @date) : { state: "new", operation_kind: @quick_kind, items: [] }
+    @products = Current.company.products.active.alphabetical.to_a
     session[date_session_key] = @date.iso8601
     load_date_counts
     @preparing = pending_recurrences?(@date)
     RecurringPreparationRequest.enqueue(company: Current.company, date: @date) if @preparing
     @snapshot = OperationsSnapshot.new(company: Current.company, date: @date)
-    @driver_options = Current.company.users.active.driver.order(:name).to_a
+    @driver_options = Current.company.users.active.driver.includes(:driver_work_periods).order(:name).to_a
     load_driver_work
     @vehicle_options = Current.company.vehicles.active.order(:name).to_a
     @unassigned = @snapshot.orders.select { |order| order.pending? && order.visit_id.nil? }
+    if params[:sample] == "kangoo" && Current.user.email_address == DemoV2Seeds::ADMIN_EMAIL && @date == DemoV2Seeds::DATE &&
+        @snapshot.runs.empty? && @unassigned.size == 12 && @unassigned.sum { |order| order.package_count.to_i } == 120
+      @selected_driver = @driver_options.find { |driver| driver.name == "Camila Acosta" }
+      @driver_work = DriverRouteWork.new(snapshot: @snapshot, driver: @selected_driver) if @selected_driver
+      @sample_order_ids = @unassigned.map { |order| order.id.to_s } if @selected_driver
+    end
     load_starter_customers
     @drafts = @snapshot.planning_runs
     @destinations = @snapshot.runs.select { |run| run.draft? || (run.status.in?(%w[assigned in_progress]) && run.driver&.active?) }
@@ -28,7 +40,7 @@ class DailyPlanningController < ManagementController
     load_date_counts
     @preparing = pending_recurrences?(@date)
     @snapshot = OperationsSnapshot.new(company: Current.company, date: @date)
-    @driver_options = Current.company.users.active.driver.order(:name).to_a
+    @driver_options = Current.company.users.active.driver.includes(:driver_work_periods).order(:name).to_a
     load_driver_work
     @vehicle_options = Current.company.vehicles.active.order(:name).to_a
     @unassigned = @snapshot.orders.select { |order| order.pending? && order.visit_id.nil? }
@@ -51,6 +63,27 @@ class DailyPlanningController < ManagementController
       repeat_weekly: params[:repeat_weekly], change_scope: params[:change_scope])
     render json: { ok: true, run_id: run.id.to_s, revision: run.updated_at.iso8601(6), message: "Borrador guardado. Todavía no está publicado." }
   rescue ArgumentError, Date::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
+    respond_action_error(error)
+  end
+
+  def split_preparation
+    rows = params[:segments]
+    raise ArgumentError, "La división es inválida" unless rows.is_a?(Array)
+    segments = rows.map { |row| row.permit(:generation_key, :departure, order_ids: []).to_h }
+    runs = PlanningSplit.call(user: Current.user, date: planning_date, segments: segments,
+      attributes: params.expect(delivery_run: [ :driver_id, :vehicle_id ]), repeat_weekly: params[:repeat_weekly])
+    render json: { ok: true, run_ids: runs.map { |run| run.id.to_s }, message: "Vueltas guardadas como borradores. Todavía no están publicadas." }
+  rescue ArgumentError, Date::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
+    respond_action_error(error)
+  end
+
+  def update_packages
+    order = PlanningPackageQuantity.call(user: Current.user, order_id: params[:order_id],
+      revision: params[:order_revision], package_count: params[:package_count])
+    render json: { ok: true, order_id: order.id.to_s, revision: order.updated_at.iso8601(6),
+      run_revision: order.visit&.delivery_run&.updated_at&.iso8601(6),
+      message: "Cantidad actualizada solo para el #{I18n.l(order.scheduled_date, format: "%a %-d %b")}." }
+  rescue ArgumentError, TypeError, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => error
     respond_action_error(error)
   end
 

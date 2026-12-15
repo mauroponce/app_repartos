@@ -1,0 +1,50 @@
+<div class="modhead between"><h2 id="modtitle">Incidencia #<%= incident.id %></h2><button type="button" class="icon" data-action="incident-inbox#close" aria-label="Cerrar"><%= v2_icon("X") %></button></div>
+<div class="modbody">
+  <div class="ixMeta"><%= v2_pill(v4_incident_status(incident), incident.terminal? ? "grey" : "") %><% if incident.priority == "urgent" %><%= v2_pill("Urgente", "ixRed") %><% end %><%= v2_pill(v4_incident_outcome(incident), "grey") %></div>
+  <div class="ixTitle"><h2><%= incident.display_cause %></h2><small>#<%= incident.id %> · <%= v4_incident_date(incident) %> · <%= v4_incident_time(incident) %> · <%= incident.reporter&.name || "Sistema" %></small></div>
+  <div class="ixInset"><b><%= v4_incident_label(incident) %></b><br><small><%= incident.context["customer_address"] || incident.customer&.address || incident.delivery_run&.vehicle&.label || "En la ruta" %></small><br><%= v4_phone(incident.customer&.phone) %><div class="ixSep"><b><%= incident.driver&.name || "Administración" %></b> · <%= incident.delivery_run&.vehicle&.license_plate || incident.delivery_run&.planning_departure %><br><%= v4_phone(incident.driver&.phone) %></div><% if incident.vehicle_blocked && !incident.terminal? %><div class="ixSep ixHot">Vehículo detenido</div><% end %></div>
+  <% if incident.description.present? %><div><b>Comentario</b><p class="ixText"><%= incident.description %></p></div><% end %>
+  <% remaining = Array(incident.context["items"]).filter_map do |item| amount = BigDecimal(item["planned_quantity"].to_s) - BigDecimal((item["delivered_quantity"].presence || 0).to_s); [ item, amount ] if amount.positive? end %>
+  <% if remaining.any? %><div class="ixInset"><b>Quedó por entregar</b><p><%= remaining.map { |item, amount| "#{item['description']}: #{quantity_text(amount)} #{DeliveryUnits::LABELS.fetch(item['unit'], item['unit'])}" }.join(" · ") %></p><small><%= incident.pending_packages ? v2_count(incident.pending_packages, "paquete") + " pendientes de reparto" : "Paquetes pendientes sin dato" %></small></div><% end %>
+  <% incident.incident_photos.each do |photo| %><% if photo.file.attached? && !photo.purged_at %><%= link_to incident_photo_path(photo), target: "_blank", rel: "noopener" do %><%= image_tag incident_photo_path(photo), class: "ixPhoto", alt: "Fotografía del reporte" %><% end %><% end %><% end %>
+  <% if incident.location_latitude && incident.location_longitude %><div><small>Ubicación informada por el conductor</small><div class="ixMap" data-incident-inbox-map-lat="<%= incident.location_latitude %>" data-incident-inbox-map-lon="<%= incident.location_longitude %>" data-incident-inbox-tiles="<%= ENV['OSM_TILES_URL'].presence || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' %>"></div><small>Precisión <%= incident.location_accuracy %> m</small></div><% elsif incident.customer&.latitude && incident.customer&.longitude %><div><small>Dirección del cliente · Sin GPS del reporte</small><div class="ixMap" data-incident-inbox-map-lat="<%= incident.customer.latitude %>" data-incident-inbox-map-lon="<%= incident.customer.longitude %>" data-incident-inbox-tiles="<%= ENV['OSM_TILES_URL'].presence || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' %>"></div></div><% end %>
+  <% if incident.retry_delivery_run %><%= link_to "Ver reintento · #{I18n.l(incident.retry_delivery_run.scheduled_date)}", operations_path(date: incident.retry_delivery_run.scheduled_date), class: "slot" %><% end %>
+  <% unless incident.terminal? %>
+    <div class="ixChoices">
+      <% if incident.outcome.in?(%w[partial failed]) && !incident.retry_delivery_run %><button type="button" class="ghost" data-action="incident-inbox#retry" data-retry-mode="today"><%= v2_icon("RotateCcw", 17) %>Reintentar hoy</button><button type="button" class="ghost" data-action="incident-inbox#retry" data-retry-mode="later"><%= v2_icon("CalendarDays", 17) %>Reprogramar</button><button type="button" class="ghost" data-action="incident-inbox#retry" data-retry-mode="other"><%= v2_icon("Users", 17) %>Otro conductor</button><% end %>
+      <button type="button" class="ghost" data-action="incident-inbox#decision" data-decision="note"><%= v2_icon("PencilLine", 17) %>Añadir nota</button><% if incident.delivery_run %><%= link_to operations_path(date: incident.delivery_run.scheduled_date), class: "ghost" do %><%= v2_icon("Route", 17) %>Ver ruta<% end %><% end %><% unless incident.retry_delivery_run %><button type="button" class="link" data-action="incident-inbox#decision" data-decision="dismiss">Descartar</button><% end %>
+    </div>
+    <%= form_with url: act_incident_path(incident), method: :post, class: "ixDecisionForm", data: { action: "submit->incident-inbox#submit" }, html: { hidden: true } do |f| %>
+      <%= f.hidden_field :operation_id, value: SecureRandom.uuid %><%= hidden_field_tag "decision[version]", incident.lock_version %><%= hidden_field_tag "decision[action]", "note" %>
+      <label class="field"><span data-incident-inbox-decision-label>Nota para el conductor</span><%= text_area_tag "decision[message]", nil, required: true, maxlength: 4000, rows: 4 %></label><p class="callout">Se guarda en la actividad del caso. El resultado original de la parada se conserva.</p><div class="modfoot"><button type="button" class="ghost" data-action="incident-inbox#cancelForm">Volver</button><button type="submit" class="primary" data-incident-inbox-decision-submit>Guardar nota</button></div>
+    <% end %>
+    <% if incident.outcome.in?(%w[partial failed]) && !incident.retry_delivery_run %>
+      <%= form_with url: publish_retry_incident_path(incident), method: :post, class: "ixRetryForm", data: { action: "change->incident-inbox#previewRetry input->incident-inbox#previewRetry submit->incident-inbox#submit", preview_url: retry_preview_incident_path(incident) }, html: { hidden: true } do |f| %>
+        <%= f.hidden_field :operation_id, value: SecureRandom.uuid %><%= hidden_field_tag "retry[version]", incident.lock_version %>
+        <div class="ixInset"><b><%= v4_incident_label(incident) %></b><br><small>Solo el saldo pendiente · <%= incident.pending_packages ? v2_count(incident.pending_packages, "paquete") : "Verificá los paquetes" %></small></div>
+        <div class="pair"><label class="field"><span>Fecha</span><%= date_field_tag "retry[date]", Current.company.local_date, min: Current.company.local_date, required: true %></label><label class="field"><span>Salida</span><%= time_field_tag "retry[departure]", nil, required: true %></label></div>
+        <label class="field"><span>Conductor</span><%= select_tag "retry[driver_id]", options_from_collection_for_select(@staff.select(&:driver?), :id, :name, incident.driver_id), required: true %></label>
+        <% if Current.company.vehicles_enabled? %><label class="field"><span>Vehículo</span><%= select_tag "retry[vehicle_id]", options_from_collection_for_select(Current.company.vehicles.active.order(:name), :id, :name, incident.delivery_run&.vehicle_id), required: true %></label><% end %>
+        <% unless incident.pending_packages %><label class="field"><span>Paquetes pendientes</span><%= number_field_tag "retry[pending_packages]", nil, min: 1, step: 1 %></label><% end %>
+        <div class="callout" data-incident-inbox-retry-preview role="status">Elegí fecha, hora, conductor y vehículo para comprobar disponibilidad.</div><p class="callout">Se publicará una vuelta puntual para el saldo. Confirmá el horario con el cliente. La ruta original y las semanas siguientes se mantienen.</p>
+        <div class="modfoot"><button type="button" class="ghost" data-action="incident-inbox#cancelForm">Volver</button><button type="submit" class="primary">Publicar reintento</button></div>
+      <% end %>
+    <% end %>
+  <% end %>
+  <div class="ixTimeline"><h3>Actividad</h3><% events.each do |event| %><div><b><%= event.user&.name || "Sistema" %></b><small><%= I18n.l(event.created_at.in_time_zone(Current.company.time_zone), format: :short) %></small><p><%= event.message %></p></div><% end %></div>
+</div>
+<div class="modfoot" data-incident-inbox-main-footer>
+  <% if incident.terminal? %>
+    <button type="button" class="primary" data-action="incident-inbox#close">Volver a la lista</button>
+  <% elsif incident.retry_delivery_run %>
+    <button type="button" class="ghost" data-action="incident-inbox#close">Cerrar</button>
+  <% else %>
+    <% if incident.status.in?(%w[open needs_decision]) && incident.assigned_to_id.nil? %>
+      <%= form_with url: act_incident_path(incident), method: :post, data: { action: "submit->incident-inbox#submit" } do |f| %>
+        <%= f.hidden_field :operation_id, value: SecureRandom.uuid %><%= hidden_field_tag "decision[version]", incident.lock_version %><%= hidden_field_tag "decision[action]", "take" %>
+        <button type="submit" class="primary"><%= v2_icon("UserCheck", 17) %>Tomar caso</button>
+      <% end %>
+    <% end %>
+    <button type="button" class="<%= incident.status == 'follow_up' ? 'primary' : 'ghost' %>" data-action="incident-inbox#decision" data-decision="resolve"><%= v2_icon("Check", 17) %>Resolver</button>
+  <% end %>
+</div>

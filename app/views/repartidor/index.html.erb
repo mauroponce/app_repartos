@@ -1,4 +1,4 @@
-<div class="app" data-controller="repartidor driver-workflow"
+<div class="app v4-driver" data-controller="repartidor driver-workflow driver-v4"
      data-repartidor-account-value="<%= Current.company.id %>:<%= Current.user.id %>" data-repartidor-run-id-value="<%= @run&.id || 'empty' %>"
      data-repartidor-work-revision-value="<%= DriverWorkSnapshot.package_revision(run: @run, runs: @runs, visits: @visits, date: @today) %>"
      data-repartidor-run-proof-value="<%= DriverWorkSnapshot.issue_run(user: Current.user, run: @run) %>"
@@ -14,12 +14,14 @@
       <button class="icon-button" type="button" data-action="repartidor#notifications" aria-label="Avisos de la jornada"><%= icon("bell") %><small class="driver-inbox-count" data-driver-workflow-target="count"><%= @driver_inbox.pending_count %></small></button>
     </div>
   </header>
+  <header class="v4-head"><div class="v4-brand"><%= render "shared/brand_logo", part: :symbol %><%= render "shared/brand_logo", part: :name %></div><div class="v4-head-actions"><button type="button" class="v4-sync" data-driver-v4-target="sync" data-action="driver-v4#showSync"><%= v2_icon("Radio", 16) %><span data-v4-sync-label>Al día</span></button><button type="button" class="v4-avatar" data-repartidor-target="nav" data-tab="profile" data-action="driver-v4#profile repartidor#tab" aria-label="Abrir perfil"><%= Current.user.name.split.first(2).map(&:first).join.upcase %></button></div></header>
   <div class="low-connectivity" data-repartidor-target="connection" role="status">Sin conexión. Las visitas se guardan en este dispositivo hasta sincronizar.</div>
   <div class="sync-panel" aria-live="polite"><span data-repartidor-target="syncStatus">Preparando datos del dispositivo…</span><button type="button" data-action="repartidor#syncNow">Sincronizar ahora</button><button type="button" data-action="repartidor#showQueue">Ver registros</button><select aria-label="Rutas descargadas" data-repartidor-target="downloadedRoutes" data-action="change->repartidor#chooseRun"></select></div>
   <div class="plan-update" data-repartidor-target="planUpdate" hidden><p>La ruta tiene actualizaciones. Se conserva la visita que estás editando.</p><button type="button" data-action="repartidor#discardDraftsAndUpdate">Aplicar ruta actualizada</button></div>
   <main class="content" data-repartidor-target="content">
     <%= render "shared/flash" %>
     <% if @recording_error %><div class="validation-errors" role="alert"><%= @recording_error %></div><% end %>
+    <%= render "repartidor/v4_dashboard" %>
     <section class="screen" id="screen-route" data-repartidor-target="screen" aria-label="Mi ruta">
       <div class="greeting"><div class="eyebrow"><%= l(@run&.scheduled_date || @today, format: "%A %-d de %B") %></div><h2>Mi recorrido · <%= Current.user.name.split.first %></h2><p><%= @run&.name || "Sin ruta asignada" %> · <%= @visits.size %> paradas<%= " · #{@run.vehicle.label}" if @run&.vehicle %></p></div>
       <p><%= link_to "Próximas hojas asignadas", repartidor_runs_path, data: { turbo: false } %></p>
@@ -68,22 +70,24 @@
             <button class="mini-stop" type="button" data-action="repartidor#openVisit" data-visit-id="<%= visit.id %>"><span class="mini-stop-n"><%= visit.position.to_s.rjust(2, "0") %></span><span class="mini-stop-info"><strong><%= visit.customer_name %></strong><small><%= visit.customer_address %></small></span><time class="mini-time"><%= driver_visit_time(visit) %></time><%= icon("right") %></button>
           <% end %>
         </div>
-        <%= render "repartidor/stop_list" %>
       <% else %>
         <div class="empty-route"><h3><%= @run ? "Tu ruta todavía no tiene paradas" : "Todavía no tenés una ruta para hoy" %></h3><p>Cuando administración te asigne un reparto con paradas, lo vas a encontrar acá.</p><%= link_to "Actualizar mi ruta", repartidor_root_path, class: "btn btn-secondary" %></div>
       <% end %>
       <div class="install-tip">Tu ruta, a un toque. <button type="button" data-action="repartidor#install">Instalar RutaHoy</button></div>
     </section>
     <section class="screen" id="screen-activity" data-repartidor-target="screen" aria-label="Actividad" hidden><%= render "repartidor/activity" %></section>
-    <section class="screen" id="screen-inbox" data-repartidor-target="screen" aria-label="Avisos y tareas" hidden><div class="screen-head"><div class="eyebrow">Comunicación interna</div><h2>Avisos y tareas</h2><p role="status" data-driver-workflow-target="status">Últimos datos recibidos del servidor.</p></div><%= render "driver_workflows/report_form" %><div data-driver-workflow-target="inbox"><%= render "driver_workflows/inbox", inbox: @driver_inbox, page: 1 %></div></section>
+    <section class="screen v4-inbox" id="screen-inbox" data-repartidor-target="screen" aria-label="Incidencias" hidden><div class="screen-head"><div class="eyebrow">Comunicación interna</div><h2>Incidencias</h2><p role="status" data-driver-workflow-target="status">Últimos datos recibidos del servidor.</p></div><button type="button" class="v4-route-problem" data-action="driver-v4#routeProblem">Reportar problema en ruta</button><div data-driver-workflow-target="inbox"><%= render "driver_workflows/inbox", inbox: @driver_inbox, page: 1 %></div></section>
     <section class="screen" id="screen-profile" data-repartidor-target="screen" aria-label="Perfil" hidden><%= render "repartidor/profile" %></section>
   </main>
   <nav class="bottom-nav" aria-label="Navegación principal">
-    <% [["route", "route", "Ruta"], ["deliveries", "box", "Entregas"], ["activity", "chart", "Actividad"], ["inbox", "bell", "Avisos y tareas"], ["profile", "user", "Perfil"]].each do |tab, glyph, label| %>
-      <button type="button" class="nav-item <%= 'active' if tab == 'route' %>" data-repartidor-target="nav" data-action="repartidor#tab" data-tab="<%= tab %>" aria-current="<%= tab == 'route' ? 'page' : 'false' %>"><%= icon(glyph) %><%= label %><% if tab == "inbox" %><small class="driver-inbox-count" data-driver-workflow-target="count"><%= @driver_inbox.pending_count %></small><% end %></button>
+    <% [["route", "Route", "Mi ruta"], ["deliveries", "ListChecks", "Paradas"], ["inbox", "CircleAlert", "Incidencias"]].each do |tab, glyph, label| %>
+      <button type="button" class="nav-item <%= 'active' if tab == 'route' %>" data-driver-v4-target="nav" data-repartidor-target="nav" data-action="driver-v4#tab repartidor#tab" data-tab="<%= tab %>" data-v4-tab="<%= tab == 'deliveries' ? 'stops' : tab %>" aria-current="<%= tab == 'route' ? 'page' : 'false' %>"><%= v2_icon(glyph, 20) %><%= label %><% if tab == "inbox" %><small class="driver-inbox-count" data-driver-workflow-target="count"><%= @driver_inbox.pending_count %></small><% end %></button>
     <% end %>
   </nav>
   <% @visits.each do |visit| %><%= render "repartidor/visit_dialog", visit: visit %><% end %>
+  <% if @run %><dialog class="driver-dialog v4-route-dialog" id="v4-route-dialog"><div class="modal-heading"><h2>Reportar problema en ruta</h2><button type="button" class="modal-close" data-action="driver-v4#close" aria-label="Cerrar">×</button></div><%= render "driver_workflows/report_form" %></dialog><% end %>
+  <dialog class="driver-dialog v4-map-dialog" id="v4-map-dialog"><div class="modal-heading"><h2>Mapa de la vuelta</h2><button type="button" class="modal-close" data-action="driver-v4#close" aria-label="Cerrar">×</button></div></dialog>
+  <dialog class="driver-dialog v4-sync-dialog" id="v4-sync-dialog" aria-label="Sincronización"><div class="modal-heading"><h2>Sincronización</h2><button type="button" class="modal-close" data-action="driver-v4#close" aria-label="Cerrar">×</button></div><div class="v4-sync-body"><p data-v4-sync-status role="status"></p><button type="button" class="v4-outline" data-action="driver-v4#syncNow">Sincronizar ahora</button><button type="button" class="v4-outline" data-action="repartidor#showQueue">Ver registros de este dispositivo</button></div><div class="modal-footer"><button type="button" class="v4-primary" data-action="driver-v4#close">Listo</button></div></dialog>
   <%= turbo_stream_from Current.company, "user_#{Current.user.id}", :workflow_driver, channel: "WorkflowChannel" %>
   <dialog class="driver-dialog" data-driver-workflow-target="detail"><button type="button" class="modal-close" data-action="driver-workflow#closeDetail" aria-label="Cerrar detalle">×</button><div data-driver-workflow-target="detailBody"></div></dialog>
   <dialog class="driver-dialog" data-repartidor-target="notice"><div class="modal-heading"><h2 data-repartidor-target="noticeTitle"></h2><button class="modal-close" type="button" data-action="repartidor#closeDialog" aria-label="Cerrar"><%= icon("close") %></button></div><p data-repartidor-target="noticeBody"></p></dialog>

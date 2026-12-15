@@ -1,8 +1,10 @@
 class CompanySettingsController < ManagementController
+  layout "admin_v2", only: %i[edit]
   before_action :require_administrator
 
   def edit
     @company = Current.company
+    @v2_page = :settings
   end
 
   def update

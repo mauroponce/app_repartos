@@ -14,9 +14,9 @@ El runner efímero de Ubuntu 24.04 conserva solo `ubuntu.sources` para APT antes
 
 1. `bin/setup --skip-server`: instala/verifica gems, ejecuta `db:prepare` y limpia logs y temporales.
 2. `npm ci` y `bin/rails tailwindcss:build`.
-3. `bin/rubocop`, `bin/check-backup-scripts` y las pruebas Python de integridad de backups.
+3. `bin/rubocop`, `bin/check-backup-scripts`, pruebas Python de integridad de backups y un deploy simulado con remoto Git local.
 4. `bin/bundler-audit check --update`, `npm audit`, `bin/importmap audit` y `bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error`.
-5. `bin/rails test`, con dos workers de Minitest.
+5. `bin/rails test`, con dos workers de Minitest; luego una base PostgreSQL 18 descartable prueba Solid Queue en modo producción, commit/rollback, tareas recurrentes y reinicio de workers.
 6. `RAILS_ENV=test bin/rails db:seed:replant`: comprueba la tarea en la base de prueba; los seeds demo solo se cargan en development.
 7. `npm run test:js`: incluye Photon y la cola offline de IndexedDB.
 8. `PWA_TEST_SERVER=1 npm run test:browser`: escenarios Chromium, incluyendo cierre/reapertura, actualización del worker, cambios de cuenta, errores 503 y sesión revocada.
@@ -27,7 +27,7 @@ El audit de importmap conserva su alcance actual: omite el archivo local de Leaf
 
 ## Bases y navegador
 
-`config/database.yml` toma `DATABASE_HOST`, `DATABASE_USERNAME` y `DATABASE_PASSWORD`. El servicio PostgreSQL espera el healthcheck antes de iniciar CI. El usuario efímero puede crear las bases `app_repartos_test`, `app_repartos_test_queue` y las copias que genera Minitest para sus workers. `db:prepare` prepara ambos esquemas, incluido `db/queue_schema.rb` de Solid Queue. Los tests de Active Job siguen usando el adaptador `test`; no se necesita un proceso worker.
+`config/database.yml` toma `DATABASE_HOST`, `DATABASE_USERNAME` y `DATABASE_PASSWORD`. El servicio PostgreSQL espera el healthcheck antes de iniciar CI. El usuario efímero puede crear `app_repartos_test` y las copias aisladas que genera Minitest. `db:prepare` prepara una sola base con negocio y Solid Queue mediante migraciones normales. Los tests generales de Active Job usan el adaptador `test`; las pruebas de persistencia de cola usan el real.
 
 La suite de navegador corre después de Minitest y de `db:seed:replant`, para evitar que borren datos mientras el navegador trabaja. Playwright inicia y detiene su propio Rails en `127.0.0.1:3006`, con `RAILS_ENV=test` y `PWA_BROWSER_TEST=1` para activar CSRF. No reutiliza servidores existentes. Los fixtures se ejecutan con `bin/rails runner` en la misma base de prueba, crean empresas temporales identificadas por ID y cuentas de email de prueba `pwa-test-*`; sólo eliminan sus propios datos. Chromium y sus dependencias se instalan con la versión de Playwright fijada en el lockfile.
 

@@ -1,18 +1,22 @@
 <div id="operations-board" data-operations-target="board" data-snapshot-date="<%= snapshot.date.iso8601 %>" data-snapshot-request="<%= local_assigns[:request_id] %>" data-updated-at="<%= snapshot.now.in_time_zone(snapshot.company.time_zone).strftime('%H:%M:%S') %>">
   <% pending_orders = snapshot.published_orders.select(&:pending?) %>
+  <h2 class="operations-list-title">Rutas publicadas <span class="pill grey"><%= snapshot.published_runs.size %></span></h2>
   <div class="operations-runs">
     <% snapshot.published_runs.each do |run| %>
-      <% counts = snapshot.visit_counts(run); evaluation = snapshot.evaluation(run) %>
+      <% counts = snapshot.visit_counts(run); evaluation = snapshot.evaluation(run); driver = run.driver; color = driver&.display_color || '#2362d4' %>
+      <% packages = run.visits.flat_map(&:delivery_orders).reject(&:cancelled?).map(&:package_count) %>
       <article class="operations-run" data-run-id="<%= run.id %>">
-        <button type="button" class="operations-run-select" data-run-id="<%= run.id %>" data-action="operations#selectRun" aria-label="Ver ruta <%= run.name %> de <%= run.driver&.name || 'sin repartidor' %>">
-          <span class="operations-run-heading"><strong><%= run.driver&.name || "Sin repartidor" %></strong><span class="status-pill"><%= run.assigned? ? 'Por iniciar' : run.in_progress? ? 'En curso' : 'Finalizada' %></span></span>
-          <span class="operations-row-progress" aria-hidden="true"><span style="width: <%= counts[:total].positive? ? (counts[:confirmed] * 100.0 / counts[:total]).round : 0 %>%"></span></span>
-          <span class="operations-run-meta"><small><%= counts[:confirmed] %>/<%= counts[:total] %> con resultado</small><small><%= run.name %></small></span>
+        <button type="button" class="operations-run-select froute" data-run-id="<%= run.id %>" data-action="operations#selectRun" aria-label="Ver ruta <%= run.name %> de <%= driver&.name || 'sin repartidor' %>">
+          <span class="operations-run-heading between"><span class="face" style="--clr:<%= color %>"><%= driver&.name.to_s.split.first(2).map { |part| part[0] }.join.upcase %></span><strong><%= driver&.name || "Sin repartidor" %></strong><span class="status-pill pill"><%= run.assigned? ? 'Por iniciar' : run.in_progress? ? 'En curso' : 'Finalizada' %></span></span>
+          <small class="operations-run-subtitle"><%= run.planning_departure || 'Sin hora' %> · <%= run.vehicle&.license_plate.presence || run.vehicle&.name || 'Sin vehículo' %> · <%= packages.all? ? v2_count(packages.sum, 'paquete') : 'Carga sin dato' %></small>
+          <span class="operations-row-progress progressTrack" aria-hidden="true"><span style="width:<%= counts[:total].positive? ? (counts[:confirmed] * 100.0 / counts[:total]).round : 0 %>%;background:<%= color %>"></span></span>
+          <span class="operations-run-meta between"><small><%= counts[:confirmed] %> de <%= counts[:total] %> con resultado</small><%= v2_icon('ChevronRight', 15) %></span>
           <% if (incident = snapshot.incidents.find { |item| item.delivery_run_id == run.id }) %><span class="operations-row-incident"><%= icon("alert", "sm") %><%= incident.kind == "closed" ? "Local cerrado" : Incident::KINDS.fetch(incident.kind) %><%= incident.customer ? " · #{incident.customer.name}" : '' %></span><% elsif evaluation.state.in?(["En riesgo", "Fuera de horario"]) %><span class="operations-risk" title="<%= evaluation.detail %>"><%= evaluation.state %></span><% end %>
         </button>
       </article>
     <% end %>
   </div>
+  <% if Current.user.email_address == DemoV2Seeds::ADMIN_EMAIL %><small class="pad operations-demo-note">Simulación sin seguimiento GPS.</small><% end %>
   <div class="operations-filter-empty" hidden data-operations-filter-empty>Las rutas publicadas no coinciden con los filtros. <button type="button" class="text-action" data-action="operations#clearFilters">Limpiar filtros</button></div>
   <% if snapshot.incidents.any? %><details id="operations-incidents" class="operations-incidents"><summary><%= snapshot.incidents.size %> <%= snapshot.incidents.one? ? 'incidencia' : 'incidencias' %> para resolver</summary><% snapshot.incidents.each do |incident| %><p><strong><%= incident.kind == "closed" ? "Local cerrado" : Incident::KINDS.fetch(incident.kind) %></strong> · <%= incident.customer&.name || incident.delivery_run&.name %> · <%= link_to "Ver incidencia", incident_path(incident) %><% if incident.visit_id %> · <button type="button" class="text-action" data-run-id="<%= incident.delivery_run_id %>" data-stop-id="<%= incident.visit_id %>" data-action="operations#focusStop">Ver parada</button><% end %></p><% end %></details><% end %>
   <details class="operations-news"><summary>Novedades confirmadas · <%= snapshot.news.size %></summary>

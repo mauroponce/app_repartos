@@ -46,7 +46,7 @@ test("capturas y medidas de Planificar y Seguimiento contra el HTML", async ({ p
             expect(Math.abs(entry.html[index][key] - entry.rails[index][key])).toBeLessThanOrEqual(1)
           if (width === 390) {
             await mock.locator('button[data-a="showmap"]:visible').click()
-            await page.locator(state === "plan" ? ".planning-mobile-map-toggle" : ".operations-mobile-map-toggle").click()
+            await page.locator(state === "plan" ? ".v2-planning .listTab button" : ".operations-mobile-map-toggle").click()
             await mock.screenshot({ path: `${directory}/${prefix}-mapa-html.png`, fullPage: false })
             await page.screenshot({ path: `${directory}/${prefix}-mapa-rails.png`, fullPage: false })
             entry.mobileMap = { html: await measures(mock, [".mapSpace", ".geo"]), rails: await measures(page, [selectors[2], state === "plan" ? ".planning-map" : ".operations-map"]) }

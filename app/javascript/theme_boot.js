@@ -4,7 +4,7 @@
 
   const key = "rutahoy:theme:v1"
   const valid = value => value === "light" || value === "dark"
-  let current = "dark"
+  let current = document.documentElement.dataset.defaultTheme === "light" ? "light" : "dark"
   try {
     const saved = localStorage.getItem(key)
     if (valid(saved)) current = saved

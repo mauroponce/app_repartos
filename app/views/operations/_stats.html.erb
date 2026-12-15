@@ -1,4 +1,4 @@
-<div id="operations-stats" class="operations-stats" aria-label="Avance confirmado de la jornada" data-snapshot-date="<%= snapshot.date.iso8601 %>" data-snapshot-request="<%= local_assigns[:request_id] %>" data-rh-ui="resumen">
+<div id="operations-stats" class="operations-stats" aria-label="Avance confirmado de la jornada" data-snapshot-date="<%= snapshot.date.iso8601 %>" data-snapshot-request="<%= local_assigns[:request_id] %>" data-unassigned-count="<%= snapshot.orders.count { |order| order.pending? && order.visit_id.nil? } %>" data-rh-ui="resumen">
   <% total = snapshot.total_stops; confirmed = snapshot.confirmed_stops; counts = snapshot.follow_up_counts %>
   <div class="operations-summary-counts"><strong><%= snapshot.published_runs.size %> <%= snapshot.published_runs.one? ? 'ruta publicada' : 'rutas publicadas' %></strong><span><%= total %> <%= total == 1 ? 'parada' : 'paradas' %></span></div>
   <% if total.positive? %>

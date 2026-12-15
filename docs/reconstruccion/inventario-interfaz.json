@@ -1,0 +1,2619 @@
+{
+  "referencia": "RutaHoy-Flota-y-Rutas-v2.html",
+  "sha256": "94d1fd543b97fe26073d66b3326be3dbe0f777cff94c7ca921a3a9c1c97448c2",
+  "bytes": 754246,
+  "uso": "Las líneas son de interfaz.js y del HTML original. El inventario es estático. Ampliar por variante visible, estado y evento. No presupone que todos los case sean alcanzables.",
+  "archivos": {
+    "referencia.css": {
+      "sha256": "fc8606f43176e814c3222f8f8edd9534b50253e53657c39b61c7fdf866380f2a",
+      "bytes": 157425
+    },
+    "estructura.html": {
+      "sha256": "513a12bdb03406422fed8a78602cdd9688cf7a1c8c5f1be9f6b8b02c730f6048",
+      "bytes": 31323
+    },
+    "leaflet-1.9.4.js": {
+      "sha256": "26ffecd224c2aa4bb301a3d07b51ad6a436b805ee75cdc3bb195869749931ef9",
+      "bytes": 415614
+    },
+    "interfaz.js": {
+      "sha256": "a0c0b06491ff83b25f7e2cdf8a4388397e792c6557a63af086b4abd96c78a027",
+      "bytes": 140551
+    },
+    "licencias.txt": {
+      "sha256": "89206ed2c481f6fafceada82ea1577b48eeae4250e481f42e508ea86c3aa57a7",
+      "bytes": 9035
+    },
+    "Inter-400.woff": {
+      "sha256": "fca800fcf3c2e54546300a34a9acacaf3af59909f988227e1daceaa62f69d599",
+      "bytes": 26436
+    },
+    "Inter-700.woff": {
+      "sha256": "5c4a57b7ce212de433e2488820771746e7d654aa84b7bc01dfa524750944d82e",
+      "bytes": 27224
+    }
+  },
+  "acciones": [
+    {
+      "tipo": "accion",
+      "clave": "sampleTrip",
+      "linea_js": 1397,
+      "linea_html": 17292,
+      "contexto": "case 'sampleTrip':",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "quantity",
+      "linea_js": 1401,
+      "linea_html": 17296,
+      "contexto": "case 'quantity':quantityForm(k);break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "vehicles",
+      "linea_js": 1402,
+      "linea_html": 17297,
+      "contexto": "case 'vehicles':case 'assign':case 'agenda':case 'weekly':case 'report':case 'usage':case 'sheets':navigate(a);break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "assign",
+      "linea_js": 1402,
+      "linea_html": 17297,
+      "contexto": "case 'assign':case 'agenda':case 'weekly':case 'report':case 'usage':case 'sheets':navigate(a);break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "agenda",
+      "linea_js": 1402,
+      "linea_html": 17297,
+      "contexto": "case 'agenda':case 'weekly':case 'report':case 'usage':case 'sheets':navigate(a);break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "weekly",
+      "linea_js": 1402,
+      "linea_html": 17297,
+      "contexto": "case 'weekly':case 'report':case 'usage':case 'sheets':navigate(a);break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "report",
+      "linea_js": 1402,
+      "linea_html": 17297,
+      "contexto": "case 'report':case 'usage':case 'sheets':navigate(a);break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "usage",
+      "linea_js": 1402,
+      "linea_html": 17297,
+      "contexto": "case 'usage':case 'sheets':navigate(a);break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "sheets",
+      "linea_js": 1402,
+      "linea_html": 17297,
+      "contexto": "case 'sheets':navigate(a);break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "vehicle",
+      "linea_js": 1403,
+      "linea_html": 17298,
+      "contexto": "case 'vehicle':vehicleForm(k);break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "hours",
+      "linea_js": 1404,
+      "linea_html": 17299,
+      "contexto": "case 'hours':driverForm(k,true);break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "infoTab",
+      "linea_js": 1405,
+      "linea_html": 17300,
+      "contexto": "case 'infoTab':case 'shiftTab':driverTab(a==='shiftTab');break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "shiftTab",
+      "linea_js": 1405,
+      "linea_html": 17300,
+      "contexto": "case 'shiftTab':driverTab(a==='shiftTab');break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "copyWeek",
+      "linea_js": 1406,
+      "linea_html": 17301,
+      "contexto": "case 'copyWeek':copyWeek();break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "clearRoster",
+      "linea_js": 1407,
+      "linea_html": 17302,
+      "contexto": "case 'clearRoster':dirQuery='';rosterFilter='all';render();break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "prepare",
+      "linea_js": 1408,
+      "linea_html": 17303,
+      "contexto": "case 'prepare':prepare(k);break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "planWith",
+      "linea_js": 1409,
+      "linea_html": 17304,
+      "contexto": "case 'planWith':prepare('',k);break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "pickDriver",
+      "linea_js": 1410,
+      "linea_html": 17305,
+      "contexto": "case 'pickDriver':close(true);setDriver(k);if(inspect(draft).block)solve();break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "differentD",
+      "linea_js": 1411,
+      "linea_html": 17306,
+      "contexto": "case 'differentD':selectDriverModal();break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "solve",
+      "linea_js": 1412,
+      "linea_html": 17307,
+      "contexto": "case 'solve':solve();break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "useV",
+      "linea_js": 1413,
+      "linea_html": 17308,
+      "contexto": "case 'useV':close(true);draft.vehicle=k;change();render();break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "splitPreview",
+      "linea_js": 1414,
+      "linea_html": 17309,
+      "contexto": "case 'splitPreview':splitPreview();break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "applySplit",
+      "linea_js": 1415,
+      "linea_html": 17310,
+      "contexto": "case 'applySplit':applySplit();break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "useTime",
+      "linea_js": 1416,
+      "linea_html": 17311,
+      "contexto": "case 'useTime':close(true);draft.time=clock(+k);change();render();break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "localOrder",
+      "linea_js": 1417,
+      "linea_html": 17312,
+      "contexto": "case 'localOrder':{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "changeStops",
+      "linea_js": 1423,
+      "linea_html": 17318,
+      "contexto": "case 'changeStops':close(true);mode='select';review=null;resetFilters();render(true);break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "adjustRun",
+      "linea_js": 1424,
+      "linea_html": 17319,
+      "contexto": "case 'adjustRun':close(true);mode='list';review=null;render();runSettings();break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "result",
+      "linea_js": 1425,
+      "linea_html": 17320,
+      "contexto": "case 'result':editResult(k);break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "mark",
+      "linea_js": 1426,
+      "linea_html": 17321,
+      "contexto": "case 'mark':markResult(k);break",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "close",
+      "linea_js": 1540,
+      "linea_html": 17435,
+      "contexto": "case 'close':return close()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "plan",
+      "linea_js": 1541,
+      "linea_html": 17436,
+      "contexto": "case 'plan':case 'people':case 'products':case 'clients':case 'settings':case 'follow':return navigate(a)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "people",
+      "linea_js": 1541,
+      "linea_html": 17436,
+      "contexto": "case 'people':case 'products':case 'clients':case 'settings':case 'follow':return navigate(a)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "products",
+      "linea_js": 1541,
+      "linea_html": 17436,
+      "contexto": "case 'products':case 'clients':case 'settings':case 'follow':return navigate(a)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "clients",
+      "linea_js": 1541,
+      "linea_html": 17436,
+      "contexto": "case 'clients':case 'settings':case 'follow':return navigate(a)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "settings",
+      "linea_js": 1541,
+      "linea_html": 17436,
+      "contexto": "case 'settings':case 'follow':return navigate(a)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "follow",
+      "linea_js": 1541,
+      "linea_html": 17436,
+      "contexto": "case 'follow':return navigate(a)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "track",
+      "linea_js": 1542,
+      "linea_html": 17437,
+      "contexto": "case 'track':followId=k;return navigate('follow')",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "allLive",
+      "linea_js": 1543,
+      "linea_html": 17438,
+      "contexto": "case 'allLive':followId='';return render(true)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "start",
+      "linea_js": 1544,
+      "linea_html": 17439,
+      "contexto": "case 'start':page='plan';return switchDate(k)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "prev",
+      "linea_js": 1545,
+      "linea_html": 17440,
+      "contexto": "case 'prev':case 'next':case 'week':return switchDate(plus(date,a==='prev'?-1:a==='week'?7:1))",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "next",
+      "linea_js": 1545,
+      "linea_html": 17440,
+      "contexto": "case 'next':case 'week':return switchDate(plus(date,a==='prev'?-1:a==='week'?7:1))",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "week",
+      "linea_js": 1545,
+      "linea_html": 17440,
+      "contexto": "case 'week':return switchDate(plus(date,a==='prev'?-1:a==='week'?7:1))",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "date",
+      "linea_js": 1546,
+      "linea_html": 17441,
+      "contexto": "case 'date':return switchDate(k)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "calendar",
+      "linea_js": 1547,
+      "linea_html": 17442,
+      "contexto": "case 'calendar':return chooseDate()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "theme",
+      "linea_js": 1548,
+      "linea_html": 17443,
+      "contexto": "case 'theme':{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "collapse",
+      "linea_js": 1552,
+      "linea_html": 17447,
+      "contexto": "case 'collapse':document.body.classList.toggle('slim');nav();return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "menu",
+      "linea_js": 1553,
+      "linea_html": 17448,
+      "contexto": "case 'menu':return show('RutaHoy',navMarkup(true)+btn('settings','Configuración','navitem','Settings')+btn('theme','Cambiar a",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "tools",
+      "linea_js": 1554,
+      "linea_html": 17449,
+      "contexto": "case 'tools':return show('Más opciones',slot('usual','Repeat2','Rutas habituales','Revisá cómo se repite cada reparto.')+slot",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "help",
+      "linea_js": 1555,
+      "linea_html": 17450,
+      "contexto": "case 'help':return help()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "examples",
+      "linea_js": 1556,
+      "linea_html": 17451,
+      "contexto": "case 'examples':return examples()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "dataset",
+      "linea_js": 1557,
+      "linea_html": 17452,
+      "contexto": "case 'dataset':return switchData(k)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "reset",
+      "linea_js": 1558,
+      "linea_html": 17453,
+      "contexto": "case 'reset':if(confirm('¿Borrar las altas y hojas de esta prueba y volver al estado inicial? El otro ejemplo se conserva.'))",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "driver",
+      "linea_js": 1559,
+      "linea_html": 17454,
+      "contexto": "case 'driver':return driverForm(k)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "product",
+      "linea_js": 1560,
+      "linea_html": 17455,
+      "contexto": "case 'product':return productForm(k)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "client",
+      "linea_js": 1561,
+      "linea_html": 17456,
+      "contexto": "case 'client':return clientForm(k)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "locate",
+      "linea_js": 1562,
+      "linea_html": 17457,
+      "contexto": "case 'locate':return clientForm(k,'locate')",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "createC",
+      "linea_js": 1563,
+      "linea_html": 17458,
+      "contexto": "case 'createC':{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "depot",
+      "linea_js": 1568,
+      "linea_html": 17463,
+      "contexto": "case 'depot':show('Punto de salida',field('Calle y altura','street')+field('Localidad','city')+locationFields(db.depot),foote",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "day",
+      "linea_js": 1569,
+      "linea_html": 17464,
+      "contexto": "case 'day':recordRules();if(formRules[k])delete formRules[k];else formRules[k]={mode:'any'};drawRules();dialogChanged=true;re",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "addGood",
+      "linea_js": 1570,
+      "linea_html": 17465,
+      "contexto": "case 'addGood':$('goodList').insertAdjacentHTML('beforeend',goodsRow());all('.gname').at(-1)?.focus();dialogChanged=true;retu",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "delGood",
+      "linea_js": 1571,
+      "linea_html": 17466,
+      "contexto": "case 'delGood':el.closest('.goodRow').remove();dialogChanged=true;return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "useCenter",
+      "linea_js": 1572,
+      "linea_html": 17467,
+      "contexto": "case 'useCenter':{if(!miniMap)return;const p=miniMap.getCenter();setPoint([p.lat,p.lng]);dialogChanged=true;return}",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "unset",
+      "linea_js": 1573,
+      "linea_html": 17468,
+      "contexto": "case 'unset':setPoint(null);dialogChanged=true;return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "geoSearch",
+      "linea_js": 1574,
+      "linea_html": 17469,
+      "contexto": "case 'geoSearch':return searchGeo()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "geoOpt",
+      "linea_js": 1575,
+      "linea_html": 17470,
+      "contexto": "case 'geoOpt':{const [x,y]=geoOptions[i].geometry.coordinates;setPoint([y,x],true);$('geoMatches').textContent='Comprobá el p",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "coords",
+      "linea_js": 1576,
+      "linea_html": 17471,
+      "contexto": "case 'coords':$('geoCoords').hidden=!$('geoCoords').hidden;return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "setCoord",
+      "linea_js": 1577,
+      "linea_html": 17472,
+      "contexto": "case 'setCoord':{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "extra",
+      "linea_js": 1582,
+      "linea_html": 17477,
+      "contexto": "case 'extra':case 'order':suggestedTime=true;return orderForm(k)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "order",
+      "linea_js": 1582,
+      "linea_html": 17477,
+      "contexto": "case 'order':suggestedTime=true;return orderForm(k)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "pick",
+      "linea_js": 1583,
+      "linea_html": 17478,
+      "contexto": "case 'pick':if(optionsList[i]){orderSelected=optionsList[i];dialogChanged=true;",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "openOptions",
+      "linea_js": 1591,
+      "linea_html": 17486,
+      "contexto": "case 'openOptions':if($('pop').hidden)optionsOpen();else{orderSelected=oldOrder;refreshCustomer()}return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "clearRow",
+      "linea_js": 1592,
+      "linea_html": 17487,
+      "contexto": "case 'clearRow':orderSelected=null;refreshCustomer();optionsOpen(true);return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "filters",
+      "linea_js": 1593,
+      "linea_html": 17488,
+      "contexto": "case 'filters':{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "clearFilters",
+      "linea_js": 1597,
+      "linea_html": 17492,
+      "contexto": "case 'clearFilters':close(true);resetFilters();cancelArea();render(true);return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "selectAll",
+      "linea_js": 1598,
+      "linea_html": 17493,
+      "contexto": "case 'selectAll':{const vs=visible();toggle(vs.map(c=>c.id),!vs.every(c=>draft.ids.includes(c.id)));render();return}",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "clearPick",
+      "linea_js": 1599,
+      "linea_html": 17494,
+      "contexto": "case 'clearPick':toggle([...draft.ids],false);render();return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "seeRoute",
+      "linea_js": 1600,
+      "linea_html": 17495,
+      "contexto": "case 'seeRoute':{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "pickList",
+      "linea_js": 1606,
+      "linea_html": 17501,
+      "contexto": "case 'pickList':mode='select';resetFilters();render(true);return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "settingsRun",
+      "linea_js": 1607,
+      "linea_html": 17502,
+      "contexto": "case 'settingsRun':return runSettings()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "stop",
+      "linea_js": 1608,
+      "linea_html": 17503,
+      "contexto": "case 'stop':return stopMenu(i)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "up",
+      "linea_js": 1609,
+      "linea_html": 17504,
+      "contexto": "case 'up':case 'down':close(true);moveItem(i,i+(a==='up'?-1:1));render();return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "down",
+      "linea_js": 1609,
+      "linea_html": 17504,
+      "contexto": "case 'down':close(true);moveItem(i,i+(a==='up'?-1:1));render();return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "manageRun",
+      "linea_js": 1610,
+      "linea_html": 17505,
+      "contexto": "case 'manageRun':return manageRun()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "discard",
+      "linea_js": 1611,
+      "linea_html": 17506,
+      "contexto": "case 'discard':return discardRun(k)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "usualGo",
+      "linea_js": 1612,
+      "linea_html": 17507,
+      "contexto": "case 'usualGo':{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "skip",
+      "linea_js": 1621,
+      "linea_html": 17516,
+      "contexto": "case 'skip':case 'remove':{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "remove",
+      "linea_js": 1621,
+      "linea_html": 17516,
+      "contexto": "case 'remove':{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "restore",
+      "linea_js": 1633,
+      "linea_html": 17528,
+      "contexto": "case 'restore':{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "saveRun",
+      "linea_js": 1643,
+      "linea_html": 17538,
+      "contexto": "case 'saveRun':return requestSave('save')",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "manual",
+      "linea_js": 1644,
+      "linea_html": 17539,
+      "contexto": "case 'manual':case 'optimize':return requestSave(a)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "optimize",
+      "linea_js": 1644,
+      "linea_html": 17539,
+      "contexto": "case 'optimize':return requestSave(a)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "choose",
+      "linea_js": 1645,
+      "linea_html": 17540,
+      "contexto": "case 'choose':close(true);setDriver(k);return requestSave(nextAction)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "scope",
+      "linea_js": 1646,
+      "linea_html": 17541,
+      "contexto": "case 'scope':return commitRoute(k)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "reviewSaved",
+      "linea_js": 1647,
+      "linea_html": 17542,
+      "contexto": "case 'reviewSaved':close(true);return requestSave('manual')",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "runs",
+      "linea_js": 1648,
+      "linea_html": 17543,
+      "contexto": "case 'runs':return showRuns()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "usual",
+      "linea_js": 1649,
+      "linea_html": 17544,
+      "contexto": "case 'usual':return usualRoutes()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "newRun",
+      "linea_js": 1650,
+      "linea_html": 17545,
+      "contexto": "case 'newRun':return loadRun('')",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "load",
+      "linea_js": 1651,
+      "linea_html": 17546,
+      "contexto": "case 'load':return loadRun(k)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "edit",
+      "linea_js": 1652,
+      "linea_html": 17547,
+      "contexto": "case 'edit':review=null;mode='list';render(true);return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "current",
+      "linea_js": 1653,
+      "linea_html": 17548,
+      "contexto": "case 'current':case 'proposal':return switchChoice(a)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "proposal",
+      "linea_js": 1653,
+      "linea_html": 17548,
+      "contexto": "case 'proposal':return switchChoice(a)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "skipCalc",
+      "linea_js": 1654,
+      "linea_html": 17549,
+      "contexto": "case 'skipCalc':if(review){review.serial++;review.waiting='';review.choice='current';review.error='';render(true)}return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "calc",
+      "linea_js": 1655,
+      "linea_html": 17550,
+      "contexto": "case 'calc':return calculate(false)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "configCalc",
+      "linea_js": 1656,
+      "linea_html": 17551,
+      "contexto": "case 'configCalc':return show('Cálculo del recorrido',`<p>El prototipo envía solo las coordenadas del recorrido al servidor p",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "loadPlan",
+      "linea_js": 1657,
+      "linea_html": 17552,
+      "contexto": "case 'loadPlan':{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "confirmPublish",
+      "linea_js": 1662,
+      "linea_html": 17557,
+      "contexto": "case 'confirmPublish':return askPublish()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "publish",
+      "linea_js": 1663,
+      "linea_html": 17558,
+      "contexto": "case 'publish':if(!publishNow())return fail('La ruta cambió. Volvé a revisar las paradas.');close(true);return render(true)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "print",
+      "linea_js": 1664,
+      "linea_html": 17559,
+      "contexto": "case 'print':return printSheet()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "fit",
+      "linea_js": 1665,
+      "linea_html": 17560,
+      "contexto": "case 'fit':return fitMap()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "focus",
+      "linea_js": 1666,
+      "linea_html": 17561,
+      "contexto": "case 'focus':return focusStop(k)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "showmap",
+      "linea_js": 1667,
+      "linea_html": 17562,
+      "contexto": "case 'showmap':mobileMap=true;render(true);return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "list",
+      "linea_js": 1668,
+      "linea_html": 17563,
+      "contexto": "case 'list':cancelArea();mobileMap=false;render(false);return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "accion",
+      "clave": "area",
+      "linea_js": 1669,
+      "linea_html": 17564,
+      "contexto": "case 'area':if(areaMode)cancelArea();else{areaMode=true;$('world').classList.add('cross')}drawMap();return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    }
+  ],
+  "formularios": [
+    {
+      "tipo": "formulario",
+      "clave": "quantityForm",
+      "linea_js": 1733,
+      "linea_html": 17628,
+      "contexto": "case 'quantityForm':return saveQuantity()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "formulario",
+      "clave": "vehicleForm",
+      "linea_js": 1734,
+      "linea_html": 17629,
+      "contexto": "case 'vehicleForm':return saveVehicle()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "formulario",
+      "clave": "driverForm",
+      "linea_js": 1735,
+      "linea_html": 17630,
+      "contexto": "case 'driverForm':return saveDriver()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "formulario",
+      "clave": "clientForm",
+      "linea_js": 1736,
+      "linea_html": 17631,
+      "contexto": "case 'clientForm':return saveClient()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "formulario",
+      "clave": "orderForm",
+      "linea_js": 1737,
+      "linea_html": 17632,
+      "contexto": "case 'orderForm':return addOrder()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "formulario",
+      "clave": "defaultsForm",
+      "linea_js": 1738,
+      "linea_html": 17633,
+      "contexto": "case 'defaultsForm':db.country=textVal('country');db.service=+textVal('service');db.reload=+textVal('reload');save();render()",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "formulario",
+      "clave": "depotForm",
+      "linea_js": 1739,
+      "linea_html": 17634,
+      "contexto": "case 'depotForm':if(!mapPoint)return fail('Elegí la ubicación del depósito.');db.depot=mapPoint;save();close(true);render(tru",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "formulario",
+      "clave": "productForm",
+      "linea_js": 1740,
+      "linea_html": 17635,
+      "contexto": "case 'productForm':{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "formulario",
+      "clave": "dateForm",
+      "linea_js": 1746,
+      "linea_html": 17641,
+      "contexto": "case 'dateForm':return switchDate(textVal('datePick'))",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "formulario",
+      "clave": "filterForm",
+      "linea_js": 1747,
+      "linea_html": 17642,
+      "contexto": "case 'filterForm':zone=textVal('zone');hour=textVal('hour');close(true);cancelArea();render(true);return",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "formulario",
+      "clave": "runForm",
+      "linea_js": 1748,
+      "linea_html": 17643,
+      "contexto": "case 'runForm':draft.time=textVal('runTime');draft.origin=textVal('origin');draft.back=draft.origin==='depot'&&$('return').ch",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    }
+  ],
+  "aperturas": [
+    {
+      "tipo": "apertura",
+      "clave": "apertura-426",
+      "linea_js": 426,
+      "linea_html": 16321,
+      "contexto": "show('Fecha de reparto',field('Elegí una fecha','datePick',date,'date','required min=\"2020-01-01\" max=\"2099-12-31\"')+`<div cl",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-429",
+      "linea_js": 429,
+      "linea_html": 16324,
+      "contexto": "show('Probar el recorrido',`<p>Elegí dónde trabajar. Los avances de cada ejemplo se guardan por separado en este navegador.</",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-437",
+      "linea_js": 437,
+      "linea_html": 16332,
+      "contexto": "show('Organizá tu primera semana',slot('driver','Users','1. Creá un conductor','Solo necesitás su nombre para probar.')+slot(",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-500",
+      "linea_js": 500,
+      "linea_html": 16395,
+      "contexto": "show(id?'Editar cliente':'Agregar cliente',field('Nombre del comercio','cName',c.name,'text','autofocus required maxlength=\"9",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-528",
+      "linea_js": 528,
+      "linea_html": 16423,
+      "contexto": "show('Cliente guardado',`<p><strong>${esc(name)}</strong> ${soon?'aparecerá en la planificación del '+short(soon,true)+'.':'e",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-567",
+      "linea_js": 567,
+      "linea_html": 16462,
+      "contexto": "show(editing===''?'Agregar producto':'Editar producto',field('Nombre del producto','productName',db.products[editing]||'','te",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-571",
+      "linea_js": 571,
+      "linea_html": 16466,
+      "contexto": "show('Agregar entrega o visita',`<div class=\"between\"><label for=\"clientInput\"><b>Cliente</b></label>${btn('createC','Crear c",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-633",
+      "linea_js": 633,
+      "linea_html": 16528,
+      "contexto": "show('Parada guardada',`<p>${esc(c.name)} · ${cap(short(d,true))}</p>`,btn('close','Volver','ghost')+btn('start:'+d,'Planific",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-698",
+      "linea_js": 698,
+      "linea_html": 16593,
+      "contexto": "show(esc(c.name),`<p>${esc(address(c))} · ${timeLabel(c.time)}</p><p>${esc(cargo(c))}</p>`+(c.goods.length?slot('quantity:'+c",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-703",
+      "linea_js": 703,
+      "linea_html": 16598,
+      "contexto": "show('Opciones de la ruta',`<p><b>${esc(routeTitle(draft))}</b> · ${num(draft.ids.length,'parada')} · ${short(date)}</p>`+",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-729",
+      "linea_js": 729,
+      "linea_html": 16624,
+      "contexto": "show('Rutas habituales',db.templates.map(t=>{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-745",
+      "linea_js": 745,
+      "linea_html": 16640,
+      "contexto": "show('Salida y regreso',field('Hora de salida','runTime',draft.time,'time','required')+sel('Punto de partida','origin',{depot",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-752",
+      "linea_js": 752,
+      "linea_html": 16647,
+      "contexto": "show('¿Quién hace este reparto?',activeDrivers().map(d=>slot('choose:'+d.id,'UserRound',d.name)).join(''),btn('close','Volver",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-755",
+      "linea_js": 755,
+      "linea_html": 16650,
+      "contexto": "show('¿Desde cuándo cambia la ruta?',`<p>Revisá si el cambio de conductor, horario o paradas se repite.</p>`+slot('scope:once",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-765",
+      "linea_js": 765,
+      "linea_html": 16660,
+      "contexto": "show('Borrador guardado',`<p><b>${esc(routeTitle(saved))}</b> · ${num(saved.ids.length,'parada')} · ${cap(short(date))}</p>`+",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-798",
+      "linea_js": 798,
+      "linea_html": 16693,
+      "contexto": "show('¿Publicar esta hoja de ruta?',`<p><b>${esc(routeTitle(draft))}</b> · ${cap(short(date,true))} · ${draft.time}</p><p>${d",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-1130",
+      "linea_js": 1130,
+      "linea_html": 17025,
+      "contexto": "show('Dividir en '+num(plan.length,'vuelta'),`<div class=\"row\">${face(driver(draft.driver))}<div><b>${esc(routeTitle(draft))}",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-1265",
+      "linea_js": 1265,
+      "linea_html": 17160,
+      "contexto": "show(id?'Editar vehículo':'Agregar vehículo',",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-1297",
+      "linea_js": 1297,
+      "linea_html": 17192,
+      "contexto": "show(id?'Editar conductor':'Agregar conductor',",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-1353",
+      "linea_js": 1353,
+      "linea_html": 17248,
+      "contexto": "show('Conductor guardado',`<p><b>${esc(name)}</b> ya está en la lista. Agregá el primer cliente y elegí sus días de visita.</",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-1354",
+      "linea_js": 1354,
+      "linea_html": 17249,
+      "contexto": "show('Conductor guardado',`<p>Ya podés armar tu primera hoja de ruta.</p>`,btn('close','Volver')+btn('plan','Planificar rutas",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-1436",
+      "linea_js": 1436,
+      "linea_html": 17331,
+      "contexto": "show('Paquetes de la entrega',`<div><b>${esc(c.name)}</b><small class=\"below\">${cap(short(date,true))}</small></div>`+field('",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-1490",
+      "linea_js": 1490,
+      "linea_html": 17385,
+      "contexto": "show(c.over?'La carga no entra en una vuelta':'Revisá la asignación',",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-1502",
+      "linea_js": 1502,
+      "linea_html": 17397,
+      "contexto": "show('Elegí un conductor',activeDrivers().map(d=>btn('pickDriver:'+d.id,driverName(d,(db.work?shiftLabel(d)+' · ':'')+(vehicl",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-1513",
+      "linea_js": 1513,
+      "linea_html": 17408,
+      "contexto": "show('Resultado de la parada',`<b>${esc(c.name)}</b><small>Simulación local. No se envían notificaciones.</small>`+Object.ent",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-1532",
+      "linea_js": 1532,
+      "linea_html": 17427,
+      "contexto": "show('Rutas del '+short(date),`<p>${num(available(date,'').length,'cliente pendiente','clientes pendientes')} de asignar</p>`",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-1553",
+      "linea_js": 1553,
+      "linea_html": 17448,
+      "contexto": "show('RutaHoy',navMarkup(true)+btn('settings','Configuración','navitem','Settings')+btn('theme','Cambiar apariencia','link','",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-1554",
+      "linea_js": 1554,
+      "linea_html": 17449,
+      "contexto": "show('Más opciones',slot('usual','Repeat2','Rutas habituales','Revisá cómo se repite cada reparto.')+slot('extra','Plus','Agr",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-1568",
+      "linea_js": 1568,
+      "linea_html": 17463,
+      "contexto": "show('Punto de salida',field('Calle y altura','street')+field('Localidad','city')+locationFields(db.depot),footer('Guardar de",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-1595",
+      "linea_js": 1595,
+      "linea_html": 17490,
+      "contexto": "show('Filtrar clientes',sel('Localidad','zone',Object.fromEntries(['',...cities].map(v=>[v,v||'Todas las localidades'])),zone",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-1656",
+      "linea_js": 1656,
+      "linea_html": 17551,
+      "contexto": "show('Cálculo del recorrido',`<p>El prototipo envía solo las coordenadas del recorrido al servidor público de OSRM. Para evit",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "apertura",
+      "clave": "apertura-1660",
+      "linea_js": 1660,
+      "linea_html": 17555,
+      "contexto": "show('Plan de carga',`<p>${cap(short(date,true))} · ${num(rows.length,'parada')} · ${num(sumPacks(rows),'paquete')}</p>`+(tot",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    }
+  ],
+  "eventos_detectados": [
+    {
+      "tipo": "evento",
+      "clave": "evento-347",
+      "linea_js": 347,
+      "linea_html": 16242,
+      "contexto": "layer.on('tileerror',warn).on('tileload',()=>{if(err)err.hidden=true}).addTo(map)",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "evento",
+      "clave": "evento-348",
+      "linea_js": 348,
+      "linea_html": 16243,
+      "contexto": "map.on('unload',()=>{layer.off('tileerror',warn)})",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "evento",
+      "clave": "evento-535",
+      "linea_js": 535,
+      "linea_html": 16430,
+      "contexto": "miniMap.on('click',e=>{setPoint([e.latlng.lat,e.latlng.lng]);dialogChanged=true});requestAnimationFrame(()=>miniMap?.invalida",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "evento",
+      "clave": "evento-543",
+      "linea_js": 543,
+      "linea_html": 16438,
+      "contexto": "miniPin.on('dragend',e=>{const a=e.target.getLatLng();setPoint([a.lat,a.lng]);dialogChanged=true})",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "evento",
+      "clave": "evento-816",
+      "linea_js": 816,
+      "linea_html": 16711,
+      "contexto": "map.on('click',e=>{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "evento",
+      "clave": "evento-824",
+      "linea_js": 824,
+      "linea_html": 16719,
+      "contexto": "map.on('mousemove',e=>{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "evento",
+      "clave": "evento-1672",
+      "linea_js": 1672,
+      "linea_html": 17567,
+      "contexto": "document.addEventListener('click',e=>{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "evento",
+      "clave": "evento-1677",
+      "linea_js": 1677,
+      "linea_html": 17572,
+      "contexto": "document.addEventListener('pointerdown',e=>{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "evento",
+      "clave": "evento-1680",
+      "linea_js": 1680,
+      "linea_html": 17575,
+      "contexto": "document.addEventListener('change',e=>{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "evento",
+      "clave": "evento-1701",
+      "linea_js": 1701,
+      "linea_html": 17596,
+      "contexto": "document.addEventListener('input',e=>{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "evento",
+      "clave": "evento-1715",
+      "linea_js": 1715,
+      "linea_html": 17610,
+      "contexto": "document.addEventListener('keydown',e=>{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    },
+    {
+      "tipo": "evento",
+      "clave": "evento-1730",
+      "linea_js": 1730,
+      "linea_html": 17625,
+      "contexto": "document.addEventListener('submit',e=>{",
+      "estado": "pendiente",
+      "implementacion": "",
+      "prueba": "",
+      "evidencia": ""
+    }
+  ],
+  "funciones": [
+    {
+      "clave": "fresh",
+      "linea_js": 21,
+      "linea_html": 15916
+    },
+    {
+      "clave": "read",
+      "linea_js": 55,
+      "linea_html": 15950
+    },
+    {
+      "clave": "write",
+      "linea_js": 61,
+      "linea_html": 15956
+    },
+    {
+      "clave": "save",
+      "linea_js": 63,
+      "linea_html": 15958
+    },
+    {
+      "clave": "occurrence",
+      "linea_js": 68,
+      "linea_html": 15963
+    },
+    {
+      "clave": "runs",
+      "linea_js": 78,
+      "linea_html": 15973
+    },
+    {
+      "clave": "editRun",
+      "linea_js": 98,
+      "linea_html": 15993
+    },
+    {
+      "clave": "keep",
+      "linea_js": 99,
+      "linea_html": 15994
+    },
+    {
+      "clave": "validateSelection",
+      "linea_js": 100,
+      "linea_html": 15995
+    },
+    {
+      "clave": "openDay",
+      "linea_js": 105,
+      "linea_html": 16000
+    },
+    {
+      "clave": "resetFilters",
+      "linea_js": 118,
+      "linea_html": 16013
+    },
+    {
+      "clave": "change",
+      "linea_js": 119,
+      "linea_html": 16014
+    },
+    {
+      "clave": "routeTitle",
+      "linea_js": 120,
+      "linea_html": 16015
+    },
+    {
+      "clave": "putRun",
+      "linea_js": 121,
+      "linea_html": 16016
+    },
+    {
+      "clave": "publishNow",
+      "linea_js": 146,
+      "linea_html": 16041
+    },
+    {
+      "clave": "moveItem",
+      "linea_js": 158,
+      "linea_html": 16053
+    },
+    {
+      "clave": "toggle",
+      "linea_js": 162,
+      "linea_html": 16057
+    },
+    {
+      "clave": "matches",
+      "linea_js": 167,
+      "linea_html": 16062
+    },
+    {
+      "clave": "visible",
+      "linea_js": 168,
+      "linea_html": 16063
+    },
+    {
+      "clave": "groupLoad",
+      "linea_js": 171,
+      "linea_html": 16066
+    },
+    {
+      "clave": "reader",
+      "linea_js": 179,
+      "linea_html": 16074
+    },
+    {
+      "clave": "unpackTile",
+      "linea_js": 195,
+      "linea_html": 16090
+    },
+    {
+      "clave": "tilePaths",
+      "linea_js": 222,
+      "linea_html": 16117
+    },
+    {
+      "clave": "paintTile",
+      "linea_js": 237,
+      "linea_html": 16132
+    },
+    {
+      "clave": "tileAddress",
+      "linea_js": 299,
+      "linea_html": 16194
+    },
+    {
+      "clave": "tileData",
+      "linea_js": 309,
+      "linea_html": 16204
+    },
+    {
+      "clave": "makeMap",
+      "linea_js": 326,
+      "linea_html": 16221
+    },
+    {
+      "clave": "toast",
+      "linea_js": 367,
+      "linea_html": 16262
+    },
+    {
+      "clave": "show",
+      "linea_js": 368,
+      "linea_html": 16263
+    },
+    {
+      "clave": "fail",
+      "linea_js": 377,
+      "linea_html": 16272
+    },
+    {
+      "clave": "destroyMini",
+      "linea_js": 378,
+      "linea_html": 16273
+    },
+    {
+      "clave": "close",
+      "linea_js": 379,
+      "linea_html": 16274
+    },
+    {
+      "clave": "nav",
+      "linea_js": 387,
+      "linea_html": 16282
+    },
+    {
+      "clave": "render",
+      "linea_js": 395,
+      "linea_html": 16290
+    },
+    {
+      "clave": "navigate",
+      "linea_js": 410,
+      "linea_html": 16305
+    },
+    {
+      "clave": "switchDate",
+      "linea_js": 419,
+      "linea_html": 16314
+    },
+    {
+      "clave": "chooseDate",
+      "linea_js": 424,
+      "linea_html": 16319
+    },
+    {
+      "clave": "examples",
+      "linea_js": 428,
+      "linea_html": 16323
+    },
+    {
+      "clave": "switchData",
+      "linea_js": 431,
+      "linea_html": 16326
+    },
+    {
+      "clave": "help",
+      "linea_js": 436,
+      "linea_html": 16331
+    },
+    {
+      "clave": "otherSettings",
+      "linea_js": 439,
+      "linea_html": 16334
+    },
+    {
+      "clave": "renderDirectory",
+      "linea_js": 442,
+      "linea_html": 16337
+    },
+    {
+      "clave": "dirList",
+      "linea_js": 450,
+      "linea_html": 16345
+    },
+    {
+      "clave": "goodsRow",
+      "linea_js": 463,
+      "linea_html": 16358
+    },
+    {
+      "clave": "goodsFields",
+      "linea_js": 466,
+      "linea_html": 16361
+    },
+    {
+      "clave": "getGoods",
+      "linea_js": 469,
+      "linea_html": 16364
+    },
+    {
+      "clave": "timePick",
+      "linea_js": 475,
+      "linea_html": 16370
+    },
+    {
+      "clave": "timeFields",
+      "linea_js": 478,
+      "linea_html": 16373
+    },
+    {
+      "clave": "readTime",
+      "linea_js": 481,
+      "linea_html": 16376
+    },
+    {
+      "clave": "recordRules",
+      "linea_js": 486,
+      "linea_html": 16381
+    },
+    {
+      "clave": "drawRules",
+      "linea_js": 487,
+      "linea_html": 16382
+    },
+    {
+      "clave": "locationFields",
+      "linea_js": 493,
+      "linea_html": 16388
+    },
+    {
+      "clave": "clientForm",
+      "linea_js": 496,
+      "linea_html": 16391
+    },
+    {
+      "clave": "saveClient",
+      "linea_js": 508,
+      "linea_html": 16403
+    },
+    {
+      "clave": "initMini",
+      "linea_js": 531,
+      "linea_html": 16426
+    },
+    {
+      "clave": "setPoint",
+      "linea_js": 539,
+      "linea_html": 16434
+    },
+    {
+      "clave": "searchGeo",
+      "linea_js": 550,
+      "linea_html": 16445
+    },
+    {
+      "clave": "productForm",
+      "linea_js": 565,
+      "linea_html": 16460
+    },
+    {
+      "clave": "orderForm",
+      "linea_js": 569,
+      "linea_html": 16464
+    },
+    {
+      "clave": "refreshCustomer",
+      "linea_js": 583,
+      "linea_html": 16478
+    },
+    {
+      "clave": "refreshOrder",
+      "linea_js": 590,
+      "linea_html": 16485
+    },
+    {
+      "clave": "optionsOpen",
+      "linea_js": 601,
+      "linea_html": 16496
+    },
+    {
+      "clave": "fillOptions",
+      "linea_js": 608,
+      "linea_html": 16503
+    },
+    {
+      "clave": "highlight",
+      "linea_js": 614,
+      "linea_html": 16509
+    },
+    {
+      "clave": "addOrder",
+      "linea_js": 619,
+      "linea_html": 16514
+    },
+    {
+      "clave": "onboarding",
+      "linea_js": 637,
+      "linea_html": 16532
+    },
+    {
+      "clave": "stopCard",
+      "linea_js": 643,
+      "linea_html": 16538
+    },
+    {
+      "clave": "routePicker",
+      "linea_js": 652,
+      "linea_html": 16547
+    },
+    {
+      "clave": "choices",
+      "linea_js": 660,
+      "linea_html": 16555
+    },
+    {
+      "clave": "frequency",
+      "linea_js": 669,
+      "linea_html": 16564
+    },
+    {
+      "clave": "plan",
+      "linea_js": 678,
+      "linea_html": 16573
+    },
+    {
+      "clave": "stopMenu",
+      "linea_js": 696,
+      "linea_html": 16591
+    },
+    {
+      "clave": "manageRun",
+      "linea_js": 700,
+      "linea_html": 16595
+    },
+    {
+      "clave": "discardRun",
+      "linea_js": 708,
+      "linea_html": 16603
+    },
+    {
+      "clave": "usualRoutes",
+      "linea_js": 728,
+      "linea_html": 16623
+    },
+    {
+      "clave": "loadRun",
+      "linea_js": 737,
+      "linea_html": 16632
+    },
+    {
+      "clave": "runSettings",
+      "linea_js": 744,
+      "linea_html": 16639
+    },
+    {
+      "clave": "requestSave",
+      "linea_js": 747,
+      "linea_html": 16642
+    },
+    {
+      "clave": "commitRoute",
+      "linea_js": 759,
+      "linea_html": 16654
+    },
+    {
+      "clave": "visibleSequence",
+      "linea_js": 768,
+      "linea_html": 16663
+    },
+    {
+      "clave": "viewMetrics",
+      "linea_js": 769,
+      "linea_html": 16664
+    },
+    {
+      "clave": "reviewPanel",
+      "linea_js": 770,
+      "linea_html": 16665
+    },
+    {
+      "clave": "askPublish",
+      "linea_js": 795,
+      "linea_html": 16690
+    },
+    {
+      "clave": "printSheet",
+      "linea_js": 800,
+      "linea_html": 16695
+    },
+    {
+      "clave": "pinIcon",
+      "linea_js": 809,
+      "linea_html": 16704
+    },
+    {
+      "clave": "bootMap",
+      "linea_js": 812,
+      "linea_html": 16707
+    },
+    {
+      "clave": "cancelArea",
+      "linea_js": 832,
+      "linea_html": 16727
+    },
+    {
+      "clave": "mapData",
+      "linea_js": 833,
+      "linea_html": 16728
+    },
+    {
+      "clave": "fitMap",
+      "linea_js": 841,
+      "linea_html": 16736
+    },
+    {
+      "clave": "mapHelp",
+      "linea_js": 847,
+      "linea_html": 16742
+    },
+    {
+      "clave": "drawMap",
+      "linea_js": 862,
+      "linea_html": 16757
+    },
+    {
+      "clave": "focusStop",
+      "linea_js": 899,
+      "linea_html": 16794
+    },
+    {
+      "clave": "serviceStart",
+      "linea_js": 908,
+      "linea_html": 16803
+    },
+    {
+      "clave": "scoreTime",
+      "linea_js": 909,
+      "linea_html": 16804
+    },
+    {
+      "clave": "candidateOrder",
+      "linea_js": 916,
+      "linea_html": 16811
+    },
+    {
+      "clave": "road",
+      "linea_js": 947,
+      "linea_html": 16842
+    },
+    {
+      "clave": "startReview",
+      "linea_js": 960,
+      "linea_html": 16855
+    },
+    {
+      "clave": "calculate",
+      "linea_js": 965,
+      "linea_html": 16860
+    },
+    {
+      "clave": "switchChoice",
+      "linea_js": 995,
+      "linea_html": 16890
+    },
+    {
+      "clave": "colors",
+      "linea_js": 1001,
+      "linea_html": 16896
+    },
+    {
+      "clave": "shifts",
+      "linea_js": 1002,
+      "linea_html": 16897
+    },
+    {
+      "clave": "equip",
+      "linea_js": 1005,
+      "linea_html": 16900
+    },
+    {
+      "clave": "readPacks",
+      "linea_js": 1030,
+      "linea_html": 16925
+    },
+    {
+      "clave": "drive",
+      "linea_js": 1044,
+      "linea_html": 16939
+    },
+    {
+      "clave": "timing",
+      "linea_js": 1048,
+      "linea_html": 16943
+    },
+    {
+      "clave": "finishOf",
+      "linea_js": 1063,
+      "linea_html": 16958
+    },
+    {
+      "clave": "inspect",
+      "linea_js": 1064,
+      "linea_html": 16959
+    },
+    {
+      "clave": "setDriver",
+      "linea_js": 1090,
+      "linea_html": 16985
+    },
+    {
+      "clave": "locallyOrder",
+      "linea_js": 1097,
+      "linea_html": 16992
+    },
+    {
+      "clave": "splitPlan",
+      "linea_js": 1103,
+      "linea_html": 16998
+    },
+    {
+      "clave": "splitPreview",
+      "linea_js": 1125,
+      "linea_html": 17020
+    },
+    {
+      "clave": "applySplit",
+      "linea_js": 1132,
+      "linea_html": 17027
+    },
+    {
+      "clave": "sampleReady",
+      "linea_js": 1154,
+      "linea_html": 17049
+    },
+    {
+      "clave": "header",
+      "linea_js": 1158,
+      "linea_html": 17053
+    },
+    {
+      "clave": "truck",
+      "linea_js": 1171,
+      "linea_html": 17066
+    },
+    {
+      "clave": "table",
+      "linea_js": 1181,
+      "linea_html": 17076
+    },
+    {
+      "clave": "roster",
+      "linea_js": 1185,
+      "linea_html": 17080
+    },
+    {
+      "clave": "listFleet",
+      "linea_js": 1196,
+      "linea_html": 17091
+    },
+    {
+      "clave": "directoryFleet",
+      "linea_js": 1220,
+      "linea_html": 17115
+    },
+    {
+      "clave": "vehicleForm",
+      "linea_js": 1261,
+      "linea_html": 17156
+    },
+    {
+      "clave": "saveVehicle",
+      "linea_js": 1275,
+      "linea_html": 17170
+    },
+    {
+      "clave": "driverForm",
+      "linea_js": 1294,
+      "linea_html": 17189
+    },
+    {
+      "clave": "driverTab",
+      "linea_js": 1314,
+      "linea_html": 17209
+    },
+    {
+      "clave": "dayEditor",
+      "linea_js": 1319,
+      "linea_html": 17214
+    },
+    {
+      "clave": "activeDay",
+      "linea_js": 1322,
+      "linea_html": 17217
+    },
+    {
+      "clave": "copyWeek",
+      "linea_js": 1326,
+      "linea_html": 17221
+    },
+    {
+      "clave": "saveDriver",
+      "linea_js": 1334,
+      "linea_html": 17229
+    },
+    {
+      "clave": "settingsPage",
+      "linea_js": 1357,
+      "linea_html": 17252
+    },
+    {
+      "clave": "prepare",
+      "linea_js": 1366,
+      "linea_html": 17261
+    },
+    {
+      "clave": "changeFleet",
+      "linea_js": 1380,
+      "linea_html": 17275
+    },
+    {
+      "clave": "actFleet",
+      "linea_js": 1395,
+      "linea_html": 17290
+    },
+    {
+      "clave": "quantityForm",
+      "linea_js": 1432,
+      "linea_html": 17327
+    },
+    {
+      "clave": "saveQuantity",
+      "linea_js": 1438,
+      "linea_html": 17333
+    },
+    {
+      "clave": "driverHead",
+      "linea_js": 1447,
+      "linea_html": 17342
+    },
+    {
+      "clave": "summaryLoad",
+      "linea_js": 1456,
+      "linea_html": 17351
+    },
+    {
+      "clave": "pickFooter",
+      "linea_js": 1463,
+      "linea_html": 17358
+    },
+    {
+      "clave": "actionButtons",
+      "linea_js": 1472,
+      "linea_html": 17367
+    },
+    {
+      "clave": "solve",
+      "linea_js": 1480,
+      "linea_html": 17375
+    },
+    {
+      "clave": "selectDriverModal",
+      "linea_js": 1501,
+      "linea_html": 17396
+    },
+    {
+      "clave": "resultsCount",
+      "linea_js": 1504,
+      "linea_html": 17399
+    },
+    {
+      "clave": "editResult",
+      "linea_js": 1510,
+      "linea_html": 17405
+    },
+    {
+      "clave": "markResult",
+      "linea_js": 1515,
+      "linea_html": 17410
+    },
+    {
+      "clave": "tracking",
+      "linea_js": 1522,
+      "linea_html": 17417
+    },
+    {
+      "clave": "showRuns",
+      "linea_js": 1529,
+      "linea_html": 17424
+    },
+    {
+      "clave": "perform",
+      "linea_js": 1535,
+      "linea_html": 17430
+    }
+  ]
+}

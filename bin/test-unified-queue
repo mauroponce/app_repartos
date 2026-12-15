@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Production configuration against a disposable CI PostgreSQL database only.
+set -Eeuo pipefail
+host="${DATABASE_HOST:-127.0.0.1}"
+[[ "$host" == db || "$host" == 127.0.0.1 ]] || exit 1
+[[ "${DATABASE_USERNAME:-}" == repartos_ci && "${DATABASE_PASSWORD:-}" == repartos_ci_local ]] || exit 1
+export RUTAHOY_DISPOSABLE_DB=1
+smoke_suffix="$(ruby -rsecurerandom -e 'print SecureRandom.hex(6)')"
+export DATABASE_URL="postgresql://repartos_ci:repartos_ci_local@$host/rutahoy_prod_smoke_ci_$smoke_suffix"
+exec bash test/deploy/queue_smoke.sh

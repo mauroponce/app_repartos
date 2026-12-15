@@ -11,6 +11,7 @@ class DeliveryOrder < ApplicationRecord
   belongs_to :delivery_schedule, optional: true
   belongs_to :visit, optional: true
   belongs_to :rescheduled_from, class_name: "DeliveryOrder", optional: true
+  belongs_to :recovery_incident, class_name: "Incident", optional: true
   has_one :rescheduled_order, class_name: "DeliveryOrder", foreign_key: :rescheduled_from_id, inverse_of: :rescheduled_from, dependent: :restrict_with_error
   has_one :delivery_run, through: :visit
   has_many :delivery_order_items, -> { order(:position, :id) }, inverse_of: :delivery_order, dependent: :restrict_with_error
@@ -21,6 +22,7 @@ class DeliveryOrder < ApplicationRecord
   before_validation :snapshot_customer
   validates :scheduled_date, :customer_name, :customer_address, presence: true
   validates :load_units, numericality: { only_integer: true, in: 0..1_000_000 }
+  validates :package_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
   validates :service_minutes, numericality: { only_integer: true, in: 0..1440 }
   validates :delivery_schedule_id, uniqueness: { scope: [ :company_id, :scheduled_date ] }, allow_nil: true
   validates :rescheduled_from_id, uniqueness: true, allow_nil: true
@@ -104,7 +106,10 @@ class DeliveryOrder < ApplicationRecord
     return unless rescheduled_from
     errors.add(:rescheduled_from, "debe corresponder al cliente") unless rescheduled_from.customer_id == customer_id
     errors.add(:rescheduled_from, "no admite reprogramación") if new_record? && !rescheduled_from.reschedulable?
-    errors.add(:scheduled_date, "debe ser posterior a la entrega original") unless scheduled_date && scheduled_date > rescheduled_from.scheduled_date
+    same_company(:recovery_incident)
+    same_day_retry = recovery_incident && recovery_incident.visit_id == rescheduled_from.visit_id &&
+      recovery_incident.outcome.in?(%w[partial failed]) && scheduled_date == rescheduled_from.scheduled_date
+    errors.add(:scheduled_date, "debe ser posterior a la entrega original") unless scheduled_date && (scheduled_date > rescheduled_from.scheduled_date || same_day_retry)
     errors.add(:delivery_schedule, "la reprogramación es una entrega puntual") if delivery_schedule_id
   end
 
@@ -118,6 +123,7 @@ class DeliveryOrder < ApplicationRecord
     errors.add(:delivery_order_items, "debe incluir al menos un producto") if delivery_kind? && !items
     errors.add(:delivery_order_items, "una visita no lleva mercadería") if visit_kind? && items
     errors.add(:load_units, "debe ser cero para una visita") if visit_kind? && load_units != 0
+    errors.add(:package_count, "debe ser cero para una visita") if visit_kind? && package_count.to_i != 0
     errors.add(:load_units, "debe ser al menos uno para una entrega") if delivery_kind? && load_units.to_i < 1
   end
 

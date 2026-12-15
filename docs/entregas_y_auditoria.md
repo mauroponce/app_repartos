@@ -77,7 +77,7 @@ La migración `20261115020000_audit_visit_confirmations_and_order_fulfillment.rb
 
 Reclasifica los pedidos con visita finalizada comparando las cantidades existentes: solamente una visita `completed` con todas las líneas cubiertas deja el pedido `completed`; los demás pasan a `needs_attention`. Los pedidos antes completados sin una visita finalizada también requieren intervención. No altera resultados de visita, cantidades, snapshots ni timestamps. No atribuye autores ni horarios históricos desde el repartidor actual, `updated_at` o `completed_at`. El backfill de visitas recurrentes aplica las mismas reglas y conserva los valores desconocidos.
 
-La migración es intencionalmente irreversible para impedir que un rollback descarte auditoría o convierta intentos fallidos en pendientes planificables. Para instalar desde una base existente, aplicar `docker compose exec web bin/rails db:migrate` en desarrollo o seguir el procedimiento de [producción](produccion_kamal.md). La verificación vigente se ejecuta mediante [CI](ci.md); una pasada antigua de tests no sustituye probar el estado actual.
+La migración es intencionalmente irreversible para impedir que un rollback descarte auditoría o convierta intentos fallidos en pendientes planificables. Para instalar desde una base existente, aplicar `docker compose exec web bin/rails db:migrate` en desarrollo o seguir el procedimiento de [producción](produccion_ubuntu.md). La verificación vigente se ejecuta mediante [CI](ci.md); una pasada antigua de tests no sustituye probar el estado actual.
 
 ## Incidencias, tareas y cierre
 
@@ -86,3 +86,9 @@ El repartidor puede informar una incidencia con descripción y foto opcional des
 Las tareas sirven para instrucciones operativas y seguimientos de pendientes. La PWA muestra solo las asignadas al repartidor o vinculadas a su hoja, no tareas administrativas. Completar una tarea no confirma mercadería. Una entrega pendiente sin ejecución se mueve mediante `OperationsDispatch`; un faltante conocido tras ejecución crea un pedido sucesor mediante `DeliveryOrderRescheduler`, sin alterar el intento anterior. Los conflictos offline requieren revisión humana.
 
 En `/admin/operaciones`, el cierre separa completos, parciales, fallidos, visitas sin mercadería, pendientes de confirmación y conflictos. Un pendiente puede tener operaciones locales todavía sin sincronizar; no se clasifica como fallido por inferencia. Los conteos de pedidos y paradas son independientes y las cantidades de distintas unidades nunca se suman entre sí. El plan de carga muestra cantidades solicitadas; no registra stock.
+
+### Estados y resultados de Incidencias v4
+
+La bandeja usa los estados persistidos de `Incident`: `open` y `needs_decision` se muestran como **Pendiente**, `follow_up` como **En gestión**, `resolved` como **Resuelta** y `dismissed` como **Descartada**. El contador de navegación incluye solo los tres primeros. El resultado del intento se guarda por separado: `partial` es entrega parcial, `failed` es visita o entrega no realizada, `pending_notice` deja la parada pendiente, `route_problem` afecta la ruta sin fallar las demás paradas y `automatic` es una alerta sin resultado de visita.
+
+`IncidentCause` es la definición editable por empresa; `Incident#cause_name` conserva el nombre histórico del reporte. `WorkflowEvent` registra decisiones y recepción; `DeliveryItem` conserva cantidades por línea y `DeliveryOrder#fulfillment_result` el resultado del pedido. Un reintento usa un pedido y una hoja puntuales vinculados mediante `recovery_incident_id` y `retry_delivery_run_id`; no altera el pedido ni la hoja originales ni crea otra copia de la recurrencia. La vista de calendario lee esa hoja publicada mediante el contrato operativo existente.

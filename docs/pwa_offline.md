@@ -12,6 +12,8 @@ El recorrido azul se muestra solo para una propuesta OSRM aplicada o un cálculo
 
 ## Uso
 
+El conductor se puede crear sin correo ni contraseña para planificar rutas. Para entrar en la PWA necesita un correo propio: administración lo agrega en la ficha del conductor y este solicita un enlace desde «Configurar o recuperar acceso de repartidor» en la pantalla de ingreso. El enlace vence en 48 horas y se invalida cuando cambia la contraseña o el correo. La solicitud responde igual para un correo desconocido y está limitada por IP. La entrega requiere SMTP saliente configurado en producción (`SMTP_ADDRESS`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM`); el worker de Solid Queue envía el mensaje.
+
 Con conexión, iniciar sesión en `/repartidor` y esperar **Datos descargados** y **Acceso offline preparado**. La primera descarga y la instalación del Service Worker necesitan conexión y HTTPS (localhost también funciona). Se descargan todas las hojas publicadas del día asignadas al usuario, sus paradas, clientes, direcciones, teléfonos, coordenadas, productos, unidades, cantidades y resultados conocidos.
 
 Después se pueden consultar rutas y registrar visitas sin conexión. Cada confirmación se guarda primero en IndexedDB; solamente después se muestra «Visita guardada en este dispositivo. Se sincronizará cuando haya conexión». Este camino también se usa online. El selector **Rutas descargadas** conserva acceso a descargas anteriores. No se puede registrar una ruta que nunca se descargó.

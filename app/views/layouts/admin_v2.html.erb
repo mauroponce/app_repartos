@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="es-AR" data-default-theme="light">
+  <head>
+    <title><%= content_for(:title) || "#{v2_title} · RutaHoy" %></title>
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <%= csrf_meta_tags %>
+    <%= csp_meta_tag %>
+    <%= yield :head %>
+    <%= javascript_include_tag "theme_boot", defer: false, "data-turbo-track": "reload" %>
+    <%= stylesheet_link_tag "admin_v2", "data-turbo-track": "reload" %>
+    <%= stylesheet_link_tag "admin_v2_bridge", "data-turbo-track": "reload" %>
+    <%= stylesheet_link_tag "incidents_v4", "data-turbo-track": "reload" if @v2_page.in?(%i[issues causes]) %>
+    <%= javascript_importmap_tags "admin_v2_map" %>
+    <%= javascript_include_tag "admin_v2", defer: true, "data-turbo-track": "reload" %>
+    <%= javascript_include_tag "admin_v2_client", defer: true, "data-turbo-track": "reload" if @v2_page.in?(%i[clients plan]) %>
+  </head>
+  <body data-app-surface="admin-v2" data-controller="<%= 'incident-inbox' if @v2_page == :issues %>">
+    <%= render "shared/v2_icons" %>
+    <div class="shell">
+      <aside class="side" id="side">
+        <div class="branding"><%= render "shared/v2_logo" %><button type="button" class="icon collapse" data-v2-action="collapse" aria-label="Contraer menú" title="Contraer menú"><%= v2_icon("PanelLeftClose") %></button></div>
+        <nav id="nav" aria-label="Navegación principal">
+          <% if v2_sidebar_module %>
+            <div class="navCaption"><%= v2_sidebar_module.first %></div>
+            <% v2_sidebar_module.last.each do |key, label, icon| %>
+              <%= link_to v2_path(key), class: [ "navitem", ("current" if @v2_page == key) ], title: label, aria: { label: label, current: ("page" if @v2_page == key) } do %><%= v2_icon(icon, 19) %><span><%= label %></span><% if key == :issues && v2_open_incident_count.positive? %><span class="pill ixNavCount"><%= v2_open_incident_count %></span><% end %><% end %>
+            <% end %>
+          <% end %>
+        </nav>
+        <div class="sidefoot" id="sidefoot">
+          <%= link_to v2_path(:settings), class: [ "navitem", ("current" if @v2_page == :settings) ], title: "Configuración", aria: { label: "Configuración", current: ("page" if @v2_page == :settings) } do %><%= v2_icon("Settings", 19) %><span>Configuración</span><% end %>
+          <% if Current.user.email_address.in?([DemoV2Seeds::ADMIN_EMAIL, DemoV2Seeds::EMPTY_EMAIL]) %><button type="button" class="navitem" data-v2-action="examples" title="Probar ejemplos" aria-label="Probar ejemplos"><%= v2_icon("CirclePlay", 19) %><span>Probar ejemplos</span></button><% end %>
+          <button type="button" class="navitem" data-v2-action="theme" title="Cambiar apariencia" aria-label="Cambiar apariencia"><%= v2_icon("Moon", 19) %><span>Modo oscuro</span></button>
+          <div class="profile"><span class="avatar"><%= Current.company.name.split.first(2).map { |part| part[0] }.join.upcase %></span><div><b><%= Current.company.name %></b><small>Administración</small></div></div>
+        </div>
+      </aside>
+      <main id="app">
+        <header id="head">
+          <div class="moduleLine"><nav class="modTabs" aria-label="Módulos">
+            <% AdminV2Helper::V2_MODULES.each do |name, icon, sections| %>
+              <%= link_to v2_path(sections.first.first), class: [ "topItem", ("on" if v2_current_module&.first == name) ] do %><%= v2_icon(icon, 17) %><%= name %><% end %>
+            <% end %>
+          </nav><div class="row"><% if Current.user.email_address.in?([DemoV2Seeds::ADMIN_EMAIL, DemoV2Seeds::EMPTY_EMAIL]) %><button type="button" class="demoTag" data-v2-action="examples"><%= v2_icon("CirclePlay", 17) %><%= Current.user.email_address == DemoV2Seeds::ADMIN_EMAIL ? "Datos de ejemplo" : "Mi prueba" %><%= v2_icon("ChevronDown", 14) %></button><% end %><%= link_to v2_icon("Settings"), edit_company_settings_path, class: "icon", title: "Configuración de empresa", aria: { label: "Configuración de empresa" } %></div></div>
+          <div class="heading"><div class="titleline"><button type="button" class="icon smallonly" data-v2-action="menu" aria-label="Menú"><%= v2_icon("Menu") %></button><h1><%= v2_title %></h1>
+            <% if @date && !@v2_page.in?(%i[clients products weekly settings]) %>
+              <div class="dayctrl"><%= link_to v2_icon("ChevronLeft"), v2_path(@v2_page, date: @date - 1.day), class: "icon", aria: { label: "Día anterior" }, title: "Día anterior" %><button type="button" class="date" data-v2-action="calendar" data-v2-date="<%= @date.iso8601 %>"><%= v2_icon("CalendarDays", 17) %><%= I18n.l(@date, format: "%a %d %b").capitalize %></button><%= link_to v2_icon("ChevronRight"), v2_path(@v2_page, date: @date + 1.day), class: "icon", aria: { label: "Día siguiente" }, title: "Día siguiente" %></div>
+            <% end %>
+          </div><div class="row actions"><%= yield :v2_actions %></div></div>
+          <nav class="localNav" aria-label="Secciones"><% v2_current_module&.last&.each do |key, label, _icon| %><%= link_to label, v2_path(key), class: ("on" if @v2_page == key) %><% end %></nav>
+          <%= yield :v2_summary %>
+        </header>
+        <% if flash.any? %><div role="status"><% flash.each do |_type, message| %><p><%= message %></p><% end %></div><% end %>
+        <%= yield %>
+      </main>
+    </div>
+    <dialog id="modal" aria-labelledby="modtitle" class="<%= 'drawer driverDrawer' if content_for?(:v2_dialog) && @v2_page == :people %><%= 'drawer' if content_for?(:v2_dialog) && @v2_page.in?(%i[vehicles clients]) %>" data-v2-return-path="<%= @planning_return || v2_path(@v2_page || :vehicles) %>" <%= 'data-v2-auto-open' if content_for?(:v2_dialog) %>><%= yield :v2_dialog %></dialog><dialog id="aux" aria-labelledby="auxtitle" class="<%= 'drawer' if content_for?(:v2_aux) %>"><%= yield :v2_aux %></dialog>
+    <template id="v2-mobile-menu">
+      <% AdminV2Helper::V2_MODULES.each do |module_name, _icon, sections| %>
+        <div class="navCaption"><%= module_name %></div>
+        <% sections.each do |key, label, icon| %><%= link_to v2_path(key), class: [ "navitem", ("current" if @v2_page == key) ], title: label, aria: { label: label, current: ("page" if @v2_page == key) } do %><%= v2_icon(icon, 19) %><span><%= label %></span><% end %><% end %>
+      <% end %>
+      <%= link_to v2_icon("Settings", 19) + content_tag(:span, "Configuración"), edit_company_settings_path, class: "navitem", title: "Configuración", aria: { label: "Configuración" } %>
+      <button type="button" class="link" data-v2-menu-action="theme"><%= v2_icon("Sun", 17) %>Cambiar apariencia</button>
+      <% if Current.user.email_address.in?([DemoV2Seeds::ADMIN_EMAIL, DemoV2Seeds::EMPTY_EMAIL]) %><button type="button" class="link" data-v2-menu-action="examples"><%= v2_icon("CirclePlay", 17) %>Probar ejemplos</button><% end %>
+      <button type="button" class="link" data-v2-menu-action="tools"><%= v2_icon("Ellipsis", 17) %>Más opciones</button>
+    </template>
+    <template id="v2-tools-menu" data-weekly-url="<%= admin_weekly_routes_path %>" data-plan-url="<%= daily_planning_path(date: @date || Current.company.local_date, quick_stop: 1) %>" data-customer-url="<%= new_customer_path(planning_date: (@date if @v2_page == :plan)) %>" data-driver-url="<%= new_driver_path(planning_date: (@date if @v2_page == :plan)) %>">
+      <% tool_actions = [ [ "usual", "Repeat2", "Rutas habituales", "Revisá cómo se repite cada reparto." ], [ "extra", "Plus", "Agregar entrega o visita", "Buscá entre todos los clientes activos." ], [ "client", "Store", "Agregar cliente", "" ], [ "driver", "Users", "Agregar conductor", "" ], [ "help", "CircleHelp", "Cómo organizar la semana", "" ] ] %>
+      <% tool_actions << [ "examples", "CirclePlay", "Probar ejemplos", "Empezá de cero o usá clientes de ejemplo." ] if Current.user.email_address.in?([DemoV2Seeds::ADMIN_EMAIL, DemoV2Seeds::EMPTY_EMAIL]) %>
+      <% tool_actions.each do |action, icon, label, detail| %>
+        <button type="button" class="slot" data-v2-tool="<%= action %>"><span class="pic"><%= v2_icon(icon, 19) %></span><span class="rowtext"><b><%= label %></b><small><%= detail %></small></span><%= v2_icon("ChevronRight", 17) %></button>
+      <% end %>
+    </template>
+    <div class="toast" id="toast" role="status" hidden></div>
+  </body>
+</html>
