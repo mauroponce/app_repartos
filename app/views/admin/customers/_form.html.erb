@@ -1,0 +1,198 @@
+<%
+  active_schedules = customer.customer_schedules.select(&:active?)
+  selected_days = active_schedules.map(&:weekday)
+  current_interval = active_schedules.first&.interval_weeks || 1
+  current_starts_on = active_schedules.first&.starts_on || Date.current
+  default_center = customer.coordinates || current_company.map_center_coordinates
+%>
+
+<%= form_with model: [ :admin, customer ],
+      data: {
+        turbo_frame: "_top",
+        controller: "location-picker locality-select",
+        locality_select_url_value: localities_path,
+        location_picker_lookup_url_value: geocode_lookup_admin_customers_path,
+        location_picker_center_lat_value: default_center[0],
+        location_picker_center_lon_value: default_center[1]
+      },
+      class: "flex flex-col flex-1 min-h-0" do |f| %>
+
+  <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+    <% if customer.errors.any? %>
+      <div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
+        <%= customer.errors.full_messages.to_sentence %>
+      </div>
+    <% end %>
+
+    <label class="rh-field">
+      <span>Nombre del comercio / cliente</span>
+      <%= f.text_field :name, required: true, autofocus: true, class: "rh-input", placeholder: "Ej. Almacén San José" %>
+    </label>
+
+    <div class="grid grid-cols-3 gap-2.5">
+      <label class="rh-field col-span-2">
+        <span>Calle</span>
+        <%= f.text_field :street, required: true, class: "rh-input", placeholder: "Ej. Av. Alsina", data: { location_picker_target: "street" } %>
+      </label>
+      <label class="rh-field">
+        <span>Altura</span>
+        <%= f.text_field :street_number, class: "rh-input", placeholder: "420", data: { location_picker_target: "streetNumber" } %>
+      </label>
+    </div>
+
+    <% if @service_provinces.size > 1 %>
+      <label class="rh-field">
+        <span>Provincia</span>
+        <%= select_tag :customer_province, options_for_select(@service_provinces, @province),
+              class: "rh-select", data: { locality_select_target: "province", action: "locality-select#reload" } %>
+      </label>
+    <% end %>
+
+    <div class="grid grid-cols-2 gap-2.5">
+      <label class="rh-field">
+        <span>Localidad<%= " (#{@province})" if @service_provinces.size == 1 %></span>
+        <%= f.select :locality_id,
+              options_for_select(@localities.map { |l| [ l.label, l.id ] }, customer.locality_id),
+              { include_blank: "Elegir localidad…" },
+              required: true, class: "rh-select", data: { location_picker_target: "locality", locality_select_target: "locality" } %>
+      </label>
+      <label class="rh-field">
+        <span>Piso / Depto / Referencia</span>
+        <%= f.text_field :address_details, class: "rh-input", placeholder: "Opcional" %>
+      </label>
+    </div>
+
+    <%# ---- Bloque Ubicación en MapLibre + LocationIQ bajo demanda ---- %>
+    <div class="pt-3 border-t space-y-2.5" style="border-color:var(--stroke);">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[13px] font-bold">Ubicación en el mapa</span>
+        <button type="button" class="btn-link text-[12px]" data-action="location-picker#search">
+          <%= lucide_icon("Search", size: 14) %> Buscar en el mapa
+        </button>
+      </div>
+      <p class="text-[11.5px]" style="color:var(--muted);">
+        Consultá LocationIQ una vez o tocá/arrastrá el pin en MapLibre para fijar el punto exacto.
+      </p>
+
+      <div data-location-picker-target="results" class="space-y-1.5"></div>
+
+      <div class="relative rounded-xl overflow-hidden border" style="height:220px;border-color:var(--ctrl);">
+        <div data-location-picker-target="map" class="w-full h-full"></div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <label class="rh-field">
+          <span>Latitud</span>
+          <%= f.number_field :latitude, step: "any", class: "rh-input text-[12.5px] min-h-[34px]", data: { location_picker_target: "lat", action: "change->location-picker#syncFromInputs" } %>
+        </label>
+        <label class="rh-field">
+          <span>Longitud</span>
+          <%= f.number_field :longitude, step: "any", class: "rh-input text-[12.5px] min-h-[34px]", data: { location_picker_target: "lon", action: "change->location-picker#syncFromInputs" } %>
+        </label>
+      </div>
+
+      <label class="flex items-center gap-2 text-[12.5px] font-semibold cursor-pointer p-2.5 rounded-lg" style="background:var(--secondary);">
+        <%= f.check_box :location_manually_confirmed, class: "w-4 h-4", data: { location_picker_target: "confirmed" } %>
+        <span>Confirmar ubicación manualmente (protege el pin contra futuras importaciones)</span>
+      </label>
+    </div>
+
+    <%# ---- Recurrencia semanal / quincenal ---- %>
+    <div class="pt-3 border-t space-y-3" style="border-color:var(--stroke);">
+      <div class="text-[13px] font-bold">Recurrencia de visitas (opcional)</div>
+      <input type="hidden" name="schedule_weekdays[]" value="">
+      <div class="grid grid-cols-7 gap-1">
+        <% CustomerSchedule::WEEKDAY_SHORT.each do |day_num, label| %>
+          <label class="flex flex-col items-center justify-center py-2 rounded-lg border text-[12px] font-semibold cursor-pointer" style="border-color:var(--ctrl);">
+            <input type="checkbox" name="schedule_weekdays[]" value="<%= day_num %>" <%= "checked" if selected_days.include?(day_num) %> class="mb-1">
+            <span><%= label %></span>
+          </label>
+        <% end %>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <label class="rh-field">
+          <span>Frecuencia</span>
+          <%= select_tag :schedule_interval_weeks, options_for_select([ [ "Semanal", 1 ], [ "Quincenal", 2 ] ], current_interval), class: "rh-select" %>
+        </label>
+        <label class="rh-field">
+          <span>Fecha de inicio (ancla)</span>
+          <%= date_field_tag :schedule_starts_on, current_starts_on.iso8601, class: "rh-input" %>
+        </label>
+      </div>
+    </div>
+
+    <%# ---- Horario preferencial y repartidor habitual ---- %>
+    <div class="pt-3 border-t space-y-3" style="border-color:var(--stroke);">
+      <div class="grid grid-cols-2 gap-2.5">
+        <label class="rh-field">
+          <span>Repartidor habitual</span>
+          <%= f.select :usual_driver_id,
+                options_from_collection_for_select(@drivers, :id, :name, customer.usual_driver_id),
+                { include_blank: "Sin asignar" }, class: "rh-select" %>
+        </label>
+        <label class="rh-field">
+          <span>Zona (opcional)</span>
+          <%= f.text_field :zone_label, class: "rh-input", placeholder: "Ej. Zona Sur" %>
+        </label>
+      </div>
+
+      <label class="rh-field">
+        <span>Horario preferencial</span>
+        <%= f.select :time_window_mode, TimeWindowable::TIME_WINDOW_LABELS.map { |k, v| [ v, k ] }, {}, class: "rh-select" %>
+      </label>
+
+      <div class="grid grid-cols-3 gap-2">
+        <label class="rh-field">
+          <span>Hora pref.</span>
+          <%= f.time_field :preferred_time, class: "rh-input" %>
+        </label>
+        <label class="rh-field">
+          <span>Desde</span>
+          <%= f.time_field :window_start, class: "rh-input" %>
+        </label>
+        <label class="rh-field">
+          <span>Hasta</span>
+          <%= f.time_field :window_end, class: "rh-input" %>
+        </label>
+      </div>
+    </div>
+
+    <details class="pt-3 border-t" style="border-color:var(--stroke);">
+      <summary class="text-[12.5px] font-semibold cursor-pointer" style="color:var(--link);">Teléfono, código, carga habitual y estado</summary>
+      <div class="mt-3 space-y-3">
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="rh-field">
+            <span>Teléfono</span>
+            <%= f.telephone_field :phone, class: "rh-input" %>
+          </label>
+          <label class="rh-field">
+            <span>Código cliente</span>
+            <%= f.text_field :code, class: "rh-input" %>
+          </label>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="rh-field">
+            <span>Bultos habituales</span>
+            <%= f.number_field :default_packages_count, min: 0, class: "rh-input" %>
+          </label>
+          <label class="rh-field">
+            <span>Peso habitual (kg)</span>
+            <%= f.number_field :default_weight_kg, min: 0, step: "0.1", class: "rh-input" %>
+          </label>
+        </div>
+        <label class="rh-field">
+          <span>Notas</span>
+          <%= f.text_area :notes, rows: 2, class: "rh-textarea" %>
+        </label>
+        <label class="flex items-center gap-2 text-[13px] font-semibold cursor-pointer">
+          <%= f.check_box :active, class: "w-4 h-4" %> Cliente activo
+        </label>
+      </div>
+    </details>
+  </div>
+
+  <div class="px-5 py-3.5 border-t flex justify-end gap-2" style="border-color:var(--stroke);">
+    <button type="button" class="btn-ghost" data-action="drawer#close">Cancelar</button>
+    <%= f.submit (customer.new_record? ? "Guardar cliente" : "Guardar cambios"), class: "btn-primary" %>
+  </div>
+<% end %>

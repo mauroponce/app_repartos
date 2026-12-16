@@ -1,0 +1,90 @@
+class Stop < ApplicationRecord
+  include TenantScoped
+  include TimeWindowable
+
+  STATUSES = %w[pending delivered not_delivered rescheduled skipped].freeze
+  STATUS_LABELS = {
+    "pending" => "Pendiente",
+    "delivered" => "Entregado",
+    "not_delivered" => "No entregado",
+    "rescheduled" => "Reprogramado",
+    "skipped" => "Omitido"
+  }.freeze
+
+  FAILURE_REASONS = {
+    "absent" => "Ausente / No atiende",
+    "closed" => "Comercio cerrado",
+    "rejected" => "Rechazó el pedido",
+    "address_not_found" => "Domicilio no encontrado",
+    "other" => "Otro motivo"
+  }.freeze
+
+  PAYMENT_METHODS = {
+    "cash" => "Efectivo",
+    "transfer" => "Transferencia",
+    "check" => "Cheque",
+    "other" => "Otro"
+  }.freeze
+
+  belongs_to :delivery_route, optional: true
+  belongs_to :customer
+  belongs_to :customer_schedule, optional: true
+  belongs_to :closed_by, class_name: "User", optional: true
+  has_many :stop_evidences, dependent: :destroy
+  has_many :sync_operations, dependent: :nullify
+
+  validates :scheduled_date, presence: true
+  validates :status, inclusion: { in: STATUSES }
+  validates :position, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+  validates :failure_reason, inclusion: { in: FAILURE_REASONS.keys }, allow_blank: true
+  validates :payment_method, inclusion: { in: PAYMENT_METHODS.keys }, allow_blank: true
+  validates :packages_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
+  validates :weight_kg, :amount_to_collect, :collected_amount, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
+  validate :customer_belongs_to_same_company
+  validate :delivery_route_belongs_to_same_company
+
+  scope :for_date, ->(date) { where(scheduled_date: date) }
+  scope :unassigned, -> { where(delivery_route_id: nil).where.not(status: "skipped") }
+  scope :active_for_day, -> { where.not(status: "skipped") }
+  scope :ordered, -> { order(:position, :id) }
+
+  def closed?
+    %w[delivered not_delivered rescheduled].include?(status)
+  end
+
+  def one_off?
+    customer_schedule_id.nil?
+  end
+
+  def coordinates
+    customer.coordinates
+  end
+
+  def google_maps_url
+    return nil unless customer.located?
+    "https://www.google.com/maps/dir/?api=1&destination=#{customer.latitude},#{customer.longitude}"
+  end
+
+  def waze_url
+    return nil unless customer.located?
+    "https://waze.com/ul?ll=#{customer.latitude},#{customer.longitude}&navigate=yes"
+  end
+
+  private
+
+  def customer_belongs_to_same_company
+    return if customer.blank? || company_id.blank?
+
+    if customer.company_id != company_id
+      errors.add(:customer, "debe pertenecer a la misma empresa")
+    end
+  end
+
+  def delivery_route_belongs_to_same_company
+    return if delivery_route.blank? || company_id.blank?
+
+    if delivery_route.company_id != company_id
+      errors.add(:delivery_route, "debe pertenecer a la misma empresa")
+    end
+  end
+end

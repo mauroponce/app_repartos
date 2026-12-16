@@ -1,0 +1,124 @@
+<% content_for :title, "Configuración" %>
+<% depot_center = @company.map_center_coordinates %>
+
+<header class="rh-header">
+  <h1>Configuración de empresa</h1>
+</header>
+
+<div class="rh-page">
+  <div class="rh-page-stack">
+    <%= form_with model: @company, url: admin_settings_path, method: :patch,
+          data: {
+            controller: "location-picker locality-select",
+            locality_select_url_value: localities_path,
+            location_picker_lookup_url_value: geocode_depot_admin_settings_path,
+            location_picker_center_lat_value: depot_center[0],
+            location_picker_center_lon_value: depot_center[1]
+          },
+          class: "rh-card p-6 sm:p-8 space-y-6" do |f| %>
+
+    <% if @company.errors.any? %>
+      <div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
+        <%= @company.errors.full_messages.to_sentence %>
+      </div>
+    <% end %>
+
+    <div class="space-y-4">
+      <h2 class="text-[16px] font-bold">Datos generales y jurisdicción</h2>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <label class="rh-field">
+          <span>Nombre de la empresa</span>
+          <%= f.text_field :name, required: true, class: "rh-input" %>
+        </label>
+        <label class="rh-field">
+          <span>Provincia (filtra localidades y normalizador IA)</span>
+          <%= f.select :province_name, @provinces, {}, class: "rh-select", data: { locality_select_target: "province", action: "locality-select#reload" } %>
+        </label>
+      </div>
+    </div>
+
+    <hr style="border-color:var(--stroke)">
+
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-[16px] font-bold">Depósito / Punto de salida</h2>
+        <button type="button" class="btn-link text-[12.5px]" data-action="location-picker#search">
+          <%= lucide_icon("Search", size: 14) %> Buscar en el mapa
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <label class="rh-field sm:col-span-2">
+          <span>Calle</span>
+          <%= f.text_field :depot_street, class: "rh-input", data: { location_picker_target: "street" } %>
+        </label>
+        <label class="rh-field">
+          <span>Altura</span>
+          <%= f.text_field :depot_street_number, class: "rh-input", data: { location_picker_target: "streetNumber" } %>
+        </label>
+        <label class="rh-field">
+          <span>Localidad</span>
+          <%= f.select :depot_locality_id, options_for_select(@localities.map { |l| [ l.label, l.id ] }, @company.depot_locality_id), { include_blank: "Elegir localidad…" }, class: "rh-select", data: { location_picker_target: "locality", locality_select_target: "locality" } %>
+        </label>
+      </div>
+
+      <div data-location-picker-target="results" class="space-y-1.5"></div>
+
+      <div class="relative rounded-xl overflow-hidden border" style="height:240px;border-color:var(--ctrl);">
+        <div data-location-picker-target="map" class="w-full h-full"></div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <label class="rh-field">
+          <span>Latitud depósito</span>
+          <%= f.number_field :depot_latitude, step: "any", class: "rh-input", data: { location_picker_target: "lat", action: "change->location-picker#syncFromInputs" } %>
+        </label>
+        <label class="rh-field">
+          <span>Longitud depósito</span>
+          <%= f.number_field :depot_longitude, step: "any", class: "rh-input", data: { location_picker_target: "lon", action: "change->location-picker#syncFromInputs" } %>
+        </label>
+      </div>
+
+      <label class="flex items-center gap-2 text-[13px] font-semibold cursor-pointer">
+        <%= f.check_box :depot_location_confirmed, class: "w-4 h-4", data: { location_picker_target: "confirmed" } %>
+        <span>Ubicación del depósito confirmada manualmente</span>
+      </label>
+    </div>
+
+    <hr style="border-color:var(--stroke)">
+
+    <div class="space-y-4">
+      <h2 class="text-[16px] font-bold">Parámetros de ruteo y flota</h2>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <label class="rh-field">
+          <span>Hora de salida habitual</span>
+          <%= f.time_field :default_departure_time, value: @company.default_departure_time, class: "rh-input" %>
+        </label>
+        <label class="rh-field">
+          <span>Tiempo estimado por parada (minutos)</span>
+          <%= f.number_field :default_service_minutes, min: 0, max: 240, class: "rh-input" %>
+        </label>
+      </div>
+
+      <div class="space-y-2.5 text-[13px]">
+        <label class="flex items-center gap-2.5 cursor-pointer">
+          <%= f.check_box :return_to_depot, class: "w-4 h-4" %>
+          <span><strong>Retorno al depósito:</strong> incluir el regreso al depósito en los cálculos de fin de ruta</span>
+        </label>
+        <label class="flex items-center gap-2.5 cursor-pointer">
+          <%= f.check_box :use_vehicles, class: "w-4 h-4" %>
+          <span><strong>Usar vehículos:</strong> asignar vehículos de la flota a las rutas</span>
+        </label>
+        <label class="flex items-center gap-2.5 cursor-pointer">
+          <%= f.check_box :enforce_capacity, class: "w-4 h-4" %>
+          <span><strong>Respetar capacidad al armar rutas:</strong> dividir automáticamente si supera bultos o kg del vehículo</span>
+        </label>
+      </div>
+    </div>
+
+      <div class="flex justify-end pt-2">
+        <%= f.submit "Guardar configuración", class: "btn-primary" %>
+      </div>
+    <% end %>
+  </div>
+</div>

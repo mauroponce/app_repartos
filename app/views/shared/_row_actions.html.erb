@@ -1,0 +1,18 @@
+<div class="relative inline-block text-left" data-controller="dropdown">
+  <button type="button"
+          class="btn-icon"
+          data-dropdown-target="button"
+          data-action="dropdown#toggle"
+          aria-haspopup="true"
+          aria-expanded="false"
+          aria-label="Acciones">
+    <%= lucide_icon("MoreVertical", size: 16) %>
+  </button>
+
+  <div data-dropdown-target="menu"
+       role="menu"
+       class="hidden fixed w-44 rounded-lg border py-1 shadow-lg z-[9999] text-left"
+       style="background:var(--surface);border-color:var(--border)">
+    <%= yield %>
+  </div>
+</div>

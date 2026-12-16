@@ -1,0 +1,105 @@
+<% content_for :title, "Clientes" %>
+
+<header class="rh-header">
+  <h1>Clientes</h1>
+  <div class="flex items-center gap-2">
+    <%= link_to new_admin_customer_import_path, class: "btn-ghost" do %>
+      <%= lucide_icon("FileUp", size: 15) %> Importar CSV/XLSX
+    <% end %>
+    <%= link_to new_admin_customer_path, data: { turbo_frame: "drawer" }, class: "btn-primary" do %>
+      <%= lucide_icon("Plus", size: 15) %> Agregar cliente
+    <% end %>
+  </div>
+</header>
+
+<div class="rh-page">
+  <div class="rh-page-stack">
+    <div class="rh-card overflow-hidden">
+      <div class="px-5 py-4 border-b flex items-center justify-between gap-3 flex-wrap" style="border-color:var(--stroke);">
+      <%= form_with url: admin_customers_path, method: :get, class: "flex items-center gap-2 flex-wrap flex-1" do %>
+        <div class="relative flex-1 min-w-[220px] max-w-md">
+          <%= search_field_tag :q, @query, placeholder: "Buscar por nombre, calle, localidad o código…", class: "rh-input" %>
+        </div>
+        <%= select_tag :location_status,
+              options_for_select([ [ "Todas las ubicaciones", "" ], [ "Confirmadas", "confirmed" ], [ "Revisar pin", "needs_review" ], [ "Sin ubicar", "unlocated" ] ], @location_filter),
+              onchange: "this.form.requestSubmit()",
+              class: "rh-select w-auto min-w-[180px]" %>
+        <%= submit_tag "Buscar", class: "btn-ghost" %>
+      <% end %>
+      <span class="text-[12.5px]" style="color:var(--muted);"><%= @customers.size %> clientes</span>
+    </div>
+
+    <% if @customers.any? %>
+      <div class="overflow-x-auto">
+        <table class="rh-table">
+          <thead>
+            <tr>
+              <th>Cliente</th>
+              <th>Domicilio</th>
+              <th>Ubicación</th>
+              <th>Recurrencia / Horario</th>
+              <th>Chofer habitual</th>
+              <th class="text-right"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <% @customers.each do |c| %>
+              <tr>
+                <td>
+                  <div class="font-semibold"><%= c.name %></div>
+                  <div class="text-[12px]" style="color:var(--muted);">
+                    <%= [ c.code, c.phone ].compact_blank.join(" · ") %>
+                    <% unless c.active? %> <%= status_pill("Inactivo", :grey) %><% end %>
+                  </div>
+                </td>
+                <td>
+                  <div><%= c.full_street %></div>
+                  <div class="text-[12px]" style="color:var(--muted);"><%= c.locality.label %><%= " · #{c.address_details}" if c.address_details.present? %></div>
+                </td>
+                <td><%= location_status_badge(c.location_status, manual: c.location_manually_confirmed?) %></td>
+                <td>
+                  <div class="flex flex-wrap gap-1 mb-1">
+                    <% active_scheds = c.customer_schedules.select(&:active?) %>
+                    <% if active_scheds.any? %>
+                      <% active_scheds.sort_by(&:weekday).each do |s| %>
+                        <%= status_pill(s.label, :blue) %>
+                      <% end %>
+                    <% else %>
+                      <span class="text-[12px]" style="color:var(--muted);">Solo visitas puntuales</span>
+                    <% end %>
+                  </div>
+                  <div class="text-[11.5px]" style="color:var(--muted);"><%= c.effective_time_window_label %></div>
+                </td>
+                <td>
+                  <% if c.usual_driver %>
+                    <span class="inline-flex items-center gap-1.5 text-[12.5px]">
+                      <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:<%= c.usual_driver.color %>"></span>
+                      <%= c.usual_driver.name %>
+                    </span>
+                  <% else %>
+                    <span class="text-[12px]" style="color:var(--muted);">—</span>
+                  <% end %>
+                </td>
+                <td class="text-right">
+                  <%= link_to edit_admin_customer_path(c), data: { turbo_frame: "drawer" }, class: "btn-icon", title: "Editar" do %>
+                    <%= lucide_icon("Pencil", size: 15) %>
+                  <% end %>
+                </td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    <% else %>
+      <div class="p-12 text-center">
+        <div class="font-bold text-[15px] mb-1"><%= @query.present? || @location_filter.present? ? "Sin coincidencias" : "Todavía no cargaste clientes" %></div>
+        <p class="text-[13px] mb-5" style="color:var(--muted);">Cargá tu primer cliente manualmente o importá un padrón en CSV/XLSX.</p>
+        <div class="inline-flex gap-2">
+          <%= link_to "Importar padrón", new_admin_customer_import_path, class: "btn-ghost" %>
+          <%= link_to "Agregar cliente", new_admin_customer_path, data: { turbo_frame: "drawer" }, class: "btn-primary" %>
+        </div>
+      </div>
+      <% end %>
+    </div>
+  </div>
+</div>

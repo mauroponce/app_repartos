@@ -1,0 +1,35 @@
+<header class="moduleLine <%= 'moduleLine--super' if current_user.super_admin? %>" aria-label="Módulos principales">
+  <div class="moduleLine-left">
+    <button type="button" class="btn-icon" data-action="drawer#toggleMobileNav" aria-label="Abrir menú" aria-expanded="false" data-drawer-target="mobileNavButton">
+      <%= lucide_icon("Menu", size: 18) %>
+    </button>
+    <%= link_to (current_user.super_admin? ? super_admin_companies_path : admin_planning_path), class: "moduleLine-brand" do %>
+      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="20" viewBox="-1 -1 122 102" aria-hidden="true">
+        <path fill="var(--brand)" fill-rule="evenodd" d="M0 20Q0 14 5.5 12L36 1Q40 -0.45 44 1L76 12.5Q80 14 84 12.5L111.5 2.6Q120 -0.46 120 8.5V80Q120 86 114.5 88L84 99Q80 100.45 76 99L44 87.5Q40 86 36 87.5L8.5 97.4Q0 100.46 0 91.5ZM28.405 58.161L35.389 51.176A19.55 19.55 0 0 1 49.213 45.45H70.787A10.45 10.45 0 0 0 78.176 42.389L85.161 35.405A11.7 11.7 0 1 1 91.595 41.839L84.611 48.824A19.55 19.55 0 0 1 70.787 54.55H49.213A10.45 10.45 0 0 0 41.824 57.611L34.839 64.595A11.7 11.7 0 1 1 28.405 58.161Z" />
+      </svg>
+      <span>RutaHoy</span>
+    <% end %>
+  </div>
+
+  <% unless current_user.super_admin? %>
+    <nav class="modTabs" aria-label="Módulos">
+      <% admin_nav_modules.each do |mod| %>
+        <% if mod[:disabled] %>
+          <button type="button" class="modTab is-disabled" disabled aria-disabled="true" title="<%= mod[:badge] %>">
+            <%= lucide_icon(mod[:icon], size: 17) if mod[:icon].present? %>
+            <span><%= mod[:label] %></span>
+            <% if mod[:badge].present? %>
+              <small class="modTab-badge"><%= mod[:badge] %></small>
+            <% end %>
+          </button>
+        <% else %>
+          <% is_active = (active_nav_module == mod[:key]) %>
+          <%= link_to mod[:path], class: "modTab #{is_active ? 'is-active' : ''}", "aria-current": (is_active ? "page" : nil) do %>
+            <%= lucide_icon(mod[:icon], size: 17) if mod[:icon].present? %>
+            <span><%= mod[:label] %></span>
+          <% end %>
+        <% end %>
+      <% end %>
+    </nav>
+  <% end %>
+</header>

@@ -1,0 +1,75 @@
+module Driver
+  class TodayController < BaseController
+    def show
+      @date = begin
+        params[:date].present? ? Date.parse(params[:date].to_s) : Date.current
+      rescue ArgumentError
+        Date.current
+      end
+
+      @routes = current_company.delivery_routes
+        .for_date(@date)
+        .where(driver_id: current_user.id)
+        .visible_to_driver
+        .includes(:vehicle, stops: [ { customer: :locality }, :stop_evidences ])
+        .order(:departure_time, :id)
+
+      respond_to do |format|
+        format.html
+        format.json { render json: serialize_today_payload }
+      end
+    end
+
+    private
+
+    def serialize_today_payload
+      {
+        date: @date.iso8601,
+        company_name: current_company.name,
+        driver_name: current_user.name,
+        fetched_at: Time.current.iso8601,
+        routes: @routes.map do |route|
+          {
+            id: route.id,
+            name: route.display_name,
+            status: route.status,
+            departure_time: route.departure_time,
+            estimated_finish_time: route.estimated_finish_time,
+            vehicle: route.vehicle&.display_name,
+            stops: route.stops.map do |stop|
+              {
+                id: stop.id,
+                position: stop.position,
+                status: stop.status,
+                customer_name: stop.customer.name,
+                customer_phone: stop.customer.phone,
+                address: stop.customer.full_address,
+                address_details: stop.customer.address_details,
+                latitude: stop.customer.latitude&.to_f,
+                longitude: stop.customer.longitude&.to_f,
+                google_maps_url: stop.google_maps_url,
+                waze_url: stop.waze_url,
+                time_window: stop.effective_time_window_label,
+                estimated_arrival_time: stop.estimated_arrival_time,
+                remito_number: stop.remito_number,
+                merchandise_summary: stop.merchandise_summary,
+                packages_count: stop.packages_count,
+                weight_kg: stop.weight_kg&.to_f,
+                amount_to_collect: stop.amount_to_collect&.to_f,
+                notes: stop.notes,
+                collected_amount: stop.collected_amount&.to_f,
+                payment_method: stop.payment_method,
+                failure_reason: stop.failure_reason,
+                rescheduled_to_date: stop.rescheduled_to_date&.iso8601,
+                receiver_name: stop.receiver_name,
+                driver_notes: stop.driver_notes,
+                completed_at: stop.completed_at&.iso8601,
+                evidences_count: stop.stop_evidences.size
+              }
+            end
+          }
+        end
+      }
+    end
+  end
+end

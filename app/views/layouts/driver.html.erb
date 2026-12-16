@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es-AR" data-theme="light">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+    <meta name="theme-color" content="#245fd8">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <title>RutaHoy · Repartidor</title>
+    <%= csrf_meta_tags %>
+    <%= csp_meta_tag %>
+    <link rel="manifest" href="<%= pwa_manifest_path %>">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <%= stylesheet_link_tag "tailwind", "data-turbo-track": "reload" %>
+    <%= javascript_importmap_tags %>
+    <script>
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", function() {
+          navigator.serviceWorker.register("<%= pwa_service_worker_path %>", { scope: "/" }).catch(function() {});
+        });
+      }
+    </script>
+  </head>
+  <body class="min-h-dvh pb-20" style="background:var(--canvas);color:var(--text);">
+    <%= render "shared/icons_sprite" %>
+    <%= yield %>
+  </body>
+</html>

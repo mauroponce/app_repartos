@@ -1,0 +1,42 @@
+<% content_for :title, "Historial de jornadas" %>
+
+<div class="p-6 max-w-6xl mx-auto">
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+    <div>
+      <h1 class="text-[20px] font-bold tracking-tight">Historial de jornadas</h1>
+      <p class="text-[13px]" style="color:var(--muted)">Jornadas anteriores, remitos entregados, rendiciones y motivos de no entrega.</p>
+    </div>
+  </div>
+
+  <% if @routes.empty? %>
+    <div class="rh-card p-8 text-center">
+      <p class="font-semibold text-[14px] mb-1">Todavía no hay jornadas cerradas</p>
+      <p class="text-[13px]" style="color:var(--muted)">A medida que se completen días de reparto, el historial va a quedar disponible acá.</p>
+    </div>
+  <% else %>
+    <div class="rh-card overflow-hidden">
+      <table class="w-full text-left border-collapse text-[13px]">
+        <thead>
+          <tr class="border-b" style="border-color:var(--line);color:var(--muted)">
+            <th class="py-2.5 px-4 font-semibold">Fecha</th>
+            <th class="py-2.5 px-4 font-semibold">Chofer</th>
+            <th class="py-2.5 px-4 font-semibold">Vehículo</th>
+            <th class="py-2.5 px-4 font-semibold">Paradas</th>
+            <th class="py-2.5 px-4 font-semibold">Entregadas</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% @routes.each do |route| %>
+            <tr class="border-b last:border-b-0" style="border-color:var(--line)">
+              <td class="py-2.5 px-4 font-medium"><%= short_es_date(route.scheduled_date) %></td>
+              <td class="py-2.5 px-4"><%= route.driver&.name || "—" %></td>
+              <td class="py-2.5 px-4"><%= route.vehicle&.display_name || "—" %></td>
+              <td class="py-2.5 px-4"><%= route.stops.size %></td>
+              <td class="py-2.5 px-4"><%= route.stops.count { |s| s.status == "delivered" } %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+  <% end %>
+</div>

@@ -1,0 +1,50 @@
+module TimeWindowable
+  extend ActiveSupport::Concern
+
+  TIME_WINDOW_MODES = %w[any morning afternoon preferred window].freeze
+
+  TIME_WINDOW_LABELS = {
+    "any" => "Sin horario",
+    "morning" => "Mañana (hasta 12:00)",
+    "afternoon" => "Tarde (desde 12:00)",
+    "preferred" => "Hora preferida",
+    "window" => "Franja horaria"
+  }.freeze
+
+  included do
+    validates :time_window_mode, inclusion: { in: TIME_WINDOW_MODES }, allow_nil: true
+    validate :validate_time_window_consistency
+  end
+
+  def effective_time_window_label
+    mode = time_window_mode.presence || "any"
+    case mode
+    when "any" then "Sin horario"
+    when "morning" then "Mañana"
+    when "afternoon" then "Tarde"
+    when "preferred" then preferred_time ? "Pref. #{preferred_time.strftime('%H:%M')}" : "Hora preferida"
+    when "window"
+      if window_start && window_end
+        "#{window_start.strftime('%H:%M')}–#{window_end.strftime('%H:%M')}"
+      else
+        "Franja horaria"
+      end
+    end
+  end
+
+  private
+
+  def validate_time_window_consistency
+    if window_start.present? || window_end.present? || time_window_mode == "window"
+      if window_start.blank? || window_end.blank?
+        errors.add(:window_start, "y fin son obligatorios para una franja horaria")
+      elsif window_end <= window_start
+        errors.add(:window_end, "debe ser posterior al horario de inicio")
+      end
+    end
+
+    if time_window_mode == "preferred" && preferred_time.blank?
+      errors.add(:preferred_time, "es obligatoria para hora preferida")
+    end
+  end
+end

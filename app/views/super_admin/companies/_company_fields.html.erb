@@ -1,0 +1,38 @@
+<%# Provincia + dirección del depósito con localidades dinámicas por provincia %>
+<div class="space-y-5" data-controller="locality-select" data-locality-select-url-value="<%= localities_path %>">
+  <div class="grid grid-cols-1 md:grid-cols-12 gap-5">
+    <label class="rh-field md:col-span-7">
+      <span>Nombre comercial</span>
+      <%= f.text_field :name, required: true, autofocus: company.new_record?, class: "rh-input", placeholder: "Ej. Distribuidora Sur" %>
+    </label>
+    <label class="rh-field md:col-span-5">
+      <span>Provincia de operación</span>
+      <%= f.select :province_name, provinces, {}, class: "rh-select",
+            data: { locality_select_target: "province", action: "locality-select#reload" } %>
+    </label>
+  </div>
+
+  <div class="space-y-3 pt-1">
+    <h3 class="text-[14px] font-bold">Ubicación del depósito</h3>
+    <div class="grid grid-cols-1 sm:grid-cols-6 md:grid-cols-12 gap-5">
+      <label class="rh-field sm:col-span-4 md:col-span-5">
+        <span>Calle</span>
+        <%= f.text_field :depot_street, required: true, class: "rh-input", placeholder: "Ej. Av. Mitre" %>
+      </label>
+      <label class="rh-field sm:col-span-2 md:col-span-2">
+        <span>Altura</span>
+        <%= f.text_field :depot_street_number, class: "rh-input", placeholder: "Ej. 1250" %>
+      </label>
+      <label class="rh-field sm:col-span-6 md:col-span-5">
+        <span>Localidad</span>
+        <%= f.select :depot_locality_id,
+              options_for_select(Locality.for_province(company.province_name).map { |l| [ l.label, l.id ] }, company.depot_locality_id),
+              { include_blank: "Elegir localidad…" },
+              required: true, class: "rh-select", data: { locality_select_target: "locality" } %>
+      </label>
+    </div>
+  </div>
+  <p class="text-[12px]" style="color:var(--muted);">
+    Ubicamos el depósito automáticamente con LocationIQ. El administrador puede ajustar el pin y confirmarlo en Configuración.
+  </p>
+</div>

@@ -1,0 +1,7 @@
+<%= turbo_frame_tag "drawer", class: "flex flex-col h-full min-h-0" do %>
+  <div class="flex items-center justify-between px-5 py-4 border-b" style="border-color:var(--stroke);">
+    <h2 class="text-[17px] font-bold">Agregar vehículo</h2>
+    <button type="button" class="btn-icon" data-action="drawer#close"><%= lucide_icon("X") %></button>
+  </div>
+  <%= render "form", vehicle: @vehicle %>
+<% end %>

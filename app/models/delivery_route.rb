@@ -1,0 +1,83 @@
+class DeliveryRoute < ApplicationRecord
+  include TenantScoped
+
+  STATUSES = %w[draft published in_progress completed cancelled].freeze
+  STATUS_LABELS = {
+    "draft" => "Borrador",
+    "published" => "Publicada",
+    "in_progress" => "En curso",
+    "completed" => "Finalizada",
+    "cancelled" => "Cancelada"
+  }.freeze
+
+  ORIGIN_TYPES = %w[depot first_stop].freeze
+
+  belongs_to :driver, class_name: "User", optional: true
+  belongs_to :vehicle, optional: true
+  has_many :stops, -> { order(:position, :id) }, dependent: :nullify
+  has_many :sync_operations, dependent: :nullify
+
+  validates :scheduled_date, presence: true
+  validates :status, inclusion: { in: STATUSES }
+  validates :origin_type, inclusion: { in: ORIGIN_TYPES }
+  validates :departure_time, format: { with: /\A([01]\d|2[0-3]):[0-5]\d\z/ }
+  validate :validate_driver_and_vehicle_tenant
+
+  scope :for_date, ->(date) { where(scheduled_date: date) }
+  scope :active, -> { where.not(status: "cancelled") }
+  scope :visible_to_driver, -> { where(status: %w[published in_progress completed]) }
+
+  def display_name
+    return name if name.present?
+    driver ? "Ruta de #{driver.name}" : "Ruta sin chofer ##{id}"
+  end
+
+  def driver_color
+    driver&.color || "#2362d4"
+  end
+
+  def total_packages
+    stops.sum { |s| s.packages_count.to_i }
+  end
+
+  def total_weight_kg
+    stops.sum { |s| s.weight_kg.to_d }
+  end
+
+  def total_amount_to_collect
+    stops.sum { |s| s.amount_to_collect.to_d }
+  end
+
+  def total_collected_amount
+    stops.sum { |s| s.collected_amount.to_d }
+  end
+
+  def completed_stops_count
+    stops.count(&:closed?)
+  end
+
+  def exceeds_capacity?
+    return false unless vehicle.present?
+    (vehicle.capacity_packages.present? && total_packages > vehicle.capacity_packages) ||
+      (vehicle.capacity_weight_kg.present? && total_weight_kg > vehicle.capacity_weight_kg)
+  end
+
+  def editable?
+    %w[draft published].include?(status)
+  end
+
+  def recalculate_estimates!
+    Routing::RouteEstimator.new(self).call
+  end
+
+  private
+
+  def validate_driver_and_vehicle_tenant
+    if driver.present? && driver.company_id != company_id
+      errors.add(:driver, "debe pertenecer a la misma empresa")
+    end
+    if vehicle.present? && vehicle.company_id != company_id
+      errors.add(:vehicle, "debe pertenecer a la misma empresa")
+    end
+  end
+end

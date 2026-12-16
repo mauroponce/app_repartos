@@ -1,0 +1,43 @@
+# RutaHoy v2 — Instrucciones del Proyecto
+
+## Identidad y objetivo
+RutaHoy v2 es un SaaS multi-tenant en **Ruby on Rails 8.1** para planificación y ejecución diaria de repartos locales (alimentos, bebidas, panificados, insumos). Construido desde cero: sin deuda técnica, sin archivos huérfanos y arrancando siempre en **estado limpio/vacío**.
+
+## Visión funcional obligatoria
+Antes de diseñar modelos, pantallas o flujos nuevos, consultá `docs/product-vision.md`.
+Si una propuesta de implementación agrega complejidad ajena al reparto diario de pymes (como gestión de stock, catálogo de SKUs, datos demo o pasos innecesarios en el alta/reasignación), descartala o simplificala para alinearla con la visión funcional.
+
+## Stack obligatorio (No sustituir)
+- **Backend & DB:** Ruby on Rails 8.1 + PostgreSQL.
+- **Jobs:** Solid Queue (no agregar Redis ni Sidekiq).
+- **Frontend Admin:** Hotwire (Turbo + Stimulus) + TailwindCSS, respetando la estética, paleta light/dark y densidad visual de `docs/mockups/` (sin copiar JS ni datos mock).
+- **Mapas:** MapLibre GL JS + Protomaps (`pmtiles://`) apuntando a `ENV["PMTILES_URL"]` (Cloudflare R2). **Prohibido usar Leaflet.**
+- **Geocodificación:** LocationIQ (`Forward Geocoding` bajo demanda con botón *"Buscar en el mapa"* y en batch con rate limiting). Sin autocompletado al tipear ni tabla `geocoded_addresses` separada.
+- **Normalización de importaciones:** `gemini-3.5-flash-lite` contra el catálogo de localidades de la provincia de la empresa.
+- **Ruteo:** Algoritmo propio en Ruby (*cluster-first* + Haversine × factor calle AMBA + ventanas horarias flexibles + `2-opt`). **Prohibido OSRM, VROOM o Photon.**
+- **PWA Repartidores:** Instalable, offline-first, con cierre de parada y sincronización idempotente mediante `operation_id` UUID.
+- **Despliegue:** Docker + Kamal 2 en VPS único.
+
+## Alcance funcional: Qué SÍ existe
+1. **Multitenencia (`company_id`):** Toda entidad de negocio pertenece a `Company` y debe filtrarse por empresa activa.
+2. **Configuración de empresa:** Nombre, provincia y localidades válidas, depósito (`lat`, `lon`), hora de salida habitual, minutos por parada y retorno al depósito.
+3. **Clientes y recurrencia:**
+   - Campos: `calle`, `altura`, `localidad` (filtrada por provincia de la empresa), notas y horarios preferenciales opcionales.
+   - Ubicación guardada directo en el cliente con estados `confirmed`, `needs_review` o `unlocated`. Si está `confirmed` manualmente, **nunca sobrescribir** coordenadas en reimportaciones.
+   - Frecuencia: `weekly` (semanal), `biweekly` (quincenal) o `one_off` (puntual).
+4. **Importación por lotes:** Job en Solid Queue usando `gemini-3.5-flash-lite` + LocationIQ con rate limiting; deja registros en `confirmed`, `needs_review` o `unlocated`.
+5. **Rutas y paradas flexibles:**
+   - Planificación diaria, asignación/cambio rápido de chofer y vehículo, gestión de ausencias y reasignación de paradas entre rutas sin fricción.
+   - Cada parada soporta campos opcionales sin catálogo de SKUs: `numero_remito`, `resumen_mercaderia` (texto libre), `bultos`, `peso_kg`, `monto_a_cobrar`, `notas`.
+6. **PWA del repartidor:** Listado de paradas del día, navegación externa (Google Maps / Waze), cierre (`delivered`, `not_delivered`, `rescheduled`), cobranza/observaciones y evidencia opcional (`photo` / `signature`).
+
+## Exclusiones estrictas (NUNCA implementar)
+- **NO** crear datos demo, seeds de ejemplo cargados por defecto, tours guiados ni checklists de onboarding.
+- **NO** crear módulo de "Pedidos" separado ni catálogo de productos, stock o ERP.
+- **NO** usar Leaflet, OSRM, VROOM, Photon ni Redis.
+
+## Reglas de trabajo y ahorro de tokens
+- **Leé solo los archivos necesarios:** No escanees todo el repo si la tarea afecta a 1 o 2 archivos. Usá `db/schema.rb` como fuente de verdad del modelo de datos.
+- **Respuestas y diffs concisos:** No reescribas archivos completos si basta con editar una sección; no expliques teoría básica de Rails.
+- **Verificación mínima:** Al crear o modificar lógica de negocio, agregá o corré tests unitarios/integración en Minitest solo de los archivos afectados.
+- **Idioma:** UI, textos visibles al usuario, validaciones y comentarios de negocio en **español rioplatense (es-AR)**; código (modelos, columnas, métodos, rutas) en **inglés estándar de Rails**.

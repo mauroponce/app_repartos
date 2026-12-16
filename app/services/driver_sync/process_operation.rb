@@ -1,0 +1,192 @@
+module DriverSync
+  # Procesamiento idempotente (por operation_id) de operaciones offline-first de la PWA del repartidor.
+  class ProcessOperation
+    Result = Struct.new(:operation, :idempotent_replay, keyword_init: true)
+
+    def initialize(user:, params:)
+      @user = user
+      @company = user.company
+      @params = params.to_h.deep_stringify_keys
+    end
+
+    def call
+      op_id = @params["operation_id"].to_s.strip
+      raise ArgumentError, "operation_id es obligatorio" if op_id.blank?
+
+      existing = @company.sync_operations.find_by(operation_id: op_id)
+      return Result.new(operation: existing, idempotent_replay: true) if existing
+
+      action = @params["action"].to_s
+      payload = @params["payload"].is_a?(Hash) ? @params["payload"] : {}
+      client_time = parse_time(@params["client_recorded_at"])
+
+      ActiveRecord::Base.transaction do
+        sync_op = @company.sync_operations.new(
+          user: @user,
+          operation_id: op_id,
+          action: action,
+          payload: payload,
+          client_recorded_at: client_time,
+          processed_at: Time.current
+        )
+
+        case action
+        when "start_route"
+          apply_start_route(sync_op, payload)
+        when "finish_route"
+          apply_finish_route(sync_op, payload)
+        when "close_stop"
+          apply_close_stop(sync_op, payload, client_time)
+        else
+          sync_op.status = "rejected"
+          sync_op.error_message = "Acción desconocida: #{action}"
+        end
+
+        sync_op.save!
+        Result.new(operation: sync_op, idempotent_replay: false)
+      end
+    rescue ActiveRecord::RecordNotUnique
+      existing = @company.sync_operations.find_by!(operation_id: op_id)
+      Result.new(operation: existing, idempotent_replay: true)
+    rescue ActiveRecord::RecordInvalid => e
+      rejected_op = @company.sync_operations.new(
+        user: @user,
+        operation_id: op_id,
+        action: action,
+        payload: payload,
+        client_recorded_at: client_time,
+        processed_at: Time.current,
+        status: "rejected",
+        error_message: e.record.errors.full_messages.to_sentence.presence || e.message
+      )
+      rejected_op.save
+      Result.new(operation: rejected_op, idempotent_replay: false)
+    end
+
+    private
+
+    def apply_start_route(sync_op, payload)
+      route = @company.delivery_routes.find_by(id: payload["delivery_route_id"], driver_id: @user.id)
+      unless route
+        sync_op.status = "rejected"
+        sync_op.error_message = "Ruta no encontrada o no asignada al repartidor"
+        return
+      end
+
+      sync_op.delivery_route = route
+      if route.status == "published"
+        route.update!(status: "in_progress", started_at: sync_op.client_recorded_at || Time.current)
+      end
+      sync_op.status = "applied"
+    end
+
+    def apply_finish_route(sync_op, payload)
+      route = @company.delivery_routes.find_by(id: payload["delivery_route_id"], driver_id: @user.id)
+      unless route
+        sync_op.status = "rejected"
+        sync_op.error_message = "Ruta no encontrada o no asignada al repartidor"
+        return
+      end
+
+      sync_op.delivery_route = route
+      if %w[published in_progress].include?(route.status)
+        route.update!(status: "completed", completed_at: sync_op.client_recorded_at || Time.current)
+      end
+      sync_op.status = "applied"
+    end
+
+    def apply_close_stop(sync_op, payload, client_time)
+      stop = @company.stops.joins(:delivery_route)
+        .where(delivery_routes: { driver_id: @user.id })
+        .find_by(id: payload["stop_id"])
+
+      unless stop
+        sync_op.status = "rejected"
+        sync_op.error_message = "Parada no encontrada o no pertenece a una ruta del repartidor"
+        return
+      end
+
+      sync_op.stop = stop
+      sync_op.delivery_route = stop.delivery_route
+
+      new_status = payload["status"].to_s
+      unless %w[delivered not_delivered rescheduled].include?(new_status)
+        sync_op.status = "rejected"
+        sync_op.error_message = "Estado de cierre inválido: #{new_status}"
+        return
+      end
+
+      rescheduled_date = parse_date(payload["rescheduled_to_date"])
+      if new_status == "rescheduled" && (rescheduled_date.blank? || rescheduled_date <= stop.scheduled_date)
+        sync_op.status = "rejected"
+        sync_op.error_message = "La fecha de reprogramación debe ser posterior a la fecha de la parada."
+        return
+      end
+
+      stop.update!(
+        status: new_status,
+        failure_reason: new_status == "delivered" ? nil : payload["failure_reason"].presence,
+        rescheduled_to_date: new_status == "rescheduled" ? rescheduled_date : nil,
+        collected_amount: payload["collected_amount"].presence,
+        payment_method: payload["payment_method"].presence,
+        receiver_name: payload["receiver_name"].presence,
+        driver_notes: payload["driver_notes"].presence,
+        recorded_latitude: payload["recorded_latitude"].presence,
+        recorded_longitude: payload["recorded_longitude"].presence,
+        completed_at: client_time || Time.current,
+        closed_by: @user
+      )
+
+      # Si la parada se reprogramó a una fecha futura, creamos automáticamente una visita puntual para esa fecha (sin duplicar)
+      if new_status == "rescheduled" && rescheduled_date.present? && rescheduled_date > stop.scheduled_date
+        already_scheduled = @company.stops.exists?(
+          scheduled_date: rescheduled_date,
+          customer_id: stop.customer_id
+        )
+        unless already_scheduled
+          @company.stops.create!(
+            scheduled_date: rescheduled_date,
+            customer: stop.customer,
+            customer_schedule: nil,
+            status: "pending",
+            remito_number: stop.remito_number,
+            merchandise_summary: stop.merchandise_summary,
+            packages_count: stop.packages_count,
+            weight_kg: stop.weight_kg,
+            amount_to_collect: stop.amount_to_collect,
+            notes: [ "Reprogramada del #{stop.scheduled_date.strftime('%d/%m')}", stop.driver_notes, stop.notes ].compact_blank.join(" · "),
+            time_window_mode: stop.time_window_mode,
+            preferred_time: stop.preferred_time,
+            window_start: stop.window_start,
+            window_end: stop.window_end
+          )
+        end
+      end
+
+      # Transición automática de la ruta a in_progress o completed
+      route = stop.delivery_route
+      if route.status == "published"
+        route.update!(status: "in_progress", started_at: client_time || Time.current)
+      end
+      if route.stops.where(status: "pending").none? && route.status == "in_progress"
+        route.update!(status: "completed", completed_at: client_time || Time.current)
+      end
+
+      sync_op.status = "applied"
+    end
+
+    def parse_time(val)
+      return nil if val.blank?
+      Time.zone.parse(val.to_s)
+    rescue ArgumentError
+      nil
+    end
+
+    def parse_date(val)
+      return nil if val.blank?
+      Date.parse(val.to_s)
+    rescue ArgumentError
+      nil
+    end
+  end
+end

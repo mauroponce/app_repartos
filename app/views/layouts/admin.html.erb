@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="es-AR" data-theme="light">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <title><%= content_for?(:title) ? "#{yield(:title)} · RutaHoy" : "RutaHoy" %></title>
+    <%= csrf_meta_tags %>
+    <%= csp_meta_tag %>
+    <meta name="rutahoy-pmtiles-url" content="<%= Rutahoy::Config.pmtiles_url.to_s %>">
+    <meta name="rutahoy-glyphs-url" content="<%= Rutahoy::Config.protomaps_glyphs_url.to_s %>">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <%= stylesheet_link_tag "tailwind", "data-turbo-track": "reload" %>
+    <%= stylesheet_link_tag "maplibre-gl", "data-turbo-track": "reload" %>
+    <%= javascript_importmap_tags %>
+    <script>
+      (function() {
+        var saved = localStorage.getItem("rutahoy:theme");
+        if (saved === "dark" || saved === "light") document.documentElement.dataset.theme = saved;
+      })();
+    </script>
+  </head>
+
+  <body data-controller="theme sidebar drawer">
+    <%= render "shared/icons_sprite" %>
+
+    <div class="rh-shell">
+      <%= render "layouts/admin/sidebar" %>
+
+      <main class="rh-main">
+        <%= render "layouts/admin/topbar" %>
+        <%= render "layouts/admin/mobile_nav" %>
+        <% if impersonating? %>
+          <div class="px-4 py-2 text-[13px] font-medium flex items-center justify-between gap-3 border-b" style="background:#fef3c7;color:#92400e;border-color:#fde68a">
+            <span>Estás impersonando a <strong><%= current_user.email_address %></strong></span>
+            <%= link_to "Regresar a Super Admin", impersonation_path, data: { turbo_method: :delete }, class: "underline font-semibold whitespace-nowrap", style: "color:#92400e" %>
+          </div>
+        <% end %>
+        <% if flash[:notice].present? || flash[:alert].present? %>
+          <div class="px-6 pt-3">
+            <% if flash[:notice].present? %>
+              <div data-controller="flash" class="px-4 py-2.5 rounded-lg text-[13px] font-medium flex items-center justify-between" style="background:var(--okbg);color:var(--ok);">
+                <span><%= flash[:notice] %></span>
+              </div>
+            <% end %>
+            <% if flash[:alert].present? %>
+              <div class="px-4 py-2.5 rounded-lg text-[13px] font-medium flex items-center justify-between" style="background:var(--amberbg);color:var(--amber);">
+                <span><%= flash[:alert] %></span>
+              </div>
+            <% end %>
+          </div>
+        <% end %>
+
+        <%= yield %>
+      </main>
+    </div>
+
+    <dialog id="rh-drawer" class="rh-drawer" data-drawer-target="dialog" data-action="cancel->drawer#close turbo:submit-end->drawer#submitEnd">
+      <%= turbo_frame_tag "drawer", class: "flex flex-col h-full min-h-0", data: { drawer_target: "frame", action: "turbo:frame-load->drawer#open" } %>
+    </dialog>
+  </body>
+</html>

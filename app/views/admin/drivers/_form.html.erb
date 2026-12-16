@@ -1,0 +1,76 @@
+<%= form_with model: [ :admin, driver ], url: driver.new_record? ? admin_drivers_path : admin_driver_path(driver), class: "flex flex-col flex-1 min-h-0" do |f| %>
+  <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+    <% if driver.errors.any? %>
+      <div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
+        <%= driver.errors.full_messages.to_sentence %>
+      </div>
+    <% end %>
+
+    <label class="rh-field">
+      <span>Nombre y apellido</span>
+      <%= f.text_field :name, required: true, autofocus: true, class: "rh-input", placeholder: "Ej. Camila Acosta" %>
+    </label>
+
+    <label class="rh-field">
+      <span>Email de acceso (PWA)</span>
+      <%= f.email_field :email_address, required: true, class: "rh-input", placeholder: "camila@empresa.com" %>
+    </label>
+
+    <div class="grid grid-cols-2 gap-3">
+      <label class="rh-field">
+        <span>Teléfono</span>
+        <%= f.telephone_field :phone, class: "rh-input", placeholder: "11 5555 5555" %>
+      </label>
+      <label class="rh-field">
+        <span><%= driver.new_record? ? "Clave (opcional)" : "Nueva clave (opcional)" %></span>
+        <%= f.password_field :password, class: "rh-input", placeholder: driver.new_record? ? "Auto-generada si vacía" : "Dejar vacío para mantener" %>
+      </label>
+    </div>
+
+    <div>
+      <div class="text-[12.5px] font-semibold mb-2">Color en el mapa</div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <% User::DRIVER_COLORS.each do |hex| %>
+          <label class="cursor-pointer">
+            <%= f.radio_button :color, hex, class: "sr-only peer" %>
+            <span class="w-7 h-7 rounded-full inline-block border-2 border-transparent peer-checked:ring-2 peer-checked:ring-offset-2" style="background:<%= hex %>;"></span>
+          </label>
+        <% end %>
+      </div>
+    </div>
+
+    <% if current_company.use_vehicles? %>
+      <label class="rh-field">
+        <span>Vehículo habitual</span>
+        <%= f.select :usual_vehicle_id, options_from_collection_for_select(@vehicles, :id, :display_name, driver.usual_vehicle_id), { include_blank: "Sin preferencia" }, class: "rh-select" %>
+      </label>
+    <% end %>
+
+    <label class="flex items-center gap-2 text-[13px] font-semibold cursor-pointer">
+      <%= f.check_box :active, class: "w-4 h-4" %> Repartidor activo
+    </label>
+
+    <div class="pt-2 border-t space-y-2" style="border-color:var(--stroke);">
+      <div class="text-[12.5px] font-semibold">Jornada laboral habitual</div>
+      <% schedule = driver.work_schedule.presence || {} %>
+      <% { 1 => "Lunes", 2 => "Martes", 3 => "Miércoles", 4 => "Jueves", 5 => "Viernes", 6 => "Sábado", 7 => "Domingo" }.each do |day, label| %>
+        <% cfg = schedule[day.to_s] || {} %>
+        <% enabled = cfg.key?("enabled") ? ActiveModel::Type::Boolean.new.cast(cfg["enabled"]) : (day <= 5) %>
+        <div class="grid grid-cols-[110px_1fr_1fr] items-center gap-2 text-[12.5px]">
+          <label class="inline-flex items-center gap-2 cursor-pointer">
+            <%= hidden_field_tag "work_schedule[#{day}][enabled]", "0", id: nil %>
+            <%= check_box_tag "work_schedule[#{day}][enabled]", "1", enabled, id: "work_schedule_#{day}_enabled", class: "w-4 h-4" %>
+            <span><%= label %></span>
+          </label>
+          <%= time_field_tag "work_schedule[#{day}][start]", cfg["start"].presence || "08:00", class: "rh-input min-h-[32px] py-1 px-2 text-[12px]" %>
+          <%= time_field_tag "work_schedule[#{day}][end]", cfg["end"].presence || "17:00", class: "rh-input min-h-[32px] py-1 px-2 text-[12px]" %>
+        </div>
+      <% end %>
+    </div>
+  </div>
+
+  <div class="px-5 py-3.5 border-t flex justify-end gap-2" style="border-color:var(--stroke);">
+    <button type="button" class="btn-ghost" data-action="drawer#close">Cancelar</button>
+    <%= f.submit (driver.new_record? ? "Guardar repartidor" : "Guardar cambios"), class: "btn-primary" %>
+  </div>
+<% end %>

@@ -1,0 +1,518 @@
+import { Controller } from "@hotwired/stimulus"
+import { OfflineDB, generateUuid } from "lib/offline_db"
+import { compressImageFile } from "lib/image_compressor"
+
+export default class extends Controller {
+  static targets = [
+    "statusBanner", "errorBanner", "errorMessage", "pendingBadge", "routesContainer",
+    "closeDialog", "closeTitle", "stopId", "statusInput",
+    "failureBox", "failureReason", "rescheduleBox", "rescheduleDate",
+    "collectedAmount", "paymentMethod", "receiverName", "driverNotes", "photoInput"
+  ]
+  static values = {
+    date: String,
+    todayUrl: String,
+    syncUrl: String
+  }
+
+  async connect() {
+    this.snapshot = null
+    this.syncing = false
+
+    this.onOnline = () => {
+      this.updateNetworkStatus()
+      this.syncNow()
+    }
+    this.onOffline = () => this.updateNetworkStatus()
+    window.addEventListener("online", this.onOnline)
+    window.addEventListener("offline", this.onOffline)
+
+    this.updateNetworkStatus()
+    await this.loadRoutes()
+    await this.updatePendingBadge()
+    if (navigator.onLine) this.syncNow()
+  }
+
+  disconnect() {
+    window.removeEventListener("online", this.onOnline)
+    window.removeEventListener("offline", this.onOffline)
+  }
+
+  updateNetworkStatus() {
+    if (!this.hasStatusBannerTarget) return
+    if (navigator.onLine) {
+      this.statusBannerTarget.textContent = "Conectado · Sincronización automática activa"
+      this.statusBannerTarget.style.background = "var(--okbg)"
+      this.statusBannerTarget.style.color = "var(--ok)"
+    } else {
+      this.statusBannerTarget.textContent = "Sin conexión · Modo offline activo (los cierres se guardan en tu teléfono)"
+      this.statusBannerTarget.style.background = "var(--amberbg)"
+      this.statusBannerTarget.style.color = "var(--amber)"
+    }
+  }
+
+  async loadRoutes() {
+    // 1. Cargar snapshot offline primero para respuesta instantánea
+    const cached = await OfflineDB.loadSnapshot(this.dateValue)
+    if (cached) {
+      this.snapshot = cached
+      this.renderRoutes()
+    }
+
+    // 2. Si hay conexión, refrescar desde el servidor (aplicando operaciones pendientes encima)
+    if (navigator.onLine) {
+      try {
+        const res = await fetch(this.todayUrlValue, { headers: { Accept: "application/json" } })
+        if (res.ok) {
+          const fresh = await res.json()
+          this.snapshot = await this.mergePendingIntoSnapshot(fresh)
+          await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
+          this.renderRoutes()
+        }
+      } catch (_err) {
+        // Mantenemos el snapshot offline sin romper la UX
+      }
+    }
+
+    if (!this.snapshot) {
+      this.routesContainerTarget.innerHTML = `
+        <div class="rh-card p-8 text-center">
+          <div class="font-bold text-[15px] mb-1">Sin datos offline para hoy</div>
+          <p class="text-[13px]" style="color:var(--muted);">Conectate una vez para descargar tus rutas asignadas.</p>
+        </div>
+      `
+    }
+  }
+
+  async mergePendingIntoSnapshot(snapshot) {
+    const pendingOps = await OfflineDB.listOperations()
+    pendingOps.forEach((op) => {
+      if (op.action_type === "close_stop") {
+        const p = op.payload
+        snapshot.routes.forEach((r) => {
+          const stop = r.stops.find((s) => s.id === p.stop_id)
+          if (stop) {
+            stop.status = p.status
+            stop.collected_amount = p.collected_amount
+            stop.payment_method = p.payment_method
+            stop.failure_reason = p.failure_reason
+            stop.rescheduled_to_date = p.rescheduled_to_date
+            stop.receiver_name = p.receiver_name
+            stop.driver_notes = p.driver_notes
+            stop.pending_sync = true
+          }
+        })
+      } else if (op.action_type === "start_route") {
+        const route = snapshot.routes.find((r) => r.id === op.payload.delivery_route_id)
+        if (route && route.status === "published") {
+          route.status = "in_progress"
+          route.pending_sync = true
+        }
+      } else if (op.action_type === "finish_route") {
+        const route = snapshot.routes.find((r) => r.id === op.payload.delivery_route_id)
+        if (route && ["published", "in_progress"].includes(route.status)) {
+          route.status = "completed"
+          route.pending_sync = true
+        }
+      }
+    })
+    return snapshot
+  }
+
+  renderRoutes() {
+    if (!this.snapshot) return
+    const routes = this.snapshot.routes || []
+
+    if (routes.length === 0) {
+      this.routesContainerTarget.innerHTML = `
+        <div class="rh-card p-8 text-center">
+          <div class="font-bold text-[15px] mb-1">No tenés rutas publicadas para hoy</div>
+          <p class="text-[13px]" style="color:var(--muted);">Cuando administración publique tu hoja de ruta aparecerá acá.</p>
+        </div>
+      `
+      return
+    }
+
+    this.routesContainerTarget.innerHTML = routes.map((route) => {
+      const done = route.stops.filter((s) => ["delivered", "not_delivered", "rescheduled"].includes(s.status)).length
+      const stopsHtml = route.stops.map((stop, idx) => this.renderStopCard(stop, idx)).join("")
+      const routeActionBtn = route.status === "published"
+        ? `<button type="button" class="btn-primary text-[12.5px] min-h-[36px] px-3 mt-3 w-full"
+                   data-action="click->driver-pwa#startRoute" data-route-id="${route.id}">Iniciar ruta</button>`
+        : route.status === "in_progress"
+          ? `<button type="button" class="btn-ghost text-[12.5px] min-h-[36px] px-3 mt-3 w-full"
+                     data-action="click->driver-pwa#finishRoute" data-route-id="${route.id}">Finalizar ruta</button>`
+          : ""
+      const routeStatusLabel = route.status === "completed" ? "Finalizada" : route.status === "in_progress" ? "En curso" : "Lista para salir"
+
+      return `
+        <section class="space-y-2.5 mb-6">
+          <div class="rh-card p-4">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h2 class="font-bold text-[16px]">${this.esc(route.name)}</h2>
+                <div class="text-[12px]" style="color:var(--muted);">
+                  ${routeStatusLabel} · Salida ${this.esc(route.departure_time)}${route.estimated_finish_time ? ` · Fin aprox. ${this.esc(route.estimated_finish_time)}` : ""}${route.vehicle ? ` · ${this.esc(route.vehicle)}` : ""}
+                </div>
+              </div>
+              <span class="pill pill-blue">${done} / ${route.stops.length}</span>
+            </div>
+            ${routeActionBtn}
+          </div>
+          ${stopsHtml}
+        </section>
+      `
+    }).join("")
+  }
+
+  renderStopCard(stop, idx) {
+    const isClosed = ["delivered", "not_delivered", "rescheduled"].includes(stop.status)
+    const statusMap = {
+      pending: ["Pendiente", "pill-blue"],
+      delivered: ["Entregado", "pill-green"],
+      not_delivered: ["No entregado", "pill-amber"],
+      rescheduled: ["Reprogramado", "pill-amber"]
+    }
+    const [statusLabel, statusClass] = statusMap[stop.status] || ["Pendiente", "pill-grey"]
+
+    const navButtons = stop.google_maps_url
+      ? `<div class="grid grid-cols-2 gap-2 mt-3">
+           <a href="${this.esc(stop.google_maps_url)}" target="_blank" rel="noopener" class="btn-ghost text-[12.5px] min-h-[38px]">Google Maps</a>
+           <a href="${this.esc(stop.waze_url)}" target="_blank" rel="noopener" class="btn-ghost text-[12.5px] min-h-[38px]">Waze</a>
+         </div>`
+      : ""
+
+    const metaParts = []
+    if (stop.remito_number) metaParts.push(`Remito ${this.esc(stop.remito_number)}`)
+    if (stop.packages_count) metaParts.push(`${stop.packages_count} bultos`)
+    if (stop.weight_kg) metaParts.push(`${stop.weight_kg} kg`)
+    if (stop.amount_to_collect) metaParts.push(`Cobrar $${Number(stop.amount_to_collect).toLocaleString("es-AR")}`)
+
+    return `
+      <article class="rh-card p-4" style="${isClosed ? "opacity:0.86;" : ""}">
+        <div class="flex items-start justify-between gap-2">
+          <div class="flex items-start gap-2.5 min-w-0">
+            <span class="rh-index-badge" style="background:var(--primary);">${idx + 1}</span>
+            <div class="min-w-0">
+              <div class="font-bold text-[15px]">${this.esc(stop.customer_name)}</div>
+              <div class="text-[13px]" style="color:var(--muted);">${this.esc(stop.address)}${stop.address_details ? ` · ${this.esc(stop.address_details)}` : ""}</div>
+            </div>
+          </div>
+          <div class="flex flex-col items-end gap-1 shrink-0">
+            <span class="pill ${statusClass}">${statusLabel}</span>
+            ${stop.pending_sync ? `<span class="pill pill-grey text-[10.5px]">Pend. sync</span>` : ""}
+          </div>
+        </div>
+
+        <div class="mt-2 text-[12.5px] space-y-1" style="color:var(--muted);">
+          <div>Horario: <strong>${this.esc(stop.time_window)}</strong>${stop.estimated_arrival_time ? ` · ETA ${this.esc(stop.estimated_arrival_time)}` : ""}</div>
+          ${metaParts.length ? `<div>${metaParts.join(" · ")}</div>` : ""}
+          ${stop.merchandise_summary ? `<div style="color:var(--text);">${this.esc(stop.merchandise_summary)}</div>` : ""}
+          ${stop.notes ? `<div>Nota: ${this.esc(stop.notes)}</div>` : ""}
+          ${stop.customer_phone ? `<div>Tel: <a href="tel:${this.esc(stop.customer_phone)}" class="underline">${this.esc(stop.customer_phone)}</a></div>` : ""}
+        </div>
+
+        ${navButtons}
+
+        <div class="mt-3 pt-3 border-t flex gap-2" style="border-color:var(--stroke);">
+          <button type="button" class="btn-primary flex-1 min-h-[42px]"
+                  data-action="click->driver-pwa#openCloseModal"
+                  data-stop-id="${stop.id}"
+                  data-default-status="delivered">
+            ${isClosed ? "Actualizar cierre" : "Cerrar parada"}
+          </button>
+        </div>
+      </article>
+    `
+  }
+
+  openCloseModal(event) {
+    const stopId = parseInt(event.currentTarget.dataset.stopId, 10)
+    const stop = this.findStop(stopId)
+    if (!stop) return
+
+    this.stopIdTarget.value = stop.id
+    this.closeTitleTarget.textContent = stop.customer_name
+    this.statusInputTarget.value = ["delivered", "not_delivered", "rescheduled"].includes(stop.status) ? stop.status : "delivered"
+    this.defaultCollectedAmount = stop.collected_amount ?? stop.amount_to_collect ?? ""
+    this.collectedAmountTarget.value = this.statusInputTarget.value === "delivered" ? this.defaultCollectedAmount : ""
+    this.paymentMethodTarget.value = stop.payment_method || ""
+    this.failureReasonTarget.value = stop.failure_reason || "absent"
+    this.rescheduleDateTarget.value = stop.rescheduled_to_date || ""
+    this.receiverNameTarget.value = stop.receiver_name || ""
+    this.driverNotesTarget.value = stop.driver_notes || ""
+    this.photoInputTarget.value = ""
+
+    this.toggleClosureFields()
+    this.closeDialogTarget.showModal()
+
+    const sigCtrl = this.application.getControllerForElementAndIdentifier(
+      this.closeDialogTarget.querySelector('[data-controller="signature-pad"]'),
+      "signature-pad"
+    )
+    sigCtrl?.setupCanvas()
+    sigCtrl?.clear()
+  }
+
+  closeModal() {
+    this.closeDialogTarget.close()
+  }
+
+  toggleClosureFields() {
+    const st = this.statusInputTarget.value
+    const isDelivered = st === "delivered"
+    this.failureBoxTarget.hidden = isDelivered
+    this.rescheduleBoxTarget.hidden = st !== "rescheduled"
+    this.rescheduleDateTarget.required = st === "rescheduled"
+    if (isDelivered) {
+      if (!this.collectedAmountTarget.value && this.defaultCollectedAmount) {
+        this.collectedAmountTarget.value = this.defaultCollectedAmount
+      }
+    } else {
+      this.collectedAmountTarget.value = ""
+    }
+  }
+
+  async startRoute(event) {
+    const routeId = parseInt(event.currentTarget.dataset.routeId, 10)
+    await this.enqueueRouteAction(routeId, "start_route", "in_progress")
+  }
+
+  async finishRoute(event) {
+    const routeId = parseInt(event.currentTarget.dataset.routeId, 10)
+    await this.enqueueRouteAction(routeId, "finish_route", "completed")
+  }
+
+  async enqueueRouteAction(routeId, actionType, nextStatus) {
+    if (!routeId) return
+    await OfflineDB.enqueueOperation({
+      operation_id: generateUuid(),
+      action_type: actionType,
+      client_recorded_at: new Date().toISOString(),
+      payload: { delivery_route_id: routeId },
+      created_at: Date.now()
+    })
+
+    const route = (this.snapshot?.routes || []).find((r) => r.id === routeId)
+    if (route) {
+      route.status = nextStatus
+      route.pending_sync = true
+      await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
+      this.renderRoutes()
+    }
+
+    await this.updatePendingBadge()
+    if (navigator.onLine) this.syncNow()
+  }
+
+  async submitClosure(event) {
+    event.preventDefault()
+
+    const stopId = parseInt(this.stopIdTarget.value, 10)
+    const status = this.statusInputTarget.value
+    if (status === "rescheduled" && !this.rescheduleDateTarget.value) {
+      this.rescheduleDateTarget.reportValidity()
+      return
+    }
+
+    const operationId = generateUuid()
+    const nowIso = new Date().toISOString()
+
+    // Capturar GPS opcional sin bloquear si el teléfono no responde rápido
+    const coords = await this.captureQuickPosition()
+
+    const payload = {
+      stop_id: stopId,
+      status,
+      failure_reason: status === "delivered" ? null : this.failureReasonTarget.value,
+      rescheduled_to_date: status === "rescheduled" ? this.rescheduleDateTarget.value : null,
+      collected_amount: status === "delivered" ? (this.collectedAmountTarget.value || null) : null,
+      payment_method: this.paymentMethodTarget.value || null,
+      receiver_name: this.receiverNameTarget.value.trim() || null,
+      driver_notes: this.driverNotesTarget.value.trim() || null,
+      recorded_latitude: coords?.lat ?? null,
+      recorded_longitude: coords?.lon ?? null
+    }
+
+    await OfflineDB.enqueueOperation({
+      operation_id: operationId,
+      action_type: "close_stop",
+      client_recorded_at: nowIso,
+      payload,
+      created_at: Date.now()
+    })
+
+    // Foto opcional comprimida
+    const photoFile = this.photoInputTarget.files?.[0]
+    if (photoFile) {
+      const compressed = await compressImageFile(photoFile)
+      await OfflineDB.enqueueEvidence({
+        evidence_uuid: generateUuid(),
+        operation_id: operationId,
+        stop_id: stopId,
+        kind: "photo",
+        filename: `parada_${stopId}.jpg`,
+        blob: compressed,
+        created_at: Date.now()
+      })
+    }
+
+    // Firma opcional
+    const sigEl = this.closeDialogTarget.querySelector('[data-controller="signature-pad"]')
+    const sigCtrl = sigEl && this.application.getControllerForElementAndIdentifier(sigEl, "signature-pad")
+    const sigBlob = sigCtrl ? await sigCtrl.toBlob() : null
+    if (sigBlob) {
+      await OfflineDB.enqueueEvidence({
+        evidence_uuid: generateUuid(),
+        operation_id: operationId,
+        stop_id: stopId,
+        kind: "signature",
+        filename: `firma_${stopId}.png`,
+        blob: sigBlob,
+        created_at: Date.now()
+      })
+    }
+
+    // Actualización optimista inmediata en memoria + IndexedDB
+    const stop = this.findStop(stopId)
+    if (stop) {
+      stop.status = status
+      stop.collected_amount = payload.collected_amount
+      stop.payment_method = payload.payment_method
+      stop.failure_reason = payload.failure_reason
+      stop.rescheduled_to_date = payload.rescheduled_to_date
+      stop.receiver_name = payload.receiver_name
+      stop.driver_notes = payload.driver_notes
+      stop.pending_sync = true
+      await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
+      this.renderRoutes()
+    }
+
+    this.closeModal()
+    await this.updatePendingBadge()
+    if (navigator.onLine) this.syncNow()
+  }
+
+  async syncNow() {
+    if (this.syncing || !navigator.onLine) return
+    this.syncing = true
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content
+
+    try {
+      const ops = await OfflineDB.listOperations()
+      for (const op of ops) {
+        try {
+          const res = await fetch(this.syncUrlValue, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRF-Token": csrf,
+              Accept: "application/json"
+            },
+            body: JSON.stringify({
+              operation_id: op.operation_id,
+              action_type: op.action_type,
+              client_recorded_at: op.client_recorded_at,
+              payload: op.payload
+            })
+          })
+          if (res.ok) {
+            await OfflineDB.removeOperation(op.operation_id)
+          } else if (res.status === 422) {
+            const data = await res.json().catch(() => ({}))
+            this.showError(data.error_message || data.error || "No se pudo aplicar una operación por datos inválidos.")
+            await OfflineDB.removeOperation(op.operation_id)
+          } else {
+            this.showError(`Error al sincronizar (${res.status}). Los cambios pendientes se reintentarán automáticamente.`)
+          }
+        } catch (_opErr) {
+          this.showError("Error de red al sincronizar. Se reintentará automáticamente.")
+        }
+      }
+
+      const evidences = await OfflineDB.listEvidences()
+      for (const ev of evidences) {
+        try {
+          const fd = new FormData()
+          fd.append("evidence_uuid", ev.evidence_uuid)
+          fd.append("operation_id", ev.operation_id)
+          fd.append("kind", ev.kind)
+          fd.append("file", ev.blob, ev.filename)
+
+          const res = await fetch(`/repartidor/paradas/${ev.stop_id}/evidencias`, {
+            method: "POST",
+            headers: { "X-CSRF-Token": csrf, Accept: "application/json" },
+            body: fd
+          })
+          if (res.ok) {
+            await OfflineDB.removeEvidence(ev.evidence_uuid)
+          } else if (res.status === 422 || res.status === 404) {
+            const data = await res.json().catch(() => ({}))
+            this.showError(data.error || "No se pudo subir una evidencia adjunta.")
+            await OfflineDB.removeEvidence(ev.evidence_uuid)
+          } else {
+            this.showError(`Error al subir evidencia (${res.status}). Se reintentará automáticamente.`)
+          }
+        } catch (_evErr) {
+          this.showError("Error de red al subir evidencia. Se reintentará automáticamente.")
+        }
+      }
+
+      await this.updatePendingBadge()
+      await this.loadRoutes()
+    } finally {
+      this.syncing = false
+    }
+  }
+
+  showError(message) {
+    if (!this.hasErrorBannerTarget || !this.hasErrorMessageTarget) return
+    this.errorMessageTarget.textContent = message
+    this.errorBannerTarget.hidden = false
+  }
+
+  dismissError() {
+    if (!this.hasErrorBannerTarget) return
+    this.errorBannerTarget.hidden = true
+  }
+
+  async updatePendingBadge() {
+    const ops = await OfflineDB.listOperations()
+    const evs = await OfflineDB.listEvidences()
+    const total = ops.length + evs.length
+    if (this.hasPendingBadgeTarget) {
+      this.pendingBadgeTarget.textContent = total > 0 ? `Sincronizar (${total})` : "Al día"
+    }
+  }
+
+  findStop(stopId) {
+    if (!this.snapshot) return null
+    for (const r of this.snapshot.routes || []) {
+      const found = (r.stops || []).find((s) => s.id === stopId)
+      if (found) return found
+    }
+    return null
+  }
+
+  captureQuickPosition() {
+    if (!("geolocation" in navigator)) return Promise.resolve(null)
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), 2000)
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          clearTimeout(timer)
+          resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude })
+        },
+        () => {
+          clearTimeout(timer)
+          resolve(null)
+        },
+        { maximumAge: 60000, timeout: 1800, enableHighAccuracy: false }
+      )
+    })
+  }
+
+  esc(t) {
+    return String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
+  }
+}

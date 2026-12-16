@@ -1,0 +1,46 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rutahoy}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rutahoy}
+      POSTGRES_DB: rutahoy_development
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rutahoy} -d rutahoy_development"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      RAILS_ENV: development
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USERNAME: ${POSTGRES_USER:-rutahoy}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-rutahoy}
+      SOLID_QUEUE_IN_PUMA: "true"
+      PIDFILE: /rails/tmp/pids/server.pid
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    volumes:
+      - .:/rails
+      - bundle_cache:/usr/local/bundle
+    stdin_open: true
+    tty: true
+
+volumes:
+  pgdata:
+  bundle_cache:

@@ -1,0 +1,47 @@
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  max_connections: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
+  <% if ENV["DB_HOST"].present? %>
+  host: <%= ENV["DB_HOST"] %>
+  port: <%= ENV.fetch("DB_PORT", 5432) %>
+  <% end %>
+  <% if ENV["DB_USERNAME"].present? %>
+  username: <%= ENV["DB_USERNAME"] %>
+  <% end %>
+  <% if ENV["DB_PASSWORD"].present? %>
+  password: <%= ENV["DB_PASSWORD"] %>
+  <% end %>
+
+development:
+  primary: &primary_development
+    <<: *default
+    database: rutahoy_development
+  queue:
+    <<: *primary_development
+    database: rutahoy_development_queue
+    migrations_paths: db/queue_migrate
+
+test:
+  <<: *default
+  database: rutahoy_test
+
+production:
+  primary: &primary_production
+    <<: *default
+    host: <%= ENV.fetch("DB_HOST", "localhost") %>
+    database: rutahoy_production
+    username: rutahoy
+    password: <%= ENV["RUTAHOY_DATABASE_PASSWORD"] %>
+  cache:
+    <<: *primary_production
+    database: rutahoy_production_cache
+    migrations_paths: db/cache_migrate
+  queue:
+    <<: *primary_production
+    database: rutahoy_production_queue
+    migrations_paths: db/queue_migrate
+  cable:
+    <<: *primary_production
+    database: rutahoy_production_cable
+    migrations_paths: db/cable_migrate

@@ -1,0 +1,51 @@
+<%= form_with model: [ :admin, vehicle ], class: "flex flex-col flex-1 min-h-0" do |f| %>
+  <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+    <% if vehicle.errors.any? %>
+      <div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
+        <%= vehicle.errors.full_messages.to_sentence %>
+      </div>
+    <% end %>
+
+    <label class="rh-field">
+      <span>Nombre identificatorio</span>
+      <%= f.text_field :name, required: true, autofocus: true, class: "rh-input", placeholder: "Ej. Kangoo blanca" %>
+    </label>
+
+    <div class="grid grid-cols-2 gap-3">
+      <label class="rh-field">
+        <span>Patente</span>
+        <%= f.text_field :license_plate, class: "rh-input", placeholder: "AE 123 AB" %>
+      </label>
+      <label class="rh-field">
+        <span>Tipo</span>
+        <%= f.select :vehicle_type, Vehicle::TYPE_LABELS.map { |k, v| [ v, k ] }, {}, class: "rh-select" %>
+      </label>
+    </div>
+
+    <div class="grid grid-cols-2 gap-3">
+      <label class="rh-field">
+        <span>Capacidad en bultos (opcional)</span>
+        <%= f.number_field :capacity_packages, min: 1, step: 1, class: "rh-input" %>
+      </label>
+      <label class="rh-field">
+        <span>Capacidad en kg (opcional)</span>
+        <%= f.number_field :capacity_weight_kg, min: 1, step: "0.5", class: "rh-input" %>
+      </label>
+    </div>
+
+    <label class="rh-field">
+      <span>Estado</span>
+      <%= f.select :status, Vehicle::STATUS_LABELS.map { |k, v| [ v, k ] }, {}, class: "rh-select" %>
+    </label>
+
+    <label class="rh-field">
+      <span>Notas</span>
+      <%= f.text_area :notes, rows: 2, class: "rh-textarea" %>
+    </label>
+  </div>
+
+  <div class="px-5 py-3.5 border-t flex justify-end gap-2" style="border-color:var(--stroke);">
+    <button type="button" class="btn-ghost" data-action="drawer#close">Cancelar</button>
+    <%= f.submit (vehicle.new_record? ? "Guardar vehículo" : "Guardar cambios"), class: "btn-primary" %>
+  </div>
+<% end %>

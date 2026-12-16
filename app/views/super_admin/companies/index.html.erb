@@ -1,0 +1,76 @@
+<% content_for :title, "Empresas" %>
+
+<header class="rh-header">
+  <h1>Empresas</h1>
+  <%= link_to new_super_admin_company_path, class: "btn-primary" do %>
+    <%= lucide_icon("Plus", size: 16) %> Nueva empresa
+  <% end %>
+</header>
+
+<div class="rh-page">
+  <div class="rh-page-stack">
+    <div class="rh-card">
+    <% if @companies.any? %>
+      <div class="overflow-x-auto overflow-y-visible">
+        <table class="rh-table">
+          <thead>
+            <tr>
+              <th>Empresa</th>
+              <th>Provincia</th>
+              <th>Admins / Repartidores</th>
+              <th>Estado</th>
+              <th class="text-right">Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% @companies.each do |company| %>
+              <tr>
+                <td>
+                  <div class="font-semibold"><%= company.name %></div>
+                  <div class="text-[12px]" style="color:var(--muted)"><%= company.depot_full_address.presence || "Sin depósito configurado" %></div>
+                </td>
+                <td><%= company.province_name %></td>
+                <td>
+                  <span><%= company.users.count(&:admin?) %> admins · <%= company.users.count(&:driver?) %> repartidores</span>
+                </td>
+                <td><%= status_pill(company.active? ? "Activa" : "Suspendida", company.active? ? :green : :amber) %></td>
+                <td class="text-right">
+                  <%= render "shared/row_actions" do %>
+                    <%= link_to "Editar", edit_super_admin_company_path(company),
+                          role: "menuitem",
+                          class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5",
+                          style: "color:var(--text)" %>
+                    <%= button_to (company.active? ? "Suspender" : "Reactivar"),
+                          toggle_active_super_admin_company_path(company),
+                          method: :patch,
+                          role: "menuitem",
+                          class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
+                          style: "color:var(--text)" %>
+                    <% if company.active? %>
+                      <%= button_to "Impersonar",
+                            impersonate_super_admin_company_path(company),
+                            method: :post,
+                            role: "menuitem",
+                            data: { turbo: false },
+                            class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
+                            style: "color:var(--text)" %>
+                    <% end %>
+                  <% end %>
+                </td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    <% else %>
+      <div class="p-12 text-center">
+        <div class="font-bold text-[16px] mb-1">Todavía no hay empresas dadas de alta</div>
+        <p class="text-[13px] mb-5" style="color:var(--muted)">Creá la primera empresa junto con su administrador inicial.</p>
+        <%= link_to new_super_admin_company_path, class: "btn-primary" do %>
+          <%= lucide_icon("Plus", size: 16) %> Crear empresa
+        <% end %>
+      </div>
+      <% end %>
+    </div>
+  </div>
+</div>

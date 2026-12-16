@@ -1,0 +1,134 @@
+<% content_for :title, "Repartidores" %>
+
+<header class="rh-header">
+  <h1>Repartidores</h1>
+  <%= link_to new_admin_driver_path, data: { turbo_frame: "drawer" }, class: "btn-primary" do %>
+    <%= lucide_icon("Plus", size: 15) %> Agregar repartidor
+  <% end %>
+</header>
+
+<div class="rh-page">
+  <div class="rh-page-stack">
+    <div class="rh-card overflow-hidden">
+    <% if @drivers.any? %>
+      <div class="overflow-x-auto">
+        <table class="rh-table">
+          <thead>
+            <tr>
+              <th>Repartidor</th>
+              <th>Acceso / Contacto</th>
+              <th>Vehículo habitual</th>
+              <th>Estado</th>
+              <th class="text-right"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <% @drivers.each do |driver| %>
+              <tr>
+                <td>
+                  <div class="flex items-center gap-2.5">
+                    <span class="rh-avatar text-white" style="background:<%= driver.color %>;color:#fff;"><%= driver.initials %></span>
+                    <div>
+                      <div class="font-semibold"><%= driver.name %></div>
+                      <% if driver.absent_on?(Date.current) %>
+                        <%= status_pill("Ausente hoy", :amber) %>
+                      <% end %>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  <div class="text-[13px]"><%= driver.email_address %></div>
+                  <div class="text-[12px]" style="color:var(--muted);"><%= driver.phone.presence || "Sin teléfono" %></div>
+                </td>
+                <td><%= driver.usual_vehicle&.display_name || "—" %></td>
+                <td><%= status_pill(driver.active? ? "Activo" : "Inactivo", driver.active? ? :green : :grey) %></td>
+                <td class="text-right">
+                  <%= link_to edit_admin_driver_path(driver), data: { turbo_frame: "drawer" }, class: "btn-icon", title: "Editar" do %>
+                    <%= lucide_icon("Pencil", size: 15) %>
+                  <% end %>
+                </td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    <% else %>
+      <div class="p-12 text-center">
+        <div class="font-bold text-[15px] mb-1">Sin repartidores cargados</div>
+        <p class="text-[13px] mb-5" style="color:var(--muted);">Creá tus repartidores para asignar rutas y habilitar su acceso a la PWA.</p>
+        <%= link_to "Agregar repartidor", new_admin_driver_path, data: { turbo_frame: "drawer" }, class: "btn-primary" %>
+      </div>
+    <% end %>
+  </div>
+
+  <%# ---- Gestión de ausencias y cobertura rápida ---- %>
+  <div class="rh-card p-5 space-y-4">
+    <div>
+      <h2 class="text-[15.5px] font-bold">Ausencias y coberturas</h2>
+      <p class="text-[12.5px]" style="color:var(--muted);">Registrá francos o licencias y definí quién cubre las rutas automáticamente.</p>
+    </div>
+
+    <% if @drivers.any? %>
+      <%= form_with model: [ :admin, @new_absence ], class: "grid grid-cols-1 sm:grid-cols-6 gap-2.5 items-end" do |f| %>
+        <label class="rh-field sm:col-span-1">
+          <span>Repartidor</span>
+          <%= f.select :driver_id, options_from_collection_for_select(@drivers.select(&:active?), :id, :name), { include_blank: "Elegir…" }, required: true, class: "rh-select" %>
+        </label>
+        <label class="rh-field sm:col-span-1">
+          <span>Cubre (opcional)</span>
+          <%= f.select :replacement_driver_id, options_from_collection_for_select(@drivers.select(&:active?), :id, :name), { include_blank: "Sin cobertura" }, class: "rh-select" %>
+        </label>
+        <label class="rh-field">
+          <span>Desde</span>
+          <%= f.date_field :starts_on, required: true, class: "rh-input" %>
+        </label>
+        <label class="rh-field">
+          <span>Hasta</span>
+          <%= f.date_field :ends_on, required: true, class: "rh-input" %>
+        </label>
+        <label class="rh-field">
+          <span>Motivo</span>
+          <%= f.select :reason, DriverAbsence::REASON_LABELS.map { |k, v| [ v, k ] }, {}, class: "rh-select" %>
+        </label>
+        <div class="space-y-1">
+          <label class="flex items-center gap-1.5 text-[11.5px] cursor-pointer">
+            <%= check_box_tag :reassign_existing_routes, "1", true %> Reasignar rutas
+          </label>
+          <%= f.submit "Registrar", class: "btn-primary w-full" %>
+        </div>
+      <% end %>
+    <% end %>
+
+    <% if @absences.any? %>
+      <div class="overflow-x-auto pt-2">
+        <table class="rh-table">
+          <thead>
+            <tr>
+              <th>Repartidor</th>
+              <th>Fechas</th>
+              <th>Motivo</th>
+              <th>Cobertura</th>
+              <th class="text-right"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <% @absences.each do |abs| %>
+              <tr>
+                <td class="font-semibold"><%= abs.driver.name %></td>
+                <td><%= l(abs.starts_on, format: :default) %> — <%= l(abs.ends_on, format: :default) %></td>
+                <td><%= DriverAbsence::REASON_LABELS[abs.reason] %></td>
+                <td><%= abs.replacement_driver&.name || "Sin cobertura" %></td>
+                <td class="text-right">
+                  <%= button_to admin_driver_absence_path(abs), method: :delete, class: "btn-icon", title: "Eliminar" do %>
+                    <%= lucide_icon("Trash2", size: 15) %>
+                  <% end %>
+                </td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+      <% end %>
+    </div>
+  </div>
+</div>

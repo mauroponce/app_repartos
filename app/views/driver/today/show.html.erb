@@ -1,0 +1,132 @@
+<div class="max-w-lg mx-auto"
+     data-controller="driver-pwa"
+     data-driver-pwa-date-value="<%= @date.iso8601 %>"
+     data-driver-pwa-today-url-value="<%= driver_today_path(date: @date.iso8601, format: :json) %>"
+     data-driver-pwa-sync-url-value="<%= driver_sync_operations_path %>">
+
+  <header class="sticky top-0 z-10 px-4 py-3 border-b flex items-center justify-between gap-2"
+          style="background:var(--surface);border-color:var(--stroke);">
+    <div class="min-w-0">
+      <div class="font-bold text-[16px] truncate"><%= current_user.name %></div>
+      <div class="text-[12px]" style="color:var(--muted);"><%= short_es_date(@date) %> · <%= current_company.name %></div>
+    </div>
+
+    <div class="flex items-center gap-1.5">
+      <button type="button" class="btn-ghost text-[12px] min-h-[34px] px-2.5" data-action="driver-pwa#syncNow">
+        <%= lucide_icon("RefreshCw", size: 14) %>
+        <span data-driver-pwa-target="pendingBadge">Al día</span>
+      </button>
+      <%= button_to session_path, method: :delete, class: "btn-icon", title: "Cerrar sesión" do %>
+        <%= lucide_icon("LogOut", size: 16) %>
+      <% end %>
+    </div>
+  </header>
+
+  <div data-driver-pwa-target="statusBanner" class="px-4 py-2 text-[12px] font-semibold text-center"></div>
+
+  <div data-driver-pwa-target="errorBanner" hidden
+       class="mx-4 mt-2 px-3 py-2 rounded-xl text-[12.5px] font-medium flex items-center justify-between gap-2"
+       style="background:var(--amberbg);color:var(--amber);border:1px solid var(--amber);">
+    <span data-driver-pwa-target="errorMessage"></span>
+    <button type="button" class="btn-icon min-h-[24px] w-[24px]" data-action="driver-pwa#dismissError" aria-label="Cerrar aviso">
+      <%= lucide_icon("X", size: 14) %>
+    </button>
+  </div>
+
+  <div class="p-4" data-driver-pwa-target="routesContainer">
+    <div class="rh-card p-6 text-center text-[13px]" style="color:var(--muted);">Cargando tus rutas…</div>
+  </div>
+
+  <%# ---- Modal de cierre de parada (offline-first) ---- %>
+  <dialog data-driver-pwa-target="closeDialog"
+          class="w-[min(480px,calc(100vw-24px))] rounded-2xl p-0 border shadow-xl"
+          style="background:var(--surface);color:var(--text);border-color:var(--stroke);">
+    <form data-action="submit->driver-pwa#submitClosure" class="flex flex-col max-h-[90dvh]">
+      <div class="px-5 py-4 border-b flex items-center justify-between" style="border-color:var(--stroke);">
+        <div>
+          <div class="text-[11px] font-bold uppercase tracking-wider" style="color:var(--muted);">Cierre de visita</div>
+          <h3 class="font-bold text-[16px]" data-driver-pwa-target="closeTitle"></h3>
+        </div>
+        <button type="button" class="btn-icon" data-action="driver-pwa#closeModal"><%= lucide_icon("X") %></button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4">
+        <input type="hidden" data-driver-pwa-target="stopId">
+
+        <label class="rh-field">
+          <span>Resultado</span>
+          <select class="rh-select" data-driver-pwa-target="statusInput" data-action="change->driver-pwa#toggleClosureFields">
+            <option value="delivered">Entregado</option>
+            <option value="not_delivered">No entregado</option>
+            <option value="rescheduled">Reprogramar</option>
+          </select>
+        </label>
+
+        <div data-driver-pwa-target="failureBox" hidden>
+          <label class="rh-field">
+            <span>Motivo</span>
+            <select class="rh-select" data-driver-pwa-target="failureReason">
+              <% Stop::FAILURE_REASONS.each do |k, label| %>
+                <option value="<%= k %>"><%= label %></option>
+              <% end %>
+            </select>
+          </label>
+        </div>
+
+        <div data-driver-pwa-target="rescheduleBox" hidden>
+          <label class="rh-field">
+            <span>Reprogramar para el día</span>
+            <input type="date" class="rh-input" data-driver-pwa-target="rescheduleDate" min="<%= (@date + 1.day).iso8601 %>">
+          </label>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <label class="rh-field">
+            <span>Cobrado ($)</span>
+            <input type="number" step="0.01" min="0" inputmode="decimal" class="rh-input" placeholder="0" data-driver-pwa-target="collectedAmount">
+          </label>
+          <label class="rh-field">
+            <span>Medio de pago</span>
+            <select class="rh-select" data-driver-pwa-target="paymentMethod">
+              <option value="">Sin cobro</option>
+              <% Stop::PAYMENT_METHODS.each do |k, label| %>
+                <option value="<%= k %>"><%= label %></option>
+              <% end %>
+            </select>
+          </label>
+        </div>
+
+        <label class="rh-field">
+          <span>Recibió (opcional)</span>
+          <input type="text" class="rh-input" placeholder="Nombre de quien recibe" data-driver-pwa-target="receiverName">
+        </label>
+
+        <label class="rh-field">
+          <span>Observaciones</span>
+          <textarea rows="2" class="rh-textarea" placeholder="Notas del reparto" data-driver-pwa-target="driverNotes"></textarea>
+        </label>
+
+        <label class="rh-field">
+          <span>Foto de evidencia (opcional)</span>
+          <input type="file" accept="image/*" capture="environment" class="rh-input py-2 text-[12.5px]" data-driver-pwa-target="photoInput">
+        </label>
+
+        <div data-controller="signature-pad" class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[12.5px] font-semibold">Firma (opcional)</span>
+            <button type="button" class="btn-link text-[11.5px] py-0 min-h-[24px]" data-action="signature-pad#clear">Limpiar</button>
+          </div>
+          <canvas data-signature-pad-target="canvas"
+                  data-action="pointerdown->signature-pad#pointerDown pointermove->signature-pad#pointerMove pointerup->signature-pad#pointerUp pointercancel->signature-pad#pointerUp"
+                  class="w-full h-[140px] rounded-xl border touch-none bg-white"
+                  style="border-color:var(--ctrl);"></canvas>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t flex justify-end gap-2" style="border-color:var(--stroke);">
+        <button type="button" class="btn-ghost" data-action="driver-pwa#closeModal">Cancelar</button>
+        <button type="submit" class="btn-primary flex-1">Guardar cierre</button>
+      </div>
+    </form>
+  </dialog>
+</div>

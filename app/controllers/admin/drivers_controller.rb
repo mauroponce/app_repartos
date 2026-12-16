@@ -1,0 +1,85 @@
+module Admin
+  class DriversController < BaseController
+    before_action :set_driver, only: %i[edit update]
+
+    def index
+      @drivers = current_company.drivers.includes(:usual_vehicle, :driver_absences).order(:name)
+      @absences = current_company.driver_absences
+        .where("ends_on >= ?", Date.current)
+        .includes(:driver, :replacement_driver)
+        .order(:starts_on)
+      @new_absence = current_company.driver_absences.new(starts_on: Date.current, ends_on: Date.current)
+    end
+
+    def new
+      used_colors = current_company.drivers.pluck(:color)
+      next_color = (User::DRIVER_COLORS - used_colors).first || User::DRIVER_COLORS.first
+      @driver = current_company.users.new(role: "driver", active: true, color: next_color)
+      @vehicles = current_company.vehicles.order(:name)
+      render layout: false if turbo_frame_request?
+    end
+
+    def create
+      @driver = current_company.users.new(driver_params.merge(role: "driver"))
+      @driver.work_schedule = build_work_schedule
+      pwd = params.dig(:user, :password).presence || SecureRandom.base58(12)
+      @driver.password = pwd
+      @driver.password_confirmation = pwd
+
+      if @driver.save
+        redirect_to admin_drivers_path,
+          notice: "Repartidor creado. Email: #{@driver.email_address} · Clave: #{pwd}"
+      else
+        @vehicles = current_company.vehicles.order(:name)
+        render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
+      end
+    end
+
+    def edit
+      @vehicles = current_company.vehicles.order(:name)
+      render layout: false if turbo_frame_request?
+    end
+
+    def update
+      attrs = driver_params
+      if params.dig(:user, :password).present?
+        attrs = attrs.merge(password: params.dig(:user, :password), password_confirmation: params.dig(:user, :password))
+      end
+      @driver.assign_attributes(attrs)
+      @driver.work_schedule = build_work_schedule if params[:work_schedule].present?
+
+      if @driver.save
+        redirect_to admin_drivers_path, notice: "Repartidor actualizado."
+      else
+        @vehicles = current_company.vehicles.order(:name)
+        render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
+      end
+    end
+
+    private
+
+    def set_driver
+      @driver = current_company.drivers.find(params[:id])
+    end
+
+    def driver_params
+      params.require(:user).permit(:name, :email_address, :phone, :color, :usual_vehicle_id, :active)
+    end
+
+    def build_work_schedule
+      raw = params[:work_schedule]
+      return {} unless raw.is_a?(ActionController::Parameters) || raw.is_a?(Hash)
+
+      (1..7).each_with_object({}) do |day, hash|
+        cfg = raw[day.to_s]
+        next unless cfg
+        enabled = ActiveModel::Type::Boolean.new.cast(cfg[:enabled])
+        hash[day.to_s] = {
+          "enabled" => enabled,
+          "start" => cfg[:start].presence || "08:00",
+          "end" => cfg[:end].presence || "17:00"
+        }
+      end
+    end
+  end
+end

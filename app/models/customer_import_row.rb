@@ -1,0 +1,41 @@
+class CustomerImportRow < ApplicationRecord
+  include TenantScoped
+
+  belongs_to :customer_import
+  belongs_to :customer, optional: true
+  belongs_to :locality, optional: true
+
+  before_validation :normalize_location_status
+
+  validates :row_number, presence: true, uniqueness: { scope: :customer_import_id }
+  validates :location_status, inclusion: { in: Customer::LOCATION_STATUSES }
+  validates :latitude, numericality: { in: -90..90 }, allow_nil: true
+  validates :longitude, numericality: { in: -180..180 }, allow_nil: true
+  validate :validate_coordinates_pair
+
+  scope :included_rows, -> { where(excluded: false) }
+  scope :ordered, -> { order(:row_number) }
+
+  def display_address
+    [ [ normalized_street, normalized_street_number ].compact_blank.join(" "), locality&.name ].compact_blank.join(", ")
+  end
+
+  def coordinates
+    return nil unless latitude.present? && longitude.present?
+    [ latitude.to_f, longitude.to_f ]
+  end
+
+  private
+
+  def normalize_location_status
+    if latitude.blank? && longitude.blank? && location_status != "unlocated"
+      self.location_status = "unlocated"
+    end
+  end
+
+  def validate_coordinates_pair
+    if latitude.present? ^ longitude.present?
+      errors.add(:latitude, "y longitud deben completarse juntas")
+    end
+  end
+end

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="es-AR" data-theme="light">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <title>Iniciar sesión · RutaHoy</title>
+    <%= csrf_meta_tags %>
+    <%= csp_meta_tag %>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <%= stylesheet_link_tag "tailwind", "data-turbo-track": "reload" %>
+    <%= javascript_importmap_tags %>
+    <script>
+      (function() {
+        var saved = localStorage.getItem("rutahoy:theme");
+        if (saved === "dark" || saved === "light") document.documentElement.dataset.theme = saved;
+      })();
+    </script>
+  </head>
+  <body class="min-h-dvh flex items-center justify-center p-4" style="background:var(--canvas);color:var(--text);">
+    <%= yield %>
+  </body>
+</html>

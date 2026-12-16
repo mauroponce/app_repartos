@@ -1,0 +1,56 @@
+<% content_for :title, "Importar padrón" %>
+
+<header class="rh-header">
+  <h1>Importaciones de clientes</h1>
+  <%= link_to new_admin_customer_import_path, class: "btn-primary" do %>
+    <%= lucide_icon("FileUp", size: 15) %> Nueva importación
+  <% end %>
+</header>
+
+<div class="rh-page">
+  <div class="rh-page-stack">
+    <div class="rh-card overflow-hidden">
+      <% if @imports.any? %>
+        <div class="overflow-x-auto">
+          <table class="rh-table">
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th>Archivo</th>
+            <th>Estado</th>
+            <th>Resumen</th>
+            <th class="text-right"></th>
+          </tr>
+        </thead>
+        <tbody>
+          <% @imports.each do |imp| %>
+            <tr>
+              <td><%= l(imp.created_at, format: :default) %></td>
+              <td class="font-semibold"><%= imp.source_file.attached? ? imp.source_file.filename : "Importación ##{imp.id}" %></td>
+              <td><%= status_pill(CustomerImport::STATUS_LABELS[imp.status], imp.status == "completed" ? :green : imp.status == "failed" ? :amber : :blue) %></td>
+              <td class="text-[12.5px]">
+                <%= imp.total_rows %> filas ·
+                <span style="color:var(--ok)"><%= imp.confirmed_count %> confirmadas</span> ·
+                <span style="color:var(--amber)"><%= imp.needs_review_count %> revisar</span> ·
+                <span style="color:var(--muted)"><%= imp.unlocated_count %> sin ubicar</span>
+              </td>
+              <td class="text-right">
+                <%= link_to "Ver detalle", admin_customer_import_path(imp), class: "btn-link" %>
+              </td>
+            </tr>
+          <% end %>
+          </tbody>
+        </table>
+      </div>
+    <% else %>
+      <div class="p-12 text-center">
+        <div class="font-bold text-[15px] mb-1">Sin importaciones realizadas</div>
+        <p class="text-[13px] mb-5" style="color:var(--muted);">
+          Subí un archivo CSV o XLSX. <strong>gemini-3.5-flash-lite</strong> normalizará las direcciones contra las localidades de <%= current_company.service_area_label %> y LocationIQ geocodificará en background.
+        </p>
+        <%= link_to "Subir archivo", new_admin_customer_import_path, class: "btn-primary" %>
+      </div>
+      <% end %>
+    </div>
+  </div>
+</div>

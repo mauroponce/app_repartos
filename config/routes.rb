@@ -1,0 +1,86 @@
+Rails.application.routes.draw do
+  get "up" => "rails/health#show", as: :rails_health_check
+
+  # PWA endpoints
+  get "manifest" => "pwa#manifest", as: :pwa_manifest, defaults: { format: :json }
+  get "service-worker" => "pwa#service_worker", as: :pwa_service_worker, defaults: { format: :js }
+
+  # Autenticación (sin ruta pública de sign up)
+  get "ingresar" => "sessions#new", as: :login
+  resource :session, path: "sesion", only: %i[new create destroy], path_names: { new: "nueva" }
+  resource :impersonation, path: "suplantacion", only: %i[destroy]
+
+  # Catálogo de localidades por provincia (select dinámico)
+  get "localidades" => "localities#index", as: :localities, defaults: { format: :json }
+
+  # Panel Super Admin (alta y gestión de empresas + admins iniciales)
+  namespace :super_admin, path: "super-admin", path_names: { new: "nuevo", edit: "editar" } do
+    resources :companies, path: "empresas", only: %i[index new create edit update] do
+      member do
+        patch :toggle_active, path: "alternar-estado"
+        post :impersonate, path: "ingresar-como"
+      end
+      resources :admins, path: "administradores", only: %i[create], controller: "company_admins"
+    end
+  end
+
+  # Panel Administración de Empresa (multi-tenant)
+  namespace :admin, path: "admin", path_names: { new: "nuevo", edit: "editar" } do
+    get "planificar", to: "planning#show", as: :planning
+    post "planificar/materializar", to: "planning#materialize", as: :materialize_planning
+    post "planificar/auto-planificar", to: "planning#auto_plan", as: :auto_plan
+    get "recurrentes", to: "recurring#show", as: :recurring
+
+    get "seguimiento", to: "tracking#show", as: :tracking
+    get "historial", to: "history#index", as: :history
+
+    resources :delivery_routes, path: "rutas", only: %i[create update destroy] do
+      member do
+        post :optimize, path: "optimizar"
+        post :publish, path: "publicar"
+        patch :reassign, path: "reasignar"
+      end
+    end
+
+    resources :stops, path: "paradas", only: %i[new create edit update destroy] do
+      member do
+        patch :assign, path: "asignar"
+        patch :move, path: "mover"
+        patch :skip, path: "omitir"
+        patch :restore, path: "restaurar"
+      end
+    end
+
+    resources :customers, path: "clientes", only: %i[index new create edit update] do
+      collection do
+        post :geocode_lookup, path: "buscar-ubicacion"
+      end
+    end
+
+    resources :customer_imports, path: "importaciones", only: %i[index new create show] do
+      member do
+        post :commit, path: "confirmar"
+        patch :update_row, path: "actualizar-fila"
+      end
+    end
+
+    resources :drivers, path: "repartidores", only: %i[index new create edit update]
+    resources :driver_absences, path: "ausencias", only: %i[create destroy]
+    resources :vehicles, path: "vehiculos", only: %i[index new create edit update]
+
+    resource :settings, path: "configuracion", only: %i[show update] do
+      post :geocode_depot, path: "ubicar-deposito"
+    end
+  end
+
+  # PWA Repartidores (offline-first)
+  namespace :driver, path: "repartidor", path_names: { new: "nuevo", edit: "editar" } do
+    get "hoy", to: "today#show", as: :today
+    resources :sync_operations, path: "sincronizar", only: %i[create]
+    resources :stops, path: "paradas", only: [] do
+      resources :evidences, path: "evidencias", only: %i[create], controller: "stop_evidences"
+    end
+  end
+
+  root "sessions#root"
+end

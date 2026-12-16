@@ -1,0 +1,147 @@
+import { Controller } from "@hotwired/stimulus"
+import { createMapLibreMap, maplibregl } from "lib/maplibre_setup"
+
+export default class extends Controller {
+  static targets = ["map", "street", "streetNumber", "locality", "lat", "lon", "confirmed", "results"]
+  static values = {
+    lookupUrl: String,
+    centerLat: { type: Number, default: -34.6037 },
+    centerLon: { type: Number, default: -58.3816 }
+  }
+
+  connect() {
+    const initialLat = parseFloat(this.latTarget.value)
+    const initialLon = parseFloat(this.lonTarget.value)
+    const hasInitial = Number.isFinite(initialLat) && Number.isFinite(initialLon)
+
+    const center = hasInitial ? [initialLon, initialLat] : [this.centerLonValue, this.centerLatValue]
+
+    this.map = createMapLibreMap(this.mapTarget, {
+      center,
+      zoom: hasInitial ? 15 : 12
+    })
+
+    if (hasInitial) {
+      this.placePin(initialLat, initialLon, false)
+    }
+
+    this.map.on("click", (e) => {
+      this.placePin(e.lngLat.lat, e.lngLat.lng, true)
+    })
+
+    // Asegura resize correcto dentro de <dialog>
+    requestAnimationFrame(() => this.map?.resize())
+  }
+
+  disconnect() {
+    this.pin?.remove()
+    this.map?.remove()
+  }
+
+  async search() {
+    const street = this.streetTarget.value.trim()
+    const streetNumber = this.hasStreetNumberTarget ? this.streetNumberTarget.value.trim() : ""
+    const localityId = this.localityTarget.value
+
+    if (!street || !localityId) {
+      this.renderMessage("Completá calle y localidad antes de buscar en el mapa.")
+      return
+    }
+
+    this.renderMessage("Consultando LocationIQ…")
+
+    try {
+      const csrf = document.querySelector('meta[name="csrf-token"]')?.content
+      const res = await fetch(this.lookupUrlValue, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrf,
+          Accept: "application/json"
+        },
+        body: JSON.stringify({ street, street_number: streetNumber, locality_id: localityId })
+      })
+
+      const data = await res.json()
+      if (!res.ok) {
+        this.renderMessage(data.error || "No se pudo consultar LocationIQ.")
+        return
+      }
+
+      const candidates = data.candidates || []
+      if (candidates.length === 0) {
+        this.renderMessage("Sin resultados en LocationIQ. Tocá el mapa para ubicar el pin manualmente.")
+        if (data.locality_center) {
+          this.map.flyTo({ center: [data.locality_center[1], data.locality_center[0]], zoom: 14 })
+        }
+        return
+      }
+
+      this.resultsTarget.innerHTML = ""
+      candidates.forEach((cand) => {
+        const btn = document.createElement("button")
+        btn.type = "button"
+        btn.className = "w-full text-left px-3 py-2 rounded-lg border text-[12px] cursor-pointer hover:opacity-90"
+        btn.style.background = "var(--secondary)"
+        btn.style.borderColor = "var(--stroke)"
+        btn.innerHTML = `<div class="font-semibold">${this.escape(cand.display_name)}</div><div style="color:var(--muted);">${this.escape(cand.match_detail)}</div>`
+        btn.addEventListener("click", () => {
+          this.placePin(cand.latitude, cand.longitude, true)
+          this.map.flyTo({ center: [cand.longitude, cand.latitude], zoom: 16 })
+          this.resultsTarget.innerHTML = `<div class="text-[11.5px] font-medium" style="color:var(--ok);">Pin ubicado. Podés arrastrarlo para ajustar y guardar.</div>`
+        })
+        this.resultsTarget.appendChild(btn)
+      })
+
+      // Centrar automáticamente en el primer candidato para agilizar revisión
+      const first = candidates[0]
+      this.placePin(first.latitude, first.longitude, false)
+      this.map.flyTo({ center: [first.longitude, first.latitude], zoom: 16 })
+    } catch (_err) {
+      this.renderMessage("Error de red consultando LocationIQ. Marcá el punto directamente en el mapa.")
+    }
+  }
+
+  syncFromInputs() {
+    const lat = parseFloat(this.latTarget.value)
+    const lon = parseFloat(this.lonTarget.value)
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      this.placePin(lat, lon, true)
+      this.map.flyTo({ center: [lon, lat], zoom: 15 })
+    }
+  }
+
+  placePin(lat, lon, markManual) {
+    const fixedLat = Number(lat).toFixed(7)
+    const fixedLon = Number(lon).toFixed(7)
+    this.latTarget.value = fixedLat
+    this.lonTarget.value = fixedLon
+
+    if (markManual && this.hasConfirmedTarget) {
+      this.confirmedTarget.checked = true
+    }
+
+    if (!this.pin) {
+      this.pin = new maplibregl.Marker({ color: "#245fd8", draggable: true })
+        .setLngLat([parseFloat(fixedLon), parseFloat(fixedLat)])
+        .addTo(this.map)
+
+      this.pin.on("dragend", () => {
+        const pos = this.pin.getLngLat()
+        this.latTarget.value = pos.lat.toFixed(7)
+        this.lonTarget.value = pos.lng.toFixed(7)
+        if (this.hasConfirmedTarget) this.confirmedTarget.checked = true
+      })
+    } else {
+      this.pin.setLngLat([parseFloat(fixedLon), parseFloat(fixedLat)])
+    }
+  }
+
+  renderMessage(text) {
+    this.resultsTarget.innerHTML = `<div class="text-[12px]" style="color:var(--muted);">${this.escape(text)}</div>`
+  }
+
+  escape(text) {
+    return String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
+  }
+}

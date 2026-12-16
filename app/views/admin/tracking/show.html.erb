@@ -1,0 +1,41 @@
+<% content_for :title, "Seguimiento en vivo" %>
+
+<div class="p-6 max-w-6xl mx-auto">
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+    <div>
+      <h1 class="text-[20px] font-bold tracking-tight">Seguimiento en vivo</h1>
+      <p class="text-[13px]" style="color:var(--muted)">Avance de rutas activas del <%= short_es_date(@date) %>, entregas y novedades de la PWA.</p>
+    </div>
+  </div>
+
+  <% if @routes.empty? %>
+    <div class="rh-card p-8 text-center">
+      <p class="font-semibold text-[14px] mb-1">No hay rutas activas para hoy</p>
+      <p class="text-[13px] mb-4" style="color:var(--muted)">Cuando publiques rutas en Planificar, vas a poder seguir el avance por parada desde acá.</p>
+      <%= link_to "Ir a Rutas del día", admin_planning_path, class: "btn btn-primary text-[13px]" %>
+    </div>
+  <% else %>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <% @routes.each do |route| %>
+        <% total = route.stops.size %>
+        <% delivered = route.stops.count { |s| s.status == "delivered" } %>
+        <% not_delivered = route.stops.count { |s| s.status == "not_delivered" } %>
+        <% rescheduled = route.stops.count { |s| s.status == "rescheduled" } %>
+        <div class="rh-card p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="font-semibold text-[14px]"><%= route.driver&.name || "Sin chofer asignado" %></div>
+              <div class="text-[12px]" style="color:var(--muted)"><%= route.vehicle&.display_name || "Sin vehículo" %></div>
+            </div>
+            <%= status_pill("#{delivered}/#{total} entregadas", delivered == total && total.positive? ? :green : :blue) %>
+          </div>
+          <div class="flex flex-wrap gap-2 text-[12px]">
+            <span class="pill pill-green">Entregado: <%= delivered %></span>
+            <span class="pill pill-amber">No entregado: <%= not_delivered %></span>
+            <span class="pill pill-grey">Reprogramar: <%= rescheduled %></span>
+          </div>
+        </div>
+      <% end %>
+    </div>
+  <% end %>
+</div>

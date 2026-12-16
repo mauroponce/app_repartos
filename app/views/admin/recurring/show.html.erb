@@ -1,0 +1,52 @@
+<% content_for :title, "Recurrentes" %>
+
+<div class="p-6 max-w-6xl mx-auto">
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+    <div>
+      <h1 class="text-[20px] font-bold tracking-tight">Clientes recurrentes</h1>
+      <p class="text-[13px]" style="color:var(--muted)">Entregas semanales y quincenales organizadas por día para proyectar la carga habitual.</p>
+    </div>
+    <%= link_to admin_customers_path, class: "btn btn-secondary text-[13px]" do %>
+      <%= lucide_icon("Store", size: 15) %>
+      <span>Ir a Clientes</span>
+    <% end %>
+  </div>
+
+  <% if @schedules.empty? %>
+    <div class="rh-card p-8 text-center">
+      <p class="font-semibold text-[14px] mb-1">Todavía no hay clientes con entrega recurrente</p>
+      <p class="text-[13px] mb-4" style="color:var(--muted)">Cargá clientes con frecuencia semanal o quincenal para verlos distribuidos por día.</p>
+      <%= link_to "Cargar cliente", new_admin_customer_path, class: "btn btn-primary text-[13px]" %>
+    </div>
+  <% else %>
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <% @days.each do |wday, day_name| %>
+        <% day_schedules = @schedules_by_weekday[wday] || [] %>
+        <div class="rh-card p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="font-semibold text-[14px]"><%= day_name %></h2>
+            <span class="pill pill-grey"><%= day_schedules.size %></span>
+          </div>
+          <% if day_schedules.empty? %>
+            <p class="text-[12.5px]" style="color:var(--muted)">Sin entregas programadas.</p>
+          <% else %>
+            <ul class="space-y-2">
+              <% day_schedules.each do |schedule| %>
+                <% customer = schedule.customer %>
+                <li class="flex items-center justify-between gap-2 text-[13px] py-1.5 border-b last:border-b-0" style="border-color:var(--stroke)">
+                  <div class="min-w-0">
+                    <div class="font-medium truncate"><%= customer.name %></div>
+                    <div class="text-[11.5px] truncate" style="color:var(--muted)"><%= customer.full_address %></div>
+                  </div>
+                  <span class="pill <%= schedule.interval_weeks == 1 ? 'pill-blue' : 'pill-amber' %> shrink-0">
+                    <%= CustomerSchedule::INTERVALS[schedule.interval_weeks] %>
+                  </span>
+                </li>
+              <% end %>
+            </ul>
+          <% end %>
+        </div>
+      <% end %>
+    </div>
+  <% end %>
+</div>

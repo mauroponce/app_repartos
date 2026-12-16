@@ -1,0 +1,50 @@
+<% content_for :title, "Editar #{@company.name}" %>
+
+<header class="rh-header">
+  <div class="flex items-center gap-3">
+    <%= link_to super_admin_companies_path, class: "btn-icon" do %><%= lucide_icon("ChevronLeft") %><% end %>
+    <h1><%= @company.name %></h1>
+  </div>
+</header>
+
+<div class="rh-page">
+  <div class="rh-page-stack">
+    <%= form_with model: [ :super_admin, @company ], class: "rh-card p-6 sm:p-8 space-y-5" do |f| %>
+    <h2 class="text-[16px] font-bold">Configuración de la empresa</h2>
+    <% if @company.errors.any? %>
+      <div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
+        <%= @company.errors.full_messages.to_sentence %>
+      </div>
+    <% end %>
+    <%= render "company_fields", f: f, company: @company, provinces: @provinces %>
+    <div class="flex justify-end gap-2">
+      <%= f.submit "Guardar cambios", class: "btn-primary" %>
+    </div>
+  <% end %>
+
+  <div class="rh-card p-6 space-y-4">
+    <h2 class="text-[16px] font-bold">Administradores de la empresa</h2>
+    <% if @admins.any? %>
+      <ul class="divide-y" style="border-color:var(--stroke)">
+        <% @admins.each do |admin| %>
+          <li class="py-2.5 flex items-center justify-between text-[13px]">
+            <div>
+              <strong><%= admin.name %></strong>
+              <span class="ml-2" style="color:var(--muted)"><%= admin.email_address %></span>
+            </div>
+            <%= status_pill(admin.active? ? "Activo" : "Inactivo", admin.active? ? :green : :grey) %>
+          </li>
+        <% end %>
+      </ul>
+    <% else %>
+      <p class="text-[13px]" style="color:var(--muted)">Sin administradores aún.</p>
+    <% end %>
+
+      <%= form_with url: super_admin_company_admins_path(@company), scope: :user, class: "grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t", style: "border-color:var(--stroke)" do |f| %>
+        <%= f.text_field :name, required: true, placeholder: "Nombre", class: "rh-input" %>
+        <%= f.email_field :email_address, required: true, placeholder: "Email", class: "rh-input" %>
+        <%= f.submit "Agregar admin", class: "btn-primary" %>
+      <% end %>
+    </div>
+  </div>
+</div>

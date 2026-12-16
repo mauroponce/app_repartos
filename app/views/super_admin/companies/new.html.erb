@@ -1,0 +1,51 @@
+<% content_for :title, "Nueva empresa" %>
+
+<header class="rh-header">
+  <div class="flex items-center gap-3">
+    <%= link_to super_admin_companies_path, class: "btn-icon" do %><%= lucide_icon("ChevronLeft") %><% end %>
+    <h1>Nueva empresa</h1>
+  </div>
+</header>
+
+<div class="rh-page">
+  <div class="rh-page-stack">
+    <%= form_with model: [ :super_admin, @company ], class: "rh-card p-6 sm:p-8 space-y-6" do |f| %>
+    <% if @company.errors.any? %>
+      <div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
+        <%= @company.errors.full_messages.to_sentence %>
+      </div>
+    <% end %>
+
+    <h2 class="text-[16px] font-bold">Datos de la empresa</h2>
+
+    <%= render "company_fields", f: f, company: @company, provinces: @provinces %>
+
+    <hr style="border-color:var(--stroke)">
+    <h2 class="text-[16px] font-bold">Administrador inicial</h2>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <label class="rh-field">
+        <span>Nombre del administrador</span>
+        <%= text_field_tag "admin[name]", params.dig(:admin, :name), required: true, class: "rh-input", placeholder: "Ej. Juan Pérez" %>
+      </label>
+      <label class="rh-field">
+        <span>Email de acceso</span>
+        <%= email_field_tag "admin[email_address]", params.dig(:admin, :email_address), required: true, class: "rh-input", placeholder: "admin@empresa.com" %>
+      </label>
+      <label class="rh-field">
+        <span>Contraseña inicial <span class="font-normal" style="color:var(--muted)">(opcional)</span></span>
+        <%= text_field_tag "admin[password]", nil, class: "rh-input", placeholder: "Vacío = se genera aleatoria" %>
+      </label>
+    </div>
+
+    <p class="text-[12px]" style="color:var(--muted);">
+      Hora de salida (08:00), minutos por parada (10) y regreso al depósito quedan con valores por defecto, editables en Configuración.
+    </p>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <%= link_to "Cancelar", super_admin_companies_path, class: "btn-ghost" %>
+        <%= f.submit "Crear empresa y administrador", class: "btn-primary" %>
+      </div>
+    <% end %>
+  </div>
+</div>

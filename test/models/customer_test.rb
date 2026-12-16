@@ -1,0 +1,69 @@
+require "test_helper"
+
+class CustomerTest < ActiveSupport::TestCase
+  setup do
+    @banfield = Locality.create!(
+      province_code: "AR-B",
+      province_name: "Buenos Aires",
+      name: "Banfield",
+      latitude: -34.7433,
+      longitude: -58.3958
+    )
+    @cordoba = Locality.create!(
+      province_code: "AR-X",
+      province_name: "Córdoba",
+      name: "Córdoba",
+      latitude: -31.4201,
+      longitude: -64.1888
+    )
+    @company = Company.create!(name: "Distribuidora Test", province_name: "Buenos Aires")
+  end
+
+  test "protects manually confirmed coordinates from automatic overwrite" do
+    customer = @company.customers.create!(
+      name: "Almacén Central",
+      street: "Av. Alsina",
+      street_number: "420",
+      locality: @banfield,
+      latitude: -34.7496,
+      longitude: -58.3962,
+      location_status: "confirmed",
+      location_manually_confirmed: true
+    )
+
+    result = customer.apply_location!(latitude: -34.7000, longitude: -58.3000, status: "confirmed", manual: false)
+    assert_equal false, result
+    customer.reload
+    assert_in_delta(-34.7496, customer.latitude.to_f, 0.0001)
+    assert_in_delta(-58.3962, customer.longitude.to_f, 0.0001)
+    assert customer.location_manually_confirmed?
+
+    # Manual update IS allowed
+    assert customer.apply_location!(latitude: -34.7501, longitude: -58.3970, status: "confirmed", manual: true)
+    customer.reload
+    assert_in_delta(-34.7501, customer.latitude.to_f, 0.0001)
+  end
+
+  test "rejects locality outside company province" do
+    customer = @company.customers.new(name: "Cliente Córdoba", street: "Colón", locality: @cordoba)
+    assert_not customer.valid?
+    assert_includes customer.errors[:locality].join, "Buenos Aires"
+  end
+
+  test "supports weekly and biweekly recurrence schedules" do
+    customer = @company.customers.create!(name: "Panadería", street: "Maipú", street_number: "100", locality: @banfield)
+    anchor_monday = Date.new(2026, 12, 14) # Monday
+
+    biweekly = customer.customer_schedules.create!(
+      company: @company,
+      weekday: 1,
+      interval_weeks: 2,
+      starts_on: anchor_monday
+    )
+
+    assert biweekly.occurs_on?(Date.new(2026, 12, 14))
+    assert_not biweekly.occurs_on?(Date.new(2026, 12, 21))
+    assert biweekly.occurs_on?(Date.new(2026, 12, 28))
+    assert_not biweekly.occurs_on?(Date.new(2026, 12, 15))
+  end
+end

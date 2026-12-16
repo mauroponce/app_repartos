@@ -1,0 +1,150 @@
+require "test_helper"
+
+class DriverSync::ProcessOperationTest < ActiveSupport::TestCase
+  setup do
+    @loc = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Quilmes", latitude: -34.7206, longitude: -58.2546)
+    @company = Company.create!(name: "Repartos Sur", province_name: "Buenos Aires")
+    @driver = @company.users.create!(name: "Diego", email_address: "diego@test.com", password: "password123", role: "driver")
+    @customer = @company.customers.create!(name: "Kiosco", street: "Rivadavia", street_number: "100", locality: @loc)
+    @route = @company.delivery_routes.create!(scheduled_date: Date.new(2026, 12, 16), driver: @driver, status: "published")
+    @stop = @company.stops.create!(
+      scheduled_date: Date.new(2026, 12, 16),
+      delivery_route: @route,
+      customer: @customer,
+      remito_number: "R-123",
+      merchandise_summary: "4 cajas",
+      amount_to_collect: 25000
+    )
+  end
+
+  test "processes stop reschedule idempotently by operation_id and creates follow-up stop once" do
+    op_uuid = SecureRandom.uuid
+    params = {
+      operation_id: op_uuid,
+      action: "close_stop",
+      client_recorded_at: Time.current.iso8601,
+      payload: {
+        stop_id: @stop.id,
+        status: "rescheduled",
+        failure_reason: "closed",
+        rescheduled_to_date: "2026-12-18",
+        driver_notes: "Estaba cerrado"
+      }
+    }
+
+    first = DriverSync::ProcessOperation.new(user: @driver, params: params).call
+    assert_equal "applied", first.operation.status
+    assert_equal false, first.idempotent_replay
+
+    # Replay con el mismo operation_id no debe duplicar la parada reprogramada
+    second = DriverSync::ProcessOperation.new(user: @driver, params: params).call
+    assert_equal true, second.idempotent_replay
+    assert_equal first.operation.id, second.operation.id
+
+    @stop.reload
+    assert_equal "rescheduled", @stop.status
+    assert_equal Date.new(2026, 12, 18), @stop.rescheduled_to_date
+
+    future_stops = @company.stops.for_date(Date.new(2026, 12, 18)).where(customer: @customer)
+    assert_equal 1, future_stops.count
+    assert_equal "R-123", future_stops.first.remito_number
+    assert_equal 25000, future_stops.first.amount_to_collect.to_i
+  end
+
+  test "does not duplicate future stop when re-updating an already rescheduled stop" do
+    first_params = {
+      operation_id: SecureRandom.uuid,
+      action: "close_stop",
+      client_recorded_at: Time.current.iso8601,
+      payload: {
+        stop_id: @stop.id,
+        status: "rescheduled",
+        failure_reason: "closed",
+        rescheduled_to_date: "2026-12-18"
+      }
+    }
+    DriverSync::ProcessOperation.new(user: @driver, params: first_params).call
+
+    second_params = {
+      operation_id: SecureRandom.uuid,
+      action: "close_stop",
+      client_recorded_at: Time.current.iso8601,
+      payload: {
+        stop_id: @stop.id,
+        status: "rescheduled",
+        failure_reason: "closed",
+        rescheduled_to_date: "2026-12-18",
+        driver_notes: "Actualización de nota"
+      }
+    }
+    result = DriverSync::ProcessOperation.new(user: @driver, params: second_params).call
+    assert_equal "applied", result.operation.status
+
+    future_stops = @company.stops.for_date(Date.new(2026, 12, 18)).where(customer: @customer)
+    assert_equal 1, future_stops.count
+  end
+
+  test "rejects reschedule when rescheduled_to_date is missing or not after stop scheduled_date" do
+    result = DriverSync::ProcessOperation.new(
+      user: @driver,
+      params: {
+        operation_id: SecureRandom.uuid,
+        action: "close_stop",
+        payload: {
+          stop_id: @stop.id,
+          status: "rescheduled",
+          rescheduled_to_date: "2026-12-16"
+        }
+      }
+    ).call
+
+    assert_equal "rejected", result.operation.status
+    assert_match(/posterior/, result.operation.error_message)
+    assert_equal "pending", @stop.reload.status
+  end
+
+  test "rescues RecordInvalid and records rejected sync operation" do
+    result = DriverSync::ProcessOperation.new(
+      user: @driver,
+      params: {
+        operation_id: SecureRandom.uuid,
+        action: "close_stop",
+        payload: {
+          stop_id: @stop.id,
+          status: "delivered",
+          collected_amount: -100
+        }
+      }
+    ).call
+
+    assert_equal "rejected", result.operation.status
+    assert result.operation.error_message.present?
+    assert_equal "pending", @stop.reload.status
+  end
+
+  test "processes start_route and finish_route" do
+    start_res = DriverSync::ProcessOperation.new(
+      user: @driver,
+      params: {
+        operation_id: SecureRandom.uuid,
+        action: "start_route",
+        payload: { delivery_route_id: @route.id }
+      }
+    ).call
+
+    assert_equal "applied", start_res.operation.status
+    assert_equal "in_progress", @route.reload.status
+
+    finish_res = DriverSync::ProcessOperation.new(
+      user: @driver,
+      params: {
+        operation_id: SecureRandom.uuid,
+        action: "finish_route",
+        payload: { delivery_route_id: @route.id }
+      }
+    ).call
+
+    assert_equal "applied", finish_res.operation.status
+    assert_equal "completed", @route.reload.status
+  end
+end

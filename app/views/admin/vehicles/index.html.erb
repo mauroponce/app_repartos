@@ -1,0 +1,60 @@
+<% content_for :title, "Vehículos" %>
+
+<header class="rh-header">
+  <h1>Vehículos</h1>
+  <%= link_to new_admin_vehicle_path, data: { turbo_frame: "drawer" }, class: "btn-primary" do %>
+    <%= lucide_icon("Plus", size: 15) %> Agregar vehículo
+  <% end %>
+</header>
+
+<div class="rh-page">
+  <div class="rh-page-stack">
+    <div class="rh-card overflow-hidden">
+    <% if @vehicles.any? %>
+      <div class="overflow-x-auto">
+        <table class="rh-table">
+          <thead>
+            <tr>
+              <th>Vehículo</th>
+              <th>Patente</th>
+              <th>Capacidad opcional</th>
+              <th>Estado</th>
+              <th class="text-right"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <% @vehicles.each do |v| %>
+              <tr>
+                <td>
+                  <div class="font-semibold"><%= v.name %></div>
+                  <div class="text-[12px]" style="color:var(--muted);"><%= Vehicle::TYPE_LABELS[v.vehicle_type] %></div>
+                </td>
+                <td>
+                  <% if v.license_plate.present? %>
+                    <span class="px-2 py-0.5 rounded font-mono text-[12px] font-semibold border" style="background:var(--secondary);border-color:var(--stroke);"><%= v.license_plate %></span>
+                  <% else %>—<% end %>
+                </td>
+                <td class="text-[12.5px]">
+                  <%= [ v.capacity_packages ? "#{v.capacity_packages} bultos" : nil, v.capacity_weight_kg ? "#{v.capacity_weight_kg} kg" : nil ].compact.join(" · ").presence || "Sin límite" %>
+                </td>
+                <td><%= status_pill(Vehicle::STATUS_LABELS[v.status], v.status == "active" ? :green : v.status == "maintenance" ? :amber : :grey) %></td>
+                <td class="text-right">
+                  <%= link_to edit_admin_vehicle_path(v), data: { turbo_frame: "drawer" }, class: "btn-icon", title: "Editar" do %>
+                    <%= lucide_icon("Pencil", size: 15) %>
+                  <% end %>
+                </td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    <% else %>
+      <div class="p-12 text-center">
+        <div class="font-bold text-[15px] mb-1">Sin vehículos cargados</div>
+        <p class="text-[13px] mb-5" style="color:var(--muted);">Agregá tu flota para asignar vehículos y controlar capacidades opcionales.</p>
+        <%= link_to "Agregar vehículo", new_admin_vehicle_path, data: { turbo_frame: "drawer" }, class: "btn-primary" %>
+      </div>
+      <% end %>
+    </div>
+  </div>
+</div>

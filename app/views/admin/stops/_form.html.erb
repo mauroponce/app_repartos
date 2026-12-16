@@ -1,0 +1,105 @@
+<%= form_with model: [ :admin, stop ], data: { turbo_frame: "_top" }, class: "flex flex-col flex-1 min-h-0" do |f| %>
+  <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+    <% if stop.errors.any? %>
+      <div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
+        <%= stop.errors.full_messages.to_sentence %>
+      </div>
+    <% end %>
+
+    <% if stop.new_record? %>
+      <label class="rh-field">
+        <span>Cliente</span>
+        <%= f.select :customer_id,
+              options_from_collection_for_select(@customers, :id, ->(c) { "#{c.name} — #{c.full_address}" }, stop.customer_id),
+              { include_blank: "Seleccionar cliente…" }, required: true, class: "rh-select" %>
+      </label>
+
+      <label class="rh-field">
+        <span>Fecha</span>
+        <%= f.date_field :scheduled_date, required: true, class: "rh-input" %>
+      </label>
+    <% end %>
+
+    <label class="rh-field">
+      <span>Ruta asignada (opcional)</span>
+      <%= f.select :delivery_route_id,
+            options_from_collection_for_select(@routes, :id, :display_name, stop.delivery_route_id),
+            { include_blank: "Dejar sin asignar" }, class: "rh-select" %>
+    </label>
+
+    <div class="pt-3 border-t space-y-3" style="border-color:var(--stroke);">
+      <div class="text-[12px] font-bold uppercase tracking-wider" style="color:var(--muted);">Mercadería y cobranza (opcional)</div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <label class="rh-field">
+          <span>N° Remito</span>
+          <%= f.text_field :remito_number, placeholder: "Ej. R-0001-452", class: "rh-input" %>
+        </label>
+        <label class="rh-field">
+          <span>Monto a cobrar ($)</span>
+          <%= f.number_field :amount_to_collect, step: "0.01", min: 0, placeholder: "0.00", class: "rh-input" %>
+        </label>
+      </div>
+
+      <label class="rh-field">
+        <span>Resumen de mercadería (texto libre)</span>
+        <%= f.text_area :merchandise_summary, rows: 2, placeholder: "Ej. 6 cajones gaseosa, 2 bolsas harina", class: "rh-textarea" %>
+      </label>
+
+      <div class="grid grid-cols-2 gap-3">
+        <label class="rh-field">
+          <span>Bultos</span>
+          <%= f.number_field :packages_count, min: 0, step: 1, class: "rh-input" %>
+        </label>
+        <label class="rh-field">
+          <span>Peso (kg)</span>
+          <%= f.number_field :weight_kg, min: 0, step: "0.1", class: "rh-input" %>
+        </label>
+      </div>
+    </div>
+
+    <div class="pt-3 border-t space-y-3" style="border-color:var(--stroke);">
+      <div class="text-[12px] font-bold uppercase tracking-wider" style="color:var(--muted);">Ventana horaria</div>
+      <label class="rh-field">
+        <span>Preferencia</span>
+        <%= f.select :time_window_mode,
+              TimeWindowable::TIME_WINDOW_LABELS.map { |k, v| [ v, k ] },
+              (stop.new_record? ? { include_blank: "Usar horario del cliente" } : {}),
+              class: "rh-select" %>
+      </label>
+      <div class="grid grid-cols-3 gap-2">
+        <label class="rh-field">
+          <span>Hora pref.</span>
+          <%= f.time_field :preferred_time, class: "rh-input" %>
+        </label>
+        <label class="rh-field">
+          <span>Desde</span>
+          <%= f.time_field :window_start, class: "rh-input" %>
+        </label>
+        <label class="rh-field">
+          <span>Hasta</span>
+          <%= f.time_field :window_end, class: "rh-input" %>
+        </label>
+      </div>
+    </div>
+
+    <label class="rh-field">
+      <span>Notas operativas</span>
+      <%= f.text_area :notes, rows: 2, placeholder: "Ej. Tocar timbre del portón lateral", class: "rh-textarea" %>
+    </label>
+  </div>
+
+  <div class="px-5 py-3.5 border-t flex items-center justify-between gap-2" style="border-color:var(--stroke);">
+    <% if stop.persisted? %>
+      <%= link_to "Eliminar", admin_stop_path(stop),
+            data: { turbo_method: :delete, turbo_confirm: "¿Eliminar esta parada?" },
+            class: "btn-link text-[12.5px]", style: "color:var(--amber);" %>
+    <% else %>
+      <span></span>
+    <% end %>
+    <div class="flex gap-2">
+      <button type="button" class="btn-ghost" data-action="drawer#close">Cancelar</button>
+      <%= f.submit "Guardar parada", class: "btn-primary" %>
+    </div>
+  </div>
+<% end %>

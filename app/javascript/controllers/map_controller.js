@@ -1,0 +1,181 @@
+import { Controller } from "@hotwired/stimulus"
+import { createMapLibreMap, buildMapStyle, getPmtilesUrl, maplibregl } from "lib/maplibre_setup"
+
+export default class extends Controller {
+  static targets = ["canvas", "notice"]
+  static values = { payload: Object }
+
+  connect() {
+    this.markers = []
+    const payload = this.payloadValue || {}
+    const center = payload.center || [-34.6037, -58.3816]
+
+    this.map = createMapLibreMap(this.canvasTarget, {
+      center: [center[1], center[0]],
+      zoom: 12
+    })
+
+    if (!getPmtilesUrl() && this.hasNoticeTarget) {
+      this.noticeTarget.hidden = false
+      this.noticeTarget.textContent = "Configurá PMTILES_URL en .env con la URL pública de tu bucket R2 (ej. https://pub-<id>.r2.dev/amba.pmtiles) para visualizar las calles vectoriales de AMBA."
+    }
+
+    this.map.on("load", () => this.renderOverlays(true))
+    this.onThemeChanged = (e) => {
+      this.map.setStyle(buildMapStyle(e.detail.theme))
+      this.map.once("styledata", () => this.renderRouteLines())
+    }
+    window.addEventListener("rutahoy:theme-changed", this.onThemeChanged)
+  }
+
+  disconnect() {
+    window.removeEventListener("rutahoy:theme-changed", this.onThemeChanged)
+    this.clearMarkers()
+    this.map?.remove()
+  }
+
+  focusStop(event) {
+    const lat = parseFloat(event.params.lat)
+    const lon = parseFloat(event.params.lon)
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return
+    this.map?.flyTo({ center: [lon, lat], zoom: 15, duration: 500 })
+  }
+
+  renderOverlays(fit = false) {
+    this.clearMarkers()
+    this.renderRouteLines()
+
+    const payload = this.payloadValue || {}
+    const bounds = new maplibregl.LngLatBounds()
+    let hasPoints = false
+
+    if (payload.depot) {
+      const el = document.createElement("div")
+      el.className = "rh-pin is-depot"
+      el.innerHTML = "<span>D</span>"
+      const m = new maplibregl.Marker({ element: el })
+        .setLngLat([payload.depot.lon, payload.depot.lat])
+        .setPopup(new maplibregl.Popup({ offset: 18 }).setText(payload.depot.label))
+        .addTo(this.map)
+      this.markers.push(m)
+      bounds.extend([payload.depot.lon, payload.depot.lat])
+      hasPoints = true
+    }
+
+    ;(payload.routes || []).forEach((route) => {
+      const isSelected = !payload.selected_route_id || payload.selected_route_id === route.id
+      ;(route.stops || []).forEach((stop, idx) => {
+        const el = document.createElement("div")
+        el.className = "rh-pin"
+        el.style.background = route.color || "#2362d4"
+        if (!isSelected) el.style.opacity = "0.55"
+        el.innerHTML = `<span>${idx + 1}</span>`
+
+        const popupHtml = `
+          <div style="font-family:Inter,sans-serif;font-size:12.5px;line-height:1.4;color:#17233b;">
+            <strong>${idx + 1}. ${this.escape(stop.name)}</strong><br>
+            <span>${this.escape(stop.address)}</span><br>
+            <span style="color:#56657c;">${this.escape(stop.time_window)}${stop.eta ? ` · ETA ${this.escape(stop.eta)}` : ""}</span>
+          </div>
+        `
+
+        const m = new maplibregl.Marker({ element: el, anchor: "bottom" })
+          .setLngLat([stop.lon, stop.lat])
+          .setPopup(new maplibregl.Popup({ offset: 22 }).setHTML(popupHtml))
+          .addTo(this.map)
+        this.markers.push(m)
+        bounds.extend([stop.lon, stop.lat])
+        hasPoints = true
+      })
+    })
+
+    ;(payload.unassigned || []).forEach((stop) => {
+      const el = document.createElement("div")
+      el.className = "rh-pin is-unassigned"
+      el.innerHTML = "<span>•</span>"
+
+      const popupHtml = `
+        <div style="font-family:Inter,sans-serif;font-size:12.5px;line-height:1.4;color:#17233b;">
+          <strong>${this.escape(stop.name)}</strong> (Sin asignar)<br>
+          <span>${this.escape(stop.address)}</span><br>
+          <span style="color:#56657c;">${this.escape(stop.time_window)}</span>
+        </div>
+      `
+
+      const m = new maplibregl.Marker({ element: el, anchor: "bottom" })
+        .setLngLat([stop.lon, stop.lat])
+        .setPopup(new maplibregl.Popup({ offset: 22 }).setHTML(popupHtml))
+        .addTo(this.map)
+      this.markers.push(m)
+      bounds.extend([stop.lon, stop.lat])
+      hasPoints = true
+    })
+
+    if (fit && hasPoints) {
+      this.map.fitBounds(bounds, { padding: 64, maxZoom: 15, duration: 0 })
+    }
+  }
+
+  renderRouteLines() {
+    if (!this.map || !this.map.isStyleLoaded()) return
+    const payload = this.payloadValue || {}
+    const features = []
+
+    ;(payload.routes || []).forEach((route) => {
+      const coords = []
+      if (route.origin_type === "depot" && payload.depot) {
+        coords.push([payload.depot.lon, payload.depot.lat])
+      }
+      ;(route.stops || []).forEach((s) => coords.push([s.lon, s.lat]))
+      if (route.return_to_depot && route.origin_type === "depot" && payload.depot && route.stops?.length) {
+        coords.push([payload.depot.lon, payload.depot.lat])
+      }
+      if (coords.length >= 2) {
+        features.push({
+          type: "Feature",
+          properties: {
+            color: route.color || "#2362d4",
+            opacity: !payload.selected_route_id || payload.selected_route_id === route.id ? 0.92 : 0.35
+          },
+          geometry: { type: "LineString", coordinates: coords }
+        })
+      }
+    })
+
+    const data = { type: "FeatureCollection", features }
+    if (this.map.getSource("rutahoy-routes")) {
+      this.map.getSource("rutahoy-routes").setData(data)
+      return
+    }
+
+    this.map.addSource("rutahoy-routes", { type: "geojson", data })
+    this.map.addLayer({
+      id: "rutahoy-routes-casing",
+      type: "line",
+      source: "rutahoy-routes",
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": "#ffffff", "line-width": 6, "line-opacity": ["get", "opacity"] }
+    })
+    this.map.addLayer({
+      id: "rutahoy-routes-line",
+      type: "line",
+      source: "rutahoy-routes",
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-color": ["get", "color"],
+        "line-width": 3.5,
+        "line-dasharray": [2, 1.5],
+        "line-opacity": ["get", "opacity"]
+      }
+    })
+  }
+
+  clearMarkers() {
+    this.markers.forEach((m) => m.remove())
+    this.markers = []
+  }
+
+  escape(text) {
+    return String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
+  }
+}

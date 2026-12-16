@@ -1,0 +1,354 @@
+<% content_for :title, "Planificar rutas" %>
+
+<header class="rh-header">
+  <div class="flex items-center gap-3 flex-wrap">
+    <h1>Planificar rutas</h1>
+
+    <div class="inline-flex items-center rounded-lg border px-1 py-0.5" style="border-color:var(--ctrl);background:var(--surface);">
+      <%= link_to admin_planning_path(date: @date - 1.day, mode: @view_mode), class: "btn-icon", title: "Día anterior" do %>
+        <%= lucide_icon("ChevronLeft", size: 16) %>
+      <% end %>
+      <%= form_with url: admin_planning_path, method: :get, class: "inline-flex items-center" do %>
+        <%= hidden_field_tag :mode, @view_mode %>
+        <%= date_field_tag :date, @date.iso8601,
+              onchange: "this.form.requestSubmit()",
+              class: "bg-transparent border-0 text-[13px] font-semibold px-1.5 py-1 cursor-pointer focus:outline-none" %>
+      <% end %>
+      <%= link_to admin_planning_path(date: @date + 1.day, mode: @view_mode), class: "btn-icon", title: "Día siguiente" do %>
+        <%= lucide_icon("ChevronRight", size: 16) %>
+      <% end %>
+    </div>
+
+    <div class="inline-flex rounded-lg p-0.5 border" style="background:var(--secondary);border-color:var(--stroke);">
+      <%= link_to "Planificación", admin_planning_path(date: @date, route_id: @selected_route&.id, mode: "plan"),
+            class: "px-3 py-1 rounded-md text-[12.5px] font-semibold no-underline #{@view_mode == 'plan' ? 'shadow-xs' : ''}",
+            style: @view_mode == "plan" ? "background:var(--surface);color:var(--link);" : "color:var(--muted);" %>
+      <%= link_to "Seguimiento", admin_planning_path(date: @date, route_id: @selected_route&.id, mode: "tracking"),
+            class: "px-3 py-1 rounded-md text-[12.5px] font-semibold no-underline #{@view_mode == 'tracking' ? 'shadow-xs' : ''}",
+            style: @view_mode == "tracking" ? "background:var(--surface);color:var(--link);" : "color:var(--muted);" %>
+    </div>
+  </div>
+
+  <div class="flex items-center gap-2 flex-wrap">
+    <%= link_to new_admin_stop_path(date: @date, delivery_route_id: @selected_route&.id),
+          data: { turbo_frame: "drawer" },
+          class: "btn-ghost" do %>
+      <%= lucide_icon("Plus", size: 15) %> Parada puntual
+    <% end %>
+
+    <%= button_to admin_delivery_routes_path(scheduled_date: @date), method: :post, class: "btn-ghost" do %>
+      <%= lucide_icon("Route", size: 15) %> Nueva ruta
+    <% end %>
+
+    <% if @unassigned_stops.any? %>
+      <%= button_to admin_auto_plan_path(date: @date), method: :post, class: "btn-primary" do %>
+        <%= lucide_icon("Sparkles", size: 15) %> Armar rutas (<%= @unassigned_stops.size %>)
+      <% end %>
+    <% end %>
+  </div>
+</header>
+
+<div class="rh-summaryline">
+  <span><strong><%= short_es_date(@date) %></strong></span>
+  <span><%= @routes.size %> <%= @routes.size == 1 ? "ruta" : "rutas" %></span>
+  <span>·</span>
+  <span><strong><%= @unassigned_stops.size %></strong> paradas sin asignar</span>
+  <span>·</span>
+  <span><strong><%= @routes.sum { |r| r.stops.size } %></strong> asignadas</span>
+  <% if @absences.any? %>
+    <span>·</span>
+    <span style="color:var(--amber);font-weight:600;">
+      Ausencias hoy: <%= @absences.map { |a| "#{a.driver.name}#{a.replacement_driver ? " → cubre #{a.replacement_driver.name}" : " (sin cobertura)"}" }.join(", ") %>
+    </span>
+  <% end %>
+</div>
+
+<section class="rh-stage"
+         data-controller="map"
+         data-map-payload-value="<%= @map_payload.to_json %>">
+  <%# ---- Panel Operativo Izquierdo ---- %>
+  <div class="rh-pane">
+    <div class="p-3.5 border-b space-y-2.5" style="border-color:var(--stroke);">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[12px] font-bold uppercase tracking-wider" style="color:var(--muted)">
+          Rutas del día (<%= @routes.size %>)
+        </span>
+        <% if @selected_route %>
+          <%= status_pill(DeliveryRoute::STATUS_LABELS[@selected_route.status], @selected_route.status == "published" || @selected_route.status == "completed" ? :green : :blue) %>
+        <% end %>
+      </div>
+
+      <% if @routes.any? %>
+        <div class="flex gap-1.5 overflow-x-auto pb-1">
+          <% @routes.each do |route| %>
+            <% active_tab = @selected_route&.id == route.id %>
+            <%= link_to admin_planning_path(date: @date, route_id: route.id, mode: @view_mode),
+                  class: "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold no-underline border shrink-0",
+                  style: active_tab ? "background:var(--blue);border-color:var(--brand);color:var(--link);" : "background:var(--surface);border-color:var(--stroke);color:var(--text);" do %>
+              <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:<%= route.driver_color %>"></span>
+              <span><%= route.driver&.name || "Sin chofer" %></span>
+              <span class="opacity-70">(<%= route.stops.size %>)</span>
+            <% end %>
+          <% end %>
+        </div>
+      <% end %>
+
+      <% if @selected_route && @view_mode == "plan" %>
+        <%= form_with model: [ :admin, @selected_route ], url: admin_delivery_route_path(@selected_route), method: :patch, class: "space-y-2 pt-1" do |f| %>
+          <div class="grid grid-cols-2 gap-2">
+            <%= f.select :driver_id,
+                  options_from_collection_for_select(@drivers, :id, :name, @selected_route.driver_id),
+                  { include_blank: "Elegir repartidor…" },
+                  disabled: !@selected_route.editable?,
+                  onchange: "this.form.requestSubmit()",
+                  class: "rh-select text-[12.5px] min-h-[36px] py-1" %>
+
+            <% if current_company.use_vehicles? %>
+              <%= f.select :vehicle_id,
+                    options_from_collection_for_select(@vehicles, :id, :display_name, @selected_route.vehicle_id),
+                    { include_blank: "Sin vehículo" },
+                    disabled: !@selected_route.editable?,
+                    onchange: "this.form.requestSubmit()",
+                    class: "rh-select text-[12.5px] min-h-[36px] py-1" %>
+            <% end %>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 text-[12px]" style="color:var(--muted);">
+            <div class="flex items-center gap-2">
+              <span>Salida</span>
+              <%= f.time_field :departure_time, value: @selected_route.departure_time,
+                    disabled: !@selected_route.editable?,
+                    onchange: "this.form.requestSubmit()",
+                    class: "rh-input min-h-[30px] py-0.5 px-1.5 w-[92px] text-[12px]" %>
+              <label class="inline-flex items-center gap-1 <%= @selected_route.editable? ? 'cursor-pointer' : 'opacity-60' %>">
+                <%= f.check_box :return_to_depot, disabled: !@selected_route.editable?, onchange: "this.form.requestSubmit()" %>
+                <span>Regreso</span>
+              </label>
+            </div>
+
+            <% if @selected_route.estimated_distance_km.present? %>
+              <span class="font-semibold" style="color:var(--text);">
+                <%= @selected_route.estimated_distance_km %> km · Fin <%= @selected_route.estimated_finish_time %>
+              </span>
+            <% end %>
+          </div>
+        <% end %>
+
+        <% unless @selected_route.editable? %>
+          <div class="px-3 py-2 rounded-lg text-[12px] font-medium" style="background:var(--secondary);color:var(--muted);">
+            Ruta <%= DeliveryRoute::STATUS_LABELS[@selected_route.status].downcase %>: no se puede editar ni reordenar.
+          </div>
+        <% end %>
+
+        <% if @selected_route.exceeds_capacity? %>
+          <div class="px-3 py-2 rounded-lg text-[12px] font-semibold" style="background:var(--amberbg);color:var(--amber);">
+            Capacidad excedida: <%= @selected_route.total_packages %> bultos / <%= @selected_route.total_weight_kg %> kg
+          </div>
+        <% end %>
+
+        <div class="flex items-center gap-1.5 pt-1">
+          <%= button_to optimize_admin_delivery_route_path(@selected_route), method: :post, disabled: !@selected_route.editable?, class: "btn-ghost flex-1 text-[12px] min-h-[34px] py-1 disabled:opacity-50 disabled:pointer-events-none" do %>
+            <%= lucide_icon("Sparkles", size: 14) %> Optimizar orden
+          <% end %>
+          <%= button_to publish_admin_delivery_route_path(@selected_route), method: :post, disabled: !@selected_route.editable?, class: "btn-primary flex-1 text-[12px] min-h-[34px] py-1 disabled:opacity-50 disabled:pointer-events-none" do %>
+            <%= lucide_icon("Send", size: 14) %> Publicar
+          <% end %>
+          <%= button_to admin_delivery_route_path(@selected_route), method: :delete,
+                disabled: !@selected_route.editable?,
+                data: { turbo_confirm: "¿Eliminar esta ruta? Sus paradas volverán a pendientes." },
+                class: "btn-icon disabled:opacity-50 disabled:pointer-events-none", title: "Eliminar ruta" do %>
+            <%= lucide_icon("Trash2", size: 15) %>
+          <% end %>
+        </div>
+      <% end %>
+    </div>
+
+    <div class="rh-pane-scroll space-y-4">
+      <% if @selected_route %>
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-[13.5px] font-bold">
+              Paradas de <%= @selected_route.display_name %> (<%= @selected_route.stops.size %>)
+            </h2>
+            <% if @selected_route.total_packages.positive? || @selected_route.total_amount_to_collect.positive? %>
+              <span class="text-[11.5px]" style="color:var(--muted);">
+                <%= @selected_route.total_packages %> bultos
+                <% if @selected_route.total_amount_to_collect.positive? %>
+                  · Cobrar <%= format_ars(@selected_route.total_amount_to_collect) %>
+                <% end %>
+              </span>
+            <% end %>
+          </div>
+
+          <% if @selected_route.stops.any? %>
+            <% @selected_route.stops.each_with_index do |stop, idx| %>
+              <article class="rh-stop-card <%= 'is-out' if stop.out_of_window? %>" data-stop-id="<%= stop.id %>">
+                <div class="flex items-start gap-2.5">
+                  <span class="rh-index-badge" style="background:<%= @selected_route.driver_color %>"><%= idx + 1 %></span>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center justify-between gap-2">
+                      <button type="button"
+                              class="font-bold text-[13.5px] text-left hover:underline bg-transparent border-0 p-0 cursor-pointer truncate"
+                              data-action="click->map#focusStop"
+                              data-map-lat-param="<%= stop.customer.latitude %>"
+                              data-map-lon-param="<%= stop.customer.longitude %>">
+                        <%= stop.customer.name %>
+                      </button>
+                      <%= stop_status_badge(stop.status) %>
+                    </div>
+                    <div class="text-[12px] truncate" style="color:var(--muted);"><%= stop.customer.full_address %></div>
+
+                    <div class="flex items-center flex-wrap gap-x-3 gap-y-1 mt-1.5 text-[11.5px]" style="color:var(--muted);">
+                      <span class="inline-flex items-center gap-1"><%= lucide_icon("Clock3", size: 12) %> <%= stop.effective_time_window_label %></span>
+                      <% if stop.estimated_arrival_time.present? %>
+                        <span class="font-semibold" style="color:<%= stop.out_of_window? ? 'var(--amber)' : 'var(--ok)' %>">
+                          ETA <%= stop.estimated_arrival_time %><%= " (fuera)" if stop.out_of_window? %>
+                        </span>
+                      <% end %>
+                      <% if stop.remito_number.present? %><span>Remito <%= stop.remito_number %></span><% end %>
+                      <% if stop.packages_count.present? %><span><%= stop.packages_count %> bultos</span><% end %>
+                      <% if stop.amount_to_collect.present? %><span>Cobrar <%= format_ars(stop.amount_to_collect) %></span><% end %>
+                    </div>
+
+                    <% if stop.merchandise_summary.present? %>
+                      <div class="text-[12px] mt-1" style="color:var(--text);"><%= stop.merchandise_summary %></div>
+                    <% end %>
+
+                    <% if stop.closed? %>
+                      <div class="mt-2 pt-1.5 border-t text-[11.5px]" style="border-color:var(--stroke);color:var(--muted);">
+                        <% if stop.collected_amount.present? %>
+                          Cobrado: <strong><%= format_ars(stop.collected_amount) %></strong> ·
+                        <% end %>
+                        <% if stop.failure_reason.present? %>
+                          Motivo: <%= Stop::FAILURE_REASONS[stop.failure_reason] %> ·
+                        <% end %>
+                        <% if stop.driver_notes.present? %><%= stop.driver_notes %><% end %>
+                        <% if stop.stop_evidences.any? %>
+                          <span class="ml-1"><%= status_pill("#{stop.stop_evidences.size} evidencia(s)", :green) %></span>
+                        <% end %>
+                      </div>
+                    <% end %>
+
+                    <% if @view_mode == "plan" && @selected_route.editable? %>
+                      <div class="flex items-center justify-between gap-1 mt-2 pt-1.5 border-t" style="border-color:var(--stroke);">
+                        <div class="inline-flex items-center gap-0.5">
+                          <%= button_to move_admin_stop_path(stop, direction: "up"), method: :patch, class: "btn-icon w-7 h-7", title: "Subir" do %>
+                            <%= lucide_icon("ArrowUp", size: 13) %>
+                          <% end %>
+                          <%= button_to move_admin_stop_path(stop, direction: "down"), method: :patch, class: "btn-icon w-7 h-7", title: "Bajar" do %>
+                            <%= lucide_icon("ArrowDown", size: 13) %>
+                          <% end %>
+                          <%= link_to edit_admin_stop_path(stop), data: { turbo_frame: "drawer" }, class: "btn-link text-[11.5px] px-1.5 py-0.5 min-h-[26px]" do %>
+                            Editar / Mover
+                          <% end %>
+                        </div>
+                        <%= button_to assign_admin_stop_path(stop, delivery_route_id: ""), method: :patch,
+                              class: "btn-link text-[11.5px] px-1.5 py-0.5 min-h-[26px]", style: "color:var(--muted);" do %>
+                          Quitar
+                        <% end %>
+                      </div>
+                    <% end %>
+                  </div>
+                </div>
+              </article>
+            <% end %>
+          <% else %>
+            <div class="p-5 text-center rounded-xl border border-dashed text-[12.5px]" style="border-color:var(--ctrl);color:var(--muted);">
+              Esta ruta no tiene paradas todavía. Asigná desde la lista de pendientes abajo o agregá una parada puntual.
+            </div>
+          <% end %>
+        </div>
+      <% end %>
+
+      <%# ---- Paradas sin asignar del día ---- %>
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-[13.5px] font-bold">Paradas sin asignar (<%= @unassigned_stops.size %>)</h2>
+        </div>
+
+        <% if @unassigned_stops.any? %>
+          <% @unassigned_stops.each do |stop| %>
+            <article class="rh-stop-card">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="font-bold text-[13px] truncate"><%= stop.customer.name %></div>
+                  <div class="text-[12px] truncate" style="color:var(--muted);"><%= stop.customer.full_address %></div>
+                  <div class="flex items-center flex-wrap gap-2 mt-1 text-[11.5px]" style="color:var(--muted);">
+                    <span><%= stop.effective_time_window_label %></span>
+                    <% if stop.customer.usual_driver %>
+                      <span>· Habitual: <%= stop.customer.usual_driver.name %></span>
+                    <% end %>
+                    <% unless stop.customer.located? %>
+                      <%= status_pill("Sin ubicar", :amber) %>
+                    <% end %>
+                  </div>
+                </div>
+
+                <div class="flex flex-col items-end gap-1 shrink-0">
+                  <% if @selected_route&.editable? %>
+                    <%= button_to "Sumar", assign_admin_stop_path(stop, delivery_route_id: @selected_route.id),
+                          method: :patch, class: "btn-link text-[12px] py-0.5 px-2 min-h-[28px]" %>
+                  <% end %>
+                  <div class="inline-flex gap-1">
+                    <%= link_to "Editar", edit_admin_stop_path(stop), data: { turbo_frame: "drawer" }, class: "text-[11px] underline", style: "color:var(--muted);" %>
+                    <%= button_to "Omitir", skip_admin_stop_path(stop), method: :patch, class: "text-[11px] underline bg-transparent border-0 p-0 cursor-pointer", style: "color:var(--amber);" %>
+                  </div>
+                </div>
+              </div>
+            </article>
+          <% end %>
+        <% elsif @routes.empty? %>
+          <div class="p-6 text-center rounded-xl border border-dashed space-y-2" style="border-color:var(--ctrl);color:var(--muted);">
+            <div class="font-bold text-[14px]" style="color:var(--text);">Día sin paradas cargadas</div>
+            <p class="text-[12.5px]">Cargá clientes con recurrencia semanal/quincenal o agregá una parada puntual para este día.</p>
+            <div class="flex justify-center gap-2 pt-1">
+              <%= link_to "Clientes", admin_customers_path, class: "btn-ghost text-[12px] min-h-[34px]" %>
+              <%= link_to "Parada puntual", new_admin_stop_path(date: @date), data: { turbo_frame: "drawer" }, class: "btn-primary text-[12px] min-h-[34px]" %>
+            </div>
+          </div>
+        <% end %>
+      </div>
+
+      <% if @skipped_stops.any? %>
+        <details class="pt-2 border-t text-[12px]" style="border-color:var(--stroke);color:var(--muted);">
+          <summary class="cursor-pointer font-semibold">Visitas omitidas hoy (<%= @skipped_stops.size %>)</summary>
+          <div class="mt-2 space-y-1.5">
+            <% @skipped_stops.each do |stop| %>
+              <div class="flex items-center justify-between">
+                <span><%= stop.customer.name %></span>
+                <%= button_to "Recuperar", restore_admin_stop_path(stop), method: :patch, class: "btn-link text-[11.5px] py-0 min-h-[24px]" %>
+              </div>
+            <% end %>
+          </div>
+        </details>
+      <% end %>
+    </div>
+  </div>
+
+  <%# ---- Mapa MapLibre GL JS + Protomaps PMTiles ---- %>
+  <div class="rh-map-space">
+    <div class="rh-map-frame">
+      <div data-map-target="canvas" class="w-full h-full"></div>
+
+      <div class="rh-map-legend">
+        <% if current_company.depot_coordinates %>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs inline-block" style="background:#152743;"></span>Depósito</span>
+        <% end %>
+        <% @routes.each do |route| %>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:<%= route.driver_color %>;"></span>
+            <%= route.driver&.name || "Ruta ##{route.id}" %>
+          </span>
+        <% end %>
+        <% if @unassigned_stops.any? %>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-full inline-block border-2" style="border-color:#245fd8;background:#fff;"></span>
+            Sin asignar
+          </span>
+        <% end %>
+      </div>
+
+      <div data-map-target="notice" hidden class="rh-map-banner"></div>
+    </div>
+  </div>
+</section>

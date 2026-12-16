@@ -1,0 +1,20 @@
+<div id="localNav" class="localNav hidden" data-drawer-target="mobileNav" aria-label="Menú móvil">
+  <div class="localNav-inner">
+    <% if current_user.super_admin? %>
+      <%= link_to super_admin_companies_path, class: "rh-navitem #{controller_path.start_with?('super_admin/') ? 'current' : ''}" do %>
+        <%= lucide_icon("Building2") %><span>Empresas</span>
+      <% end %>
+    <% else %>
+      <% active_nav_items.each do |item| %>
+        <% if item[:separator] %>
+          <div class="rh-nav-sep" role="separator"></div>
+        <% else %>
+          <% is_current = item[:controllers].include?(controller_name) %>
+          <%= link_to item[:path], class: "rh-navitem #{is_current ? 'current' : ''}" do %>
+            <%= lucide_icon(item[:icon]) %><span><%= item[:label] %></span>
+          <% end %>
+        <% end %>
+      <% end %>
+    <% end %>
+  </div>
+</div>
