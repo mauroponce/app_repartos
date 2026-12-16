@@ -4,11 +4,11 @@ module TimeWindowable
   TIME_WINDOW_MODES = %w[any morning afternoon preferred window].freeze
 
   TIME_WINDOW_LABELS = {
-    "any" => "Sin horario",
-    "morning" => "Mañana (hasta 12:00)",
-    "afternoon" => "Tarde (desde 12:00)",
+    "any" => "Sin preferencia",
+    "morning" => "Por la mañana",
+    "afternoon" => "Por la tarde",
     "preferred" => "Hora preferida",
-    "window" => "Franja horaria"
+    "window" => "Entre dos horarios"
   }.freeze
 
   included do

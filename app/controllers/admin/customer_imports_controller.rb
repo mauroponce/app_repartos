@@ -13,19 +13,59 @@ module Admin
     def create
       file = params.dig(:customer_import, :source_file)
       if file.blank?
-        redirect_to new_admin_customer_import_path, alert: "Seleccioná un archivo CSV o XLSX."
+        redirect_to new_admin_customer_import_path, alert: "Seleccioná un archivo .xlsx para importar."
         return
       end
 
-      @import = current_company.customer_imports.create!(
-        uploaded_by: current_user,
-        status: "pending"
-      )
-      @import.source_file.attach(file)
-      Imports::ProcessImportJob.perform_later(@import.id)
+      original_filename = file.respond_to?(:original_filename) ? file.original_filename.to_s : ""
+      unless original_filename.downcase.end_with?(".xlsx")
+        redirect_to new_admin_customer_import_path, alert: "Formato no soportado. Subí un archivo Excel (.xlsx)."
+        return
+      end
+
+      source_io = file.respond_to?(:tempfile) ? file.tempfile : file
+      parsed_rows = Imports::ParseSpreadsheet.new(io: source_io, filename: original_filename).call
+      if parsed_rows.empty?
+        redirect_to new_admin_customer_import_path, alert: "El archivo no contiene filas válidas en la primera hoja."
+        return
+      end
+
+      source_io.rewind if source_io.respond_to?(:rewind)
+      file.rewind if file.respond_to?(:rewind)
+
+      ActiveRecord::Base.transaction do
+        @import = current_company.customer_imports.create!(
+          uploaded_by: current_user,
+          status: "pending",
+          total_rows: parsed_rows.size,
+          processed_rows: 0,
+          unlocated_count: parsed_rows.size
+        )
+        @import.source_file.attach(file)
+
+        parsed_rows.each do |entry|
+          ext = entry[:extracted] || {}
+          @import.rows.create!(
+            company: current_company,
+            row_number: entry[:row_number],
+            raw_data: entry[:raw_data],
+            normalized_name: ext[:name],
+            normalized_code: ext[:code],
+            normalized_phone: ext[:phone],
+            normalized_street: ext[:street],
+            normalized_street_number: ext[:street_number],
+            normalized_address_details: ext[:address_details],
+            location_status: "unlocated"
+          )
+        end
+      end
+
+      CustomerImportProcessJob.perform_later(@import.id)
 
       redirect_to admin_customer_import_path(@import),
-        notice: "Importación encolada. Gemini normalizará las direcciones y LocationIQ las geocodificará en segundo plano."
+        notice: "Archivo cargado (#{@import.total_rows} filas). Procesando normalización y geocodificación en vivo."
+    rescue Zip::Error, Roo::Error => e
+      redirect_to new_admin_customer_import_path, alert: "No se pudo leer el archivo .xlsx: #{e.message}"
     end
 
     def show
@@ -34,21 +74,26 @@ module Admin
       @rows = @rows.where(location_status: @status_filter) if Customer::LOCATION_STATUSES.include?(@status_filter)
       @localities_by_province = current_company.service_localities.group_by(&:province_name)
                                 .transform_values { |locs| locs.map { |l| [ l.label, l.id ] } }
+      @map_center = current_company.map_center_coordinates
     end
 
     def update_row
       row = @import.rows.find(params[:row_id])
       attrs = params.require(:customer_import_row).permit(
-        :normalized_name, :normalized_street, :normalized_street_number,
+        :normalized_name, :normalized_street, :normalized_street_number, :normalized_address_details,
         :locality_id, :latitude, :longitude, :excluded
       )
 
-      if attrs[:locality_id].present? && !current_company.service_localities.exists?(id: attrs[:locality_id])
+      if attrs.key?(:locality_id) && attrs[:locality_id].present? && !current_company.service_localities.exists?(id: attrs[:locality_id])
         attrs.delete(:locality_id) # solo localidades del catálogo de la empresa
       end
 
+      coords_changed = (attrs.key?(:latitude) && attrs[:latitude].to_s != row.latitude.to_s) ||
+                       (attrs.key?(:longitude) && attrs[:longitude].to_s != row.longitude.to_s)
+
       row.assign_attributes(attrs)
-      if row.latitude.present? && row.longitude.present? && ActiveModel::Type::Boolean.new.cast(params[:confirm_location])
+      confirm_flag = ActiveModel::Type::Boolean.new.cast(params[:confirm_location])
+      if row.latitude.present? && row.longitude.present? && (confirm_flag || coords_changed)
         row.location_status = "confirmed"
         row.manually_confirmed = true
         row.geocode_notes = "Confirmado manualmente en revisión"
@@ -56,7 +101,7 @@ module Admin
       row.save!
       @import.recalculate_counters!
 
-      redirect_to admin_customer_import_path(@import, location_status: params[:location_status]),
+      redirect_to admin_customer_import_path(@import, location_status: params[:location_status].presence),
         notice: "Fila ##{row.row_number} actualizada."
     end
 

@@ -21,9 +21,9 @@ module Admin
     def create
       @customer = current_company.customers.new(customer_params)
       apply_location_flags(@customer)
+      normalize_customer_time_window(@customer)
 
-      if @customer.save
-        sync_schedules(@customer)
+      if save_customer_and_schedules(@customer)
         redirect_to admin_customers_path, notice: "Cliente guardado correctamente."
       else
         load_form_collections
@@ -39,9 +39,9 @@ module Admin
     def update
       @customer.assign_attributes(customer_params)
       apply_location_flags(@customer)
+      normalize_customer_time_window(@customer)
 
-      if @customer.save
-        sync_schedules(@customer)
+      if save_customer_and_schedules(@customer)
         redirect_to admin_customers_path, notice: "Cliente actualizado."
       else
         load_form_collections
@@ -93,7 +93,7 @@ module Admin
     def customer_params
       params.require(:customer).permit(
         :name, :code, :phone, :street, :street_number, :address_details, :locality_id,
-        :latitude, :longitude, :location_status, :location_manually_confirmed,
+        :latitude, :longitude,
         :usual_driver_id, :zone_label,
         :time_window_mode, :preferred_time, :window_start, :window_end,
         :default_packages_count, :default_weight_kg, :notes, :active
@@ -102,13 +102,9 @@ module Admin
 
     def apply_location_flags(customer)
       if customer.latitude.present? && customer.longitude.present?
-        if ActiveModel::Type::Boolean.new.cast(params.dig(:customer, :location_manually_confirmed))
-          customer.location_status = "confirmed"
-          customer.location_manually_confirmed = true
-          customer.location_confirmed_at ||= Time.current
-        elsif customer.location_status == "unlocated"
-          customer.location_status = "needs_review"
-        end
+        customer.location_status = "confirmed"
+        customer.location_manually_confirmed = true
+        customer.location_confirmed_at ||= Time.current
       else
         customer.location_status = "unlocated"
         customer.location_manually_confirmed = false
@@ -116,10 +112,66 @@ module Admin
       end
     end
 
-    def sync_schedules(customer)
-      return unless params.key?(:schedule_weekdays)
+    def normalize_customer_time_window(customer)
+      if effective_work_mode == "visit"
+        customer.time_window_mode = "any"
+        customer.preferred_time = nil
+        customer.window_start = nil
+        customer.window_end = nil
+        return
+      end
 
-      selected_weekdays = Array(params[:schedule_weekdays]).map(&:to_i).select { |d| d.between?(1, 7) }.uniq
+      return unless params[:customer]&.key?(:time_window_mode) || customer.new_record?
+
+      customer.time_window_mode = customer.time_window_mode.presence || "any"
+      customer.preferred_time = nil unless customer.time_window_mode == "preferred"
+      unless customer.time_window_mode == "window"
+        customer.window_start = nil
+        customer.window_end = nil
+      end
+    end
+
+    def effective_work_mode
+      if params[:work_mode].present?
+        params[:work_mode] == "one_off" ? "one_off" : "visit"
+      elsif params.key?(:schedule_weekdays)
+        selected_weekdays_param.any? ? "visit" : "one_off"
+      end
+    end
+
+    def selected_weekdays_param
+      Array(params[:schedule_weekdays]).map(&:to_i).select { |d| d.between?(1, 7) }.uniq.sort
+    end
+
+    def save_customer_and_schedules(customer)
+      mode = effective_work_mode
+      if mode == "visit" && selected_weekdays_param.empty?
+        customer.valid?
+        customer.errors.add(:base, "Elegí al menos un día de visita.")
+        return false
+      end
+
+      saved = false
+      ActiveRecord::Base.transaction do
+        unless customer.save && sync_schedules(customer, mode)
+          raise ActiveRecord::Rollback
+        end
+        saved = true
+      end
+      saved
+    end
+
+    def sync_schedules(customer, mode = effective_work_mode)
+      return true if mode.nil?
+
+      if mode == "one_off"
+        customer.customer_schedules.where(active: true).find_each do |sched|
+          sched.update!(active: false)
+        end
+        return true
+      end
+
+      selected_weekdays = selected_weekdays_param
       interval = params[:schedule_interval_weeks].to_i == 2 ? 2 : 1
       starts_on = begin
         Date.parse(params[:schedule_starts_on].to_s)
@@ -127,24 +179,37 @@ module Admin
         Date.current
       end
 
+      rules_param = params[:schedule_rules]
       existing = customer.customer_schedules.index_by(&:weekday)
+
       selected_weekdays.each do |day|
-        if (sched = existing[day])
-          sched.update!(interval_weeks: interval, starts_on: starts_on, active: true)
-        else
-          customer.customer_schedules.create!(
-            company: current_company,
-            weekday: day,
-            interval_weeks: interval,
-            starts_on: starts_on,
-            active: true
-          )
+        sched = existing[day] || customer.customer_schedules.new(company: current_company, weekday: day)
+        sched.interval_weeks = interval
+        sched.starts_on ||= starts_on
+        sched.starts_on = starts_on if params[:schedule_starts_on].present?
+        sched.active = true
+
+        if rules_param.respond_to?(:[]) && (rule = rules_param[day.to_s]).present?
+          t_mode = TimeWindowable::TIME_WINDOW_MODES.include?(rule[:time_window_mode].to_s) ? rule[:time_window_mode].to_s : "any"
+          sched.time_window_mode = t_mode
+          sched.preferred_time = t_mode == "preferred" ? rule[:preferred_time].presence : nil
+          sched.window_start = t_mode == "window" ? rule[:window_start].presence : nil
+          sched.window_end = t_mode == "window" ? rule[:window_end].presence : nil
+        elsif sched.new_record?
+          sched.time_window_mode ||= "any"
+        end
+
+        unless sched.save
+          customer.errors.add(:base, "#{CustomerSchedule::WEEKDAYS[day]}: #{sched.errors.full_messages.to_sentence}")
+          return false
         end
       end
 
       (existing.keys - selected_weekdays).each do |removed_day|
-        existing[removed_day].update!(active: false)
+        existing[removed_day].update!(active: false) if existing[removed_day].active?
       end
+
+      true
     end
   end
 end

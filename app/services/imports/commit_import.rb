@@ -22,6 +22,7 @@ module Imports
 
         @import.update!(status: "committing")
         load_existing_customers!
+        load_active_drivers!
 
         @import.rows.included_rows.includes(:locality).ordered.each do |row|
           if row.normalized_name.blank? || row.normalized_street.blank? || row.locality.blank?
@@ -29,10 +30,19 @@ module Imports
             next
           end
 
-          row_notes = row.raw_data&.dig("notes").presence || row.raw_data&.dig("notas").presence
+          parsed = extract_parsed_metadata(row)
+          row_notes = extract_notes(row, parsed)
+          driver_id = valid_driver_id(parsed["usual_driver_id"])
+          packages_count = valid_packages_count(parsed["default_packages_count"])
+          weekdays = extract_weekdays(parsed)
+          interval_weeks = parsed["interval_weeks"].to_i == 2 ? 2 : 1
+          tw = extract_time_window(parsed)
+
           customer = find_existing_customer(row)
 
           if customer
+            was_manually_confirmed = customer.location_manually_confirmed?
+
             customer.assign_attributes(
               name: row.normalized_name,
               code: assignable_code(row.normalized_code, existing: customer),
@@ -41,13 +51,19 @@ module Imports
               street_number: row.normalized_street_number.presence || customer.street_number,
               address_details: row.normalized_address_details.presence || customer.address_details,
               locality: row.locality,
-              notes: customer.notes.presence || row_notes
+              notes: customer.notes.presence || row_notes,
+              usual_driver_id: driver_id || customer.usual_driver_id,
+              default_packages_count: packages_count || customer.default_packages_count
             )
+
+            apply_customer_time_window_attributes(customer, weekdays: weekdays, tw: tw, has_parsed: parsed.present?)
             address_changed = customer.street_changed? || customer.locality_id_changed?
             customer.save!
             index_customer(customer)
 
-            if customer.location_manually_confirmed?
+            # Regla crítica: NUNCA sobrescribir latitude, longitude ni location_status
+            # si el cliente existente tenía location_manually_confirmed == true.
+            if was_manually_confirmed
               protected_locations += 1
             elsif row.latitude.present? && row.longitude.present?
               customer.apply_location!(
@@ -64,9 +80,11 @@ module Imports
                 manual: false
               )
             end
+
+            sync_customer_schedules!(customer, weekdays: weekdays, interval_weeks: interval_weeks, tw: tw) if parsed.key?("weekdays")
             updated += 1
           else
-            customer = @company.customers.create!(
+            customer_attrs = {
               name: row.normalized_name,
               code: assignable_code(row.normalized_code),
               phone: row.normalized_phone.presence,
@@ -75,13 +93,21 @@ module Imports
               address_details: row.normalized_address_details.presence,
               locality: row.locality,
               notes: row_notes,
+              usual_driver_id: driver_id,
+              default_packages_count: packages_count,
               latitude: row.latitude,
               longitude: row.longitude,
               location_status: row.latitude.present? ? row.location_status : "unlocated",
               location_manually_confirmed: row.manually_confirmed? && row.latitude.present?,
               location_confirmed_at: (row.location_status == "confirmed" && row.latitude.present?) ? Time.current : nil
-            )
+            }
+
+            customer = @company.customers.new(customer_attrs)
+            apply_customer_time_window_attributes(customer, weekdays: weekdays, tw: tw, has_parsed: true)
+            customer.save!
             index_customer(customer)
+
+            sync_customer_schedules!(customer, weekdays: weekdays, interval_weeks: interval_weeks, tw: tw) if weekdays.any?
             created += 1
           end
 
@@ -110,9 +136,13 @@ module Imports
       @customers_by_code = {}
       @customers_by_identity = {}
 
-      @company.customers.find_each do |customer|
+      @company.customers.includes(:customer_schedules).find_each do |customer|
         index_customer(customer)
       end
+    end
+
+    def load_active_drivers!
+      @active_driver_ids = @company.users.where(role: "driver", active: true).pluck(:id).to_set
     end
 
     def index_customer(customer)
@@ -140,11 +170,106 @@ module Imports
 
     def find_existing_customer(row)
       if row.normalized_code.present?
-        found = @customers_by_code[row.normalized_code]
+        found = @customers_by_code[row.normalized_code.to_s.strip]
         return found if found
       end
 
       @customers_by_identity[identity_key(row.locality_id, row.normalized_name, row.normalized_street)]
+    end
+
+    def extract_parsed_metadata(row)
+      raw = row.raw_data.is_a?(Hash) ? row.raw_data["_parsed"] : nil
+      raw.is_a?(Hash) ? raw : {}
+    end
+
+    def extract_notes(row, parsed)
+      return parsed["notes"].strip if parsed["notes"].to_s.strip.present?
+      return nil unless row.raw_data.is_a?(Hash)
+
+      (
+        row.raw_data["notes"] ||
+        row.raw_data["notas"] ||
+        row.raw_data["Observaciones"] ||
+        row.raw_data["observaciones"]
+      ).to_s.strip.presence
+    end
+
+    def valid_driver_id(raw_id)
+      return nil if raw_id.blank?
+
+      id = raw_id.to_i
+      @active_driver_ids.include?(id) ? id : nil
+    end
+
+    def valid_packages_count(raw_val)
+      return nil if raw_val.nil? || raw_val.to_s.strip.blank?
+
+      val = raw_val.to_i
+      val >= 0 ? val : nil
+    end
+
+    def extract_weekdays(parsed)
+      Array(parsed["weekdays"]).map(&:to_i).select { |d| d.between?(1, 7) }.uniq.sort
+    end
+
+    def extract_time_window(parsed)
+      mode = parsed["time_window_mode"].to_s
+      mode = "any" unless TimeWindowable::TIME_WINDOW_MODES.include?(mode)
+
+      pref = mode == "preferred" ? parsed["preferred_time"].to_s.strip.presence : nil
+      ws = mode == "window" ? parsed["window_start"].to_s.strip.presence : nil
+      we = mode == "window" ? parsed["window_end"].to_s.strip.presence : nil
+
+      if mode == "preferred" && pref.blank?
+        mode = "any"
+      elsif mode == "window" && (ws.blank? || we.blank? || we <= ws)
+        mode = "any"
+        ws = nil
+        we = nil
+      end
+
+      { mode: mode, preferred_time: pref, window_start: ws, window_end: we }
+    end
+
+    def apply_customer_time_window_attributes(customer, weekdays:, tw:, has_parsed:)
+      return unless has_parsed
+
+      if weekdays.any?
+        customer.time_window_mode = "any"
+        customer.preferred_time = nil
+        customer.window_start = nil
+        customer.window_end = nil
+      else
+        customer.time_window_mode = tw[:mode]
+        customer.preferred_time = tw[:preferred_time]
+        customer.window_start = tw[:window_start]
+        customer.window_end = tw[:window_end]
+      end
+    end
+
+    def sync_customer_schedules!(customer, weekdays:, interval_weeks:, tw:)
+      existing_by_day = customer.customer_schedules.index_by(&:weekday)
+
+      weekdays.each do |day|
+        sched = existing_by_day[day] || customer.customer_schedules.new(
+          company: @company,
+          weekday: day,
+          starts_on: Date.current
+        )
+        sched.interval_weeks = interval_weeks
+        sched.starts_on ||= Date.current
+        sched.time_window_mode = tw[:mode]
+        sched.preferred_time = tw[:preferred_time]
+        sched.window_start = tw[:window_start]
+        sched.window_end = tw[:window_end]
+        sched.active = true
+        sched.save!
+      end
+
+      (existing_by_day.keys - weekdays).each do |removed_day|
+        sched = existing_by_day[removed_day]
+        sched.update!(active: false) if sched.active?
+      end
     end
   end
 end

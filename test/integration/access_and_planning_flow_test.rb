@@ -45,6 +45,122 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
+  test "customer form hides lat/lon inputs and auto-confirms location when coordinates are present" do
+    sign_in_as(@admin_a)
+
+    get new_admin_customer_path
+    assert_response :success
+    assert_select "input[type='hidden'][name='customer[latitude]'][data-location-picker-target='lat']", count: 1
+    assert_select "input[type='hidden'][name='customer[longitude]'][data-location-picker-target='lon']", count: 1
+    assert_select "input[type='number'][name='customer[latitude]']", count: 0
+    assert_select "input[type='number'][name='customer[longitude]']", count: 0
+    assert_select "input[name='customer[location_manually_confirmed]']", count: 0
+
+    customer = @company_a.customers.create!(
+      name: "Almacén Revisar",
+      street: "Boedo",
+      street_number: "120",
+      locality: @loc,
+      latitude: -34.7650,
+      longitude: -58.4010,
+      location_status: "needs_review",
+      location_manually_confirmed: false
+    )
+
+    get edit_admin_customer_path(customer)
+    assert_response :success
+    assert_select "input[type='hidden'][name='customer[latitude]']", count: 1
+    assert_select "input[name='customer[location_manually_confirmed]']", count: 0
+
+    patch admin_customer_path(customer), params: {
+      customer: {
+        name: "Almacén Revisar",
+        street: "Boedo",
+        street_number: "120",
+        locality_id: @loc.id,
+        latitude: -34.7650,
+        longitude: -58.4010
+      }
+    }
+    assert_redirected_to admin_customers_path
+    customer.reload
+    assert_equal "confirmed", customer.location_status
+    assert customer.location_manually_confirmed?
+    assert_not_nil customer.location_confirmed_at
+  end
+
+  test "customer form manages recurring per-day schedules and one-off visits" do
+    sign_in_as(@admin_a)
+
+    get new_admin_customer_path
+    assert_response :success
+    assert_includes response.body, "¿Cómo trabajás con este cliente?"
+    assert_select "select[name='work_mode'] option", count: 2
+    assert_select "select[name='work_mode'] option[value='visit']", text: "Visitas Recurrentes"
+    assert_select "select[name='work_mode'] option[value='one_off']", text: "Solo visitas puntuales"
+    assert_select "button.rh-weekday-btn[data-day]", count: 7
+    assert_includes response.body, "Las preferencias son flexibles."
+
+    # Rejects recurring mode when no days are selected
+    post admin_customers_path, params: {
+      work_mode: "visit",
+      schedule_weekdays: [ "" ],
+      customer: { name: "Sin Días", street: "Alsina", street_number: "100", locality_id: @loc.id }
+    }
+    assert_response :unprocessable_entity
+    assert_includes response.body, "Elegí al menos un día de visita."
+
+    # Creates customer with distinct per-day schedules (Monday morning, Tuesday window)
+    post admin_customers_path, params: {
+      work_mode: "visit",
+      schedule_weekdays: [ "", "1", "2" ],
+      schedule_rules: {
+        "1" => { time_window_mode: "morning" },
+        "2" => { time_window_mode: "window", window_start: "09:00", window_end: "12:30" }
+      },
+      customer: { name: "Kiosco Dos Días", street: "Alsina", street_number: "420", locality_id: @loc.id }
+    }
+    assert_redirected_to admin_customers_path
+
+    created = @company_a.customers.find_by!(name: "Kiosco Dos Días")
+    active_scheds = created.customer_schedules.active.order(:weekday)
+    assert_equal [ 1, 2 ], active_scheds.map(&:weekday)
+    assert_equal "morning", active_scheds.first.time_window_mode
+    assert_equal "window", active_scheds.second.time_window_mode
+    assert_equal "09:00", active_scheds.second.window_start.strftime("%H:%M")
+    assert_equal "12:30", active_scheds.second.window_end.strftime("%H:%M")
+
+    get admin_customers_path
+    assert_response :success
+    assert_includes response.body, "Lun · Mañana"
+    assert_includes response.body, "Mar · 09:00–12:30"
+
+    # Editing the customer preselects both days and switches cleanly to one_off
+    get edit_admin_customer_path(created)
+    assert_response :success
+    assert_select "button.rh-weekday-btn[data-day='1'][aria-pressed='true']", count: 1
+    assert_select "button.rh-weekday-btn[data-day='2'][aria-pressed='true']", count: 1
+
+    patch admin_customer_path(created), params: {
+      work_mode: "one_off",
+      schedule_weekdays: [ "" ],
+      customer: {
+        name: "Kiosco Dos Días",
+        street: "Alsina",
+        street_number: "420",
+        locality_id: @loc.id,
+        time_window_mode: "preferred",
+        preferred_time: "11:15"
+      }
+    }
+    assert_redirected_to admin_customers_path
+
+    created.reload
+    assert_empty created.customer_schedules.active
+    assert_equal "preferred", created.time_window_mode
+    assert_equal "11:15", created.preferred_time.strftime("%H:%M")
+  end
+
   test "end-to-end planning, publish, and driver PWA offline sync" do
     sign_in_as(@admin_a)
     post admin_customers_path, params: {
@@ -55,7 +171,6 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
         locality_id: @loc.id,
         latitude: -34.7701,
         longitude: -58.4002,
-        location_manually_confirmed: "1",
         usual_driver_id: @driver_a.id
       },
       schedule_weekdays: [ Date.current.cwday.to_s ],
@@ -63,6 +178,9 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
       schedule_starts_on: Date.current.iso8601
     }
     assert_redirected_to admin_customers_path
+    created_customer = @company_a.customers.find_by!(name: "Mercado Sur")
+    assert_equal "confirmed", created_customer.location_status
+    assert created_customer.location_manually_confirmed?
 
     # Planificar y auto-armar rutas del día
     post admin_auto_plan_path(date: Date.current.iso8601)

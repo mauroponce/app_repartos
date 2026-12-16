@@ -1,0 +1,205 @@
+<%
+  company = import.company
+  status_filter = local_assigns[:status_filter].to_s.strip
+  rows = local_assigns[:rows] || begin
+    scope = import.rows.includes(:locality).ordered
+    Customer::LOCATION_STATUSES.include?(status_filter) ? scope.where(location_status: status_filter) : scope
+  end
+  localities_by_province = local_assigns[:localities_by_province] ||
+    company.service_localities.group_by(&:province_name).transform_values { |locs| locs.map { |l| [ l.label, l.id ] } }
+  map_center = local_assigns[:map_center] || company.map_center_coordinates
+  drivers_by_id = company.users.where(role: "driver").index_by(&:id)
+  status_tone = case import.status
+  when "completed" then :green
+  when "failed" then :amber
+  when "ready_for_review" then :green
+  else :blue
+  end
+%>
+
+<div id="<%= dom_id(import, :workspace) %>">
+  <header class="rh-header">
+    <div class="flex items-center gap-3 flex-wrap">
+      <%= link_to admin_customers_path, class: "btn-icon", title: "Volver a Clientes" do %><%= lucide_icon("ChevronLeft") %><% end %>
+      <h1>Importación #<%= import.id %></h1>
+      <%= status_pill(CustomerImport::STATUS_LABELS[import.status], status_tone) %>
+      <% if import.source_file.attached? %>
+        <span class="text-[12px]" style="color:var(--muted);"><%= import.source_file.filename %></span>
+      <% end %>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <% if import.status == "ready_for_review" %>
+        <%= button_to "Confirmar e importar clientes", commit_admin_customer_import_path(import),
+              method: :post,
+              data: { turbo_confirm: "¿Confirmar e importar las filas activas al padrón de clientes?" },
+              class: "btn-primary" %>
+      <% elsif import.status == "completed" %>
+        <%= link_to "Ver padrón de clientes", admin_customers_path, class: "btn-primary" %>
+      <% end %>
+    </div>
+  </header>
+
+  <div class="rh-page">
+    <div class="rh-page-stack">
+      <%= render "admin/customer_imports/progress", import: import, status_filter: status_filter %>
+
+      <div class="rh-card overflow-hidden">
+        <div class="px-4 py-3 border-b flex items-center justify-between gap-2 flex-wrap" style="border-color:var(--stroke);">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="font-semibold text-[13px]">Filas (<%= rows.size %>)</span>
+            <div class="flex items-center gap-1 text-[12px]">
+              <%= link_to "Todas", admin_customer_import_path(import),
+                    class: "px-2.5 py-1 rounded-md no-underline #{status_filter.blank? ? 'font-semibold' : ''}",
+                    style: (status_filter.blank? ? "background:var(--blue);color:var(--link);" : "color:var(--muted);") %>
+              <%= link_to "Confirmadas", admin_customer_import_path(import, location_status: "confirmed"),
+                    class: "px-2.5 py-1 rounded-md no-underline #{status_filter == 'confirmed' ? 'font-semibold' : ''}",
+                    style: (status_filter == "confirmed" ? "background:var(--okbg);color:var(--ok);" : "color:var(--muted);") %>
+              <%= link_to "Necesitan revisión", admin_customer_import_path(import, location_status: "needs_review"),
+                    class: "px-2.5 py-1 rounded-md no-underline #{status_filter == 'needs_review' ? 'font-semibold' : ''}",
+                    style: (status_filter == "needs_review" ? "background:var(--amberbg);color:var(--amber);" : "color:var(--muted);") %>
+              <%= link_to "Sin ubicar", admin_customer_import_path(import, location_status: "unlocated"),
+                    class: "px-2.5 py-1 rounded-md no-underline #{status_filter == 'unlocated' ? 'font-semibold' : ''}",
+                    style: (status_filter == "unlocated" ? "background:var(--secondary);color:var(--text);" : "color:var(--muted);") %>
+            </div>
+          </div>
+          <% if import.status == "ready_for_review" %>
+            <span class="text-[12px]" style="color:var(--muted);">
+              Podés corregir calle/localidad, arrastrar el pin en MapLibre o excluir filas antes de confirmar.
+            </span>
+          <% end %>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="rh-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Cliente / Recurrencia</th>
+                <th>Domicilio normalizado</th>
+                <th>Ubicación</th>
+                <th>Revisión / Pin MapLibre</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% rows.each do |row| %>
+                <%
+                  parsed = row.raw_data.is_a?(Hash) && row.raw_data["_parsed"].is_a?(Hash) ? row.raw_data["_parsed"] : {}
+                  weekdays = Array(parsed["weekdays"]).map { |d| CustomerSchedule::WEEKDAY_SHORT[d.to_i] }.compact
+                  freq_label = parsed["interval_weeks"].to_i == 2 ? "Quincenal" : (weekdays.any? ? "Semanal" : nil)
+                  tw_label = case parsed["time_window_mode"]
+                  when "morning" then "Mañana"
+                  when "afternoon" then "Tarde"
+                  when "preferred" then "Pref. #{parsed['preferred_time']}"
+                  when "window" then "#{parsed['window_start']}–#{parsed['window_end']}"
+                  end
+                  driver_name = parsed["usual_driver_id"].present? ? drivers_by_id[parsed["usual_driver_id"].to_i]&.name : nil
+                  pkg_label = parsed["default_packages_count"].present? ? "#{parsed['default_packages_count']} bultos" : nil
+                  row_center = row.coordinates || row.locality&.coordinates || map_center
+                %>
+                <tr id="<%= dom_id(row) %>" style="<%= 'opacity:0.45;' if row.excluded? %>">
+                  <td class="text-[12px] align-top" style="color:var(--muted);"><%= row.row_number %></td>
+                  <td class="align-top">
+                    <div class="font-semibold">
+                      <%= row.normalized_name.presence || "(Sin nombre)" %>
+                      <% if row.normalized_code.present? %>
+                        <span class="text-[11.5px] font-mono font-normal" style="color:var(--muted);">· <%= row.normalized_code %></span>
+                      <% end %>
+                    </div>
+                    <% summary_bits = [ weekdays.join(", ").presence, freq_label, tw_label, pkg_label, (driver_name ? "Chofer: #{driver_name}" : nil) ].compact %>
+                    <% if summary_bits.any? %>
+                      <div class="text-[11.5px] mt-0.5" style="color:var(--link);"><%= summary_bits.join(" · ") %></div>
+                    <% end %>
+                    <% if row.gemini_notes.present? %>
+                      <div class="text-[11px] mt-0.5" style="color:var(--muted);"><%= row.gemini_notes %></div>
+                    <% end %>
+                  </td>
+                  <td class="align-top">
+                    <div><%= row.display_address.presence || "—" %></div>
+                    <% if row.normalized_address_details.present? %>
+                      <div class="text-[11.5px]" style="color:var(--muted);"><%= row.normalized_address_details %></div>
+                    <% end %>
+                    <% if row.geocode_notes.present? %>
+                      <div class="text-[11px]" style="color:var(--muted);"><%= row.geocode_notes %></div>
+                    <% end %>
+                  </td>
+                  <td class="align-top">
+                    <%= location_status_badge(row.location_status, manual: row.manually_confirmed?) %>
+                    <% if row.excluded? %>
+                      <div class="mt-1"><%= status_pill("Excluida", :grey) %></div>
+                    <% end %>
+                  </td>
+                  <td class="align-top min-w-[360px]">
+                    <% if import.status == "ready_for_review" %>
+                      <%= form_with model: row,
+                            url: update_row_admin_customer_import_path(import, row_id: row.id, location_status: status_filter.presence),
+                            method: :patch,
+                            data: {
+                              controller: "location-picker",
+                              location_picker_lazy_value: true,
+                              location_picker_lookup_url_value: geocode_lookup_admin_customers_path,
+                              location_picker_center_lat_value: row_center[0],
+                              location_picker_center_lon_value: row_center[1]
+                            },
+                            class: "space-y-2" do |f| %>
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <%= f.text_field :normalized_name, placeholder: "Nombre", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[145px]" %>
+                          <%= f.text_field :normalized_street, placeholder: "Calle", data: { location_picker_target: "street" }, class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[145px]" %>
+                          <%= f.text_field :normalized_street_number, placeholder: "Altura", data: { location_picker_target: "streetNumber" }, class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[70px]" %>
+                          <%= f.select :locality_id,
+                                (localities_by_province.size > 1 ? grouped_options_for_select(localities_by_province, row.locality_id) : options_for_select(localities_by_province.values.flatten(1), row.locality_id)),
+                                { include_blank: "Localidad…" },
+                                data: { location_picker_target: "locality" },
+                                class: "rh-select min-h-[32px] py-0.5 text-[12px] w-[150px]" %>
+                          <button type="button"
+                                  class="btn-ghost min-h-[32px] py-0.5 px-2.5 text-[12px]"
+                                  data-action="location-picker#toggleMap">
+                            <%= lucide_icon("MapPin", size: 13) %> Mapa
+                          </button>
+                          <label class="inline-flex items-center gap-1 text-[12px] cursor-pointer px-1" style="color:var(--muted);">
+                            <%= f.check_box :excluded, class: "rounded" %>
+                            <span>Excluir</span>
+                          </label>
+                          <%= f.submit "Guardar", class: "btn-primary min-h-[32px] py-0.5 px-3 text-[12px]" %>
+                        </div>
+
+                        <div data-location-picker-target="panel" hidden class="p-3 rounded-xl border space-y-2" style="border-color:var(--stroke);background:var(--secondary);">
+                          <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <span class="text-[12px] font-semibold">Tocá o arrastrá el pin en MapLibre para confirmar ubicación</span>
+                            <button type="button" class="btn-link text-[12px]" data-action="location-picker#search">
+                              <%= lucide_icon("Search", size: 13) %> Buscar en el mapa
+                            </button>
+                          </div>
+                          <div data-location-picker-target="results" class="space-y-1"></div>
+                          <div class="relative rounded-lg overflow-hidden border" style="height:210px;border-color:var(--ctrl);">
+                            <div data-location-picker-target="map" class="w-full h-full"></div>
+                          </div>
+                          <div class="flex items-center gap-2 flex-wrap text-[12px]">
+                            <%= f.number_field :latitude, step: "any", placeholder: "Latitud",
+                                  data: { location_picker_target: "lat", action: "change->location-picker#syncFromInputs" },
+                                  class: "rh-input min-h-[30px] py-0.5 text-[12px] w-[115px] font-mono" %>
+                            <%= f.number_field :longitude, step: "any", placeholder: "Longitud",
+                                  data: { location_picker_target: "lon", action: "change->location-picker#syncFromInputs" },
+                                  class: "rh-input min-h-[30px] py-0.5 text-[12px] w-[115px] font-mono" %>
+                            <label class="inline-flex items-center gap-1.5 cursor-pointer font-medium">
+                              <%= check_box_tag :confirm_location, "1", row.manually_confirmed?, data: { location_picker_target: "confirmed" } %>
+                              <span>Confirmar pin manualmente</span>
+                            </label>
+                          </div>
+                        </div>
+                      <% end %>
+                    <% elsif row.coordinates %>
+                      <span class="text-[12px] font-mono"><%= row.latitude %>, <%= row.longitude %></span>
+                    <% else %>
+                      <span class="text-[12px]" style="color:var(--muted);">—</span>
+                    <% end %>
+                  </td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

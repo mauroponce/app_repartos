@@ -1,9 +1,12 @@
 <% content_for :title, "Importar padrón" %>
 
 <header class="rh-header">
-  <h1>Importaciones de clientes</h1>
+  <div class="flex items-center gap-3">
+    <%= link_to admin_customers_path, class: "btn-icon", title: "Volver a Clientes" do %><%= lucide_icon("ChevronLeft") %><% end %>
+    <h1>Importaciones de clientes</h1>
+  </div>
   <%= link_to new_admin_customer_import_path, class: "btn-primary" do %>
-    <%= lucide_icon("FileUp", size: 15) %> Nueva importación
+    <%= lucide_icon("FileUp", size: 15) %> Importar clientes (.xlsx)
   <% end %>
 </header>
 

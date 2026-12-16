@@ -69,6 +69,25 @@ class CustomerSchedule < ApplicationRecord
     "#{WEEKDAY_SHORT[weekday]}#{freq}"
   end
 
+  def label_with_time
+    "#{label} · #{effective_schedule_time_label}"
+  end
+
+  def effective_schedule_time_label
+    case effective_time_window_mode.presence || "any"
+    when "any" then "Sin horario"
+    when "morning" then "Mañana"
+    when "afternoon" then "Tarde"
+    when "preferred"
+      t = effective_preferred_time
+      t ? "Pref. #{t.strftime('%H:%M')}" : "Hora preferida"
+    when "window"
+      ws = effective_window_start
+      we = effective_window_end
+      ws && we ? "#{ws.strftime('%H:%M')}–#{we.strftime('%H:%M')}" : "Franja horaria"
+    end
+  end
+
   private
 
   def default_starts_on

@@ -57,6 +57,32 @@ module Geocoding
       results.filter_map { |item| build_candidate(item, expected_number: street_number, expected_locality: locality) }
     end
 
+    # Forward Geocoding para importación masiva:
+    # "#{street} #{street_number}, #{locality.name}, #{province_name}, Argentina"
+    def forward_geocode(street:, street_number: nil, locality:, province_name: nil, limit: 1)
+      return [] unless configured?
+      return [] if street.blank? || locality.blank?
+
+      loc_name = locality.respond_to?(:name) ? locality.name : locality.to_s
+      prov_name = province_name.presence || (locality.respond_to?(:province_name) ? locality.province_name : nil)
+      county_name = locality.respond_to?(:name_ambiguous?) && locality.name_ambiguous? ? locality.department_name : nil
+
+      query_street = [ street.to_s.strip, street_number.to_s.strip ].compact_blank.join(" ")
+      query = [ query_street, loc_name, county_name, prov_name, "Argentina" ].compact_blank.join(", ")
+
+      results = request_json(
+        key: @api_key,
+        q: query,
+        countrycodes: "ar",
+        format: "json",
+        addressdetails: 1,
+        matchquality: 1,
+        limit: limit
+      )
+
+      results.filter_map { |item| build_candidate(item, expected_number: street_number, expected_locality: loc_name) }
+    end
+
     # Arma la consulta desde una Locality del catálogo: provincia de la localidad
     # y partido/departamento solo si el nombre es ambiguo dentro de la provincia.
     def search_address(street:, street_number:, locality:, limit: 5)
@@ -121,10 +147,14 @@ module Geocoding
       norm_expected_loc = Locality.normalize_text(expected_locality)
       locality_matches = found_city_parts.any? { |p| Locality.normalize_text(p).include?(norm_expected_loc) || norm_expected_loc.include?(Locality.normalize_text(p)) }
 
-      exact_number = expected_number.present? && found_house.present? &&
-                     found_house.gsub(/\D/, "") == expected_number.to_s.gsub(/\D/, "")
+      expected_digits = expected_number.to_s.gsub(/\D/, "")
+      found_digits = found_house.gsub(/\D/, "")
+      exact_number = expected_digits.present? && found_digits.present? && found_digits == expected_digits
 
-      status = if exact_number && found_road.present? && locality_matches
+      match_code = item.dig("matchquality", "matchcode").to_s
+      high_confidence = match_code.blank? || %w[exact interpolated].include?(match_code) || item.dig("matchquality", "matchlevel").to_s == "house_number"
+
+      status = if exact_number && found_road.present? && locality_matches && high_confidence
         "confirmed"
       else
         "needs_review"

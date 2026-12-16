@@ -20,10 +20,12 @@ module Admin
       route = scoped_delivery_route(@stop.delivery_route_id)
 
       if customer && params.dig(:stop, :time_window_mode).blank?
-        @stop.time_window_mode = customer.time_window_mode.presence || "any"
-        @stop.preferred_time ||= customer.preferred_time if @stop.time_window_mode == "preferred"
-        @stop.window_start ||= customer.window_start if @stop.time_window_mode == "window"
-        @stop.window_end ||= customer.window_end if @stop.time_window_mode == "window"
+        day_schedule = @stop.scheduled_date ? customer.customer_schedules.active.find_by(weekday: @stop.scheduled_date.cwday) : nil
+        source = day_schedule || customer
+        @stop.time_window_mode = (day_schedule ? day_schedule.effective_time_window_mode : customer.time_window_mode).presence || "any"
+        @stop.preferred_time ||= (day_schedule ? day_schedule.effective_preferred_time : source.preferred_time) if @stop.time_window_mode == "preferred"
+        @stop.window_start ||= (day_schedule ? day_schedule.effective_window_start : source.window_start) if @stop.time_window_mode == "window"
+        @stop.window_end ||= (day_schedule ? day_schedule.effective_window_end : source.window_end) if @stop.time_window_mode == "window"
       elsif @stop.time_window_mode.blank?
         @stop.time_window_mode = "any"
       end

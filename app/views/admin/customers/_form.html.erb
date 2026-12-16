@@ -1,8 +1,20 @@
 <%
   active_schedules = customer.customer_schedules.select(&:active?)
-  selected_days = active_schedules.map(&:weekday)
-  current_interval = active_schedules.first&.interval_weeks || 1
-  current_starts_on = active_schedules.first&.starts_on || Date.current
+  schedules_by_day = active_schedules.index_by(&:weekday)
+  submitted_rules = params[:schedule_rules].respond_to?(:to_unsafe_h) ? params[:schedule_rules].to_unsafe_h : {}
+
+  if params[:work_mode].present?
+    work_mode = params[:work_mode] == "one_off" ? "one_off" : "visit"
+    selected_days = Array(params[:schedule_weekdays]).map(&:to_i).select { |d| d.between?(1, 7) }.uniq
+  elsif customer.new_record?
+    work_mode = "visit"
+    selected_days = active_schedules.any? ? active_schedules.map(&:weekday) : [ Date.current.cwday ]
+  else
+    work_mode = active_schedules.any? ? "visit" : "one_off"
+    selected_days = active_schedules.map(&:weekday)
+  end
+
+  customer_mode = customer.time_window_mode.presence || "any"
   default_center = customer.coordinates || current_company.map_center_coordinates
 %>
 
@@ -80,48 +92,178 @@
         <div data-location-picker-target="map" class="w-full h-full"></div>
       </div>
 
-      <div class="grid grid-cols-2 gap-2.5">
-        <label class="rh-field">
-          <span>Latitud</span>
-          <%= f.number_field :latitude, step: "any", class: "rh-input text-[12.5px] min-h-[34px]", data: { location_picker_target: "lat", action: "change->location-picker#syncFromInputs" } %>
-        </label>
-        <label class="rh-field">
-          <span>Longitud</span>
-          <%= f.number_field :longitude, step: "any", class: "rh-input text-[12.5px] min-h-[34px]", data: { location_picker_target: "lon", action: "change->location-picker#syncFromInputs" } %>
-        </label>
-      </div>
+      <%= f.hidden_field :latitude, data: { location_picker_target: "lat" } %>
+      <%= f.hidden_field :longitude, data: { location_picker_target: "lon" } %>
+    </div>
 
-      <label class="flex items-center gap-2 text-[12.5px] font-semibold cursor-pointer p-2.5 rounded-lg" style="background:var(--secondary);">
-        <%= f.check_box :location_manually_confirmed, class: "w-4 h-4", data: { location_picker_target: "confirmed" } %>
-        <span>Confirmar ubicación manualmente (protege el pin contra futuras importaciones)</span>
+    <%# ---- Recurrencia de visita y preferencias horarias por día ---- %>
+    <div class="pt-3.5 border-t" style="border-color:var(--stroke);" data-controller="customer-recurrence">
+      <label class="rh-field">
+        <span class="text-[13px] font-bold">¿Cómo trabajás con este cliente?</span>
+        <%= select_tag :work_mode,
+              options_for_select([
+                [ "Visitas Recurrentes", "visit" ],
+                [ "Solo visitas puntuales", "one_off" ]
+              ], work_mode),
+              class: "rh-select",
+              data: {
+                customer_recurrence_target: "workMode",
+                action: "change->customer-recurrence#toggleWorkMode"
+              } %>
       </label>
-    </div>
 
-    <%# ---- Recurrencia semanal / quincenal ---- %>
-    <div class="pt-3 border-t space-y-3" style="border-color:var(--stroke);">
-      <div class="text-[13px] font-bold">Recurrencia de visitas (opcional)</div>
       <input type="hidden" name="schedule_weekdays[]" value="">
-      <div class="grid grid-cols-7 gap-1">
-        <% CustomerSchedule::WEEKDAY_SHORT.each do |day_num, label| %>
-          <label class="flex flex-col items-center justify-center py-2 rounded-lg border text-[12px] font-semibold cursor-pointer" style="border-color:var(--ctrl);">
-            <input type="checkbox" name="schedule_weekdays[]" value="<%= day_num %>" <%= "checked" if selected_days.include?(day_num) %> class="mb-1">
-            <span><%= label %></span>
-          </label>
-        <% end %>
+
+      <div data-customer-recurrence-target="daysBlock" <%= "hidden" if work_mode == "one_off" %>>
+        <b class="rh-recurrence-caption">Días de visita</b>
+        <div class="rh-weekday-row" role="group" aria-label="Días de visita">
+          <% CustomerSchedule::WEEKDAY_SHORT.each do |day_num, short_label| %>
+            <button type="button"
+                    class="rh-weekday-btn"
+                    aria-pressed="<%= selected_days.include?(day_num) %>"
+                    data-day="<%= day_num %>"
+                    data-customer-recurrence-target="dayButton"
+                    data-action="click->customer-recurrence#toggleDay">
+              <%= short_label %>
+            </button>
+          <% end %>
+        </div>
+
+        <div>
+          <% CustomerSchedule::WEEKDAYS.each do |day_num, day_name| %>
+            <%
+              is_selected = selected_days.include?(day_num)
+              sched = schedules_by_day[day_num]
+              submitted = submitted_rules[day_num.to_s] || {}
+              day_mode = submitted["time_window_mode"].presence || sched&.effective_time_window_mode.presence || "any"
+              day_pref = submitted["preferred_time"].presence || sched&.effective_preferred_time&.strftime("%H:%M") || "10:30"
+              day_start = submitted["window_start"].presence || sched&.effective_window_start&.strftime("%H:%M") || "09:00"
+              day_end = submitted["window_end"].presence || sched&.effective_window_end&.strftime("%H:%M") || "12:00"
+              day_enabled = work_mode == "visit" && is_selected
+            %>
+            <div class="rh-time-group"
+                 data-day="<%= day_num %>"
+                 data-time-card
+                 data-customer-recurrence-target="dayCard"
+                 <%= "hidden" unless is_selected %>>
+              <input type="hidden"
+                     name="schedule_weekdays[]"
+                     value="<%= day_num %>"
+                     data-weekday-input
+                     <%= "disabled" unless day_enabled %>>
+
+              <label class="rh-field">
+                <span class="text-[13px] font-bold"><%= day_name %></span>
+                <%= select_tag "schedule_rules[#{day_num}][time_window_mode]",
+                      options_for_select(TimeWindowable::TIME_WINDOW_LABELS.map { |k, v| [ v, k ] }, day_mode),
+                      class: "rh-select",
+                      disabled: !day_enabled,
+                      data: {
+                        time_mode: true,
+                        action: "change->customer-recurrence#toggleTimeFields"
+                      } %>
+              </label>
+
+              <div class="rh-more-times" data-time-section="preferred" <%= "hidden" unless day_mode == "preferred" %>>
+                <label class="rh-field">
+                  <span>Hora preferida</span>
+                  <%= time_field_tag "schedule_rules[#{day_num}][preferred_time]",
+                        day_pref,
+                        class: "rh-input",
+                        required: (day_enabled && day_mode == "preferred"),
+                        disabled: !(day_enabled && day_mode == "preferred") %>
+                </label>
+              </div>
+
+              <div class="rh-more-times grid grid-cols-2 gap-2.5" data-time-section="window" <%= "hidden" unless day_mode == "window" %>>
+                <label class="rh-field">
+                  <span>Desde</span>
+                  <%= time_field_tag "schedule_rules[#{day_num}][window_start]",
+                        day_start,
+                        class: "rh-input",
+                        required: (day_enabled && day_mode == "window"),
+                        disabled: !(day_enabled && day_mode == "window") %>
+                </label>
+                <label class="rh-field">
+                  <span>Hasta</span>
+                  <%= time_field_tag "schedule_rules[#{day_num}][window_end]",
+                        day_end,
+                        class: "rh-input",
+                        required: (day_enabled && day_mode == "window"),
+                        disabled: !(day_enabled && day_mode == "window") %>
+                </label>
+              </div>
+            </div>
+          <% end %>
+
+          <p class="rh-recurrence-help mb-2" data-customer-recurrence-target="emptyDaysHint" <%= "hidden" if selected_days.any? %>>
+            Marcá uno o más días para elegir el horario de cada visita.
+          </p>
+        </div>
+
+        <p class="rh-recurrence-help">
+          Las preferencias son flexibles. “Entre dos horarios” indica cuándo puede recibirte.
+        </p>
       </div>
-      <div class="grid grid-cols-2 gap-2.5">
-        <label class="rh-field">
-          <span>Frecuencia</span>
-          <%= select_tag :schedule_interval_weeks, options_for_select([ [ "Semanal", 1 ], [ "Quincenal", 2 ] ], current_interval), class: "rh-select" %>
-        </label>
-        <label class="rh-field">
-          <span>Fecha de inicio (ancla)</span>
-          <%= date_field_tag :schedule_starts_on, current_starts_on.iso8601, class: "rh-input" %>
-        </label>
+
+      <div data-customer-recurrence-target="oneOffBlock" <%= "hidden" unless work_mode == "one_off" %>>
+        <p class="rh-recurrence-help mt-2.5 mb-2">
+          Solo aparecerá en Planificar cuando agregues una visita puntual para una fecha.
+        </p>
+
+        <% one_off_enabled = work_mode == "one_off" %>
+        <div class="rh-time-group" data-time-card>
+          <label class="rh-field">
+            <span class="text-[13px] font-bold">Horario habitual (opcional)</span>
+            <%= f.select :time_window_mode,
+                  TimeWindowable::TIME_WINDOW_LABELS.map { |k, v| [ v, k ] },
+                  {},
+                  class: "rh-select",
+                  disabled: !one_off_enabled,
+                  data: {
+                    time_mode: true,
+                    action: "change->customer-recurrence#toggleTimeFields"
+                  } %>
+          </label>
+
+          <div class="rh-more-times" data-time-section="preferred" <%= "hidden" unless customer_mode == "preferred" %>>
+            <label class="rh-field">
+              <span>Hora preferida</span>
+              <%= f.time_field :preferred_time,
+                    value: customer.preferred_time&.strftime("%H:%M") || "10:30",
+                    class: "rh-input",
+                    required: (one_off_enabled && customer_mode == "preferred"),
+                    disabled: !(one_off_enabled && customer_mode == "preferred") %>
+            </label>
+          </div>
+
+          <div class="rh-more-times grid grid-cols-2 gap-2.5" data-time-section="window" <%= "hidden" unless customer_mode == "window" %>>
+            <label class="rh-field">
+              <span>Desde</span>
+              <%= f.time_field :window_start,
+                    value: customer.window_start&.strftime("%H:%M") || "09:00",
+                    class: "rh-input",
+                    required: (one_off_enabled && customer_mode == "window"),
+                    disabled: !(one_off_enabled && customer_mode == "window") %>
+            </label>
+            <label class="rh-field">
+              <span>Hasta</span>
+              <%= f.time_field :window_end,
+                    value: customer.window_end&.strftime("%H:%M") || "12:00",
+                    class: "rh-input",
+                    required: (one_off_enabled && customer_mode == "window"),
+                    disabled: !(one_off_enabled && customer_mode == "window") %>
+            </label>
+          </div>
+        </div>
+
+        <p class="rh-recurrence-help">
+          Las preferencias son flexibles. “Entre dos horarios” indica cuándo puede recibirte.
+        </p>
       </div>
     </div>
 
-    <%# ---- Horario preferencial y repartidor habitual ---- %>
+    <%# ---- Repartidor habitual y zona ---- %>
     <div class="pt-3 border-t space-y-3" style="border-color:var(--stroke);">
       <div class="grid grid-cols-2 gap-2.5">
         <label class="rh-field">
@@ -133,26 +275,6 @@
         <label class="rh-field">
           <span>Zona (opcional)</span>
           <%= f.text_field :zone_label, class: "rh-input", placeholder: "Ej. Zona Sur" %>
-        </label>
-      </div>
-
-      <label class="rh-field">
-        <span>Horario preferencial</span>
-        <%= f.select :time_window_mode, TimeWindowable::TIME_WINDOW_LABELS.map { |k, v| [ v, k ] }, {}, class: "rh-select" %>
-      </label>
-
-      <div class="grid grid-cols-3 gap-2">
-        <label class="rh-field">
-          <span>Hora pref.</span>
-          <%= f.time_field :preferred_time, class: "rh-input" %>
-        </label>
-        <label class="rh-field">
-          <span>Desde</span>
-          <%= f.time_field :window_start, class: "rh-input" %>
-        </label>
-        <label class="rh-field">
-          <span>Hasta</span>
-          <%= f.time_field :window_end, class: "rh-input" %>
         </label>
       </div>
     </div>

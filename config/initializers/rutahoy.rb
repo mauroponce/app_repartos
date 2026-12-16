@@ -20,8 +20,8 @@ module Rutahoy
     end
 
     def locationiq_rps
-      rps = ENV.fetch("LOCATIONIQ_RPS", "1").to_f
-      rps.positive? ? rps : 1.0
+      rps = ENV.fetch("LOCATIONIQ_RPS", "2").to_f
+      rps.positive? ? rps : 2.0
     end
 
     def gemini_api_key

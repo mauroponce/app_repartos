@@ -1,35 +1,45 @@
-<% content_for :title, "Nueva importación" %>
+<% content_for :title, "Importar clientes" %>
 
 <header class="rh-header">
   <div class="flex items-center gap-3">
-    <%= link_to admin_customer_imports_path, class: "btn-icon" do %><%= lucide_icon("ChevronLeft") %><% end %>
-    <h1>Subir padrón de clientes</h1>
+    <%= link_to admin_customers_path, class: "btn-icon", title: "Volver a Clientes" do %><%= lucide_icon("ChevronLeft") %><% end %>
+    <h1>Importar clientes desde Excel (.xlsx)</h1>
+  </div>
+  <div class="flex items-center gap-2">
+    <%= link_to "Ver importaciones anteriores", admin_customer_imports_path, class: "btn-ghost text-[12.5px]" %>
   </div>
 </header>
 
 <div class="rh-page">
   <div class="rh-page-stack">
     <%= form_with model: [ :admin, @import ], url: admin_customer_imports_path, class: "rh-card p-6 sm:p-8 space-y-5" do |f| %>
-    <div>
-      <h2 class="text-[16px] font-bold mb-1">Formato aceptado: CSV o XLSX</h2>
-      <p class="text-[13px]" style="color:var(--muted);">
-        Columnas reconocidas automáticamente: <code>nombre</code> (o <code>cliente</code>), <code>calle</code> (o <code>direccion</code>), <code>altura</code>, <code>localidad</code>, <code>codigo</code>, <code>telefono</code>, <code>piso</code>.
-      </p>
-    </div>
+      <div>
+        <h2 class="text-[16px] font-bold mb-1">Subir planilla de clientes (.xlsx)</h2>
+        <p class="text-[13px]" style="color:var(--muted);">
+          Se procesa la primera hoja del archivo Excel. Reconoce encabezados como
+          <code>Codigo</code>, <code>Nombre / Razon Social</code>, <code>Telefono</code>, <code>Direccion</code>,
+          <code>Localidad</code>, <code>Entre calles / Piso / Depto</code>, <code>Observaciones</code>,
+          <code>Chofer Habitual</code>, <code>Dias de Entrega</code>, <code>Frecuencia</code>,
+          <code>Franja Horaria</code> y <code>Bultos Habituales</code>.
+        </p>
+      </div>
 
-    <div class="p-4 rounded-xl text-[12.5px] space-y-1" style="background:var(--blue);color:var(--link);">
-      <div><strong>1. Normalización IA:</strong> <code><%= Rutahoy::Config.gemini_model %></code> valida y corrige localidades contra el catálogo de <%= current_company.service_area_label %>.</div>
-      <div><strong>2. Geocodificación en background:</strong> LocationIQ con rate limiting; las coincidencias exactas pasan a <code>confirmed</code> y los clientes ya confirmados a mano nunca se sobrescriben.</div>
-    </div>
+      <div class="p-4 rounded-xl text-[12.5px] space-y-1.5" style="background:var(--blue);color:var(--link);">
+        <div><strong>Etapa 1 · Normalización IA:</strong> <code><%= Rutahoy::Config.gemini_model %></code> limpia calle/altura, interpreta recurrencias/chofer y valida localidades exclusivamente contra el catálogo de <%= current_company.service_area_label %>.</div>
+        <div><strong>Etapa 2 · Geocodificación con rate limit:</strong> LocationIQ ubica cada domicilio en vivo; las ubicaciones ya confirmadas manualmente en clientes existentes nunca se sobrescriben.</div>
+      </div>
 
-    <label class="rh-field">
-      <span>Archivo de padrón (.csv o .xlsx)</span>
-      <%= f.file_field :source_file, accept: ".csv,.xlsx", required: true, class: "rh-input py-2" %>
-    </label>
+      <label class="rh-field">
+        <span>Archivo Excel (.xlsx)</span>
+        <%= f.file_field :source_file,
+              accept: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              required: true,
+              class: "rh-input py-2" %>
+      </label>
 
       <div class="flex justify-end gap-2">
-        <%= link_to "Cancelar", admin_customer_imports_path, class: "btn-ghost" %>
-        <%= f.submit "Iniciar procesamiento en background", class: "btn-primary" %>
+        <%= link_to "Cancelar", admin_customers_path, class: "btn-ghost" %>
+        <%= f.submit "Subir y procesar planilla", class: "btn-primary" %>
       </div>
     <% end %>
   </div>

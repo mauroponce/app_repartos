@@ -1,58 +1,83 @@
 require "csv"
+require "roo"
+require "tempfile"
 require "zip"
 require "rexml/document"
 
 module Imports
   class ParseSpreadsheet
     HEADER_ALIASES = {
-      name: %w[nombre cliente razon_social comercio destinatario name customer],
+      name: %w[nombre cliente razon_social nombre_razon_social comercio destinatario name customer],
       code: %w[codigo code id_cliente cod_cliente numero_cliente],
       phone: %w[telefono tel celular whatsapp phone],
       street: %w[calle direccion domicilio dir address street],
       street_number: %w[altura numero nro num street_number],
-      address_details: %w[piso depto departamento detalle piso_depto entre_calles observaciones_direccion],
+      address_details: %w[piso depto departamento detalle piso_depto entre_calles entre_calles_piso_depto referencia observaciones_direccion],
       locality: %w[localidad ciudad barrio partido city locality],
-      notes: %w[notas observaciones comentarios notes]
+      notes: %w[notas observaciones comentarios notes],
+      usual_driver: %w[chofer chofer_habitual repartidor repartidor_habitual driver],
+      weekdays: %w[dias dias_de_entrega dias_visita dias_de_visita dias_reparto],
+      frequency: %w[frecuencia periodicidad recurrencia frequency],
+      time_window: %w[franja_horaria horario ventana_horaria franja hora_entrega],
+      packages_count: %w[bultos bultos_habituales cantidad_bultos paquetes]
     }.freeze
 
     def initialize(io:, filename:)
       @io = io
-      @filename = filename.to_s.downcase
+      @filename = filename.to_s
     end
 
     def call
-      raw_rows = if @filename.end_with?(".xlsx")
-        parse_xlsx(@io)
+      raw_rows = if @filename.downcase.end_with?(".xlsx")
+        parse_xlsx_with_roo(@io)
       else
         parse_csv(@io)
       end
 
       return [] if raw_rows.size < 2
 
-      headers = raw_rows.first.map { |h| normalize_header(h) }
-      mapping = detect_mapping(headers)
+      header_cells = raw_rows.first
+      original_headers = header_cells.each_with_index.map do |h, idx|
+        h.to_s.strip.presence || "col_#{idx + 1}"
+      end
+      normalized_headers = header_cells.map { |h| normalize_header(h) }
+      mapping = detect_mapping(normalized_headers)
 
       raw_rows.drop(1).each_with_index.filter_map do |cells, idx|
-        next if cells.all? { |c| c.to_s.strip.blank? }
+        formatted_cells = Array(cells).map { |c| format_cell(c) }
+        next if formatted_cells.all?(&:blank?)
 
         raw_hash = {}
-        headers.each_with_index do |h, col_idx|
-          key = h.presence || "col_#{col_idx + 1}"
-          raw_hash[key] = cells[col_idx].to_s.strip
+        original_headers.each_with_index do |orig_key, col_idx|
+          raw_hash[orig_key] = formatted_cells[col_idx].to_s
         end
 
         {
           row_number: idx + 2,
           raw_data: raw_hash,
-          extracted: extract_fields(cells, mapping)
+          extracted: extract_fields(formatted_cells, mapping)
         }
       end
     end
 
     private
 
+    def format_cell(value)
+      case value
+      when nil
+        ""
+      when Float
+        value == value.to_i ? value.to_i.to_s : value.to_s.strip
+      when Integer
+        value.to_s
+      else
+        str = value.to_s.strip
+        str.match?(/\A-?\d+\.0+\z/) ? str.sub(/\.0+\z/, "") : str
+      end
+    end
+
     def normalize_header(text)
-      Locality.normalize_text(text.to_s).tr(" ", "_")
+      Locality.normalize_text(text.to_s).gsub(/[^a-z0-9]+/, "_").gsub(/\A_|_\z/, "")
     end
 
     def detect_mapping(headers)
@@ -70,9 +95,12 @@ module Imports
         result[field] = cells[idx].to_s.strip.presence
       end
 
-      # Si street incluye altura al final (ej: "Av. Maipú 380") y no vino street_number separado
+      # Si street incluye "s/n" al final (ej: "Calle Falsa s/n")
       if result[:street].present? && result[:street_number].blank?
-        if (m = result[:street].match(/\A(.+?)\s+(\d{1,6})\s*\z/))
+        if (sn = result[:street].match(/\A(.+?)\s+s\/n\s*\z/i))
+          result[:street] = sn[1].strip
+        elsif (m = result[:street].match(/\A(.+?)\s+(\d{1,6})\s*\z/))
+          # Si street incluye altura al final (ej: "Av. Maipú 380") y no vino street_number separado
           result[:street] = m[1].strip
           result[:street_number] = m[2].strip
         end
@@ -81,7 +109,38 @@ module Imports
       result
     end
 
+    def parse_xlsx_with_roo(io)
+      with_xlsx_path(io) do |path|
+        workbook = Roo::Spreadsheet.open(path, extension: :xlsx)
+        sheet = workbook.sheet(0)
+        first = sheet.first_row
+        last = sheet.last_row
+        return [] if first.nil? || last.nil? || last < first
+
+        (first..last).map { |row_idx| sheet.row(row_idx) }
+      end
+    rescue Roo::FileNotFound
+      io.rewind if io.respond_to?(:rewind)
+      parse_xlsx_xml_fallback(io)
+    ensure
+      io.rewind if io.respond_to?(:rewind)
+    end
+
+    def with_xlsx_path(io)
+      if io.respond_to?(:path) && io.path.present? && File.exist?(io.path)
+        yield io.path
+      else
+        io.rewind if io.respond_to?(:rewind)
+        Tempfile.create([ "customer_import_", ".xlsx" ], binmode: true) do |tmp|
+          tmp.write(io.read)
+          tmp.flush
+          yield tmp.path
+        end
+      end
+    end
+
     def parse_csv(io)
+      io.rewind if io.respond_to?(:rewind)
       content = io.read
       content = content.force_encoding("UTF-8")
       unless content.valid_encoding?
@@ -92,9 +151,11 @@ module Imports
       first_line = content.lines.first.to_s
       col_sep = first_line.count(";") > first_line.count(",") ? ";" : ","
       CSV.parse(content, col_sep: col_sep, liberal_parsing: true)
+    ensure
+      io.rewind if io.respond_to?(:rewind)
     end
 
-    def parse_xlsx(io)
+    def parse_xlsx_xml_fallback(io)
       rows = []
       Zip::File.open_buffer(io) do |zip|
         shared_strings = extract_shared_strings(zip)
@@ -118,12 +179,7 @@ module Imports
             elsif cell_type == "inlineStr" && inline_el
               inline_el.text.to_s
             elsif value_el
-              raw_val = value_el.text.to_s
-              if (cell_type.nil? || cell_type == "n") && raw_val.match?(/\A-?\d+\.0+\z/)
-                raw_val.sub(/\.0+\z/, "")
-              else
-                raw_val
-              end
+              value_el.text.to_s
             else
               ""
             end

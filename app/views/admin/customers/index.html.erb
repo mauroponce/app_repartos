@@ -4,7 +4,7 @@
   <h1>Clientes</h1>
   <div class="flex items-center gap-2">
     <%= link_to new_admin_customer_import_path, class: "btn-ghost" do %>
-      <%= lucide_icon("FileUp", size: 15) %> Importar CSV/XLSX
+      <%= lucide_icon("FileUp", size: 15) %> Importar clientes
     <% end %>
     <%= link_to new_admin_customer_path, data: { turbo_frame: "drawer" }, class: "btn-primary" do %>
       <%= lucide_icon("Plus", size: 15) %> Agregar cliente
@@ -62,13 +62,15 @@
                     <% active_scheds = c.customer_schedules.select(&:active?) %>
                     <% if active_scheds.any? %>
                       <% active_scheds.sort_by(&:weekday).each do |s| %>
-                        <%= status_pill(s.label, :blue) %>
+                        <%= status_pill(s.label_with_time, :blue) %>
                       <% end %>
                     <% else %>
                       <span class="text-[12px]" style="color:var(--muted);">Solo visitas puntuales</span>
                     <% end %>
                   </div>
-                  <div class="text-[11.5px]" style="color:var(--muted);"><%= c.effective_time_window_label %></div>
+                  <div class="text-[11.5px]" style="color:var(--muted);">
+                    <%= active_scheds.any? ? "Visitas Recurrentes" : c.effective_time_window_label %>
+                  </div>
                 </td>
                 <td>
                   <% if c.usual_driver %>
@@ -95,7 +97,7 @@
         <div class="font-bold text-[15px] mb-1"><%= @query.present? || @location_filter.present? ? "Sin coincidencias" : "Todavía no cargaste clientes" %></div>
         <p class="text-[13px] mb-5" style="color:var(--muted);">Cargá tu primer cliente manualmente o importá un padrón en CSV/XLSX.</p>
         <div class="inline-flex gap-2">
-          <%= link_to "Importar padrón", new_admin_customer_import_path, class: "btn-ghost" %>
+          <%= link_to "Importar clientes", new_admin_customer_import_path, class: "btn-ghost" %>
           <%= link_to "Agregar cliente", new_admin_customer_path, data: { turbo_frame: "drawer" }, class: "btn-primary" %>
         </div>
       </div>

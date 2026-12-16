@@ -8,18 +8,18 @@
 
     <label class="rh-field">
       <span>Nombre y apellido</span>
-      <%= f.text_field :name, required: true, autofocus: true, class: "rh-input", placeholder: "Ej. Camila Acosta" %>
+      <%= f.text_field :name, required: true, autofocus: true, class: "rh-input", placeholder: "" %>
     </label>
 
     <label class="rh-field">
-      <span>Email de acceso (PWA)</span>
-      <%= f.email_field :email_address, required: true, class: "rh-input", placeholder: "camila@empresa.com" %>
+      <span>Email de acceso</span>
+      <%= f.email_field :email_address, required: true, class: "rh-input", placeholder: "" %>
     </label>
 
     <div class="grid grid-cols-2 gap-3">
       <label class="rh-field">
         <span>Teléfono</span>
-        <%= f.telephone_field :phone, class: "rh-input", placeholder: "11 5555 5555" %>
+        <%= f.telephone_field :phone, class: "rh-input", placeholder: "" %>
       </label>
       <label class="rh-field">
         <span><%= driver.new_record? ? "Clave (opcional)" : "Nueva clave (opcional)" %></span>

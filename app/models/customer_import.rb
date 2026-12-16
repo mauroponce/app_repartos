@@ -36,4 +36,26 @@ class CustomerImport < ApplicationRecord
   def in_progress?
     %w[pending normalizing geocoding committing].include?(status)
   end
+
+  def stream_key
+    [ company, self ]
+  end
+
+  def broadcast_progress!
+    Turbo::StreamsChannel.broadcast_replace_to(
+      stream_key,
+      target: ActionView::RecordIdentifier.dom_id(self, :progress),
+      partial: "admin/customer_imports/progress",
+      locals: { import: self }
+    )
+  end
+
+  def broadcast_workspace!
+    Turbo::StreamsChannel.broadcast_replace_to(
+      stream_key,
+      target: ActionView::RecordIdentifier.dom_id(self, :workspace),
+      partial: "admin/customer_imports/workspace",
+      locals: { import: self }
+    )
+  end
 end

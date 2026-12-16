@@ -50,11 +50,113 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
 
     existing.reload
     assert_in_delta(-34.7437, existing.latitude.to_f, 0.0001)
+    assert_in_delta(-58.3901, existing.longitude.to_f, 0.0001)
+    assert_equal "confirmed", existing.location_status
     assert existing.location_manually_confirmed?
 
     created = @company.customers.find_by!(code: "C-002")
     assert_equal "confirmed", created.location_status
     assert_equal false, created.location_manually_confirmed?
+  end
+
+  test "crea y actualiza CustomerSchedule activos, chofer habitual y protege location_manually_confirmed incluso frente a needs_review o unlocated" do
+    driver = @company.users.create!(name: "Juan Reparto", email_address: "juan_rep@test.com", password: "password123", role: "driver", active: true)
+    locked = @company.customers.create!(
+      name: "Panadería La Espiga",
+      code: "C-001",
+      street: "Yrigoyen",
+      street_number: "8420",
+      locality: @banfield,
+      latitude: -34.7601234,
+      longitude: -58.4012345,
+      location_status: "confirmed",
+      location_manually_confirmed: true
+    )
+    locked.customer_schedules.create!(company: @company, weekday: 3, interval_weeks: 1, starts_on: Date.current, active: true)
+
+    import = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+    r1 = import.rows.create!(
+      company: @company,
+      row_number: 2,
+      normalized_code: "C-001",
+      normalized_name: "Panadería La Espiga de Oro",
+      normalized_street: "Av. Hipólito Yrigoyen",
+      normalized_street_number: "8420",
+      locality: @banfield,
+      latitude: -34.9999999,
+      longitude: -58.9999999,
+      location_status: "needs_review",
+      manually_confirmed: false,
+      raw_data: {
+        "Codigo" => "C-001",
+        "_parsed" => {
+          "weekdays" => [ 1, 4 ],
+          "interval_weeks" => 1,
+          "time_window_mode" => "morning",
+          "default_packages_count" => 12,
+          "notes" => "Timbre costado",
+          "usual_driver_id" => driver.id
+        }
+      }
+    )
+    r2 = import.rows.create!(
+      company: @company,
+      row_number: 3,
+      normalized_code: "C-003",
+      normalized_name: "Autoservicio El Sol",
+      normalized_street: "Av. Meeks",
+      normalized_street_number: "1250",
+      locality: @banfield,
+      latitude: -34.7755000,
+      longitude: -58.3988000,
+      location_status: "confirmed",
+      manually_confirmed: true,
+      raw_data: {
+        "Codigo" => "C-003",
+        "_parsed" => {
+          "weekdays" => [ 3 ],
+          "interval_weeks" => 2,
+          "time_window_mode" => "window",
+          "window_start" => "08:00",
+          "window_end" => "12:00",
+          "default_packages_count" => 20,
+          "usual_driver_id" => driver.id
+        }
+      }
+    )
+
+    result = Imports::CommitImport.new(import).call
+    assert_equal 1, result.created_count
+    assert_equal 1, result.updated_count
+    assert_equal 1, result.protected_locations_count
+
+    import.reload
+    assert_equal "completed", import.status
+    assert_not_nil import.completed_at
+
+    locked.reload
+    assert_equal "Panadería La Espiga de Oro", locked.name
+    assert_equal driver.id, locked.usual_driver_id
+    assert_equal 12, locked.default_packages_count
+    assert_equal "Timbre costado", locked.notes
+    # Coordenadas y estado manual intactos
+    assert_in_delta(-34.7601234, locked.latitude.to_f, 0.000001)
+    assert_in_delta(-58.4012345, locked.longitude.to_f, 0.000001)
+    assert_equal "confirmed", locked.location_status
+    assert_equal true, locked.location_manually_confirmed?
+    assert_equal [ 1, 4 ], locked.customer_schedules.where(active: true).order(:weekday).pluck(:weekday)
+    assert_equal [ "morning", "morning" ], locked.customer_schedules.where(active: true).pluck(:time_window_mode)
+    assert_equal locked.id, r1.reload.customer_id
+
+    sol = @company.customers.find_by!(code: "C-003")
+    assert_equal true, sol.location_manually_confirmed?
+    assert_equal sol.id, r2.reload.customer_id
+    sched = sol.customer_schedules.where(active: true).sole
+    assert_equal 3, sched.weekday
+    assert_equal 2, sched.interval_weeks
+    assert_equal "window", sched.time_window_mode
+    assert_equal "08:00", sched.window_start.strftime("%H:%M")
+    assert_equal "12:00", sched.window_end.strftime("%H:%M")
   end
 
   test "clears stale coordinates when address changes and row is unlocated, updates code, and populates notes" do

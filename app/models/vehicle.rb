@@ -3,7 +3,7 @@ class Vehicle < ApplicationRecord
 
   TYPES = %w[van truck car motorcycle other].freeze
   TYPE_LABELS = {
-    "van" => "Utilitario / Furgón",
+    "van" => "Utilitario",
     "truck" => "Camión",
     "car" => "Auto",
     "motorcycle" => "Moto",

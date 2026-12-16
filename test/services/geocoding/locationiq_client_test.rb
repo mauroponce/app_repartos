@@ -64,6 +64,61 @@ class Geocoding::LocationiqClientTest < ActiveSupport::TestCase
     assert sleep_calls.first > 0
   end
 
+  test "forward_geocode arma query 'calle altura, localidad, provincia, Argentina' y clasifica confirmed vs needs_review" do
+    lomas = Locality.create!(georef_id: "10", province_code: "AR-B", province_name: "Buenos Aires", department_name: "Lomas de Zamora", name: "Lomas de Zamora")
+    client = Geocoding::LocationiqClient.new(api_key: "test", min_interval: 0.5)
+    requested_uris = []
+    sleep_calls = []
+    client.define_singleton_method(:sleep) { |seconds| sleep_calls << seconds }
+
+    responses = [
+      [
+        {
+          "lat" => "-34.7611234",
+          "lon" => "-58.4035678",
+          "display_name" => "8420, Avenida Hipólito Yrigoyen, Lomas de Zamora, Buenos Aires, Argentina",
+          "address" => { "road" => "Avenida Hipólito Yrigoyen", "house_number" => "8420", "city" => "Lomas de Zamora" },
+          "matchquality" => { "matchcode" => "exact", "matchlevel" => "house_number" }
+        }
+      ].to_json,
+      [
+        {
+          "lat" => "-34.7123000",
+          "lon" => "-58.4456000",
+          "display_name" => "Camino Negro, Villa Fiorito, Lomas de Zamora, Buenos Aires, Argentina",
+          "address" => { "road" => "Camino Negro", "suburb" => "Lomas de Zamora" }
+        }
+      ].to_json
+    ]
+
+    fake_http = Object.new
+    fake_http.define_singleton_method(:use_ssl=) { |_| }
+    fake_http.define_singleton_method(:open_timeout=) { |_| }
+    fake_http.define_singleton_method(:read_timeout=) { |_| }
+    fake_http.define_singleton_method(:request) do |req|
+      requested_uris << req.uri
+      body = responses.shift
+      Struct.new(:code, :body) do
+        def is_a?(klass)
+          klass == Net::HTTPSuccess || super
+        end
+      end.new("200", body)
+    end
+
+    with_stubbed_singleton(Net::HTTP, :new, ->(*) { fake_http }) do
+      exact = client.forward_geocode(street: "Av. Hipólito Yrigoyen", street_number: "8420", locality: lomas, province_name: "Buenos Aires")
+      approx = client.forward_geocode(street: "Camino Negro y Recondo", street_number: nil, locality: lomas, province_name: "Buenos Aires")
+
+      assert_equal "confirmed", exact.first.location_status
+      assert_in_delta(-34.7611234, exact.first.latitude, 0.00001)
+      assert_equal "needs_review", approx.first.location_status
+    end
+
+    first_params = URI.decode_www_form(requested_uris.first.query).to_h
+    assert_equal "Av. Hipólito Yrigoyen 8420, Lomas de Zamora, Buenos Aires, Argentina", first_params["q"]
+    assert_equal 1, sleep_calls.size # rate limit aplicado entre la 1ra y 2da llamada
+  end
+
   private
 
   def with_stubbed_singleton(target, method_name, replacement)

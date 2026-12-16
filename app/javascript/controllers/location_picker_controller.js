@@ -2,14 +2,44 @@ import { Controller } from "@hotwired/stimulus"
 import { createMapLibreMap, maplibregl } from "lib/maplibre_setup"
 
 export default class extends Controller {
-  static targets = ["map", "street", "streetNumber", "locality", "lat", "lon", "confirmed", "results"]
+  static targets = ["map", "panel", "street", "streetNumber", "locality", "lat", "lon", "confirmed", "results"]
   static values = {
     lookupUrl: String,
     centerLat: { type: Number, default: -34.6037 },
-    centerLon: { type: Number, default: -58.3816 }
+    centerLon: { type: Number, default: -58.3816 },
+    lazy: { type: Boolean, default: false }
   }
 
   connect() {
+    if (!this.lazyValue) {
+      this.ensureMap()
+    }
+  }
+
+  disconnect() {
+    this.teardownMap()
+  }
+
+  toggleMap() {
+    if (!this.hasPanelTarget) {
+      this.ensureMap()
+      return
+    }
+
+    const willOpen = this.panelTarget.hasAttribute("hidden")
+    if (willOpen) {
+      this.panelTarget.removeAttribute("hidden")
+      this.ensureMap()
+      requestAnimationFrame(() => this.map?.resize())
+    } else {
+      this.panelTarget.setAttribute("hidden", "")
+      this.teardownMap()
+    }
+  }
+
+  ensureMap() {
+    if (this.map) return
+
     const initialLat = parseFloat(this.latTarget.value)
     const initialLon = parseFloat(this.lonTarget.value)
     const hasInitial = Number.isFinite(initialLat) && Number.isFinite(initialLon)
@@ -29,16 +59,19 @@ export default class extends Controller {
       this.placePin(e.lngLat.lat, e.lngLat.lng, true)
     })
 
-    // Asegura resize correcto dentro de <dialog>
+    // Asegura resize correcto dentro de <dialog> o bloques colapsables
     requestAnimationFrame(() => this.map?.resize())
   }
 
-  disconnect() {
+  teardownMap() {
     this.pin?.remove()
+    this.pin = null
     this.map?.remove()
+    this.map = null
   }
 
   async search() {
+    this.ensureMap()
     const street = this.streetTarget.value.trim()
     const streetNumber = this.hasStreetNumberTarget ? this.streetNumberTarget.value.trim() : ""
     const localityId = this.localityTarget.value
@@ -103,6 +136,7 @@ export default class extends Controller {
   }
 
   syncFromInputs() {
+    this.ensureMap()
     const lat = parseFloat(this.latTarget.value)
     const lon = parseFloat(this.lonTarget.value)
     if (Number.isFinite(lat) && Number.isFinite(lon)) {

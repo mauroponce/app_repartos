@@ -316,10 +316,15 @@ dialog.wide{width:min(860px,calc(100vw - 28px))}
 .field input:focus,.field select:focus,.field textarea:focus{border-color:var(--brand);outline:none;box-shadow:0 0 0 3px #3b82f620}
 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .triple{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.block{padding-top:13px;border-top:1px solid var(--stroke);display:grid;gap:10px}
-.weekdayRow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
-.weekdayRow button{height:36px;border-radius:8px;font-size:12px;border:1px solid var(--ctrl);font-weight:600;color:var(--muted)}
+.block{padding-top:15px;border-top:1px solid var(--stroke);display:grid;gap:10px}
+.recCaption{display:block;font-size:13px;font-weight:700;margin:14px 0 9px}
+.weekdayRow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-bottom:12px}
+.weekdayRow button{height:38px;border-radius:8px;font-size:12px;border:1px solid var(--ctrl);font-weight:600;color:var(--text);background:var(--surface)}
+.weekdayRow button:hover{background:var(--secondary)}
 .weekdayRow button[aria-pressed="true"]{color:var(--link);background:var(--blue);border-color:var(--primary)}
+.timeGroup{background:var(--secondary);padding:12px;border-radius:11px;margin:8px 0}
+.timeGroup .field{margin:0}
+.moreTimes:not(:empty){padding-top:10px}
 .bad{background:var(--dangerbg);color:var(--danger);padding:10px 12px;border-radius:9px;font-size:12.5px;font-weight:600}
 .slot{display:flex;width:100%;gap:11px;align-items:center;justify-content:flex-start;text-align:left;border-radius:10px;padding:11px 12px;border:1px solid var(--stroke);min-height:54px;background:var(--surface)}
 .slot:hover,.slot.active{background:var(--blue);border-color:var(--link)}
@@ -667,7 +672,8 @@ const DAYS = ['domingo','lunes','martes','miércoles','jueves','viernes','sábad
 const DAYS_SHORT = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
 const WEEK = [1,2,3,4,5,6,0];
 const MONTHS = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
-const TIME_MODES = { any:'Sin horario', am:'Mañana (08–12)', pm:'Tarde (12–18)', pref:'Hora preferida', window:'Franja horaria' };
+const TIME_MODES = { any:'Sin preferencia', am:'Por la mañana', pm:'Por la tarde', pref:'Hora preferida', window:'Entre dos horarios' };
+const WORK_MODES = { visit:'Visitas Recurrentes', puntual:'Solo visitas puntuales' };
 const LOC_STATUS = {
   confirmed: { label:'Confirmada', pill:'green', code:'confirmed' },
   needs_review: { label:'Requiere revisión', pill:'orange', code:'needs_review' },
@@ -725,7 +731,7 @@ function emptyState(){
     },
     drivers: [],    // { id, name, phone, color, active, usualVehicleId }
     vehicles: [],   // { id, name, plate, type, maxBultos, maxKg, status }
-    customers: [],  // { id, name, calle, altura, localidad, phone, active, loc:{lat,lon}|null, locStatus:'confirmed'|'needs_review'|'unlocated', recurrence:{type:'semanal'|'quincenal'|'puntual', days:[], anchorDate:'', date:''}, timePref:{mode,at,from,to} }
+    customers: [],  // { id, name, calle, altura, localidad, phone, active, loc:{lat,lon}|null, locStatus:'confirmed'|'needs_review'|'unlocated', kind:'visit'|'puntual', rules:{ [day]: {mode,at,from,to} }, timePref:{mode,at,from,to} }
     routes: [],     // { id, date, name, driverId, vehicleId, departureTime, returnToDepot, published, stops:[{ id, customerId, numero_remito, resumen_mercaderia, bultos, peso_kg, monto_a_cobrar, notas, visit:{ status, arrivedAt, closedAt, monto_cobrado, medio_pago, motivo, reprogramDate, observaciones, foto, firma, operation_id, synced } }] }
     absences: {},   // { [date]: { [driverId]: { reason, coveredBy } } }
     offlineQueue: [], // [{ operation_id, type, routeId, stopId, payload, queuedAt, status }]
@@ -921,7 +927,7 @@ function computeRouteMetrics(route){
     totalTravelMin += mins;
     clockMin += mins;
 
-    const tp = cust?.timePref || { mode: 'any' };
+    const tp = customerTimePrefOn(cust, route.date);
     let waitMin = 0, late = false;
     if (tp.mode === 'window' && tp.from && tp.to) {
       const f = toMin(tp.from), t = toMin(tp.to);
@@ -974,7 +980,7 @@ function optimizeRouteLocal(route){
       const mins = (cur && c?.loc) ? legMinutes(cur, c.loc) : 10;
       const arr = clock + mins;
       let penalty = 0;
-      const tp = c?.timePref || { mode:'any' };
+      const tp = customerTimePrefOn(c, route.date);
       if (tp.mode === 'window' && tp.to) {
         if (arr > toMin(tp.to)) penalty += (arr - toMin(tp.to)) * 40;
         if (tp.from && arr < toMin(tp.from)) penalty += (toMin(tp.from) - arr) * 0.4;
@@ -1026,26 +1032,40 @@ const getRoute = id => state.routes.find(r => r.id === id) || null;
 const routesForDate = (d = state.date) => state.routes.filter(r => r.date === d);
 const isDriverAbsent = (driverId, d = state.date) => !!(driverId && state.absences[d]?.[driverId]);
 
+function ensureCustomerRules(c){
+  if (!c) return { kind: 'puntual', rules: {}, timePref: { mode: 'any', at: '10:30', from: '09:00', to: '12:00' } };
+  if (!c.kind || !c.rules) {
+    const legacy = c.recurrence;
+    const basePref = c.timePref || { mode: 'any', at: '10:30', from: '09:00', to: '12:00' };
+    if (legacy && legacy.type !== 'puntual' && Array.isArray(legacy.days) && legacy.days.length) {
+      c.kind = 'visit';
+      c.rules = {};
+      legacy.days.forEach(d => { c.rules[d] = clone(basePref); });
+    } else if (!c.kind) {
+      c.kind = 'puntual';
+      c.rules = c.rules || {};
+    } else {
+      c.rules = c.rules || {};
+    }
+    c.timePref = basePref;
+  }
+  return c;
+}
+function customerTimePrefOn(c, iso = state.date){
+  if (!c) return { mode: 'any' };
+  ensureCustomerRules(c);
+  if (c.kind !== 'puntual') return c.rules[wd(iso)] || { mode: 'any' };
+  return c.timePref || { mode: 'any' };
+}
 function isCustomerDueOn(c, iso = state.date){
   if (!c || !c.active) return false;
-  const rec = c.recurrence || { type: 'puntual' };
-  const day = wd(iso);
-  if (rec.type === 'semanal') return (rec.days || []).includes(day);
-  if (rec.type === 'quincenal') {
-    if (!(rec.days || []).includes(day)) return false;
-    const anchor = rec.anchorDate || iso;
-    const diffDays = Math.round((+dateObj(iso) - +dateObj(anchor)) / 86400000);
-    const weeks = Math.floor(diffDays / 7);
-    return Math.abs(weeks) % 2 === 0;
-  }
-  if (rec.type === 'puntual') return rec.date === iso;
-  return false;
+  ensureCustomerRules(c);
+  if (c.kind === 'puntual') return false;
+  return !!c.rules[wd(iso)];
 }
 function recurrenceLabel(c){
-  const rec = c.recurrence || { type:'puntual' };
-  if (rec.type === 'semanal') return 'Semanal · ' + (rec.days||[]).map(d => DAYS_SHORT[d]).join(', ');
-  if (rec.type === 'quincenal') return 'Quincenal · ' + (rec.days||[]).map(d => DAYS_SHORT[d]).join(', ');
-  return 'Puntual' + (rec.date ? ' · ' + fmtDate(rec.date) : '');
+  ensureCustomerRules(c);
+  return WORK_MODES[c.kind] || WORK_MODES.visit;
 }
 function assignedCustomerIdsOn(d = state.date){
   const set = new Set();
@@ -1978,7 +1998,7 @@ function renderLeftPane() {
               </div>
               <small>${esc(addrText(c))}</small>
               <div class="tags">
-                <span>${icon('Clock3', 12)} ${timeLabel(c.timePref)}</span>
+                <span>${icon('Clock3', 12)} ${timeLabel(customerTimePrefOn(c))}</span>
                 <span class="pill ${ls.pill}">${ls.label}</span>
               </div>
             </span>
@@ -2012,7 +2032,7 @@ function renderLeftPane() {
                 </div>
                 <small>${esc(addrText(c))}</small>
                 <div class="stopTime">
-                  <span>${icon('Clock3', 13)} ${timeLabel(c.timePref)}</span>
+                  <span>${icon('Clock3', 13)} ${timeLabel(customerTimePrefOn(c, activeRoute.date))}</span>
                   <span class="pill ${ls.pill}">${ls.label}</span>
                 </div>
                 <div class="stopMeta">
@@ -2362,8 +2382,13 @@ function renderClientsView() {
             <td><b>${esc(c.name)}</b>${c.phone ? `<small>${esc(c.phone)}</small>` : ''}${!c.active ? `<span class="pill grey">Inactivo</span>` : ''}</td>
             <td>${esc(c.calle)} ${esc(c.altura)}<small>${esc(c.localidad)}</small></td>
             <td><span class="pill ${ls.pill}">${ls.label}</span>${c.loc ? `<small>${c.loc.lat.toFixed(4)}, ${c.loc.lon.toFixed(4)}</small>` : '<small>Sin coordenadas</small>'}</td>
-            <td><span class="pill grey">${esc(recurrenceLabel(c))}</span></td>
-            <td>${timeLabel(c.timePref)}</td>
+            <td>${(() => {
+              ensureCustomerRules(c);
+              if (c.kind === 'puntual') return `<span class="pill grey">${esc(WORK_MODES.puntual)}</span>`;
+              const pills = WEEK.filter(d => c.rules[d]).map(d => `<span class="pill grey">${DAYS_SHORT[d]} · ${esc(timeLabel(c.rules[d]))}</span>`).join(' ');
+              return `<div style="display:flex;flex-wrap:wrap;gap:4px">${pills || `<span class="pill grey">${esc(WORK_MODES.visit)}</span>`}</div>`;
+            })()}</td>
+            <td>${c.kind === 'puntual' ? timeLabel(c.timePref) : `<small>${esc(WORK_MODES.visit)}</small>`}</td>
             <td>
               <div class="row" style="justify-content:flex-end;gap:4px">
                 <button type="button" class="icon" data-a="clientForm:${c.id}" title="Editar cliente">${icon('Pencil', 16)}</button>
@@ -2591,9 +2616,74 @@ function modalError(msg) {
 
 // ---- Cliente CRUD + Mapa 1-shot + Confirmación manual ----
 let clientEditState = null;
+function clientTimeFieldsHtml(key, t = { mode: 'any' }) {
+  if (t.mode === 'pref') {
+    return `<label class="field"><span>Hora preferida</span><input type="time" id="cPref_${key}" value="${esc(t.at || '10:30')}" required></label>`;
+  }
+  if (t.mode === 'window') {
+    return `<div class="pair">
+      <label class="field"><span>Desde</span><input type="time" id="cStart_${key}" value="${esc(t.from || '09:00')}" required></label>
+      <label class="field"><span>Hasta</span><input type="time" id="cEnd_${key}" value="${esc(t.to || '12:00')}" required></label>
+    </div>`;
+  }
+  return '';
+}
+function clientTimeGroupHtml(key, t = { mode: 'any' }, title = 'Horario') {
+  const mode = t.mode || 'any';
+  return `<div class="timeGroup" data-hour="${key}">
+    <label class="field"><span>${esc(title)}</span>
+      <select id="cMode_${key}" class="hourMode">
+        ${Object.entries(TIME_MODES).map(([k, v]) => `<option value="${k}" ${mode === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}
+      </select>
+    </label>
+    <div class="moreTimes" id="cMore_${key}">${clientTimeFieldsHtml(key, t)}</div>
+  </div>`;
+}
+function readClientTimeGroup(key, validate = true) {
+  const mode = $('cMode_' + key)?.value || 'any';
+  const at = $('cPref_' + key)?.value || '10:30';
+  const from = $('cStart_' + key)?.value || '09:00';
+  const to = $('cEnd_' + key)?.value || '12:00';
+  if (validate && mode === 'pref' && !at) throw Error('Completá la hora preferida.');
+  if (validate && mode === 'window' && (!from || !to || from >= to)) throw Error('El horario "Desde" tiene que ser anterior a "Hasta".');
+  return { mode, at, from, to };
+}
+function recordClientRulesFromDom() {
+  if (!clientEditState) return;
+  all('#cDayRules .timeGroup').forEach(node => {
+    const k = node.dataset.hour;
+    clientEditState.rules[k] = readClientTimeGroup(k, false);
+  });
+  if ($('cMode_oneoff')) {
+    clientEditState.timePref = readClientTimeGroup('oneoff', false);
+  }
+}
+function drawClientRules() {
+  if (!clientEditState) return;
+  const isPuntual = ($('cWorkKind')?.value || clientEditState.kind) === 'puntual';
+  clientEditState.kind = isPuntual ? 'puntual' : 'visit';
+  if ($('cDaysBlock')) $('cDaysBlock').hidden = isPuntual;
+  if ($('cPuntualBlock')) $('cPuntualBlock').hidden = !isPuntual;
+  if ($('cWeekdays')) {
+    $('cWeekdays').innerHTML = WEEK.map(d =>
+      `<button type="button" data-a="toggleClientDay:${d}" aria-pressed="${!!clientEditState.rules[d]}">${DAYS_SHORT[d]}</button>`
+    ).join('');
+  }
+  if ($('cDayRules')) {
+    const selected = WEEK.filter(d => clientEditState.rules[d]);
+    $('cDayRules').innerHTML = selected.length
+      ? selected.map(d => clientTimeGroupHtml(d, clientEditState.rules[d], cap(DAYS[d]))).join('')
+      : '<small style="margin-bottom:6px;display:block">Marcá uno o más días para elegir el horario de cada visita.</small>';
+    all('#cDayRules input, #cDayRules select').forEach(el => { el.disabled = isPuntual; });
+  }
+  if ($('cPuntualTime')) {
+    $('cPuntualTime').innerHTML = clientTimeGroupHtml('oneoff', clientEditState.timePref, 'Horario habitual (opcional)');
+    all('#cPuntualTime input, #cPuntualTime select').forEach(el => { el.disabled = !isPuntual; });
+  }
+}
 function openClientForm(id = '') {
   const existing = id ? getCustomer(id) : null;
-  clientEditState = existing ? clone(existing) : {
+  clientEditState = existing ? ensureCustomerRules(clone(existing)) : {
     id: '',
     name: '',
     calle: '',
@@ -2603,14 +2693,13 @@ function openClientForm(id = '') {
     active: true,
     loc: null,
     locStatus: 'unlocated',
-    recurrence: { type: 'semanal', days: [wd(state.date)], anchorDate: state.date, date: state.date },
-    timePref: { mode: 'any', at: '10:00', from: '09:00', to: '12:00' }
+    kind: 'visit',
+    rules: { [wd(state.date)]: { mode: 'any', at: '10:30', from: '09:00', to: '12:00' } },
+    timePref: { mode: 'any', at: '10:30', from: '09:00', to: '12:00' }
   };
 
   const locs = state.company.localities;
   const ls = LOC_STATUS[clientEditState.locStatus];
-  const tp = clientEditState.timePref || { mode:'any', at:'10:00', from:'09:00', to:'12:00' };
-  const rec = clientEditState.recurrence || { type:'semanal', days:[1], anchorDate: state.date, date: state.date };
 
   openModal(
     existing ? 'Editar cliente' : 'Nuevo cliente',
@@ -2647,42 +2736,22 @@ function openClientForm(id = '') {
       </div>
     </div>
 
-    <div class="block">
-      <b>Recurrencia de visita</b>
-      <label class="field"><span>Tipo de recurrencia</span>
-        <select id="cRecType">
-          <option value="semanal" ${rec.type==='semanal'?'selected':''}>Semanal (días fijos)</option>
-          <option value="quincenal" ${rec.type==='quincenal'?'selected':''}>Quincenal (cada 14 días)</option>
-          <option value="puntual" ${rec.type==='puntual'?'selected':''}>Visita puntual (una fecha)</option>
+    <div class="block" style="display:block">
+      <label class="field"><span>¿Cómo trabajás con este cliente?</span>
+        <select id="cWorkKind">
+          ${Object.entries(WORK_MODES).map(([k, v]) => `<option value="${k}" ${clientEditState.kind === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}
         </select>
       </label>
-      <div id="cRecDaysBox" ${rec.type==='puntual'?'hidden':''}>
-        <small style="margin-bottom:6px">Días de visita:</small>
-        <div class="weekdayRow" id="cWeekdays">
-          ${WEEK.map(d => `<button type="button" data-a="toggleClientDay:${d}" aria-pressed="${(rec.days||[]).includes(d)}">${DAYS_SHORT[d]}</button>`).join('')}
-        </div>
+      <div id="cDaysBlock">
+        <b class="recCaption">Días de visita</b>
+        <div class="weekdayRow" id="cWeekdays"></div>
+        <div id="cDayRules"></div>
+        <small>Las preferencias son flexibles. “Entre dos horarios” indica cuándo puede recibirte.</small>
       </div>
-      <div id="cRecAnchorBox" ${rec.type!=='quincenal'?'hidden':''}>
-        <label class="field"><span>Semana base (fecha de referencia quincenal)</span><input id="cRecAnchor" type="date" value="${esc(rec.anchorDate || state.date)}"></label>
-      </div>
-      <div id="cRecDateBox" ${rec.type!=='puntual'?'hidden':''}>
-        <label class="field"><span>Fecha de visita puntual</span><input id="cRecDate" type="date" value="${esc(rec.date || state.date)}"></label>
-      </div>
-    </div>
-
-    <div class="block">
-      <b>Horario preferencial (opcional)</b>
-      <label class="field"><span>Modalidad</span>
-        <select id="cTimeMode">
-          ${Object.entries(TIME_MODES).map(([k, v]) => `<option value="${k}" ${tp.mode===k?'selected':''}>${v}</option>`).join('')}
-        </select>
-      </label>
-      <div id="cTimePrefAt" ${tp.mode!=='pref'?'hidden':''}>
-        <label class="field"><span>Hora preferida</span><input id="cTimeAt" type="time" value="${esc(tp.at || '10:00')}"></label>
-      </div>
-      <div id="cTimeWindow" class="pair" ${tp.mode!=='window'?'hidden':''}>
-        <label class="field"><span>Desde</span><input id="cTimeFrom" type="time" value="${esc(tp.from || '09:00')}"></label>
-        <label class="field"><span>Hasta</span><input id="cTimeTo" type="time" value="${esc(tp.to || '12:00')}"></label>
+      <div id="cPuntualBlock" hidden>
+        <small style="margin:10px 0 4px;display:block">Solo aparecerá en Planificar cuando lo sumes manualmente a una fecha.</small>
+        <div id="cPuntualTime"></div>
+        <small>Las preferencias son flexibles. “Entre dos horarios” indica cuándo puede recibirte.</small>
       </div>
     </div>
     `,
@@ -2690,6 +2759,7 @@ function openClientForm(id = '') {
     'clientForm',
     'drawer'
   );
+  drawClientRules();
 
   // Initialize mini-map
   const mmEl = $('clientMiniMap');
@@ -2756,12 +2826,21 @@ function submitClientForm() {
   const altura = $('cAltura').value.trim();
   const localidad = $('cLocalidad').value.trim();
   if (!name || !calle || !localidad) return modalError('Completá nombre, calle y localidad.');
-  const recType = $('cRecType').value;
-  const days = clientEditState.recurrence.days || [];
-  if (recType !== 'puntual' && !days.length) return modalError('Elegí al menos un día para la recurrencia.');
-  const tMode = $('cTimeMode').value;
-  const from = $('cTimeFrom').value, to = $('cTimeTo').value;
-  if (tMode === 'window' && (!from || !to || from >= to)) return modalError('La hora "Desde" debe ser anterior a "Hasta".');
+  const kind = $('cWorkKind').value === 'puntual' ? 'puntual' : 'visit';
+  const rules = {};
+  let timePref = { mode: 'any', at: '10:30', from: '09:00', to: '12:00' };
+  try {
+    if (kind === 'visit') {
+      WEEK.filter(d => clientEditState.rules[d]).forEach(d => {
+        rules[d] = readClientTimeGroup(d, true);
+      });
+      if (!Object.keys(rules).length) return modalError('Elegí al menos un día de visita.');
+    } else {
+      timePref = readClientTimeGroup('oneoff', true);
+    }
+  } catch (err) {
+    return modalError(err.message);
+  }
 
   const record = {
     id: clientEditState.id || uid('cli'),
@@ -2770,16 +2849,14 @@ function submitClientForm() {
     active: true,
     loc: clientEditState.loc,
     locStatus: clientEditState.loc ? clientEditState.locStatus : 'unlocated',
-    recurrence: {
-      type: recType,
-      days: recType === 'puntual' ? [] : days.slice(),
-      anchorDate: $('cRecAnchor').value || state.date,
-      date: $('cRecDate').value || state.date
-    },
-    timePref: { mode: tMode, at: $('cTimeAt').value || '10:00', from, to }
+    kind,
+    rules,
+    timePref
   };
   if (clientEditState.id) {
-    Object.assign(getCustomer(clientEditState.id), record);
+    const target = getCustomer(clientEditState.id);
+    delete target.recurrence;
+    Object.assign(target, record);
   } else {
     state.customers.push(record);
   }
@@ -2794,11 +2871,11 @@ function openBatchImport() {
   openModal(
     'Importación por lotes de clientes',
     `
-    <div class="callout">${icon('Info', 16)}<div>Pegá filas separadas por punto y coma (<code>;</code>) o coma (<code>,</code>) con el formato:<br><b>Nombre; Calle; Altura; Localidad; Recurrencia (semanal|quincenal|puntual)</b></div></div>
+    <div class="callout">${icon('Info', 16)}<div>Pegá filas separadas por punto y coma (<code>;</code>) o coma (<code>,</code>) con el formato:<br><b>Nombre; Calle; Altura; Localidad; Modalidad (recurrente|puntual)</b></div></div>
     ${!state.company.localities.length ? `<div class="callout caution">${icon('TriangleAlert', 15)}<div>Configurá localidades válidas en <b>Empresa</b> antes de importar para que la normalización pueda validar direcciones.</div></div>` : ''}
     <label class="field">
       <div class="between"><span>Pegar filas o cargar archivo .csv / .txt</span><input type="file" id="batchFile" accept=".csv,.txt" style="width:auto;min-height:auto;border:0;padding:0;font-size:12px"></div>
-      <textarea id="batchRaw" rows="5" placeholder="Ej:\nAlmacén Norte; Av. Alsina; 420; Banfield; semanal\nKiosco Sur; Laprida; ; Lomas de Zamora; quincenal\nDespensa Sin Loc; Belgrano; 110; Otra Ciudad; puntual"></textarea>
+      <textarea id="batchRaw" rows="5" placeholder="Ej:\nAlmacén Norte; Av. Alsina; 420; Banfield; recurrente\nKiosco Sur; Laprida; ; Lomas de Zamora; recurrente\nDespensa Sin Loc; Belgrano; 110; Otra Ciudad; puntual"></textarea>
     </label>
     <div class="row" style="justify-content:space-between;flex-wrap:wrap">
       <small>Las filas pasan por normalización y resolución única para revisión rápida.</small>
@@ -2825,8 +2902,8 @@ function runBatchParse() {
     const calle = (cols[1] || '').replace(/\s+/g, ' ');
     const altura = (cols[2] || '').replace(/[^\dA-Za-z]/g, '');
     const rawLoc = (cols[3] || '').replace(/\s+/g, ' ');
-    const rawRec = norm(cols[4] || 'semanal');
-    const recType = rawRec.includes('quinc') ? 'quincenal' : rawRec.includes('punt') ? 'puntual' : 'semanal';
+    const rawRec = norm(cols[4] || 'recurrente');
+    const recType = rawRec.includes('punt') ? 'puntual' : 'visit';
 
     // Exact or fuzzy locality match against configured localities
     let matchedLoc = state.company.localities.find(l => norm(l) === norm(rawLoc));
@@ -2879,7 +2956,7 @@ function renderBatchPreview() {
         <tbody>${batchPreviewRows.map(r => {
           const ls = LOC_STATUS[r.locStatus];
           return `<tr>
-            <td><b>${esc(r.name)}</b><small>${r.recType}</small></td>
+            <td><b>${esc(r.name)}</b><small>${esc(WORK_MODES[r.recType] || r.recType)}</small></td>
             <td>${esc(r.calle || '—')} ${esc(r.altura)}</td>
             <td>
               <select data-batch-loc="${r.idx}" style="height:32px;font-size:12px;border:1px solid var(--ctrl);border-radius:7px;background:var(--surface);padding:0 6px">
@@ -2912,13 +2989,9 @@ function commitBatchRows() {
       active: true,
       loc: r.loc,
       locStatus: r.locStatus,
-      recurrence: {
-        type: r.recType,
-        days: r.recType === 'puntual' ? [] : [wd(state.date)],
-        anchorDate: state.date,
-        date: state.date
-      },
-      timePref: { mode: 'any', at: '10:00', from: '09:00', to: '12:00' }
+      kind: r.recType === 'puntual' ? 'puntual' : 'visit',
+      rules: r.recType === 'puntual' ? {} : { [wd(state.date)]: { mode: 'any', at: '10:30', from: '09:00', to: '12:00' } },
+      timePref: { mode: 'any', at: '10:30', from: '09:00', to: '12:00' }
     });
   });
   const count = batchPreviewRows.length;
@@ -3231,7 +3304,7 @@ function renderDriverView(fit = false) {
           <span class="drv-eta-pill">${icon('Clock3', 13)} ETA ${activeMetric ? toClock(activeMetric.eta) : '—'}</span>
           ${activeStop.bultos !== '' ? `<span class="drv-eta-pill">${icon('Package', 13)} ${activeStop.bultos} bultos</span>` : ''}
           ${activeStop.monto_a_cobrar !== '' ? `<span class="drv-eta-pill">${icon('Dollar', 13)} ${fmtMoney(activeStop.monto_a_cobrar)}</span>` : ''}
-          <span class="drv-eta-chip">${isArrived ? 'En destino' : timeLabel(activeCust.timePref)}</span>
+          <span class="drv-eta-chip">${isArrived ? 'En destino' : timeLabel(customerTimePrefOn(activeCust, activeRoute.date))}</span>
         </div>
 
         ${ui.drvCardExpanded ? `
@@ -3855,10 +3928,10 @@ function handleAction(actionStr, el) {
       break;
     case 'toggleClientDay': {
       const day = Number(arg);
-      const days = clientEditState.recurrence.days;
-      const i = days.indexOf(day);
-      if (i >= 0) days.splice(i, 1); else days.push(day);
-      el.setAttribute('aria-pressed', String(days.includes(day)));
+      recordClientRulesFromDom();
+      if (clientEditState.rules[day]) delete clientEditState.rules[day];
+      else clientEditState.rules[day] = { mode: 'any', at: '10:30', from: '09:00', to: '12:00' };
+      drawClientRules();
       break;
     }
     case 'openBatch': openBatchImport(); break;
@@ -4078,14 +4151,14 @@ document.addEventListener('change', e => {
       const [la, lo] = getLocalityCenter(el.value);
       miniMap.setView(la, lo, 13.4);
     }
-  } else if (el.id === 'cRecType') {
-    clientEditState.recurrence.type = el.value;
-    $('cRecDaysBox').hidden = el.value === 'puntual';
-    $('cRecAnchorBox').hidden = el.value !== 'quincenal';
-    $('cRecDateBox').hidden = el.value !== 'puntual';
-  } else if (el.id === 'cTimeMode') {
-    $('cTimePrefAt').hidden = el.value !== 'pref';
-    $('cTimeWindow').hidden = el.value !== 'window';
+  } else if (el.id === 'cWorkKind') {
+    recordClientRulesFromDom();
+    drawClientRules();
+  } else if (el.classList.contains('hourMode')) {
+    const key = el.closest('.timeGroup')?.dataset.hour;
+    if (key && $('cMore_' + key)) {
+      $('cMore_' + key).innerHTML = clientTimeFieldsHtml(key, { mode: el.value });
+    }
   } else if (el.id === 'batchFile' && el.files?.[0]) {
     const reader = new FileReader();
     reader.onload = ev => { if ($('batchRaw')) $('batchRaw').value = String(ev.target.result || ''); };

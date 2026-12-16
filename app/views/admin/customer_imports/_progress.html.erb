@@ -1,0 +1,67 @@
+<%
+  active_filter = local_assigns[:status_filter].to_s
+  stage_badge = case import.status
+  when "normalizing" then "Etapa 1 de 2 · Normalización IA"
+  when "geocoding" then "Etapa 2 de 2 · Geocodificación LocationIQ"
+  when "pending" then "En cola de procesamiento"
+  when "committing" then "Confirmando clientes"
+  else CustomerImport::STATUS_LABELS[import.status]
+  end
+%>
+<div id="<%= dom_id(import, :progress) %>" class="space-y-3">
+  <% if import.in_progress? %>
+    <div class="rh-card p-5 space-y-2.5">
+      <div class="flex items-center justify-between gap-2 text-[13px] font-semibold">
+        <span class="inline-flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full animate-pulse" style="background:var(--primary);"></span>
+          <span><%= stage_badge %>…</span>
+        </span>
+        <span class="font-mono text-[12.5px]">
+          <%= import.processed_rows %> / <%= import.total_rows %> filas (<%= import.progress_percentage %>%)
+        </span>
+      </div>
+      <div class="w-full h-2.5 rounded-full overflow-hidden" style="background:var(--stroke);">
+        <div class="h-full transition-all duration-300" style="width:<%= import.progress_percentage %>%;background:var(--primary);"></div>
+      </div>
+      <p class="text-[12px]" style="color:var(--muted);">
+        Progreso en tiempo real vía Turbo Streams. No hace falta recargar la página.
+      </p>
+    </div>
+  <% end %>
+
+  <% if import.error_message.present? %>
+    <div class="p-4 rounded-xl text-[13px] font-medium" style="background:var(--amberbg);color:var(--amber);">
+      <%= import.error_message %>
+    </div>
+  <% end %>
+
+  <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+    <%= link_to admin_customer_import_path(import),
+          class: "rh-card p-4 no-underline #{active_filter.blank? ? 'ring-1' : ''}",
+          style: (active_filter.blank? ? "--tw-ring-color:var(--primary);" : nil) do %>
+      <div class="text-[12px]" style="color:var(--muted);">Total filas</div>
+      <div class="text-[22px] font-bold" style="color:var(--text);"><%= import.total_rows %></div>
+    <% end %>
+
+    <%= link_to admin_customer_import_path(import, location_status: "confirmed"),
+          class: "rh-card p-4 no-underline #{active_filter == 'confirmed' ? 'ring-1' : ''}",
+          style: (active_filter == "confirmed" ? "--tw-ring-color:var(--ok);" : nil) do %>
+      <div class="text-[12px]" style="color:var(--ok);">Confirmadas</div>
+      <div class="text-[22px] font-bold" style="color:var(--ok);"><%= import.confirmed_count %></div>
+    <% end %>
+
+    <%= link_to admin_customer_import_path(import, location_status: "needs_review"),
+          class: "rh-card p-4 no-underline #{active_filter == 'needs_review' ? 'ring-1' : ''}",
+          style: (active_filter == "needs_review" ? "--tw-ring-color:var(--amber);" : nil) do %>
+      <div class="text-[12px]" style="color:var(--amber);">Necesitan revisión</div>
+      <div class="text-[22px] font-bold" style="color:var(--amber);"><%= import.needs_review_count %></div>
+    <% end %>
+
+    <%= link_to admin_customer_import_path(import, location_status: "unlocated"),
+          class: "rh-card p-4 no-underline #{active_filter == 'unlocated' ? 'ring-1' : ''}",
+          style: (active_filter == "unlocated" ? "--tw-ring-color:var(--primary);" : nil) do %>
+      <div class="text-[12px]" style="color:var(--muted);">Sin ubicar</div>
+      <div class="text-[22px] font-bold" style="color:var(--text);"><%= import.unlocated_count %></div>
+    <% end %>
+  </div>
+</div>
