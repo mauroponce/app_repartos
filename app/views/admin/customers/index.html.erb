@@ -14,7 +14,7 @@
 
 <div class="rh-page">
   <div class="rh-page-stack">
-    <div class="rh-card overflow-hidden">
+    <div class="rh-card">
       <div class="px-5 py-4 border-b flex items-center justify-between gap-3 flex-wrap" style="border-color:var(--stroke);">
       <%= form_with url: admin_customers_path, method: :get, class: "flex items-center gap-2 flex-wrap flex-1" do %>
         <div class="relative flex-1 min-w-[220px] max-w-md">
@@ -30,16 +30,15 @@
     </div>
 
     <% if @customers.any? %>
-      <div class="overflow-x-auto">
+      <div class="overflow-x-auto overflow-y-visible">
         <table class="rh-table">
           <thead>
             <tr>
               <th>Cliente</th>
               <th>Domicilio</th>
-              <th>Ubicación</th>
               <th>Recurrencia / Horario</th>
-              <th>Chofer habitual</th>
-              <th class="text-right"></th>
+              <th>Repartidor habitual</th>
+              <th class="text-right">Acciones</th>
             </tr>
           </thead>
           <tbody>
@@ -56,7 +55,6 @@
                   <div><%= c.full_street %></div>
                   <div class="text-[12px]" style="color:var(--muted);"><%= c.locality.label %><%= " · #{c.address_details}" if c.address_details.present? %></div>
                 </td>
-                <td><%= location_status_badge(c.location_status, manual: c.location_manually_confirmed?) %></td>
                 <td>
                   <div class="flex flex-wrap gap-1 mb-1">
                     <% active_scheds = c.customer_schedules.select(&:active?) %>
@@ -77,14 +75,25 @@
                     <span class="inline-flex items-center gap-1.5 text-[12.5px]">
                       <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:<%= c.usual_driver.color %>"></span>
                       <%= c.usual_driver.name %>
+                      <% unless c.usual_driver.active? %><span style="color:var(--danger);">(Inactivo)</span><% end %>
                     </span>
                   <% else %>
                     <span class="text-[12px]" style="color:var(--muted);">—</span>
                   <% end %>
                 </td>
                 <td class="text-right">
-                  <%= link_to edit_admin_customer_path(c), data: { turbo_frame: "drawer" }, class: "btn-icon", title: "Editar" do %>
-                    <%= lucide_icon("Pencil", size: 15) %>
+                  <%= render "shared/row_actions" do %>
+                    <%= link_to "Editar", edit_admin_customer_path(c),
+                          role: "menuitem",
+                          data: { turbo_frame: "drawer", action: "click->dropdown#close" },
+                          class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5",
+                          style: "color:var(--text)" %>
+                    <%= button_to (c.active? ? "Desactivar" : "Activar"),
+                          toggle_active_admin_customer_path(c),
+                          method: :patch,
+                          role: "menuitem",
+                          class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
+                          style: "color:var(--text)" %>
                   <% end %>
                 </td>
               </tr>

@@ -1078,3 +1078,39 @@ dialog.rh-drawer::backdrop {
   color: var(--muted);
   margin: 4px 0 0;
 }
+
+/* Menú contextual de acciones por fila */
+.rh-row-menu {
+  padding: 5px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--stroke);
+  border-radius: 11px;
+  box-shadow: var(--shadow);
+}
+
+.rh-row-menu [role="menuitem"],
+.rh-row-menu form [role="menuitem"] {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.1s;
+}
+
+.rh-row-menu [role="menuitem"]:hover {
+  background: var(--secondary);
+}
+
+.rh-cselect-tag {
+  color: var(--danger);
+  font-weight: 500;
+}

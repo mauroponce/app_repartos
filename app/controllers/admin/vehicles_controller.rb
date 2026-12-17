@@ -34,7 +34,7 @@ module Admin
 
     def change_status
       new_status = params[:status].to_s
-      if Vehicle::STATUSES.include?(new_status)
+      if %w[active inactive].include?(new_status)
         @vehicle.update!(status: new_status)
         redirect_to admin_vehicles_path, notice: "Estado del vehículo actualizado."
       else

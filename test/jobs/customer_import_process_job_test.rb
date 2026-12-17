@@ -16,7 +16,7 @@ class CustomerImportProcessJobTest < ActiveSupport::TestCase
     import = @company.customer_imports.create!(uploaded_by: @admin, status: "pending", total_rows: 3)
     row_exact = import.rows.create!(
       company: @company, row_number: 2,
-      raw_data: { "Codigo" => "C-001", "Nombre / Razon Social" => "La Espiga", "Direccion" => "Av. Hipólito Yrigoyen 8420", "Localidad" => "Lomas de Zamora", "Chofer Habitual" => "Juan", "Dias de Entrega" => "Lunes, Jueves", "Frecuencia" => "Semanal", "Franja Horaria" => "Mañana" }
+      raw_data: { "Codigo" => "C-001", "Nombre / Razon Social" => "La Espiga", "Direccion" => "Av. Hipólito Yrigoyen 8420", "Localidad" => "Lomas de Zamora", "Repartidor Habitual" => "Juan", "Dias de Entrega" => "Lunes, Jueves", "Frecuencia" => "Semanal", "Franja Horaria" => "Mañana" }
     )
     row_approx = import.rows.create!(
       company: @company, row_number: 3,

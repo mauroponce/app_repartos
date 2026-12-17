@@ -16,7 +16,7 @@
 
 <div class="rh-page">
   <div class="rh-page-stack">
-    <%# ---- Filtros por rango de fechas y chofer ---- %>
+    <%# ---- Filtros por rango de fechas y Repartidor ---- %>
     <div class="rh-card px-5 py-4">
       <%= form_with url: admin_history_path, method: :get, class: "flex flex-wrap items-end gap-3" do %>
         <label class="rh-field min-w-[155px]">
@@ -52,7 +52,7 @@
         <div class="px-5 py-3.5 border-b flex items-center justify-between gap-3 flex-wrap" style="border-color:var(--stroke);background:var(--secondary);">
           <div class="flex items-center gap-2 flex-wrap">
             <h2 class="text-[15.5px] font-bold m-0">
-              Detalle de ruta · <%= @selected_route.scheduled_date.strftime("%d/%m/%Y") %> · <%= @selected_route.driver&.name || "Sin chofer" %>
+              Detalle de ruta · <%= @selected_route.scheduled_date.strftime("%d/%m/%Y") %> · <%= @selected_route.driver&.name || "Sin Repartidor" %>
             </h2>
             <%= status_pill("Solo lectura", :grey) %>
           </div>
@@ -137,7 +137,7 @@
             <thead>
               <tr>
                 <th>Fecha</th>
-                <th>Chofer / Vehículo</th>
+                <th>Repartidor / Vehículo</th>
                 <th>Entregadas</th>
                 <th>No entregadas</th>
                 <th>Reprogramadas</th>
@@ -163,7 +163,7 @@
                   <td>
                     <div class="flex items-center gap-1.5 font-semibold">
                       <span class="w-2.5 h-2.5 rounded-full inline-block shrink-0" style="background:<%= route.driver_color %>;"></span>
-                      <span><%= route.driver&.name || "Sin chofer asignado" %></span>
+                      <span><%= route.driver&.name || "Sin Repartidor asignado" %></span>
                     </div>
                     <div class="text-[12px]" style="color:var(--muted);">
                       <%= route.vehicle&.display_name || "Sin vehículo" %>

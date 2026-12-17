@@ -106,7 +106,7 @@
                         <span class="text-[11.5px] font-mono font-normal" style="color:var(--muted);">· <%= row.normalized_code %></span>
                       <% end %>
                     </div>
-                    <% summary_bits = [ weekdays.join(", ").presence, freq_label, tw_label, pkg_label, (driver_name ? "Chofer: #{driver_name}" : nil) ].compact %>
+                    <% summary_bits = [ weekdays.join(", ").presence, freq_label, tw_label, pkg_label, (driver_name ? "Repartidor: #{driver_name}" : nil) ].compact %>
                     <% if summary_bits.any? %>
                       <div class="text-[11.5px] mt-0.5" style="color:var(--link);"><%= summary_bits.join(" · ") %></div>
                     <% end %>

@@ -1,6 +1,6 @@
 module Admin
   class CustomersController < BaseController
-    before_action :set_customer, only: %i[edit update]
+    before_action :set_customer, only: %i[edit update toggle_active]
 
     def index
       @query = params[:q].to_s.strip
@@ -49,6 +49,11 @@ module Admin
       end
     end
 
+    def toggle_active
+      @customer.update_column(:active, !@customer.active?)
+      redirect_to admin_customers_path, notice: @customer.active? ? "Cliente activado." : "Cliente desactivado."
+    end
+
     # Consulta puntual a LocationIQ (solo al presionar "Buscar en el mapa")
     def geocode_lookup
       locality = current_company.service_localities.find_by(id: params[:locality_id])
@@ -87,7 +92,7 @@ module Admin
       selected = params[:customer_province].presence || @customer.locality&.province_name
       @province = @service_provinces.include?(selected) ? selected : current_company.province_name
       @localities = Locality.for_province(@province)
-      @drivers = current_company.active_drivers
+      @drivers = current_company.drivers.order(active: :desc, name: :asc)
     end
 
     def customer_params

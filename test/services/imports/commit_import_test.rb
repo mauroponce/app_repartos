@@ -59,7 +59,7 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     assert_equal false, created.location_manually_confirmed?
   end
 
-  test "crea y actualiza CustomerSchedule activos, chofer habitual y protege location_manually_confirmed incluso frente a needs_review o unlocated" do
+  test "crea y actualiza CustomerSchedule activos, Repartidor habitual y protege location_manually_confirmed incluso frente a needs_review o unlocated" do
     driver = @company.users.create!(name: "Juan Reparto", email_address: "juan_rep@test.com", password: "password123", role: "driver", active: true)
     locked = @company.customers.create!(
       name: "Panadería La Espiga",

@@ -269,7 +269,7 @@
         <label class="rh-field">
           <span>Repartidor habitual</span>
           <%= f.select :usual_driver_id,
-                options_from_collection_for_select(@drivers, :id, :name, customer.usual_driver_id),
+                options_for_select(@drivers.map { |d| [ d.name, d.id, (d.active? ? {} : { "data-tag" => "Inactivo" }) ] }, customer.usual_driver_id),
                 { include_blank: "Sin asignar" }, class: "rh-select" %>
         </label>
         <label class="rh-field">

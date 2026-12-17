@@ -27,7 +27,7 @@ Si una propuesta de implementación agrega complejidad ajena al reparto diario d
    - Frecuencia: `weekly` (semanal), `biweekly` (quincenal) o `one_off` (puntual).
 4. **Importación por lotes:** Job en Solid Queue usando `gemini-3.5-flash-lite` + LocationIQ con rate limiting; deja registros en `confirmed`, `needs_review` o `unlocated`.
 5. **Rutas y paradas flexibles:**
-   - Planificación diaria, asignación/cambio rápido de chofer y vehículo, gestión de ausencias y reasignación de paradas entre rutas sin fricción.
+   - Planificación diaria, asignación/cambio rápido de Repartidor y vehículo, gestión de ausencias y reasignación de paradas entre rutas sin fricción.
    - Cada parada soporta campos opcionales sin catálogo de SKUs: `numero_remito`, `resumen_mercaderia` (texto libre), `bultos`, `peso_kg`, `monto_a_cobrar`, `notas`.
 6. **PWA del repartidor:** Listado de paradas del día, navegación externa (Google Maps / Waze), cierre (`delivered`, `not_delivered`, `rescheduled`), cobranza/observaciones y evidencia opcional (`photo` / `signature`).
 

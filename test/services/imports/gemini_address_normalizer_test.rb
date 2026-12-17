@@ -21,7 +21,7 @@ class Imports::GeminiAddressNormalizerTest < ActiveSupport::TestCase
         "Codigo" => "C-001",
         "Nombre / Razon Social" => "Bar Honduras",
         "Localidad" => "palermo",
-        "Chofer Habitual" => "Juan",
+        "Repartidor Habitual" => "Juan",
         "Dias de Entrega" => "Lunes, Jueves",
         "Frecuencia" => "Quincenal",
         "Franja Horaria" => "08:00 a 12:00",
@@ -34,13 +34,13 @@ class Imports::GeminiAddressNormalizerTest < ActiveSupport::TestCase
     @row2 = @import.rows.create!(
       company: @company,
       row_number: 2,
-      raw_data: { "Localidad" => "cordoba", "Chofer Habitual" => "Pedro" },
+      raw_data: { "Localidad" => "cordoba", "Repartidor Habitual" => "Pedro" },
       normalized_name: "Kiosco",
       normalized_street: "Colón"
     )
   end
 
-  test "el catálogo incluye localidades válidas, desambigua homónimos, excluye otras provincias y lista solo choferes activos" do
+  test "el catálogo incluye localidades válidas, desambigua homónimos, excluye otras provincias y lista solo Repartidores activos" do
     normalizer = Imports::GeminiAddressNormalizer.new(company: @company, api_key: "x")
     lines = normalizer.catalog_lines.split("\n")
     assert_includes lines, "#{@palermo.id}|Palermo"
@@ -91,7 +91,7 @@ class Imports::GeminiAddressNormalizerTest < ActiveSupport::TestCase
           "weekdays" => [],
           "interval_weeks" => 1,
           "time_window_mode" => "any",
-          "usual_driver_id" => @driver_inactive.id # chofer inactivo -> debe rechazarse y quedar nil
+          "usual_driver_id" => @driver_inactive.id # Repartidor inactivo -> debe rechazarse y quedar nil
         }
       }
     ]
@@ -149,13 +149,13 @@ class Imports::GeminiAddressNormalizerTest < ActiveSupport::TestCase
     assert_nil @row2.raw_data.dig("_parsed", "usual_driver_id")
   end
 
-  test "usa partido, city y parseo determinístico de recurrencia/chofer cuando no hay GEMINI_API_KEY" do
+  test "usa partido, city y parseo determinístico de recurrencia/Repartidor cuando no hay GEMINI_API_KEY" do
     row_city = @import.rows.create!(
       company: @company,
       row_number: 3,
       raw_data: {
         "city" => "Lomas de Zamora",
-        "Chofer Habitual" => "Juan",
+        "Repartidor Habitual" => "Juan",
         "Dias de Entrega" => "Martes y Viernes",
         "Frecuencia" => "Semanal",
         "Franja Horaria" => "09:30",

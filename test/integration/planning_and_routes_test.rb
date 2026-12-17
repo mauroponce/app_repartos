@@ -54,7 +54,7 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
 
   test "planning view places map controller on rh-stage and includes inactive assigned driver and maintenance vehicle" do
     inactive_driver = @company.users.create!(
-      name: "Chofer Inactivo",
+      name: "Repartidor Inactivo",
       email_address: "inactivo-#{SecureRandom.hex(4)}@example.com",
       password: "password123",
       password_confirmation: "password123",
@@ -77,7 +77,7 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
     get admin_planning_path(date: Date.current, route_id: route.id)
     assert_response :success
     assert_select "section.rh-stage[data-controller='map']"
-    assert_select "select[name='delivery_route[driver_id]'] option[selected]", text: "Chofer Inactivo"
+    assert_select "select[name='delivery_route[driver_id]'] option[selected]", text: "Repartidor Inactivo"
     assert_select "select[name='delivery_route[vehicle_id]'] option[selected]", text: /Fiorino Taller/
   end
 

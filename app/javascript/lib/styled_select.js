@@ -153,6 +153,7 @@ class StyledSelect {
     const isPlaceholder = selected && selected.value === "" && this.select.required
 
     this.labelEl.textContent = text
+    this.appendTag(this.labelEl, selected)
     this.trigger.classList.toggle("is-placeholder", Boolean(isPlaceholder))
     this.trigger.disabled = this.select.disabled
     this.wrapper.classList.toggle("is-disabled", this.select.disabled)
@@ -205,6 +206,16 @@ class StyledSelect {
     this.menu?.remove()
   }
 
+  // Etiqueta opcional (ej. "Inactivo") vía data-tag en el <option>
+  appendTag(el, opt) {
+    const tag = opt?.dataset?.tag
+    if (!tag) return
+    const span = document.createElement("span")
+    span.className = "rh-cselect-tag"
+    span.textContent = ` (${tag})`
+    el.appendChild(span)
+  }
+
   renderOptions() {
     this.menu.innerHTML = ""
     this.optionButtons = []
@@ -226,6 +237,7 @@ class StyledSelect {
       const textSpan = document.createElement("span")
       textSpan.className = "rh-cselect-option-text"
       textSpan.textContent = opt.textContent
+      this.appendTag(textSpan, opt)
 
       const checkSpan = document.createElement("span")
       checkSpan.className = "rh-cselect-check"

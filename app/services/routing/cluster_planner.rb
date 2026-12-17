@@ -102,7 +102,7 @@ module Routing
           dist = DistanceCalculator.haversine_km(driver_centroid, cluster_centroid) || 10.0
           dist + (existing.size * 0.4)
         else
-          # Balancear hacia choferes aún vacíos si no hay afinidad cercana
+          # Balancear hacia Repartidores aún vacíos si no hay afinidad cercana
           existing.size * 2.0
         end
 

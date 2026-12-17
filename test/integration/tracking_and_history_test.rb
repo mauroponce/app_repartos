@@ -60,8 +60,8 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
       province_name: "Buenos Aires"
     )
     @driver_b = @company_b.users.create!(
-      name: "Chofer Intruso B",
-      email_address: "chofer_b@rutahoy.test",
+      name: "Repartidor Intruso B",
+      email_address: "Repartidor_b@rutahoy.test",
       password: "password123",
       role: "driver"
     )
@@ -175,7 +175,7 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Publicada"
     assert_includes response.body, "Finalizada"
 
-    # Barra de progreso por chofer (3 cerradas de 4 totales = 75%)
+    # Barra de progreso por Repartidor (3 cerradas de 4 totales = 75%)
     assert_includes response.body, "3/4 paradas cerradas (75%)"
     assert_select "#tracking-route-#{in_progress_route.id} [role='progressbar'][aria-valuenow='75']", count: 1
 
@@ -316,7 +316,7 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Reparto Martes Martín"
     assert_includes response.body, "Reparto Miércoles Lucía"
 
-    # Filtro combinado por fecha + chofer
+    # Filtro combinado por fecha + Repartidor
     get admin_history_path, params: {
       from: (Date.current - 3.days).iso8601,
       to: Date.current.iso8601,
@@ -380,14 +380,14 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
 
     get admin_tracking_path
     assert_response :success
-    assert_not_includes response.body, "Chofer Intruso B"
+    assert_not_includes response.body, "Repartidor Intruso B"
     assert_not_includes response.body, "Cliente Confidencial B"
     assert_not_includes response.body, "Ruta Secreta Hoy B"
     assert_not_includes response.body, "$99.000"
 
     get admin_history_path
     assert_response :success
-    assert_not_includes response.body, "Chofer Intruso B"
+    assert_not_includes response.body, "Repartidor Intruso B"
     assert_not_includes response.body, "Ruta Histórica Secreta B"
     assert_not_includes response.body, "REM-SECRETO-B"
     assert_not_includes response.body, "$88.000"

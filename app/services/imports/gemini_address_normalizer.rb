@@ -151,7 +151,7 @@ module Imports
           - `preferred_time`, `window_start`, `window_end`: formato `"HH:MM"` (24h) cuando corresponda, o `null`.
           - `default_packages_count`: entero >= 0 si indica bultos habituales, o `null`.
           - `notes`: observaciones de entrega limpias, o `null`.
-          - `usual_driver_id`: ID entero de los repartidores activos si hay coincidencia clara por nombre/pila con `Chofer Habitual`, o `null`.
+          - `usual_driver_id`: ID entero de los repartidores activos si hay coincidencia clara por nombre/pila con `Repartidor Habitual`, o `null`.
 
         Filas de entrada:
         #{payload_rows.to_json}

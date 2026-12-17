@@ -15,7 +15,7 @@ module Imports
       address_details: %w[piso depto departamento detalle piso_depto entre_calles entre_calles_piso_depto referencia observaciones_direccion],
       locality: %w[localidad ciudad barrio partido city locality],
       notes: %w[notas observaciones comentarios notes],
-      usual_driver: %w[chofer chofer_habitual repartidor repartidor_habitual driver],
+      usual_driver: %w[Repartidor Repartidor_habitual repartidor repartidor_habitual driver],
       weekdays: %w[dias dias_de_entrega dias_visita dias_de_visita dias_reparto],
       frequency: %w[frecuencia periodicidad recurrencia frequency],
       time_window: %w[franja_horaria horario ventana_horaria franja hora_entrega],

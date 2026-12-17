@@ -8,7 +8,7 @@
   <div class="rounded-xl p-3.5 border space-y-3" style="background:var(--secondary);border-color:var(--stroke);">
     <div class="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
       <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-        <span><strong>Chofer:</strong> <%= route.driver&.name || "Sin chofer asignado" %></span>
+        <span><strong>Repartidor:</strong> <%= route.driver&.name || "Sin Repartidor asignado" %></span>
         <span>·</span>
         <span><strong>Vehículo:</strong> <%= route.vehicle&.display_name || "Sin vehículo" %></span>
         <span>·</span>
@@ -148,7 +148,7 @@
 
                   <% if stop.driver_notes.present? %>
                     <div>
-                      <span style="color:var(--muted);">Observación del chofer:</span> <%= stop.driver_notes %>
+                      <span style="color:var(--muted);">Observación del Repartidor:</span> <%= stop.driver_notes %>
                     </div>
                   <% end %>
 

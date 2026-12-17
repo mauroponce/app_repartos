@@ -55,6 +55,9 @@ Rails.application.routes.draw do
       collection do
         post :geocode_lookup, path: "buscar-ubicacion"
       end
+      member do
+        patch :toggle_active
+      end
     end
 
     resources :customer_imports, path: "importaciones", only: %i[index new create show] do

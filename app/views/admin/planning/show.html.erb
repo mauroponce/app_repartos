@@ -89,7 +89,7 @@
                   class: "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold no-underline border shrink-0",
                   style: active_tab ? "background:var(--blue);border-color:var(--brand);color:var(--link);" : "background:var(--surface);border-color:var(--stroke);color:var(--text);" do %>
               <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:<%= route.driver_color %>"></span>
-              <span><%= route.driver&.name || "Sin chofer" %></span>
+              <span><%= route.driver&.name || "Sin Repartidor" %></span>
               <span class="opacity-70">(<%= route.stops.size %>)</span>
             <% end %>
           <% end %>

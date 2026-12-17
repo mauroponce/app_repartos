@@ -7,7 +7,7 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
 
     @company_a = Company.create!(name: "Empresa A", province_name: "Buenos Aires", depot_latitude: -34.76, depot_longitude: -58.40)
     @admin_a = @company_a.users.create!(name: "Admin A", email_address: "admin_a@rutahoy.test", password: "password123", role: "admin")
-    @driver_a = @company_a.users.create!(name: "Chofer A", email_address: "driver_a@rutahoy.test", password: "password123", role: "driver")
+    @driver_a = @company_a.users.create!(name: "Repartidor A", email_address: "driver_a@rutahoy.test", password: "password123", role: "driver")
 
     @company_b = Company.create!(name: "Empresa B", province_name: "Buenos Aires")
     @customer_b = @company_b.customers.create!(name: "Cliente Secreto B", street: "Laprida", locality: @loc)
@@ -255,13 +255,13 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
 
     get admin_tracking_path
     assert_response :success
-    assert_includes response.body, "Chofer A"
+    assert_includes response.body, "Repartidor A"
     assert_includes response.body, "Kangoo · AB123CD"
     assert_includes response.body, "1/1 entregadas"
 
     get admin_history_path
     assert_response :success
-    assert_includes response.body, "Chofer A"
+    assert_includes response.body, "Repartidor A"
     assert_includes response.body, "Kangoo · AB123CD"
   end
 

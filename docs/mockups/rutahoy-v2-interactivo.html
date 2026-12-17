@@ -1788,9 +1788,9 @@ function renderAdminHeader() {
   } else if (ui.page === 'clients') {
     rightActions = `<button type="button" class="ghost" data-a="openBatch">${icon('FileUp', 16)}Importar lote</button><button type="button" class="primary" data-a="clientForm">${icon('Plus', 16)}Nuevo cliente</button>`;
   } else if (ui.page === 'drivers') {
-    rightActions = `<button type="button" class="ghost" data-a="nav:vehicles">${icon('Truck', 16)}Vehículos</button><button type="button" class="primary" data-a="driverForm">${icon('Plus', 16)}Nuevo chofer</button>`;
+    rightActions = `<button type="button" class="ghost" data-a="nav:vehicles">${icon('Truck', 16)}Vehículos</button><button type="button" class="primary" data-a="driverForm">${icon('Plus', 16)}Nuevo Repartidor</button>`;
   } else if (ui.page === 'vehicles') {
-    rightActions = `<button type="button" class="ghost" data-a="nav:drivers">${icon('Users', 16)}Choferes</button><button type="button" class="primary" data-a="vehicleForm">${icon('Plus', 16)}Nuevo vehículo</button>`;
+    rightActions = `<button type="button" class="ghost" data-a="nav:drivers">${icon('Users', 16)}Repartidores</button><button type="button" class="primary" data-a="vehicleForm">${icon('Plus', 16)}Nuevo vehículo</button>`;
   } else if (ui.page === 'follow') {
     rightActions = `<button type="button" class="ghost" data-a="role:driver">${icon('Smartphone', 16)}Simular en PWA</button>`;
   }
@@ -1892,7 +1892,7 @@ function renderLeftPane() {
           <div class="row" style="flex-wrap:wrap;justify-content:center;gap:8px">
             <button type="button" class="primary" data-a="newRoute">${icon('Plus', 16)}Crear ruta del día</button>
             ${!state.customers.length ? `<button type="button" class="ghost" data-a="clientForm">${icon('Store', 16)}Agregar cliente</button>` : ''}
-            ${!state.drivers.length ? `<button type="button" class="ghost" data-a="driverForm">${icon('Users', 16)}Agregar chofer</button>` : ''}
+            ${!state.drivers.length ? `<button type="button" class="ghost" data-a="driverForm">${icon('Users', 16)}Agregar Repartidor</button>` : ''}
           </div>
         </div>`;
     }
@@ -1935,13 +1935,13 @@ function renderLeftPane() {
       </div>
       <div class="chooseD">
         ${drv ? `<span class="dotWho" style="--clr:${drv.color};--sz:10px"></span>` : icon('Users', 15)}
-        <select id="routeDriverSel" aria-label="Chofer asignado">
-          <option value="">Sin chofer asignado</option>
+        <select id="routeDriverSel" aria-label="Repartidor asignado">
+          <option value="">Sin Repartidor asignado</option>
           ${state.drivers.filter(d => d.active).map(d => {
             const ab = isDriverAbsent(d.id);
             return `<option value="${d.id}" ${d.id === activeRoute.driverId ? 'selected' : ''}>${esc(d.name)}${ab ? ' (Ausente hoy)' : ''}</option>`;
           }).join('')}
-          <option value="_new">+ Agregar chofer…</option>
+          <option value="_new">+ Agregar Repartidor…</option>
         </select>
       </div>
       <div class="chooseD">
@@ -2075,7 +2075,7 @@ function renderLeftPane() {
       </div>
       <div class="row">
         <button type="button" class="ghost" data-a="optimizeRoute:${activeRoute.id}" ${activeRoute.stops.length < 2 ? 'disabled' : ''}>${icon('WandSparkles', 15)}Ordenar local</button>
-        <button type="button" class="primary" data-a="publishRoute:${activeRoute.id}" ${!activeRoute.stops.length || !activeRoute.driverId || absent ? 'disabled title="Asigná un chofer disponible y al menos una parada para publicar"' : ''}>${icon('Send', 15)}${activeRoute.published ? 'Actualizar en PWA' : 'Publicar ruta'}</button>
+        <button type="button" class="primary" data-a="publishRoute:${activeRoute.id}" ${!activeRoute.stops.length || !activeRoute.driverId || absent ? 'disabled title="Asigná un Repartidor disponible y al menos una parada para publicar"' : ''}>${icon('Send', 15)}${activeRoute.published ? 'Actualizar en PWA' : 'Publicar ruta'}</button>
       </div>
     </div>
   `;
@@ -2112,7 +2112,7 @@ function renderFollowPane() {
     <div class="scrollZone inside">
       <div class="between">
         <div>
-          <h2>${esc(drv?.name || 'Sin chofer')}</h2>
+          <h2>${esc(drv?.name || 'Sin Repartidor')}</h2>
           <small>${esc(active.name)} · Salida ${active.departureTime} · ${fmtKm(m.totalKm)}</small>
         </div>
         <button type="button" class="ghost" style="min-height:34px;padding:5px 10px;font-size:12px" data-a="openDriverFor:${active.id}">${icon('Smartphone', 14)}Abrir PWA</button>
@@ -2305,7 +2305,7 @@ function renderMainMap(fit = false) {
 }
 
 /* ==========================================================================
-   VISTAS DE DIRECTORIO: CLIENTES, CHOFERES, VEHÍCULOS, CONFIGURACIÓN EMPRESA
+   VISTAS DE DIRECTORIO: CLIENTES, RepartidorES, VEHÍCULOS, CONFIGURACIÓN EMPRESA
    ========================================================================== */
 function renderDirectory() {
   const el = $('directory');
@@ -2415,12 +2415,12 @@ function renderDriversView() {
   return `<div class="directoryStack">
     <div class="dirBox fleetBox">
       <div class="toolbarFleet">
-        <div><b>Choferes y disponibilidad del ${fmtDate(state.date)}</b><small>Marcá ausencias del día para reasignar cobertura rápida sobre sus rutas.</small></div>
+        <div><b>Repartidores y disponibilidad del ${fmtDate(state.date)}</b><small>Marcá ausencias del día para reasignar cobertura rápida sobre sus rutas.</small></div>
         <span class="space"></span>
-        <button type="button" class="primary" data-a="driverForm">${icon('Plus', 15)}Nuevo chofer</button>
+        <button type="button" class="primary" data-a="driverForm">${icon('Plus', 15)}Nuevo Repartidor</button>
       </div>
       ${state.drivers.length ? `<div class="tblWrap"><table class="flTable">
-        <thead><tr><th>Chofer</th><th>Vehículo habitual</th><th>Estado hoy</th><th>Rutas hoy</th><th></th></tr></thead>
+        <thead><tr><th>Repartidor</th><th>Vehículo habitual</th><th>Estado hoy</th><th>Rutas hoy</th><th></th></tr></thead>
         <tbody>${state.drivers.map(d => {
           const abs = isDriverAbsent(d.id);
           const v = getVehicle(d.usualVehicleId);
@@ -2442,9 +2442,9 @@ function renderDriversView() {
         }).join('')}</tbody>
       </table></div>` : `<div style="padding:26px"><div class="dash">
         ${icon('Users', 28)}
-        <b>No hay choferes cargados</b>
+        <b>No hay Repartidores cargados</b>
         <span>Agregá tus repartidores para asignar rutas, gestionar ausencias y probar la vista PWA de conductor.</span>
-        <button type="button" class="primary" data-a="driverForm">${icon('Plus', 15)}Agregar chofer</button>
+        <button type="button" class="primary" data-a="driverForm">${icon('Plus', 15)}Agregar Repartidor</button>
       </div></div>`}
     </div>
   </div>`;
@@ -3022,7 +3022,7 @@ function openStopForm(routeId, stopId) {
       <label class="field"><span>Peso en kg (opcional)</span><input id="stPeso" type="number" step="0.1" min="0" value="${esc(st.peso_kg)}" placeholder="Ej. 38.5"></label>
     </div>
     <label class="field"><span>Resumen de mercadería (texto libre, sin catálogo SKUs)</span><input id="stResumen" value="${esc(st.resumen_mercaderia)}" placeholder="Ej. 4 cajas secas + 2 bidones"></label>
-    <label class="field"><span>Notas para el chofer</span><textarea id="stNotas" placeholder="Ej. Entregar por portón lateral, llamar al llegar">${esc(st.notas)}</textarea></label>
+    <label class="field"><span>Notas para el Repartidor</span><textarea id="stNotas" placeholder="Ej. Entregar por portón lateral, llamar al llegar">${esc(st.notas)}</textarea></label>
     `,
     `<button type="button" class="ghost" data-a="closeModal">Cancelar</button><button type="submit" class="primary">Guardar parada</button>`,
     'stopForm',
@@ -3043,7 +3043,7 @@ function openTransferStopModal(stopId) {
       const d = getDriver(r.driverId);
       return `<button type="button" class="slot" data-a="doTransfer:${src.id},${stopId},${r.id}">
         <span class="face" style="--clr:${d?.color||'#56657c'}">${esc(initials(d?.name || r.name))}</span>
-        <span class="rowtext"><b>${esc(r.name)}</b><small>${esc(d?.name || 'Sin chofer')} · ${r.stops.length} paradas</small></span>
+        <span class="rowtext"><b>${esc(r.name)}</b><small>${esc(d?.name || 'Sin Repartidor')} · ${r.stops.length} paradas</small></span>
         ${icon('ChevronRight', 16)}
       </button>`;
     }).join(''),
@@ -3057,23 +3057,23 @@ function openCoverRouteModal(routeId) {
   const avail = state.drivers.filter(d => d.active && d.id !== r.driverId && !isDriverAbsent(d.id));
   openModal(
     'Reasignar cobertura de ruta',
-    `<p>Reasigná <b>${esc(r.name)}</b> (${r.stops.length} paradas) a un chofer disponible para hoy:</p>` +
+    `<p>Reasigná <b>${esc(r.name)}</b> (${r.stops.length} paradas) a un Repartidor disponible para hoy:</p>` +
     (avail.length ? avail.map(d => `<button type="button" class="slot" data-a="applyCover:${r.id},${d.id}">
       <span class="face" style="--clr:${d.color}">${esc(initials(d.name))}</span>
       <span class="rowtext"><b>${esc(d.name)}</b><small>${esc(d.phone || 'Disponible hoy')}</small></span>
       ${icon('Check', 16)}
-    </button>`).join('') : `<div class="callout caution">${icon('TriangleAlert', 15)}<div>No hay otros choferes disponibles hoy. Creá un nuevo chofer para cubrir esta ruta.</div></div>`),
+    </button>`).join('') : `<div class="callout caution">${icon('TriangleAlert', 15)}<div>No hay otros Repartidores disponibles hoy. Creá un nuevo Repartidor para cubrir esta ruta.</div></div>`),
     `<button type="button" class="ghost" data-a="closeModal">Cerrar</button>`
   );
 }
 
-// ---- Chofer CRUD ----
+// ---- Repartidor CRUD ----
 let editDriverId = '';
 function openDriverForm(id = '') {
   editDriverId = id;
   const d = id ? getDriver(id) : { name:'', phone:'', color: DRIVER_COLORS[state.drivers.length % DRIVER_COLORS.length], active: true, usualVehicleId: '' };
   openModal(
-    id ? 'Editar chofer' : 'Nuevo chofer',
+    id ? 'Editar Repartidor' : 'Nuevo Repartidor',
     `
     <label class="field"><span>Nombre y apellido</span><input id="dName" value="${esc(d.name)}" required placeholder="Ej. Nicolás Martínez"></label>
     <label class="field"><span>Teléfono (opcional)</span><input id="dPhone" value="${esc(d.phone)}" placeholder="11 5555-1234"></label>
@@ -3087,7 +3087,7 @@ function openDriverForm(id = '') {
       <div class="colors">${DRIVER_COLORS.map(c => `<label style="--clr:${c}"><input type="radio" name="dColor" value="${c}" ${d.color===c?'checked':''}><span>${icon('Check', 14)}</span></label>`).join('')}</div>
     </div>
     `,
-    `<button type="button" class="ghost" data-a="closeModal">Cancelar</button><button type="submit" class="primary">Guardar chofer</button>`,
+    `<button type="button" class="ghost" data-a="closeModal">Cancelar</button><button type="submit" class="primary">Guardar Repartidor</button>`,
     'driverForm',
     'drawer'
   );
@@ -3197,7 +3197,7 @@ function renderDriverView(fit = false) {
           <select id="drvRouteSelect">
             ${todayRoutes.length ? todayRoutes.map(r => {
               const d = getDriver(r.driverId);
-              return `<option value="${r.id}" ${r.id===route?.id?'selected':''}>${esc(r.name)} · ${esc(d?.name||'Sin chofer')} (${r.stops.length} par.${r.published?' · Publicada':' · Borrador'})</option>`;
+              return `<option value="${r.id}" ${r.id===route?.id?'selected':''}>${esc(r.name)} · ${esc(d?.name||'Sin Repartidor')} (${r.stops.length} par.${r.published?' · Publicada':' · Borrador'})</option>`;
             }).join('') : `<option value="">Sin rutas armadas para hoy</option>`}
           </select>
         </label>
@@ -3765,7 +3765,7 @@ function handleAction(actionStr, el) {
         <button type="button" class="slot" data-a="closeAndNav:plan">${icon('Route', 18)}<span class="rowtext"><b>Planificación del día</b></span></button>
         <button type="button" class="slot" data-a="closeAndNav:follow">${icon('MapPin', 18)}<span class="rowtext"><b>Seguimiento</b></span></button>
         <button type="button" class="slot" data-a="closeAndNav:clients">${icon('Store', 18)}<span class="rowtext"><b>Clientes y recurrencia</b></span></button>
-        <button type="button" class="slot" data-a="closeAndNav:drivers">${icon('Users', 18)}<span class="rowtext"><b>Choferes</b></span></button>
+        <button type="button" class="slot" data-a="closeAndNav:drivers">${icon('Users', 18)}<span class="rowtext"><b>Repartidores</b></span></button>
         <button type="button" class="slot" data-a="closeAndNav:vehicles">${icon('Truck', 18)}<span class="rowtext"><b>Vehículos</b></span></button>
         <button type="button" class="slot" data-a="closeAndNav:settings">${icon('Settings', 18)}<span class="rowtext"><b>Empresa y reglas</b></span></button>
       `, `<button type="button" class="ghost" data-a="closeModal">Cerrar</button>`);
@@ -3950,7 +3950,7 @@ function handleAction(actionStr, el) {
     // Drivers & Vehicles
     case 'driverForm': openDriverForm(arg); break;
     case 'deleteDriver':
-      if (confirm('¿Eliminar este chofer?')) {
+      if (confirm('¿Eliminar este Repartidor?')) {
         state.drivers = state.drivers.filter(d => d.id !== arg);
         state.routes.forEach(r => { if (r.driverId === arg) r.driverId = ''; });
         render();
@@ -4223,7 +4223,7 @@ document.addEventListener('submit', e => {
     submitClientForm();
   } else if (id === 'driverForm') {
     const name = $('dName').value.trim();
-    if (!name) return modalError('Ingresá el nombre del chofer.');
+    if (!name) return modalError('Ingresá el nombre del Repartidor.');
     const rec = {
       id: editDriverId || uid('drv'),
       name,
@@ -4235,7 +4235,7 @@ document.addEventListener('submit', e => {
     if (editDriverId) Object.assign(getDriver(editDriverId), rec);
     else state.drivers.push(rec);
     closeModal();
-    notify('Chofer guardado.');
+    notify('Repartidor guardado.');
     render();
   } else if (id === 'vehicleForm') {
     const name = $('vName').value.trim();

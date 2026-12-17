@@ -53,14 +53,6 @@
                             class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
                             style: "color:var(--text)" %>
                     <% end %>
-                    <% unless v.status == "maintenance" %>
-                      <%= button_to "Enviar a taller",
-                            change_status_admin_vehicle_path(v, status: "maintenance"),
-                            method: :patch,
-                            role: "menuitem",
-                            class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
-                            style: "color:var(--text)" %>
-                    <% end %>
                     <% unless v.status == "inactive" %>
                       <%= button_to "Desactivar",
                             change_status_admin_vehicle_path(v, status: "inactive"),

@@ -31,7 +31,7 @@ class LiveTrackingBroadcastTest < ActionDispatch::IntegrationTest
       role: "admin"
     )
     @driver = @company.users.create!(
-      name: "Diego Chofer",
+      name: "Diego Repartidor",
       email_address: "diego-live@rutahoy.test",
       password: "password123",
       role: "driver",

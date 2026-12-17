@@ -6,7 +6,7 @@ description: Usar al desarrollar vistas móviles del repartidor, Service Worker,
 # PWA Offline-First para Repartidores
 
 1. **Experiencia móvil:**
-   - Interfaz móvil limpia centrada en la ruta activa del día del chofer autenticado.
+   - Interfaz móvil limpia centrada en la ruta activa del día del Repartidor autenticado.
    - Botones directos por parada para abrir navegación externa (`https://www.google.com/maps/dir/?api=1&destination=LAT,LON` y `https://waze.com/ul?ll=LAT,LON&navigate=yes`).
 
 2. **Cierre de parada y cola offline:**

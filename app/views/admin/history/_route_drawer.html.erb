@@ -3,7 +3,7 @@
     <div class="min-w-0">
       <div class="flex items-center gap-2">
         <h2 class="text-[16.5px] font-bold truncate m-0">
-          <%= route.driver&.name || "Sin chofer" %> · <%= route.scheduled_date.strftime("%d/%m/%Y") %>
+          <%= route.driver&.name || "Sin Repartidor" %> · <%= route.scheduled_date.strftime("%d/%m/%Y") %>
         </h2>
         <%= status_pill("Solo lectura", :grey) %>
       </div>

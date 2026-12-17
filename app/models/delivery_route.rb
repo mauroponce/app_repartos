@@ -52,7 +52,7 @@ class DeliveryRoute < ApplicationRecord
 
   def display_name
     return name if name.present?
-    driver ? "Ruta de #{driver.name}" : "Ruta sin chofer ##{id}"
+    driver ? "Ruta de #{driver.name}" : "Ruta sin Repartidor ##{id}"
   end
 
   def driver_color
