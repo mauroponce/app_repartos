@@ -41,7 +41,7 @@
       <% end %>
     <% end %>
 
-    <%= link_to admin_planning_path(date: @date, mode: "tracking"), class: "btn-ghost text-[12.5px]" do %>
+    <%= link_to admin_planning_path(date: @date), class: "btn-ghost text-[12.5px]" do %>
       <%= lucide_icon("MapPin", size: 15) %> Ver con mapa
     <% end %>
     <%= link_to admin_history_path, class: "btn-ghost text-[12.5px]" do %>

@@ -75,16 +75,45 @@ module Admin
 
     def assign
       old_route = @stop.delivery_route
-      new_route = params[:delivery_route_id].present? ? current_company.delivery_routes.find(params[:delivery_route_id]) : nil
+      new_route = resolve_target_route(@stop.scheduled_date)
 
       new_pos = new_route ? (new_route.stops.maximum(:position) || 0) + 1 : 0
       @stop.update!(delivery_route: new_route, position: new_pos, status: "pending")
 
       old_route&.recalculate_estimates!
-      new_route&.recalculate_estimates!
+      new_route&.recalculate_estimates! if new_route != old_route
 
-      redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: new_route&.id || old_route&.id),
+      tab = params[:tab].presence
+      target_route_id = tab == "all" ? nil : (new_route&.id || old_route&.id)
+      redirect_to admin_planning_path(date: @stop.scheduled_date, tab: tab, route_id: target_route_id),
         notice: new_route ? "Parada asignada a #{new_route.display_name}." : "Parada quitada de la ruta."
+    end
+
+    def bulk_assign
+      date = parse_scheduled_date(params[:date])
+      stop_ids = Array(params[:stop_ids]).map(&:to_i).uniq
+      stops = current_company.stops.for_date(date).where(id: stop_ids).includes(:delivery_route).to_a
+      target_route = resolve_target_route(date)
+
+      if stops.empty? || target_route.nil?
+        redirect_to admin_planning_path(date: date, tab: "all"),
+          alert: "Seleccioná al menos una parada y un repartidor de destino."
+        return
+      end
+
+      affected_routes = [ target_route ]
+      ActiveRecord::Base.transaction do
+        next_pos = (target_route.stops.maximum(:position) || 0) + 1
+        stops.each do |stop|
+          affected_routes << stop.delivery_route if stop.delivery_route.present?
+          stop.update!(delivery_route: target_route, position: next_pos, status: "pending")
+          next_pos += 1
+        end
+      end
+      affected_routes.uniq(&:id).each(&:recalculate_estimates!)
+
+      redirect_to admin_planning_path(date: date, tab: "all"),
+        notice: "Se asignaron #{stops.size} parada(s) a #{target_route.display_name}."
     end
 
     def move
@@ -150,6 +179,36 @@ module Admin
       return nil if route_id.blank?
 
       current_company.delivery_routes.find_by(id: route_id)
+    end
+
+    def resolve_target_route(date)
+      target = params[:assign_target].to_s
+      if target.start_with?("route:")
+        route = current_company.delivery_routes.find_by(id: target.delete_prefix("route:"))
+        return route if route&.editable?
+        return nil
+      elsif target.start_with?("driver:")
+        driver = current_company.drivers.find_by(id: target.delete_prefix("driver:"))
+        return nil unless driver
+        existing = current_company.delivery_routes.for_date(date).where(driver_id: driver.id, status: %w[draft published]).order(:id).first
+        return existing if existing
+
+        vehicle = current_company.use_vehicles? && driver.usual_vehicle&.status == "active" ? driver.usual_vehicle : nil
+        departure = driver.shift_for(date)&.dig("start").presence || current_company.default_departure_time
+        return current_company.delivery_routes.create!(
+          scheduled_date: date,
+          driver: driver,
+          vehicle: vehicle,
+          status: "draft",
+          departure_time: departure,
+          origin_type: current_company.depot_coordinates ? "depot" : "first_stop",
+          return_to_depot: current_company.depot_coordinates.present? && current_company.return_to_depot?
+        )
+      elsif params[:delivery_route_id].present?
+        return current_company.delivery_routes.find(params[:delivery_route_id])
+      end
+
+      nil
     end
 
     def save_with_scoped_associations(stop, customer:, route:)

@@ -101,7 +101,10 @@ export default class extends Controller {
         return
       }
 
-      const candidates = data.candidates || []
+      const allCandidates = data.candidates || []
+      // Si hay coincidencia exacta, ocultar las aproximadas
+      const exact = allCandidates.filter((c) => c.location_status === "confirmed")
+      const candidates = exact.length > 0 ? exact : allCandidates
       if (candidates.length === 0) {
         this.renderMessage("Sin resultados en LocationIQ. Tocá el mapa para ubicar el pin manualmente.")
         if (data.locality_center) {

@@ -37,11 +37,16 @@ module Admin
     end
 
     def update
+      previous_usual_driver_id = @customer.usual_driver_id
       @customer.assign_attributes(customer_params)
       apply_location_flags(@customer)
       normalize_customer_time_window(@customer)
 
       if save_customer_and_schedules(@customer)
+        Planning::SyncCustomerFutureStops.new(
+          customer: @customer,
+          previous_usual_driver_id: previous_usual_driver_id
+        ).call
         redirect_to admin_customers_path, notice: "Cliente actualizado."
       else
         load_form_collections
@@ -51,6 +56,10 @@ module Admin
 
     def toggle_active
       @customer.update_column(:active, !@customer.active?)
+      Planning::SyncCustomerFutureStops.new(
+        customer: @customer,
+        previous_usual_driver_id: @customer.usual_driver_id
+      ).call
       redirect_to admin_customers_path, notice: @customer.active? ? "Cliente activado." : "Cliente desactivado."
     end
 
@@ -99,7 +108,7 @@ module Admin
       params.require(:customer).permit(
         :name, :code, :phone, :street, :street_number, :address_details, :locality_id,
         :latitude, :longitude,
-        :usual_driver_id, :zone_label,
+        :usual_driver_id,
         :time_window_mode, :preferred_time, :window_start, :window_end,
         :default_packages_count, :default_weight_kg, :notes, :active
       )

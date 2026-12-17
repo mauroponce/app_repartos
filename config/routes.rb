@@ -29,6 +29,7 @@ Rails.application.routes.draw do
     get "planificar", to: "planning#show", as: :planning
     post "planificar/materializar", to: "planning#materialize", as: :materialize_planning
     post "planificar/auto-planificar", to: "planning#auto_plan", as: :auto_plan
+    post "planificar/publicar-rutas", to: "planning#publish_all", as: :publish_all_planning
     get "recurrentes", to: "recurring#show", as: :recurring
 
     get "seguimiento", to: "tracking#show", as: :tracking
@@ -43,6 +44,9 @@ Rails.application.routes.draw do
     end
 
     resources :stops, path: "paradas", only: %i[new create edit update destroy] do
+      collection do
+        patch :bulk_assign, path: "asignar-lote"
+      end
       member do
         patch :assign, path: "asignar"
         patch :move, path: "mover"

@@ -263,20 +263,14 @@
       </div>
     </div>
 
-    <%# ---- Repartidor habitual y zona ---- %>
+    <%# ---- Repartidor habitual ---- %>
     <div class="pt-3 border-t space-y-3" style="border-color:var(--stroke);">
-      <div class="grid grid-cols-2 gap-2.5">
         <label class="rh-field">
           <span>Repartidor habitual</span>
           <%= f.select :usual_driver_id,
                 options_for_select(@drivers.map { |d| [ d.name, d.id, (d.active? ? {} : { "data-tag" => "Inactivo" }) ] }, customer.usual_driver_id),
                 { include_blank: "Sin asignar" }, class: "rh-select" %>
         </label>
-        <label class="rh-field">
-          <span>Zona (opcional)</span>
-          <%= f.text_field :zone_label, class: "rh-input", placeholder: "Ej. Zona Sur" %>
-        </label>
-      </div>
     </div>
 
     <details class="pt-3 border-t" style="border-color:var(--stroke);">

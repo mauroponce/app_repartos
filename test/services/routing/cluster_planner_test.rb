@@ -70,7 +70,7 @@ class Routing::ClusterPlannerTest < ActiveSupport::TestCase
     assert_equal @driver_b.id, float_stop.reload.delivery_route.driver_id
   end
 
-  test "accounts for stops already on existing draft route when splitting capacity" do
+  test "keeps all stops of a usual driver in a single daily route without splitting into multiple routes" do
     @vehicle.update!(capacity_packages: 10, capacity_weight_kg: 100)
     existing_route = @company.delivery_routes.create!(
       scheduled_date: @date,
@@ -85,18 +85,18 @@ class Routing::ClusterPlannerTest < ActiveSupport::TestCase
     c_existing = @company.customers.create!(name: "Ya en ruta", street: "Calle 0", locality: @banfield, latitude: -34.7410, longitude: -58.3910, location_status: "confirmed", usual_driver: @driver_a)
     @company.stops.create!(scheduled_date: @date, customer: c_existing, delivery_route: existing_route, position: 1, packages_count: 7, weight_kg: 70)
 
-    c1 = @company.customers.create!(name: "Cabe", street: "Calle 1", locality: @banfield, latitude: -34.7420, longitude: -58.3920, location_status: "confirmed", usual_driver: @driver_a)
-    c2 = @company.customers.create!(name: "Desborda", street: "Calle 2", locality: @banfield, latitude: -34.7430, longitude: -58.3930, location_status: "confirmed", usual_driver: @driver_a)
+    c1 = @company.customers.create!(name: "Parada 2", street: "Calle 1", locality: @banfield, latitude: -34.7420, longitude: -58.3920, location_status: "confirmed", usual_driver: @driver_a)
+    c2 = @company.customers.create!(name: "Parada 3", street: "Calle 2", locality: @banfield, latitude: -34.7430, longitude: -58.3930, location_status: "confirmed", usual_driver: @driver_a)
 
-    stop_fits = @company.stops.create!(scheduled_date: @date, customer: c1, packages_count: 3, weight_kg: 20)
-    stop_overflow = @company.stops.create!(scheduled_date: @date, customer: c2, packages_count: 4, weight_kg: 30)
+    stop_2 = @company.stops.create!(scheduled_date: @date, customer: c1, packages_count: 3, weight_kg: 20)
+    stop_3 = @company.stops.create!(scheduled_date: @date, customer: c2, packages_count: 4, weight_kg: 30)
 
     routes = Routing::ClusterPlanner.new(company: @company, scheduled_date: @date).call
 
-    assert_equal 2, routes.size
-    assert_equal existing_route.id, stop_fits.reload.delivery_route_id
-    refute_equal existing_route.id, stop_overflow.reload.delivery_route_id
-    assert_includes stop_overflow.delivery_route.name, "Vuelta 2"
+    assert_equal 1, routes.size
+    assert_equal existing_route.id, stop_2.reload.delivery_route_id
+    assert_equal existing_route.id, stop_3.reload.delivery_route_id
+    assert existing_route.reload.exceeds_capacity?
   end
 
   test "route estimator excludes skipped stops from distance, duration, and ETA" do
@@ -152,5 +152,28 @@ class Routing::ClusterPlannerTest < ActiveSupport::TestCase
     base_km = Routing::DistanceCalculator.street_distance_km(c1.coordinates, c2.coordinates, street_factor: 1.0)
     scaled_km = Routing::DistanceCalculator.street_distance_km(c1.coordinates, c2.coordinates, street_factor: 1.5)
     assert_in_delta base_km * 1.5, scaled_km, 0.001
+  end
+
+  test "materialize_day_stops auto-assigns recurring stops with active usual_driver into driver route and leaves others unassigned" do
+    monday = Date.new(2026, 12, 21) # cwday 1 (lunes)
+
+    c_tomas_1 = @company.customers.create!(name: "Dia Bynnon", street: "Bynnon 1839", locality: @banfield, latitude: -34.7450, longitude: -58.3950, location_status: "confirmed", usual_driver: @driver_a)
+    c_tomas_2 = @company.customers.create!(name: "Hilda Burzaco", street: "Espora 3173", locality: @banfield, latitude: -34.7500, longitude: -58.3900, location_status: "confirmed", usual_driver: @driver_a)
+    c_floating = @company.customers.create!(name: "Sin Habitual", street: "Alsina 100", locality: @banfield, latitude: -34.7420, longitude: -58.3980, location_status: "confirmed", usual_driver: nil)
+
+    c_tomas_1.customer_schedules.create!(company: @company, weekday: 1, interval_weeks: 1, starts_on: Date.new(2026, 12, 17), time_window_mode: "window", window_start: "09:00", window_end: "12:00", active: true)
+    c_tomas_2.customer_schedules.create!(company: @company, weekday: 1, interval_weeks: 1, starts_on: Date.new(2026, 12, 17), time_window_mode: "afternoon", active: true)
+    c_floating.customer_schedules.create!(company: @company, weekday: 1, interval_weeks: 1, starts_on: Date.new(2026, 12, 17), active: true)
+
+    created = Planning::MaterializeDayStops.new(company: @company, scheduled_date: monday).call
+    assert_equal 3, created
+
+    routes = @company.delivery_routes.for_date(monday).to_a
+    assert_equal 1, routes.size
+    assert_equal @driver_a.id, routes.first.driver_id
+    assert_equal [ "Dia Bynnon", "Hilda Burzaco" ], routes.first.stops.ordered.map { |s| s.customer.name }
+
+    unassigned = @company.stops.for_date(monday).unassigned
+    assert_equal [ c_floating.id ], unassigned.pluck(:customer_id)
   end
 end

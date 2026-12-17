@@ -92,7 +92,7 @@ class LiveTrackingBroadcastTest < ActionDispatch::IntegrationTest
     assert_select "turbo-cable-stream-source[signed-stream-name='#{expected_signed}']", count: 1
     assert_not_includes response.body, foreign_signed
 
-    get admin_planning_path(date: @date.iso8601, mode: "tracking")
+    get admin_planning_path(date: @date.iso8601)
     assert_response :success
     assert_select "turbo-cable-stream-source[signed-stream-name='#{expected_signed}']", count: 1
     assert_not_includes response.body, foreign_signed

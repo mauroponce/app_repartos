@@ -1,14 +1,26 @@
 module Routing
-  # Heurística Cluster-First (respetando repartidor habitual, ausencias/coberturas, zona y capacidad opcional)
+  # Heurística Cluster-First (respetando repartidor habitual, ausencias/coberturas y capacidad opcional)
   # + Route-Second (Haversine AMBA + ventanas horarias + 2-opt).
   class ClusterPlanner
-    def initialize(company:, scheduled_date:)
+    def initialize(company:, scheduled_date:, stops: nil, assign_floating: true)
       @company = company
       @date = scheduled_date
+      @target_stops = stops
+      @assign_floating = assign_floating
     end
 
     def call
-      unassigned = @company.stops.for_date(@date).unassigned.includes(customer: [ :locality, :usual_driver ]).to_a
+      return [] if @target_stops && @target_stops.empty?
+
+      unassigned = if @target_stops
+        @company.stops
+          .where(id: Array(@target_stops).map(&:id), scheduled_date: @date)
+          .unassigned
+          .includes(customer: [ :locality, :usual_driver ])
+          .to_a
+      else
+        @company.stops.for_date(@date).unassigned.includes(customer: [ :locality, :usual_driver ]).to_a
+      end
       return [] if unassigned.empty?
 
       absences_by_driver = @company.driver_absences.covering_date(@date).index_by(&:driver_id)
@@ -18,10 +30,10 @@ module Routing
 
       return [] if available_drivers.empty?
 
-      # Paso 1: Precargar rutas borrador existentes del día y agrupar paradas por repartidor habitual
-      @existing_draft_routes_by_driver = @company.delivery_routes
+      # Paso 1: Precargar rutas editables existentes del día y agrupar paradas por repartidor habitual
+      @existing_editable_routes_by_driver = @company.delivery_routes
         .for_date(@date)
-        .where(status: "draft")
+        .where(status: %w[draft published])
         .includes(:stops)
         .order(:id)
         .group_by(&:driver_id)
@@ -44,24 +56,19 @@ module Routing
       end
 
       # Paso 2: Asignar paradas sin repartidor habitual (cluster geográfico por cercanía a buckets o localidad)
-      assign_floating_stops!(floating_stops, buckets, available_drivers)
+      assign_floating_stops!(floating_stops, buckets, available_drivers) if @assign_floating
 
-      # Paso 3: Crear/actualizar rutas borrador respetando capacidad opcional y optimizar cada ruta (2-opt)
+      # Paso 3: Asignar paradas a la ruta única del repartidor en el día y optimizar orden (2-opt)
       created_routes = []
       ActiveRecord::Base.transaction do
         buckets.each do |driver, driver_stops|
           next if driver_stops.empty?
 
           vehicle = @company.use_vehicles? ? usable_vehicle_for(driver) : nil
-          existing_route = (@existing_draft_routes_by_driver[driver.id] || []).first
-          chunks = split_by_capacity(driver_stops, vehicle, existing_route: existing_route)
-
-          chunks.each_with_index do |chunk, idx|
-            route = find_or_create_draft_route(driver, vehicle, idx, chunk)
-            Stop.where(id: chunk.map(&:id)).update_all(delivery_route_id: route.id)
-            RouteEstimator.new(route).call(optimize: true)
-            created_routes << route
-          end
+          route = find_or_create_driver_route(driver, vehicle)
+          Stop.where(id: driver_stops.map(&:id)).update_all(delivery_route_id: route.id)
+          RouteEstimator.new(route).call(optimize: true)
+          created_routes << route
         end
       end
 
@@ -114,7 +121,7 @@ module Routing
     end
 
     def existing_draft_stops_for(driver)
-      (@existing_draft_routes_by_driver[driver.id] || []).flat_map do |route|
+      (@existing_editable_routes_by_driver[driver.id] || []).flat_map do |route|
         route.stops.reject { |s| s.status == "skipped" }
       end
     end
@@ -161,83 +168,16 @@ module Routing
       nil
     end
 
-    def capacity_enforced?(vehicle)
-      return false unless @company.enforce_capacity? && vehicle.present?
+    def find_or_create_driver_route(driver, vehicle)
+      existing_routes = (@existing_editable_routes_by_driver[driver.id] ||= [])
+      return existing_routes.first if existing_routes.any?
 
-      vehicle.capacity_packages.present? || vehicle.capacity_weight_kg.present?
-    end
-
-    def route_load(route)
-      active_stops = route.stops.reject { |s| s.status == "skipped" }
-      [
-        active_stops.sum { |s| s.packages_count.to_i },
-        active_stops.sum { |s| s.weight_kg.to_f }
-      ]
-    end
-
-    def route_has_capacity_for?(route, vehicle, chunk)
-      return true unless capacity_enforced?(vehicle)
-
-      used_pkgs, used_kg = route_load(route)
-      return true if used_pkgs.zero? && used_kg.zero?
-
-      chunk_pkgs = chunk.sum { |s| s.packages_count.to_i }
-      chunk_kg = chunk.sum { |s| s.weight_kg.to_f }
-      max_pkgs = vehicle.capacity_packages
-      max_kg = vehicle.capacity_weight_kg&.to_f
-
-      return false if max_pkgs.present? && (used_pkgs + chunk_pkgs > max_pkgs)
-      return false if max_kg.present? && (used_kg + chunk_kg > max_kg)
-
-      true
-    end
-
-    def split_by_capacity(stops, vehicle, existing_route: nil)
-      return [ stops ] unless capacity_enforced?(vehicle)
-
-      max_pkgs = vehicle.capacity_packages
-      max_kg = vehicle.capacity_weight_kg&.to_f
-
-      chunks = []
-      current = []
-      cur_pkgs, cur_kg = existing_route ? route_load(existing_route) : [ 0, 0.0 ]
-
-      stops.each do |stop|
-        sp = stop.packages_count.to_i
-        sk = stop.weight_kg.to_f
-        over_pkgs = max_pkgs.present? && (cur_pkgs + sp > max_pkgs)
-        over_kg = max_kg.present? && (cur_kg + sk > max_kg)
-
-        if (current.any? || (existing_route && chunks.empty? && cur_pkgs + cur_kg > 0)) && (over_pkgs || over_kg)
-          chunks << current if current.any?
-          current = []
-          cur_pkgs = 0
-          cur_kg = 0.0
-        end
-
-        current << stop
-        cur_pkgs += sp
-        cur_kg += sk
-      end
-
-      chunks << current if current.any?
-      chunks
-    end
-
-    def find_or_create_draft_route(driver, vehicle, chunk_index, chunk = [])
-      existing_routes = (@existing_draft_routes_by_driver[driver.id] ||= [])
-      if chunk_index.zero? && existing_routes.any?
-        existing = existing_routes.first
-        return existing if route_has_capacity_for?(existing, vehicle, chunk)
-      end
-
-      route_number = existing_routes.size + 1
       departure = driver.shift_for(@date)&.dig("start").presence || @company.default_departure_time
       route = @company.delivery_routes.create!(
         scheduled_date: @date,
         driver: driver,
         vehicle: vehicle,
-        name: route_number == 1 ? nil : "#{driver.name} · Vuelta #{route_number}",
+        name: nil,
         status: "draft",
         departure_time: departure,
         origin_type: @company.depot_coordinates ? "depot" : "first_stop",

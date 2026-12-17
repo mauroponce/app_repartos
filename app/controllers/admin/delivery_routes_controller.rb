@@ -6,8 +6,17 @@ module Admin
     def create
       date = parse_scheduled_date(params[:scheduled_date] || params.dig(:delivery_route, :scheduled_date))
       driver = current_company.drivers.find_by(id: params.dig(:delivery_route, :driver_id))
+
+      if driver
+        existing = current_company.delivery_routes.for_date(date).where(driver_id: driver.id, status: %w[draft published]).order(:id).first
+        if existing
+          redirect_to admin_planning_path(date: date, route_id: existing.id)
+          return
+        end
+      end
+
       vehicle = current_company.vehicles.find_by(id: params.dig(:delivery_route, :vehicle_id)) ||
-                (current_company.use_vehicles? ? driver&.usual_vehicle : nil)
+                (current_company.use_vehicles? && driver&.usual_vehicle&.status == "active" ? driver.usual_vehicle : nil)
 
       route = current_company.delivery_routes.create!(
         scheduled_date: date,
@@ -26,8 +35,14 @@ module Admin
 
     def update
       if @route.update(route_params)
-        @route.recalculate_estimates!
-        redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id), notice: "Ruta actualizada."
+        target_route = @route
+        if @route.driver_id.present?
+          Planning::ConsolidateDriverRoutes.new(company: current_company, scheduled_date: @route.scheduled_date).call
+          target_route = current_company.delivery_routes.find_by(id: @route.id) ||
+                         current_company.delivery_routes.for_date(@route.scheduled_date).where(driver_id: @route.driver_id).active.first
+        end
+        target_route&.recalculate_estimates!
+        redirect_to admin_planning_path(date: @route.scheduled_date, route_id: target_route&.id), notice: "Ruta actualizada."
       else
         redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
           alert: @route.errors.full_messages.to_sentence
@@ -54,7 +69,7 @@ module Admin
 
       @route.recalculate_estimates!
       @route.update!(status: "published", published_at: Time.current)
-      redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id, mode: "tracking"),
+      redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
         notice: "Ruta publicada. Ya está disponible en la app de #{@route.driver.name}."
     end
 

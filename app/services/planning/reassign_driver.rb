@@ -15,6 +15,11 @@ module Planning
       end
 
       @route.update!(attrs)
+      if @new_driver.present?
+        Planning::ConsolidateDriverRoutes.new(company: @route.company, scheduled_date: @route.scheduled_date).call
+        return @route.company.delivery_routes.find_by(id: @route.id) ||
+               @route.company.delivery_routes.for_date(@route.scheduled_date).where(driver_id: @new_driver.id).active.first
+      end
       @route
     end
   end

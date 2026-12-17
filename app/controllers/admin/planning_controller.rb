@@ -2,21 +2,14 @@ module Admin
   class PlanningController < BaseController
     def show
       @date = parse_scheduled_date(params[:date])
-      @view_mode = params[:mode] == "tracking" ? "tracking" : "plan"
 
       # Materializamos de forma idempotente las recurrencias activas de la fecha si hay horarios vigentes
       Planning::MaterializeDayStops.new(company: current_company, scheduled_date: @date).call
 
-      @routes = current_company.delivery_routes
-        .for_date(@date)
-        .active
-        .includes(:driver, :vehicle, stops: [ { customer: :locality }, :stop_evidences ])
-        .order(:created_at, :id)
-
-      @selected_route = if params[:route_id].present?
-        @routes.find { |r| r.id == params[:route_id].to_i }
-      else
-        @routes.first
+      @routes = load_day_routes
+      if @routes.select { |r| r.driver_id.present? && r.editable? }.group_by(&:driver_id).any? { |_, list| list.size > 1 }
+        Planning::ConsolidateDriverRoutes.new(company: current_company, scheduled_date: @date).call
+        @routes = load_day_routes
       end
 
       @unassigned_stops = current_company.stops
@@ -24,6 +17,7 @@ module Admin
         .unassigned
         .includes(customer: [ :locality, :usual_driver ])
         .order(:id)
+        .to_a
 
       @skipped_stops = current_company.stops
         .for_date(@date)
@@ -31,7 +25,33 @@ module Admin
         .includes(customer: :locality)
         .order(:id)
 
-      @drivers = current_company.active_drivers.includes(:usual_vehicle).to_a
+      @active_drivers = current_company.active_drivers.includes(:usual_vehicle).order(:name).to_a
+
+      selection = params[:selection].to_s
+      selected_route_param = selection.start_with?("route:") ? selection.delete_prefix("route:") : params[:route_id]
+      selected_driver_param = selection.start_with?("driver:") ? selection.delete_prefix("driver:") : params[:driver_id]
+
+      @panel_tab = if params[:tab] == "all"
+        "all"
+      elsif params[:tab] == "driver" || selected_route_param.present? || selected_driver_param.present?
+        "driver"
+      else
+        "all"
+      end
+
+      if selected_route_param.present?
+        @selected_route = @routes.find { |r| r.id == selected_route_param.to_i }
+        @selected_driver = @selected_route&.driver
+      elsif selected_driver_param.present?
+        @selected_driver = current_company.drivers.find_by(id: selected_driver_param)
+        @selected_route = @routes.find { |r| r.driver_id == @selected_driver&.id }
+      else
+        @selected_route = @routes.first
+        @selected_driver = @selected_route&.driver || @active_drivers.first
+        @selected_route ||= @routes.find { |r| r.driver_id == @selected_driver&.id } if @selected_driver
+      end
+
+      @drivers = @active_drivers.dup
       if @selected_route&.driver && @drivers.none? { |d| d.id == @selected_route.driver_id }
         @drivers << @selected_route.driver
       end
@@ -40,7 +60,21 @@ module Admin
       if @selected_route&.vehicle && @vehicles.none? { |v| v.id == @selected_route.vehicle_id }
         @vehicles << @selected_route.vehicle
       end
+
       @absences = current_company.driver_absences.covering_date(@date).includes(:driver, :replacement_driver)
+      @driver_entries = build_driver_entries
+      @driver_selector_options = build_driver_selector_options
+      @current_selection_value = @selected_route ? "route:#{@selected_route.id}" : (@selected_driver ? "driver:#{@selected_driver.id}" : nil)
+      @assign_target_options = build_assign_target_options
+
+      assigned_stops = @routes.flat_map { |r| r.stops.reject { |s| s.status == "skipped" } }
+      all_day_stops = assigned_stops + @unassigned_stops
+      @total_stops_count = all_day_stops.size
+      @total_packages_count = all_day_stops.sum { |s| s.packages_count.to_i }
+      @located_stops_count = all_day_stops.count { |s| s.customer.located? }
+      @review_stops_count = all_day_stops.count { |s| s.customer.location_status != "confirmed" }
+      @publishable_routes_count = @routes.count { |r| r.status == "draft" && r.driver_id.present? && r.stops.any? { |s| s.status != "skipped" } }
+
       @map_payload = build_map_payload
     end
 
@@ -54,17 +88,91 @@ module Admin
       date = parse_scheduled_date(params[:date])
       Planning::MaterializeDayStops.new(company: current_company, scheduled_date: date).call
       routes = Routing::ClusterPlanner.new(company: current_company, scheduled_date: date).call
+      routes = current_company.delivery_routes.for_date(date).where(status: "draft").order(:id).to_a if routes.empty?
 
       if routes.any?
-        redirect_to admin_planning_path(date: date, route_id: routes.first.id),
+        redirect_to admin_planning_path(date: date, tab: "all"),
           notice: "Se planificaron #{routes.size} ruta(s) con heurística de zona + 2-opt."
       else
-        redirect_to admin_planning_path(date: date),
+        redirect_to admin_planning_path(date: date, tab: "all"),
           alert: "No se pudieron armar rutas automáticas. Verificá que haya paradas pendientes y repartidores activos disponibles."
       end
     end
 
+    def publish_all
+      date = parse_scheduled_date(params[:date])
+      draft_routes = current_company.delivery_routes
+        .for_date(date)
+        .where(status: "draft")
+        .where.not(driver_id: nil)
+        .includes(:stops)
+        .select { |r| r.stops.any? { |s| s.status != "skipped" } }
+
+      if draft_routes.empty?
+        redirect_to admin_planning_path(date: date),
+          alert: "No hay rutas en borrador con repartidor y paradas listas para publicar."
+        return
+      end
+
+      now = Time.current
+      draft_routes.each do |route|
+        route.recalculate_estimates!
+        route.update!(status: "published", published_at: now)
+      end
+
+      redirect_to admin_planning_path(date: date),
+        notice: "Se publicaron #{draft_routes.size} ruta(s) del día."
+    end
+
     private
+
+    def load_day_routes
+      current_company.delivery_routes
+        .for_date(@date)
+        .active
+        .includes(:driver, :vehicle, stops: [ { customer: :locality }, :stop_evidences ])
+        .order(:created_at, :id)
+        .to_a
+    end
+
+    def build_driver_entries
+      entries = @routes.map do |route|
+        driver = route.driver
+        label = driver ? driver.name : route.display_name
+        { route: route, driver: driver, label: label }
+      end
+
+      routed_driver_ids = @routes.filter_map(&:driver_id).to_set
+      @active_drivers.each do |driver|
+        next if routed_driver_ids.include?(driver.id)
+        entries << { route: nil, driver: driver, label: driver.name }
+      end
+      entries
+    end
+
+    def build_driver_selector_options
+      @driver_entries.map do |entry|
+        route = entry[:route]
+        driver = entry[:driver]
+        value = route ? "route:#{route.id}" : "driver:#{driver.id}"
+        [ entry[:label], value ]
+      end
+    end
+
+    def build_assign_target_options
+      editable_routes = @routes.select(&:editable?)
+      options = editable_routes.map do |route|
+        label = route.driver ? route.driver.name : route.display_name
+        [ label, "route:#{route.id}" ]
+      end
+
+      editable_driver_ids = editable_routes.filter_map(&:driver_id).to_set
+      @active_drivers.each do |driver|
+        next if editable_driver_ids.include?(driver.id)
+        options << [ driver.name, "driver:#{driver.id}" ]
+      end
+      options
+    end
 
     def build_map_payload
       {
@@ -74,7 +182,7 @@ module Admin
           lon: current_company.depot_longitude.to_f,
           label: "Depósito · #{current_company.name}"
         } : nil,
-        selected_route_id: @selected_route&.id,
+        selected_route_id: @panel_tab == "driver" ? @selected_route&.id : nil,
         routes: @routes.map do |route|
           {
             id: route.id,

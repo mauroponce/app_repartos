@@ -15,13 +15,27 @@ export default class extends Controller {
 
   connect() {
     this.markers = []
+    this.hoveredRouteId = null
+    // Evita crear un contexto WebGL extra para el snapshot de vista previa de Turbo
+    if (document.documentElement.hasAttribute("data-turbo-preview")) return
+
     const payload = this.payloadValue || {}
     const center = payload.center || [-34.6037, -58.3816]
 
-    this.map = createMapLibreMap(this.canvasTarget, {
-      center: [center[1], center[0]],
-      zoom: 12
-    })
+    try {
+      this.map = createMapLibreMap(this.canvasTarget, {
+        center: [center[1], center[0]],
+        zoom: 12
+      })
+    } catch (err) {
+      console.error(err)
+      this.map = null
+      if (this.hasNoticeTarget) {
+        this.noticeTarget.hidden = false
+        this.noticeTarget.textContent = "No se pudo iniciar el mapa: el navegador bloqueó WebGL. Recargá la página; si persiste, reiniciá el navegador o activá la aceleración por hardware."
+      }
+      return
+    }
 
     if (!getPmtilesUrl() && this.hasNoticeTarget) {
       this.noticeTarget.hidden = false
@@ -40,6 +54,7 @@ export default class extends Controller {
     window.removeEventListener("rutahoy:theme-changed", this.onThemeChanged)
     this.clearMarkers()
     this.map?.remove()
+    this.map = null
   }
 
   focusStop(event) {
@@ -47,6 +62,19 @@ export default class extends Controller {
     const lon = parseFloat(event.params.lon)
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return
     this.map?.flyTo({ center: [lon, lat], zoom: 15, duration: 500 })
+  }
+
+  highlightRoute(event) {
+    const routeId = parseInt(event.params.routeId, 10)
+    if (!Number.isFinite(routeId)) return
+    this.hoveredRouteId = routeId
+    if (this.map && this.map.isStyleLoaded()) this.renderOverlays(false)
+  }
+
+  clearHighlight() {
+    if (!this.hoveredRouteId) return
+    this.hoveredRouteId = null
+    if (this.map && this.map.isStyleLoaded()) this.renderOverlays(false)
   }
 
   liveSyncTargetConnected(el) {
@@ -90,8 +118,9 @@ export default class extends Controller {
       hasPoints = true
     }
 
+    const activeRouteId = this.hoveredRouteId || payload.selected_route_id
     ;(payload.routes || []).forEach((route) => {
-      const isSelected = !payload.selected_route_id || payload.selected_route_id === route.id
+      const isSelected = !activeRouteId || activeRouteId === route.id
       ;(route.stops || []).forEach((stop, idx) => {
         const el = document.createElement("div")
         el.className = "rh-pin"
@@ -148,6 +177,7 @@ export default class extends Controller {
   renderRouteLines() {
     if (!this.map || !this.map.isStyleLoaded()) return
     const payload = this.payloadValue || {}
+    const activeRouteId = this.hoveredRouteId || payload.selected_route_id
     const features = []
 
     ;(payload.routes || []).forEach((route) => {
@@ -164,7 +194,7 @@ export default class extends Controller {
           type: "Feature",
           properties: {
             color: route.color || "#2362d4",
-            opacity: !payload.selected_route_id || payload.selected_route_id === route.id ? 0.92 : 0.35
+            opacity: !activeRouteId || activeRouteId === route.id ? 0.92 : 0.25
           },
           geometry: { type: "LineString", coordinates: coords }
         })

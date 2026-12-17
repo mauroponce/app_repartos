@@ -19,13 +19,13 @@ module Planning
         .pluck(:customer_schedule_id)
         .to_set
 
-      created = 0
+      created_stops = []
       schedules.each do |schedule|
         next if existing_schedule_ids.include?(schedule.id)
         next unless schedule.occurs_on?(@date)
 
         customer = schedule.customer
-        @company.stops.create!(
+        created_stops << @company.stops.create!(
           scheduled_date: @date,
           customer: customer,
           customer_schedule: schedule,
@@ -38,12 +38,20 @@ module Planning
           window_start: schedule.effective_window_start,
           window_end: schedule.effective_window_end
         )
-        created += 1
       rescue ActiveRecord::RecordNotUnique
         next
       end
 
-      created
+      if created_stops.any?
+        Routing::ClusterPlanner.new(
+          company: @company,
+          scheduled_date: @date,
+          stops: created_stops,
+          assign_floating: false
+        ).call
+      end
+
+      created_stops.size
     end
   end
 end

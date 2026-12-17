@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_16_192500) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_17_155814) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -154,7 +154,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_192500) do
     t.boolean "location_manually_confirmed", default: false, null: false
     t.datetime "location_confirmed_at"
     t.bigint "usual_driver_id"
-    t.string "zone_label"
     t.string "time_window_mode", default: "any", null: false
     t.time "preferred_time"
     t.time "window_start"
