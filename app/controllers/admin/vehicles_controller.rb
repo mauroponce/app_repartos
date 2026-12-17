@@ -1,6 +1,6 @@
 module Admin
   class VehiclesController < BaseController
-    before_action :set_vehicle, only: %i[edit update]
+    before_action :set_vehicle, only: %i[edit update change_status]
 
     def index
       @vehicles = current_company.vehicles.includes(:usual_drivers).order(:name)
@@ -29,6 +29,16 @@ module Admin
         redirect_to admin_vehicles_path, notice: "Vehículo actualizado."
       else
         render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
+      end
+    end
+
+    def change_status
+      new_status = params[:status].to_s
+      if Vehicle::STATUSES.include?(new_status)
+        @vehicle.update!(status: new_status)
+        redirect_to admin_vehicles_path, notice: "Estado del vehículo actualizado."
+      else
+        redirect_to admin_vehicles_path, alert: "Estado inválido."
       end
     end
 

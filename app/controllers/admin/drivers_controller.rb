@@ -1,20 +1,16 @@
 module Admin
   class DriversController < BaseController
-    before_action :set_driver, only: %i[edit update]
+    before_action :set_driver, only: %i[edit update toggle_active]
 
     def index
       @drivers = current_company.drivers.includes(:usual_vehicle, :driver_absences).order(:name)
-      @absences = current_company.driver_absences
-        .where("ends_on >= ?", Date.current)
-        .includes(:driver, :replacement_driver)
-        .order(:starts_on)
-      @new_absence = current_company.driver_absences.new(starts_on: Date.current, ends_on: Date.current)
     end
 
     def new
       used_colors = current_company.drivers.pluck(:color)
       next_color = (User::DRIVER_COLORS - used_colors).first || User::DRIVER_COLORS.first
-      @driver = current_company.users.new(role: "driver", active: true, color: next_color)
+      default_password = format("%08d", SecureRandom.random_number(100_000_000))
+      @driver = current_company.users.new(role: "driver", active: true, color: next_color, password: default_password)
       @vehicles = current_company.vehicles.order(:name)
       render layout: false if turbo_frame_request?
     end
@@ -22,7 +18,7 @@ module Admin
     def create
       @driver = current_company.users.new(driver_params.merge(role: "driver"))
       @driver.work_schedule = build_work_schedule
-      pwd = params.dig(:user, :password).presence || SecureRandom.base58(12)
+      pwd = params.dig(:user, :password).presence || format("%08d", SecureRandom.random_number(100_000_000))
       @driver.password = pwd
       @driver.password_confirmation = pwd
 
@@ -54,6 +50,11 @@ module Admin
         @vehicles = current_company.vehicles.order(:name)
         render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
       end
+    end
+
+    def toggle_active
+      @driver.update!(active: !@driver.active?)
+      redirect_to admin_drivers_path, notice: @driver.active? ? "Repartidor reactivado." : "Repartidor desactivado."
     end
 
     private

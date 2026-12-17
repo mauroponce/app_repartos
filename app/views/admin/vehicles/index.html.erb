@@ -9,9 +9,9 @@
 
 <div class="rh-page">
   <div class="rh-page-stack">
-    <div class="rh-card overflow-hidden">
+    <div class="rh-card">
     <% if @vehicles.any? %>
-      <div class="overflow-x-auto">
+      <div class="overflow-x-auto overflow-y-visible">
         <table class="rh-table">
           <thead>
             <tr>
@@ -19,7 +19,7 @@
               <th>Patente</th>
               <th>Capacidad opcional</th>
               <th>Estado</th>
-              <th class="text-right"></th>
+              <th class="text-right">Acciones</th>
             </tr>
           </thead>
           <tbody>
@@ -39,8 +39,36 @@
                 </td>
                 <td><%= status_pill(Vehicle::STATUS_LABELS[v.status], v.status == "active" ? :green : v.status == "maintenance" ? :amber : :grey) %></td>
                 <td class="text-right">
-                  <%= link_to edit_admin_vehicle_path(v), data: { turbo_frame: "drawer" }, class: "btn-icon", title: "Editar" do %>
-                    <%= lucide_icon("Pencil", size: 15) %>
+                  <%= render "shared/row_actions" do %>
+                    <%= link_to "Editar", edit_admin_vehicle_path(v),
+                          role: "menuitem",
+                          data: { turbo_frame: "drawer", action: "click->dropdown#close" },
+                          class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5",
+                          style: "color:var(--text)" %>
+                    <% unless v.status == "active" %>
+                      <%= button_to "Marcar disponible",
+                            change_status_admin_vehicle_path(v, status: "active"),
+                            method: :patch,
+                            role: "menuitem",
+                            class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
+                            style: "color:var(--text)" %>
+                    <% end %>
+                    <% unless v.status == "maintenance" %>
+                      <%= button_to "Enviar a taller",
+                            change_status_admin_vehicle_path(v, status: "maintenance"),
+                            method: :patch,
+                            role: "menuitem",
+                            class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
+                            style: "color:var(--text)" %>
+                    <% end %>
+                    <% unless v.status == "inactive" %>
+                      <%= button_to "Desactivar",
+                            change_status_admin_vehicle_path(v, status: "inactive"),
+                            method: :patch,
+                            role: "menuitem",
+                            class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
+                            style: "color:var(--text)" %>
+                    <% end %>
                   <% end %>
                 </td>
               </tr>

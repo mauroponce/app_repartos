@@ -21,10 +21,22 @@
         <span>Teléfono</span>
         <%= f.telephone_field :phone, class: "rh-input", placeholder: "" %>
       </label>
-      <label class="rh-field">
-        <span><%= driver.new_record? ? "Clave (opcional)" : "Nueva clave (opcional)" %></span>
-        <%= f.password_field :password, class: "rh-input" %>
-      </label>
+      <div class="space-y-1.5" <%= 'data-controller="password-visibility"'.html_safe if driver.new_record? %>>
+        <label class="rh-field">
+          <span><%= driver.new_record? ? "Clave (opcional)" : "Nueva clave (opcional)" %></span>
+          <% if driver.new_record? %>
+            <%= f.text_field :password, value: driver.password, autocomplete: "new-password", class: "rh-input", data: { password_visibility_target: "input" } %>
+          <% else %>
+            <%= f.password_field :password, autocomplete: "new-password", class: "rh-input" %>
+          <% end %>
+        </label>
+        <% if driver.new_record? %>
+          <label class="inline-flex items-center gap-1.5 text-[12px] font-medium cursor-pointer" style="color:var(--muted);">
+            <input type="checkbox" checked class="w-3.5 h-3.5" data-password-visibility-target="checkbox" data-action="change->password-visibility#toggle">
+            <span>Mostrar contraseña</span>
+          </label>
+        <% end %>
+      </div>
     </div>
 
     <div>

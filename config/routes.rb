@@ -64,9 +64,21 @@ Rails.application.routes.draw do
       end
     end
 
-    resources :drivers, path: "repartidores", only: %i[index new create edit update]
-    resources :driver_absences, path: "ausencias", only: %i[create destroy]
-    resources :vehicles, path: "vehiculos", only: %i[index new create edit update]
+    resources :drivers, path: "repartidores", only: %i[index new create edit update] do
+      member do
+        patch :toggle_active, path: "alternar-estado"
+      end
+      resources :absences, path: "ausencias", only: %i[index create destroy], controller: "driver_absences" do
+        collection do
+          get :check_conflicts, path: "verificar-conflictos"
+        end
+      end
+    end
+    resources :vehicles, path: "vehiculos", only: %i[index new create edit update] do
+      member do
+        patch :change_status, path: "cambiar-estado"
+      end
+    end
 
     resource :settings, path: "configuracion", only: %i[show update] do
       post :geocode_depot, path: "ubicar-deposito"
