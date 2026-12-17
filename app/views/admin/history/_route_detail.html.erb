@@ -1,0 +1,187 @@
+<%
+  operational_stops = route.stops.reject { |s| s.status == "skipped" }
+  skipped_stops = route.stops.select { |s| s.status == "skipped" }
+%>
+
+<div class="space-y-4">
+  <%# ---- Metadatos operativos y rendición de cobranza por medio de pago ---- %>
+  <div class="rounded-xl p-3.5 border space-y-3" style="background:var(--secondary);border-color:var(--stroke);">
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
+      <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        <span><strong>Chofer:</strong> <%= route.driver&.name || "Sin chofer asignado" %></span>
+        <span>·</span>
+        <span><strong>Vehículo:</strong> <%= route.vehicle&.display_name || "Sin vehículo" %></span>
+        <span>·</span>
+        <span><strong>Salida:</strong> <%= route.departure_time %></span>
+        <% if route.started_at.present? %>
+          <span>· <strong>Inicio:</strong> <%= format_company_time(route.started_at) %></span>
+        <% end %>
+        <% if route.completed_at.present? %>
+          <span>· <strong>Cierre:</strong> <%= format_company_time(route.completed_at) %></span>
+        <% end %>
+      </div>
+      <%= status_pill(DeliveryRoute::STATUS_LABELS[route.status] || route.status, route.status == "completed" ? :green : :grey) %>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 text-[12px]">
+      <span class="pill pill-green">Entregadas: <%= summary[:delivered] %></span>
+      <span class="pill pill-amber">No entregadas: <%= summary[:not_delivered] %></span>
+      <span class="pill pill-amber">Reprogramadas: <%= summary[:rescheduled] %></span>
+      <% if summary[:pending].positive? %>
+        <span class="pill pill-blue">Pendientes: <%= summary[:pending] %></span>
+      <% end %>
+      <% if skipped_stops.any? %>
+        <span class="pill pill-grey">Omitidas: <%= skipped_stops.size %></span>
+      <% end %>
+    </div>
+
+    <div class="pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-[12.5px]" style="border-color:var(--stroke);">
+      <div>
+        <span>Cobranza rendida: </span>
+        <strong style="color:var(--ok);"><%= format_ars(summary[:collected_total]) %></strong>
+        <% if summary[:amount_to_collect].positive? %>
+          <span style="color:var(--muted);"> (planificado: <%= format_ars(summary[:amount_to_collect]) %>)</span>
+        <% end %>
+      </div>
+
+      <% if summary[:collected_by_method].any? %>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <% summary[:collected_by_method].each do |method_key, total| %>
+            <span class="pill pill-blue">
+              <%= payment_method_label(method_key) %>: <%= format_ars(total) %>
+            </span>
+          <% end %>
+        </div>
+      <% end %>
+    </div>
+  </div>
+
+  <%# ---- Listado de solo lectura de paradas, remitos y motivos de no entrega ---- %>
+  <div class="space-y-2.5">
+    <h3 class="text-[13px] font-bold uppercase tracking-wider m-0" style="color:var(--muted);">
+      Paradas de la ruta (<%= operational_stops.size %>)
+    </h3>
+
+    <% if operational_stops.empty? %>
+      <div class="p-6 text-center rounded-xl border border-dashed text-[12.5px]" style="border-color:var(--ctrl);color:var(--muted);">
+        Esta ruta no registra paradas operativas.
+      </div>
+    <% else %>
+      <% operational_stops.each_with_index do |stop, idx| %>
+        <% closed_time = format_company_time(stop.completed_at) %>
+        <article class="rh-stop-card mb-0" id="history-stop-<%= stop.id %>">
+          <div class="flex items-start gap-2.5">
+            <span class="rh-index-badge mt-0.5"
+                  style="background:<%= stop.status == 'delivered' ? 'var(--ok)' : route.driver_color %>;">
+              <%= idx + 1 %>
+            </span>
+
+            <div class="min-w-0 flex-1 space-y-1.5">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="font-bold text-[13.5px]"><%= stop.customer.name %></div>
+                  <div class="text-[12px]" style="color:var(--muted);"><%= stop.customer.full_address %></div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <% if closed_time.present? %>
+                    <span class="text-[11.5px]" style="color:var(--muted);">
+                      <%= lucide_icon("Clock3", size: 12) %> <%= closed_time %>
+                    </span>
+                  <% end %>
+                  <%= stop_status_badge(stop.status) %>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+                <span>
+                  <span style="color:var(--muted);">Remito:</span>
+                  <strong><%= stop.remito_number.presence || "—" %></strong>
+                </span>
+                <% if stop.packages_count.present? %>
+                  <span style="color:var(--muted);"><%= stop.packages_count %> bultos</span>
+                <% end %>
+                <% if stop.weight_kg.present? %>
+                  <span style="color:var(--muted);"><%= number_with_precision(stop.weight_kg, precision: 1, separator: ",") %> kg</span>
+                <% end %>
+                <% if stop.amount_to_collect.present? || stop.collected_amount.present? %>
+                  <span>
+                    <span style="color:var(--muted);">Cobrado:</span>
+                    <strong style="color:var(--ok);"><%= format_ars(stop.collected_amount || 0) %></strong>
+                    <% if stop.amount_to_collect.present? %>
+                      <span style="color:var(--muted);">/ <%= format_ars(stop.amount_to_collect) %></span>
+                    <% end %>
+                  </span>
+                <% end %>
+                <% if stop.payment_method.present? %>
+                  <span class="pill pill-grey">
+                    <%= Stop::PAYMENT_METHODS[stop.payment_method] || stop.payment_method %>
+                  </span>
+                <% end %>
+              </div>
+
+              <% if stop.merchandise_summary.present? %>
+                <div class="text-[12px]">
+                  <span style="color:var(--muted);">Mercadería:</span> <%= stop.merchandise_summary %>
+                </div>
+              <% end %>
+
+              <% if stop.failure_reason.present? || stop.rescheduled_to_date.present? || stop.receiver_name.present? || stop.driver_notes.present? || stop.notes.present? || stop.stop_evidences.any? %>
+                <div class="pt-1.5 border-t space-y-1 text-[12px]" style="border-color:var(--stroke);">
+                  <% if stop.failure_reason.present? %>
+                    <div style="color:var(--amber);">
+                      <strong>Motivo de no entrega:</strong>
+                      <%= Stop::FAILURE_REASONS[stop.failure_reason] || stop.failure_reason %>
+                    </div>
+                  <% end %>
+
+                  <% if stop.rescheduled_to_date.present? %>
+                    <div style="color:var(--amber);">
+                      <strong>Reprogramada para:</strong> <%= stop.rescheduled_to_date.strftime("%d/%m/%Y") %>
+                    </div>
+                  <% end %>
+
+                  <% if stop.receiver_name.present? %>
+                    <div style="color:var(--muted);">
+                      <strong>Recibió:</strong> <%= stop.receiver_name %>
+                    </div>
+                  <% end %>
+
+                  <% if stop.driver_notes.present? %>
+                    <div>
+                      <span style="color:var(--muted);">Observación del chofer:</span> <%= stop.driver_notes %>
+                    </div>
+                  <% end %>
+
+                  <% if stop.notes.present? %>
+                    <div style="color:var(--muted);">
+                      <span>Nota de despacho:</span> <%= stop.notes %>
+                    </div>
+                  <% end %>
+
+                  <% if stop.stop_evidences.any? %>
+                    <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <% stop.stop_evidences.each do |evidence| %>
+                        <% label = evidence.kind == "signature" ? "Firma" : "Foto" %>
+                        <% icon_name = evidence.kind == "signature" ? "Pencil" : "Camera" %>
+                        <% if evidence.file.attached? %>
+                          <%= link_to rails_blob_path(evidence.file, disposition: "inline"),
+                                target: "_blank",
+                                rel: "noopener",
+                                class: "pill pill-blue no-underline hover:underline" do %>
+                            <%= lucide_icon(icon_name, size: 12) %> <%= label %>
+                          <% end %>
+                        <% else %>
+                          <span class="pill pill-grey"><%= lucide_icon(icon_name, size: 12) %> <%= label %></span>
+                        <% end %>
+                      <% end %>
+                    </div>
+                  <% end %>
+                </div>
+              <% end %>
+            </div>
+          </div>
+        </article>
+      <% end %>
+    <% end %>
+  </div>
+</div>

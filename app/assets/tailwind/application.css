@@ -132,6 +132,7 @@ body.slim .rh-branding {
   padding: 0;
 }
 
+body.slim .rh-branding > a,
 body.slim .rh-brand-wordmark,
 body.slim .rh-navitem span,
 body.slim .rh-nav-caption,

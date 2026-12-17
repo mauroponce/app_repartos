@@ -1,5 +1,7 @@
 <% content_for :title, "Planificar rutas" %>
 
+<%= turbo_stream_from current_company.tracking_stream_key(@date) %>
+
 <header class="rh-header">
   <div class="flex items-center gap-3 flex-wrap">
     <h1>Planificar rutas</h1>
@@ -66,6 +68,7 @@
 <section class="rh-stage"
          data-controller="map"
          data-map-payload-value="<%= @map_payload.to_json %>">
+  <div id="planning_map_sync" hidden></div>
   <%# ---- Panel Operativo Izquierdo ---- %>
   <div class="rh-pane">
     <div class="p-3.5 border-b space-y-2.5" style="border-color:var(--stroke);">
@@ -74,7 +77,7 @@
           Rutas del día (<%= @routes.size %>)
         </span>
         <% if @selected_route %>
-          <%= status_pill(DeliveryRoute::STATUS_LABELS[@selected_route.status], @selected_route.status == "published" || @selected_route.status == "completed" ? :green : :blue) %>
+          <%= render "admin/planning/route_status_badge", route: @selected_route %>
         <% end %>
       </div>
 
@@ -194,7 +197,7 @@
                               data-map-lon-param="<%= stop.customer.longitude %>">
                         <%= stop.customer.name %>
                       </button>
-                      <%= stop_status_badge(stop.status) %>
+                      <%= render "admin/planning/stop_status_badge", stop: stop %>
                     </div>
                     <div class="text-[12px] truncate" style="color:var(--muted);"><%= stop.customer.full_address %></div>
 
@@ -214,20 +217,7 @@
                       <div class="text-[12px] mt-1" style="color:var(--text);"><%= stop.merchandise_summary %></div>
                     <% end %>
 
-                    <% if stop.closed? %>
-                      <div class="mt-2 pt-1.5 border-t text-[11.5px]" style="border-color:var(--stroke);color:var(--muted);">
-                        <% if stop.collected_amount.present? %>
-                          Cobrado: <strong><%= format_ars(stop.collected_amount) %></strong> ·
-                        <% end %>
-                        <% if stop.failure_reason.present? %>
-                          Motivo: <%= Stop::FAILURE_REASONS[stop.failure_reason] %> ·
-                        <% end %>
-                        <% if stop.driver_notes.present? %><%= stop.driver_notes %><% end %>
-                        <% if stop.stop_evidences.any? %>
-                          <span class="ml-1"><%= status_pill("#{stop.stop_evidences.size} evidencia(s)", :green) %></span>
-                        <% end %>
-                      </div>
-                    <% end %>
+                    <%= render "admin/planning/stop_closure_summary", stop: stop %>
 
                     <% if @view_mode == "plan" && @selected_route.editable? %>
                       <div class="flex items-center justify-between gap-1 mt-2 pt-1.5 border-t" style="border-color:var(--stroke);">

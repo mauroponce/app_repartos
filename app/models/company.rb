@@ -71,6 +71,10 @@ class Company < ApplicationRecord
     parts.join(", ")
   end
 
+  def tracking_stream_key(date)
+    [ self, "tracking", date.to_date.iso8601 ]
+  end
+
   private
 
   def validate_depot_coordinates_pair

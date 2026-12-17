@@ -1,41 +1,80 @@
 <% content_for :title, "Seguimiento en vivo" %>
 
-<div class="p-6 max-w-6xl mx-auto">
-  <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
-    <div>
-      <h1 class="text-[20px] font-bold tracking-tight">Seguimiento en vivo</h1>
-      <p class="text-[13px]" style="color:var(--muted)">Avance de rutas activas del <%= short_es_date(@date) %>, entregas y novedades de la PWA.</p>
-    </div>
-  </div>
+<%= turbo_stream_from current_company.tracking_stream_key(@date) %>
 
-  <% if @routes.empty? %>
-    <div class="rh-card p-8 text-center">
-      <p class="font-semibold text-[14px] mb-1">No hay rutas activas para hoy</p>
-      <p class="text-[13px] mb-4" style="color:var(--muted)">Cuando publiques rutas en Planificar, vas a poder seguir el avance por parada desde acá.</p>
-      <%= link_to "Ir a Rutas del día", admin_planning_path, class: "btn btn-primary text-[13px]" %>
-    </div>
-  <% else %>
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-      <% @routes.each do |route| %>
-        <% total = route.stops.size %>
-        <% delivered = route.stops.count { |s| s.status == "delivered" } %>
-        <% not_delivered = route.stops.count { |s| s.status == "not_delivered" } %>
-        <% rescheduled = route.stops.count { |s| s.status == "rescheduled" } %>
-        <div class="rh-card p-4 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <div class="font-semibold text-[14px]"><%= route.driver&.name || "Sin chofer asignado" %></div>
-              <div class="text-[12px]" style="color:var(--muted)"><%= route.vehicle&.display_name || "Sin vehículo" %></div>
-            </div>
-            <%= status_pill("#{delivered}/#{total} entregadas", delivered == total && total.positive? ? :green : :blue) %>
-          </div>
-          <div class="flex flex-wrap gap-2 text-[12px]">
-            <span class="pill pill-green">Entregado: <%= delivered %></span>
-            <span class="pill pill-amber">No entregado: <%= not_delivered %></span>
-            <span class="pill pill-grey">Reprogramar: <%= rescheduled %></span>
-          </div>
-        </div>
+<header class="rh-header">
+  <div class="flex items-center gap-3 flex-wrap">
+    <h1>Seguimiento en vivo</h1>
+
+    <div class="inline-flex items-center rounded-lg border px-1 py-0.5" style="border-color:var(--ctrl);background:var(--surface);">
+      <%= link_to admin_tracking_path(date: @date - 1.day, driver_id: @driver_id), class: "btn-icon", title: "Día anterior" do %>
+        <%= lucide_icon("ChevronLeft", size: 16) %>
+      <% end %>
+      <%= form_with url: admin_tracking_path, method: :get, class: "inline-flex items-center" do %>
+        <% if @driver_id.present? %>
+          <%= hidden_field_tag :driver_id, @driver_id %>
+        <% end %>
+        <%= date_field_tag :date, @date.iso8601,
+              onchange: "this.form.requestSubmit()",
+              class: "bg-transparent border-0 text-[13px] font-semibold px-1.5 py-1 cursor-pointer focus:outline-none" %>
+      <% end %>
+      <%= link_to admin_tracking_path(date: @date + 1.day, driver_id: @driver_id), class: "btn-icon", title: "Día siguiente" do %>
+        <%= lucide_icon("ChevronRight", size: 16) %>
       <% end %>
     </div>
-  <% end %>
+
+    <span class="inline-flex items-center gap-1.5 text-[12px] font-medium" style="color:var(--ok);">
+      <span class="w-2 h-2 rounded-full inline-block" style="background:var(--ok);"></span>
+      En tiempo real
+    </span>
+  </div>
+
+  <div class="flex items-center gap-2 flex-wrap">
+    <% if @drivers.size > 1 %>
+      <%= form_with url: admin_tracking_path, method: :get, class: "inline-flex items-center gap-1.5" do %>
+        <%= hidden_field_tag :date, @date.iso8601 %>
+        <%= select_tag :driver_id,
+              options_from_collection_for_select(@drivers, :id, :name, @driver_id),
+              include_blank: "Todos los repartidores",
+              onchange: "this.form.requestSubmit()",
+              class: "rh-select min-h-[36px] py-1 text-[12.5px]" %>
+      <% end %>
+    <% end %>
+
+    <%= link_to admin_planning_path(date: @date, mode: "tracking"), class: "btn-ghost text-[12.5px]" do %>
+      <%= lucide_icon("MapPin", size: 15) %> Ver con mapa
+    <% end %>
+    <%= link_to admin_history_path, class: "btn-ghost text-[12.5px]" do %>
+      <%= lucide_icon("History", size: 15) %> Historial
+    <% end %>
+  </div>
+</header>
+
+<div class="rh-page">
+  <div class="rh-page-stack">
+    <% if @routes.empty? %>
+      <div class="rh-card p-10 text-center max-w-xl mx-auto my-2">
+        <div class="inline-flex items-center justify-center w-11 h-11 rounded-full mb-3" style="background:var(--secondary);color:var(--muted);">
+          <%= lucide_icon("Radio", size: 22) %>
+        </div>
+        <h2 class="font-bold text-[16px] mb-1">
+          <%= @date == Date.current ? "Todavía no hay rutas publicadas para hoy" : "No hay rutas activas para el #{short_es_date(@date)}" %>
+        </h2>
+        <p class="text-[13px] mb-4" style="color:var(--muted)">
+          Cuando armes y publiques rutas en Planificar, los cierres, cobranzas y evidencias de los repartidores van a actualizarse automáticamente acá.
+        </p>
+        <%= link_to "Ir a Rutas del día", admin_planning_path(date: @date), class: "btn-primary text-[13px]" %>
+      </div>
+    <% else %>
+      <%= render "admin/tracking/day_totals",
+            day_totals: @day_totals,
+            container_id: @driver_id.present? ? "tracking-day-totals-driver-#{@driver_id}" : "tracking-day-totals" %>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+        <% @routes.each do |route| %>
+          <%= render "admin/tracking/route_card", route: route %>
+        <% end %>
+      </div>
+    <% end %>
+  </div>
 </div>

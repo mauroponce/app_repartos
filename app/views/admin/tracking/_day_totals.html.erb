@@ -1,0 +1,37 @@
+<div id="<%= container_id %>" class="grid grid-cols-2 md:grid-cols-5 gap-3">
+  <div class="rh-card p-4">
+    <div class="text-[12px] font-medium" style="color:var(--muted);">Avance del día</div>
+    <div class="text-[20px] font-bold mt-0.5"><%= day_totals[:closed_stops] %>/<%= day_totals[:total_stops] %> (<%= day_totals[:progress_pct] %>%)</div>
+    <div class="text-[11.5px]" style="color:var(--muted);"><%= day_totals[:routes_count] %> <%= day_totals[:routes_count] == 1 ? "ruta activa" : "rutas activas" %></div>
+  </div>
+
+  <div class="rh-card p-4">
+    <div class="text-[12px] font-medium" style="color:var(--muted);">Entregadas</div>
+    <div class="text-[20px] font-bold mt-0.5" style="color:var(--ok);"><%= day_totals[:delivered_stops] %></div>
+    <div class="text-[11.5px]" style="color:var(--muted);"><%= day_totals[:pending_stops] %> pendientes</div>
+  </div>
+
+  <div class="rh-card p-4">
+    <div class="text-[12px] font-medium" style="color:var(--muted);">No entregadas</div>
+    <div class="text-[20px] font-bold mt-0.5" style="color:<%= day_totals[:not_delivered_stops].positive? ? 'var(--amber)' : 'var(--text)' %>;">
+      <%= day_totals[:not_delivered_stops] %>
+    </div>
+  </div>
+
+  <div class="rh-card p-4">
+    <div class="text-[12px] font-medium" style="color:var(--muted);">Reprogramadas</div>
+    <div class="text-[20px] font-bold mt-0.5" style="color:<%= day_totals[:rescheduled_stops].positive? ? 'var(--amber)' : 'var(--text)' %>;">
+      <%= day_totals[:rescheduled_stops] %>
+    </div>
+  </div>
+
+  <div class="rh-card p-4 col-span-2 md:col-span-1">
+    <div class="text-[12px] font-medium" style="color:var(--muted);">Cobranza registrada</div>
+    <div class="text-[20px] font-bold mt-0.5" style="color:var(--ok);">
+      <%= format_ars(day_totals[:collected_amount]) %>
+    </div>
+    <% if day_totals[:amount_to_collect].positive? %>
+      <div class="text-[11.5px]" style="color:var(--muted);">de <%= format_ars(day_totals[:amount_to_collect]) %> a cobrar</div>
+    <% end %>
+  </div>
+</div>

@@ -1,0 +1,37 @@
+<%= turbo_stream.replace "tracking-day-totals" do %>
+  <%= render "admin/tracking/day_totals", day_totals: day_totals, container_id: "tracking-day-totals" %>
+<% end %>
+
+<% if route.driver_id.present? && driver_totals.present? %>
+  <%= turbo_stream.replace "tracking-day-totals-driver-#{route.driver_id}" do %>
+    <%= render "admin/tracking/day_totals", day_totals: driver_totals, container_id: "tracking-day-totals-driver-#{route.driver_id}" %>
+  <% end %>
+<% end %>
+
+<%= turbo_stream.replace "tracking-route-#{route.id}" do %>
+  <%= render "admin/tracking/route_card", route: route %>
+<% end %>
+
+<%= turbo_stream.replace dom_id(route, :planning_status) do %>
+  <%= render "admin/planning/route_status_badge", route: route %>
+<% end %>
+
+<% if stop %>
+  <%= turbo_stream.replace dom_id(stop, :status_badge) do %>
+    <%= render "admin/planning/stop_status_badge", stop: stop %>
+  <% end %>
+
+  <%= turbo_stream.replace dom_id(stop, :closure_summary) do %>
+    <%= render "admin/planning/stop_closure_summary", stop: stop %>
+  <% end %>
+
+  <%= turbo_stream.replace "planning_map_sync" do %>
+    <div id="planning_map_sync"
+         hidden
+         data-map-target="liveSync"
+         data-route-id="<%= route.id %>"
+         data-route-status="<%= route.status %>"
+         data-stop-id="<%= stop.id %>"
+         data-stop-status="<%= stop.status %>"></div>
+  <% end %>
+<% end %>

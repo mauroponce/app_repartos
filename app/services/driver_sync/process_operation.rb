@@ -20,7 +20,7 @@ module DriverSync
       payload = @params["payload"].is_a?(Hash) ? @params["payload"] : {}
       client_time = parse_time(@params["client_recorded_at"])
 
-      ActiveRecord::Base.transaction do
+      result = ActiveRecord::Base.transaction do
         sync_op = @company.sync_operations.new(
           user: @user,
           operation_id: op_id,
@@ -45,6 +45,15 @@ module DriverSync
         sync_op.save!
         Result.new(operation: sync_op, idempotent_replay: false)
       end
+
+      if !result.idempotent_replay && result.operation.status == "applied" && result.operation.delivery_route.present?
+        BroadcastTrackingUpdate.new(
+          delivery_route: result.operation.delivery_route,
+          stop: result.operation.stop
+        ).call
+      end
+
+      result
     rescue ActiveRecord::RecordNotUnique
       existing = @company.sync_operations.find_by!(operation_id: op_id)
       Result.new(operation: existing, idempotent_replay: true)

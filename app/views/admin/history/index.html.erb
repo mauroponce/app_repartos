@@ -1,42 +1,230 @@
 <% content_for :title, "Historial de jornadas" %>
 
-<div class="p-6 max-w-6xl mx-auto">
-  <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
-    <div>
-      <h1 class="text-[20px] font-bold tracking-tight">Historial de jornadas</h1>
-      <p class="text-[13px]" style="color:var(--muted)">Jornadas anteriores, remitos entregados, rendiciones y motivos de no entrega.</p>
-    </div>
+<header class="rh-header">
+  <div class="flex items-center gap-3 flex-wrap">
+    <h1>Historial de jornadas</h1>
+    <span class="text-[13px]" style="color:var(--muted);">
+      Rutas cerradas y jornadas anteriores, rendición de cobranzas y detalle de remitos
+    </span>
   </div>
+  <div class="flex items-center gap-2">
+    <%= link_to admin_tracking_path, class: "btn-ghost" do %>
+      <%= lucide_icon("Radio", size: 14) %> Ver en vivo
+    <% end %>
+  </div>
+</header>
 
-  <% if @routes.empty? %>
-    <div class="rh-card p-8 text-center">
-      <p class="font-semibold text-[14px] mb-1">Todavía no hay jornadas cerradas</p>
-      <p class="text-[13px]" style="color:var(--muted)">A medida que se completen días de reparto, el historial va a quedar disponible acá.</p>
-    </div>
-  <% else %>
-    <div class="rh-card overflow-hidden">
-      <table class="w-full text-left border-collapse text-[13px]">
-        <thead>
-          <tr class="border-b" style="border-color:var(--line);color:var(--muted)">
-            <th class="py-2.5 px-4 font-semibold">Fecha</th>
-            <th class="py-2.5 px-4 font-semibold">Chofer</th>
-            <th class="py-2.5 px-4 font-semibold">Vehículo</th>
-            <th class="py-2.5 px-4 font-semibold">Paradas</th>
-            <th class="py-2.5 px-4 font-semibold">Entregadas</th>
-          </tr>
-        </thead>
-        <tbody>
-          <% @routes.each do |route| %>
-            <tr class="border-b last:border-b-0" style="border-color:var(--line)">
-              <td class="py-2.5 px-4 font-medium"><%= short_es_date(route.scheduled_date) %></td>
-              <td class="py-2.5 px-4"><%= route.driver&.name || "—" %></td>
-              <td class="py-2.5 px-4"><%= route.vehicle&.display_name || "—" %></td>
-              <td class="py-2.5 px-4"><%= route.stops.size %></td>
-              <td class="py-2.5 px-4"><%= route.stops.count { |s| s.status == "delivered" } %></td>
-            </tr>
+<div class="rh-page">
+  <div class="rh-page-stack">
+    <%# ---- Filtros por rango de fechas y chofer ---- %>
+    <div class="rh-card px-5 py-4">
+      <%= form_with url: admin_history_path, method: :get, class: "flex flex-wrap items-end gap-3" do %>
+        <label class="rh-field min-w-[155px]">
+          <span>Desde</span>
+          <%= date_field_tag :from, @from_param, max: @today.iso8601, class: "rh-input min-h-[38px] py-1.5 text-[13px]" %>
+        </label>
+
+        <label class="rh-field min-w-[155px]">
+          <span>Hasta</span>
+          <%= date_field_tag :to, @to_param, max: @today.iso8601, class: "rh-input min-h-[38px] py-1.5 text-[13px]" %>
+        </label>
+
+        <label class="rh-field min-w-[210px] flex-1 max-w-xs">
+          <span>Repartidor</span>
+          <%= select_tag :driver_id,
+                options_from_collection_for_select(@drivers, :id, :name, @driver_id),
+                include_blank: "Todos los repartidores",
+                class: "rh-select min-h-[38px] py-1.5 text-[13px]" %>
+        </label>
+
+        <div class="flex items-center gap-2 pb-0.5">
+          <%= submit_tag "Filtrar", class: "btn-primary min-h-[38px]" %>
+          <% if @filters_active %>
+            <%= link_to "Limpiar", admin_history_path, class: "btn-ghost min-h-[38px]" %>
           <% end %>
-        </tbody>
-      </table>
+        </div>
+      <% end %>
     </div>
-  <% end %>
+
+    <%# ---- Detalle de solo lectura cuando se accede con ?route_id=... ---- %>
+    <% if @selected_route.present? %>
+      <div class="rh-card overflow-hidden" id="history-selected-route">
+        <div class="px-5 py-3.5 border-b flex items-center justify-between gap-3 flex-wrap" style="border-color:var(--stroke);background:var(--secondary);">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="text-[15.5px] font-bold m-0">
+              Detalle de ruta · <%= @selected_route.scheduled_date.strftime("%d/%m/%Y") %> · <%= @selected_route.driver&.name || "Sin chofer" %>
+            </h2>
+            <%= status_pill("Solo lectura", :grey) %>
+          </div>
+          <%= link_to admin_history_path(from: @from_param, to: @to_param, driver_id: @driver_id), class: "btn-ghost text-[12.5px] min-h-[34px] py-1" do %>
+            <%= lucide_icon("X", size: 14) %> Cerrar detalle
+          <% end %>
+        </div>
+        <div class="p-5">
+          <%= render "route_detail", route: @selected_route, summary: @selected_route_summary %>
+        </div>
+      </div>
+    <% end %>
+
+    <% if @routes.empty? %>
+      <div class="rh-card p-10 text-center max-w-xl mx-auto my-2">
+        <div class="inline-flex items-center justify-center w-11 h-11 rounded-full mb-3" style="background:var(--secondary);color:var(--muted);">
+          <%= lucide_icon("History", size: 22) %>
+        </div>
+        <h2 class="font-bold text-[16px] mb-1">
+          <%= @filters_active ? "Sin rutas para los filtros aplicados" : "Todavía no hay jornadas cerradas" %>
+        </h2>
+        <p class="text-[13px] mb-4" style="color:var(--muted);">
+          <% if @filters_active %>
+            Probá ampliando el rango de fechas o seleccionando otro repartidor.
+          <% else %>
+            A medida que se completen días de reparto, las rutas cerradas, remitos, motivos de no entrega y rendiciones quedarán disponibles acá.
+          <% end %>
+        </p>
+        <% if @filters_active %>
+          <%= link_to "Limpiar filtros", admin_history_path, class: "btn-ghost" %>
+        <% end %>
+      </div>
+    <% else %>
+      <%# ---- Resumen consolidado del período filtrado ---- %>
+      <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <div class="rh-card p-4">
+          <div class="text-[12px] font-medium" style="color:var(--muted);">Rutas listadas</div>
+          <div class="text-[20px] font-bold mt-0.5"><%= @period_summary[:routes_count] %></div>
+          <div class="text-[11.5px]" style="color:var(--muted);"><%= @period_summary[:total_stops] %> paradas totales</div>
+        </div>
+
+        <div class="rh-card p-4">
+          <div class="text-[12px] font-medium" style="color:var(--muted);">Entregadas</div>
+          <div class="text-[20px] font-bold mt-0.5" style="color:var(--ok);"><%= @period_summary[:delivered] %></div>
+        </div>
+
+        <div class="rh-card p-4">
+          <div class="text-[12px] font-medium" style="color:var(--muted);">No entregadas</div>
+          <div class="text-[20px] font-bold mt-0.5" style="color:<%= @period_summary[:not_delivered].positive? ? 'var(--amber)' : 'var(--text)' %>;">
+            <%= @period_summary[:not_delivered] %>
+          </div>
+        </div>
+
+        <div class="rh-card p-4">
+          <div class="text-[12px] font-medium" style="color:var(--muted);">Reprogramadas</div>
+          <div class="text-[20px] font-bold mt-0.5" style="color:<%= @period_summary[:rescheduled].positive? ? 'var(--amber)' : 'var(--text)' %>;">
+            <%= @period_summary[:rescheduled] %>
+          </div>
+        </div>
+
+        <div class="rh-card p-4 col-span-2 md:col-span-1">
+          <div class="text-[12px] font-medium" style="color:var(--muted);">Cobranza total rendida</div>
+          <div class="text-[20px] font-bold mt-0.5" style="color:var(--ok);">
+            <%= format_ars(@period_summary[:collected_total]) %>
+          </div>
+          <% if @period_summary[:collected_by_method].any? %>
+            <div class="flex flex-wrap gap-1 mt-1.5">
+              <% @period_summary[:collected_by_method].each do |method_key, total| %>
+                <span class="pill pill-grey text-[11px]">
+                  <%= payment_method_label(method_key) %>: <%= format_ars(total) %>
+                </span>
+              <% end %>
+            </div>
+          <% end %>
+        </div>
+      </div>
+
+      <%# ---- Tabla de rutas cerradas o pasadas ---- %>
+      <div class="rh-card overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="rh-table">
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Chofer / Vehículo</th>
+                <th>Entregadas</th>
+                <th>No entregadas</th>
+                <th>Reprogramadas</th>
+                <th>Cobranza rendida</th>
+                <th class="text-right">Detalle</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% @routes.each do |route| %>
+                <%
+                  summary = @route_summaries[route.id]
+                  status_tone = route.status == "completed" ? :green : :grey
+                %>
+                <tr id="history-route-<%= route.id %>">
+                  <td>
+                    <div class="font-semibold"><%= route.scheduled_date.strftime("%d/%m/%Y") %></div>
+                    <div class="flex items-center gap-1.5 mt-0.5">
+                      <span class="text-[11.5px]" style="color:var(--muted);"><%= short_es_date(route.scheduled_date) %></span>
+                      <%= status_pill(DeliveryRoute::STATUS_LABELS[route.status] || route.status, status_tone) %>
+                    </div>
+                  </td>
+
+                  <td>
+                    <div class="flex items-center gap-1.5 font-semibold">
+                      <span class="w-2.5 h-2.5 rounded-full inline-block shrink-0" style="background:<%= route.driver_color %>;"></span>
+                      <span><%= route.driver&.name || "Sin chofer asignado" %></span>
+                    </div>
+                    <div class="text-[12px]" style="color:var(--muted);">
+                      <%= route.vehicle&.display_name || "Sin vehículo" %>
+                      <% if route.name.present? %>
+                        · <%= route.name %>
+                      <% end %>
+                    </div>
+                  </td>
+
+                  <td>
+                    <span class="pill pill-green"><%= summary[:delivered] %> / <%= summary[:total_stops] %></span>
+                  </td>
+
+                  <td>
+                    <% if summary[:not_delivered].positive? %>
+                      <span class="pill pill-amber"><%= summary[:not_delivered] %></span>
+                    <% else %>
+                      <span style="color:var(--muted);">0</span>
+                    <% end %>
+                  </td>
+
+                  <td>
+                    <% if summary[:rescheduled].positive? %>
+                      <span class="pill pill-amber"><%= summary[:rescheduled] %></span>
+                    <% else %>
+                      <span style="color:var(--muted);">0</span>
+                    <% end %>
+                  </td>
+
+                  <td>
+                    <div class="font-semibold" style="color:<%= summary[:collected_total].positive? ? 'var(--ok)' : 'var(--muted)' %>;">
+                      <%= format_ars(summary[:collected_total]) %>
+                    </div>
+                    <% if summary[:collected_by_method].any? %>
+                      <div class="flex flex-wrap gap-1 mt-1">
+                        <% summary[:collected_by_method].each do |method_key, total| %>
+                          <span class="pill pill-grey text-[11px]">
+                            <%= payment_method_label(method_key) %>: <%= format_ars(total) %>
+                          </span>
+                        <% end %>
+                      </div>
+                    <% end %>
+                  </td>
+
+                  <td class="text-right">
+                    <%= link_to "Ver detalle",
+                          admin_history_path(
+                            route_id: route.id,
+                            from: @from_param,
+                            to: @to_param,
+                            driver_id: @driver_id
+                          ),
+                          data: { turbo_frame: "drawer" },
+                          class: "btn-link text-[12.5px]" %>
+                  </td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    <% end %>
+  </div>
 </div>

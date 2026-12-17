@@ -50,6 +50,10 @@ module Driver
         end
       end
 
+      if stop.delivery_route.present?
+        DriverSync::BroadcastTrackingUpdate.new(delivery_route: stop.delivery_route, stop: stop).call
+      end
+
       render json: { id: evidence.id, evidence_uuid: evidence.evidence_uuid, idempotent_replay: false }, status: :created
     rescue ActiveRecord::RecordNotFound
       render json: { error: "Parada no encontrada." }, status: :not_found

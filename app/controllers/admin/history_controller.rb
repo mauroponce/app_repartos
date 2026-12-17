@@ -1,12 +1,116 @@
 module Admin
   class HistoryController < BaseController
+    PAYMENT_METHOD_LABELS = Stop::PAYMENT_METHODS.merge("unspecified" => "Sin especificar").freeze
+
+    helper_method :format_company_time, :payment_method_label
+
     def index
-      @routes = current_company.delivery_routes
-        .where("scheduled_date < ?", Date.current)
+      @today = Date.current
+      @from_date = parse_optional_date(params[:from])
+      @to_date = parse_optional_date(params[:to])
+      if @from_date.present? && @to_date.present? && @from_date > @to_date
+        @from_date, @to_date = @to_date, @from_date
+      end
+
+      @from_param = @from_date&.iso8601
+      @to_param = @to_date&.iso8601
+      @driver_id = params[:driver_id].presence
+      @filters_active = @from_date.present? || @to_date.present? || @driver_id.present?
+
+      @drivers = current_company.drivers.order(:name)
+
+      historical_base = current_company.delivery_routes
         .active
-        .includes(:driver, :vehicle, stops: :customer)
-        .order(scheduled_date: :desc, id: :desc)
-        .limit(50)
+        .where("scheduled_date < :today OR status = 'completed'", today: @today)
+
+      if params[:route_id].present?
+        @selected_route = historical_base
+          .includes(
+            :driver,
+            :vehicle,
+            stops: [
+              { customer: :locality },
+              :closed_by,
+              { stop_evidences: { file_attachment: :blob } }
+            ]
+          )
+          .find(params[:route_id])
+        @selected_route_summary = summarize_stops(@selected_route.stops)
+
+        if turbo_frame_request_id == "drawer"
+          render partial: "route_drawer", locals: { route: @selected_route, summary: @selected_route_summary }
+          return
+        end
+      end
+
+      filtered_scope = historical_base
+      filtered_scope = filtered_scope.where("scheduled_date >= ?", @from_date) if @from_date.present?
+      filtered_scope = filtered_scope.where("scheduled_date <= ?", @to_date) if @to_date.present?
+      filtered_scope = filtered_scope.where(driver_id: @driver_id.to_i) if @driver_id.present?
+
+      @routes = filtered_scope
+        .includes(
+          :driver,
+          :vehicle,
+          stops: [
+            { customer: :locality },
+            { stop_evidences: { file_attachment: :blob } }
+          ]
+        )
+        .order(scheduled_date: :desc, departure_time: :desc, id: :desc)
+        .limit(100)
+        .to_a
+
+      @route_summaries = @routes.each_with_object({}) do |route, acc|
+        acc[route.id] = summarize_stops(route.stops)
+      end
+      @period_summary = summarize_stops(@routes.flat_map(&:stops)).merge(routes_count: @routes.size)
+    end
+
+    private
+
+    def parse_optional_date(raw)
+      return nil if raw.blank?
+
+      Date.parse(raw.to_s)
+    rescue ArgumentError
+      nil
+    end
+
+    def summarize_stops(stops)
+      operational = stops.reject { |s| s.status == "skipped" }
+      by_method = PAYMENT_METHOD_LABELS.keys.index_with { 0.to_d }
+
+      operational.each do |stop|
+        amount = stop.collected_amount.to_d
+        next unless amount.positive?
+
+        method_key = Stop::PAYMENT_METHODS.key?(stop.payment_method) ? stop.payment_method : "unspecified"
+        by_method[method_key] += amount
+      end
+
+      {
+        total_stops: operational.size,
+        delivered: operational.count { |s| s.status == "delivered" },
+        not_delivered: operational.count { |s| s.status == "not_delivered" },
+        rescheduled: operational.count { |s| s.status == "rescheduled" },
+        pending: operational.count { |s| s.status == "pending" },
+        amount_to_collect: operational.sum { |s| s.amount_to_collect.to_d },
+        collected_total: operational.sum { |s| s.collected_amount.to_d },
+        collected_by_method: by_method.select { |_, total| total.positive? }
+      }
+    end
+
+    def payment_method_label(key)
+      PAYMENT_METHOD_LABELS[key] || key.to_s
+    end
+
+    def format_company_time(timestamp)
+      return nil if timestamp.blank?
+
+      timestamp.in_time_zone(current_company.time_zone).strftime("%H:%M")
+    rescue ArgumentError
+      timestamp.strftime("%H:%M")
     end
   end
 end

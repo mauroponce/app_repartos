@@ -1,8 +1,16 @@
 import { Controller } from "@hotwired/stimulus"
 import { createMapLibreMap, buildMapStyle, getPmtilesUrl, maplibregl } from "lib/maplibre_setup"
 
+const STOP_STATUS_LABELS = {
+  pending: "Pendiente",
+  delivered: "Entregado",
+  not_delivered: "No entregado",
+  rescheduled: "Reprogramado",
+  skipped: "Omitido"
+}
+
 export default class extends Controller {
-  static targets = ["canvas", "notice"]
+  static targets = ["canvas", "notice", "liveSync"]
   static values = { payload: Object }
 
   connect() {
@@ -41,6 +49,26 @@ export default class extends Controller {
     this.map?.flyTo({ center: [lon, lat], zoom: 15, duration: 500 })
   }
 
+  liveSyncTargetConnected(el) {
+    const stopId = parseInt(el.dataset.stopId, 10)
+    const stopStatus = el.dataset.stopStatus
+    const routeId = parseInt(el.dataset.routeId, 10)
+    const routeStatus = el.dataset.routeStatus
+    if (!this.payloadValue) return
+
+    const nextPayload = JSON.parse(JSON.stringify(this.payloadValue))
+    ;(nextPayload.routes || []).forEach((route) => {
+      if (route.id === routeId && routeStatus) route.status = routeStatus
+      ;(route.stops || []).forEach((stop) => {
+        if (stop.id === stopId && stopStatus) stop.status = stopStatus
+      })
+    })
+    this.payloadValue = nextPayload
+    if (this.map && this.map.isStyleLoaded()) {
+      this.renderOverlays(false)
+    }
+  }
+
   renderOverlays(fit = false) {
     this.clearMarkers()
     this.renderRouteLines()
@@ -67,13 +95,14 @@ export default class extends Controller {
       ;(route.stops || []).forEach((stop, idx) => {
         const el = document.createElement("div")
         el.className = "rh-pin"
-        el.style.background = route.color || "#2362d4"
+        el.style.background = stop.status === "delivered" ? "#087558" : (route.color || "#2362d4")
         if (!isSelected) el.style.opacity = "0.55"
-        el.innerHTML = `<span>${idx + 1}</span>`
+        el.innerHTML = `<span>${stop.status === "delivered" ? "✓" : idx + 1}</span>`
 
+        const statusLabel = STOP_STATUS_LABELS[stop.status] || "Pendiente"
         const popupHtml = `
           <div style="font-family:Inter,sans-serif;font-size:12.5px;line-height:1.4;color:#17233b;">
-            <strong>${idx + 1}. ${this.escape(stop.name)}</strong><br>
+            <strong>${idx + 1}. ${this.escape(stop.name)}</strong> · <em>${this.escape(statusLabel)}</em><br>
             <span>${this.escape(stop.address)}</span><br>
             <span style="color:#56657c;">${this.escape(stop.time_window)}${stop.eta ? ` · ETA ${this.escape(stop.eta)}` : ""}</span>
           </div>

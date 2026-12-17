@@ -55,7 +55,7 @@ module Admin
       @route.recalculate_estimates!
       @route.update!(status: "published", published_at: Time.current)
       redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id, mode: "tracking"),
-        notice: "Ruta publicada. Ya está disponible en la PWA de #{@route.driver.name}."
+        notice: "Ruta publicada. Ya está disponible en la app de #{@route.driver.name}."
     end
 
     def reassign

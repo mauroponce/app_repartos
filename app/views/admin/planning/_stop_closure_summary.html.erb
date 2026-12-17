@@ -1,0 +1,19 @@
+<div id="<%= dom_id(stop, :closure_summary) %>">
+  <% if stop.closed? || stop.stop_evidences.any? %>
+    <div class="mt-2 pt-1.5 border-t text-[11.5px]" style="border-color:var(--stroke);color:var(--muted);">
+      <% if stop.collected_amount.present? %>
+        Cobrado: <strong><%= format_ars(stop.collected_amount) %></strong><%= " (#{Stop::PAYMENT_METHODS[stop.payment_method]})" if stop.payment_method.present? %> ·
+      <% end %>
+      <% if stop.failure_reason.present? %>
+        Motivo: <%= Stop::FAILURE_REASONS[stop.failure_reason] %> ·
+      <% end %>
+      <% if stop.rescheduled_to_date.present? %>
+        Reprogramado al <%= short_es_date(stop.rescheduled_to_date) %> ·
+      <% end %>
+      <% if stop.driver_notes.present? %><%= stop.driver_notes %><% end %>
+      <% if stop.stop_evidences.any? %>
+        <span class="ml-1"><%= status_pill("#{stop.stop_evidences.size} evidencia(s)", :green) %></span>
+      <% end %>
+    </div>
+  <% end %>
+</div>

@@ -41,3 +41,10 @@ Si una propuesta de implementación agrega complejidad ajena al reparto diario d
 - **Respuestas y diffs concisos:** No reescribas archivos completos si basta con editar una sección; no expliques teoría básica de Rails.
 - **Verificación mínima:** Al crear o modificar lógica de negocio, agregá o corré tests unitarios/integración en Minitest solo de los archivos afectados.
 - **Idioma:** UI, textos visibles al usuario, validaciones y comentarios de negocio en **español rioplatense (es-AR)**; código (modelos, columnas, métodos, rutas) en **inglés estándar de Rails**.
+
+## Modo ahorro de tokens (Obligatorio)
+- **No escribas ni corras tests automáticamente** en cambios de UI, vistas, CSS, controladores CRUD ni maquetas.
+- Solo agregá tests unitarios si el usuario los pide explícitamente o en servicios de lógica crítica (ruteo, geocodificación, idempotencia), corriendo únicamente el archivo afectado.
+- **No leas archivos completos** ni escanees el repo entero si el usuario ya indicó los archivos a modificar. Usá ediciones puntuales (diffs mínimos), nunca reescribas archivos largos desde cero.
+- **Respuestas ultra breves:** sin resúmenes largos, sin explicar código obvio, sin generar planes extensos ni documentación extra salvo que se pida.
+- **Sin comandos ruidosos:** evitá imprimir logs completos de Docker, builds o suites enteras de tests; filtrá solo el error o el resultado final.

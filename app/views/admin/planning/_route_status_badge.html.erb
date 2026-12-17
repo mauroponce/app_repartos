@@ -1,0 +1,3 @@
+<span id="<%= dom_id(route, :planning_status) %>">
+  <%= status_pill(DeliveryRoute::STATUS_LABELS[route.status], %w[published completed].include?(route.status) ? :green : :blue) %>
+</span>

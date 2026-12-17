@@ -27,6 +27,29 @@ class DeliveryRoute < ApplicationRecord
   scope :active, -> { where.not(status: "cancelled") }
   scope :visible_to_driver, -> { where(status: %w[published in_progress completed]) }
 
+  def self.build_day_totals(routes)
+    operational_stops = routes.flat_map(&:stops).reject { |stop| stop.status == "skipped" }
+    total_stops = operational_stops.size
+    closed_stops = operational_stops.count(&:closed?)
+
+    {
+      routes_count: routes.size,
+      draft_routes: routes.count { |r| r.status == "draft" },
+      published_routes: routes.count { |r| r.status == "published" },
+      in_progress_routes: routes.count { |r| r.status == "in_progress" },
+      completed_routes: routes.count { |r| r.status == "completed" },
+      total_stops: total_stops,
+      closed_stops: closed_stops,
+      pending_stops: operational_stops.count { |s| s.status == "pending" },
+      delivered_stops: operational_stops.count { |s| s.status == "delivered" },
+      not_delivered_stops: operational_stops.count { |s| s.status == "not_delivered" },
+      rescheduled_stops: operational_stops.count { |s| s.status == "rescheduled" },
+      progress_pct: total_stops.positive? ? ((closed_stops.to_f / total_stops) * 100).round : 0,
+      amount_to_collect: operational_stops.sum { |s| s.amount_to_collect.to_d },
+      collected_amount: operational_stops.sum { |s| s.collected_amount.to_d }
+    }
+  end
+
   def display_name
     return name if name.present?
     driver ? "Ruta de #{driver.name}" : "Ruta sin chofer ##{id}"
