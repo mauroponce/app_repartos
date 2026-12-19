@@ -35,11 +35,32 @@ Rails.application.routes.draw do
     get "seguimiento", to: "tracking#show", as: :tracking
     get "historial", to: "history#index", as: :history
 
+    resources :incidents, path: "incidencias", only: %i[index new create show] do
+      member do
+        patch :take, path: "tomar"
+        get :decision, path: "decision"
+        patch :decide, path: "decidir"
+        get :reschedule_form, path: "reprogramar"
+        post :reschedule, path: "reprogramar"
+      end
+    end
+
+    resources :incident_causes, path: "causas", only: %i[index new create edit update] do
+      collection do
+        get :preview, path: "vista-previa"
+      end
+      member do
+        patch :toggle_active, path: "alternar-estado"
+        patch :move, path: "mover"
+      end
+    end
+
     resources :delivery_routes, path: "rutas", only: %i[create update destroy] do
       member do
         post :optimize, path: "optimizar"
         post :publish, path: "publicar"
         patch :reassign, path: "reasignar"
+        get :events, path: "historial-eventos"
       end
     end
 

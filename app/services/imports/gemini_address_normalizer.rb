@@ -25,7 +25,6 @@ module Imports
         type: "OBJECT",
         properties: {
           row_number: { type: "INTEGER" },
-          normalized_code: { type: "STRING", nullable: true },
           normalized_name: { type: "STRING", nullable: true },
           normalized_phone: { type: "STRING", nullable: true },
           normalized_street: { type: "STRING", nullable: true },
@@ -119,7 +118,6 @@ module Imports
         {
           row_number: row.row_number,
           raw_data: row.raw_data.except("_parsed"),
-          pre_code: row.normalized_code,
           pre_name: row.normalized_name,
           pre_phone: row.normalized_phone,
           pre_street: row.normalized_street,
@@ -210,7 +208,6 @@ module Imports
         merged_parsed = sanitize_parsed(item["parsed"], fallback_parsed)
 
         name_val = (item["normalized_name"] || item["name"]).to_s.strip.presence || row.normalized_name
-        code_val = item.key?("normalized_code") ? (item["normalized_code"].to_s.strip.presence || row.normalized_code) : row.normalized_code
         phone_val = item.key?("normalized_phone") ? (item["normalized_phone"].to_s.strip.presence || row.normalized_phone) : row.normalized_phone
         street_val = (item["normalized_street"] || item["street"]).to_s.strip.presence || row.normalized_street
         number_val = if item.key?("normalized_street_number") || item.key?("street_number")
@@ -223,7 +220,6 @@ module Imports
                    (loc ? "Normalizado por #{@model}" : "Localidad no reconocida en #{@scope_label}")
 
         row.update!(
-          normalized_code: code_val,
           normalized_name: name_val,
           normalized_phone: phone_val,
           normalized_street: street_val,
@@ -258,7 +254,6 @@ module Imports
       end
 
       row.update!(
-        normalized_code: row.normalized_code.presence || extracted[:code],
         normalized_name: row.normalized_name.presence || extracted[:name],
         normalized_phone: row.normalized_phone.presence || extracted[:phone],
         normalized_street: street,

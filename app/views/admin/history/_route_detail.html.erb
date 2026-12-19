@@ -25,6 +25,9 @@
 
     <div class="flex flex-wrap items-center gap-2 text-[12px]">
       <span class="pill pill-green">Entregadas: <%= summary[:delivered] %></span>
+      <% if summary[:partially_delivered].to_i.positive? %>
+        <span class="pill pill-amber">Parciales: <%= summary[:partially_delivered] %></span>
+      <% end %>
       <span class="pill pill-amber">No entregadas: <%= summary[:not_delivered] %></span>
       <span class="pill pill-amber">Reprogramadas: <%= summary[:rescheduled] %></span>
       <% if summary[:pending].positive? %>
@@ -183,5 +186,12 @@
         </article>
       <% end %>
     <% end %>
+  </div>
+
+  <%# ---- Incidencias registradas y bitácora de cambios de la ruta ---- %>
+  <div class="pt-3 border-t space-y-4" style="border-color:var(--stroke);">
+    <%= render "admin/delivery_routes/timeline",
+          events: route.delivery_route_events,
+          incidents: route.incidents %>
   </div>
 </div>

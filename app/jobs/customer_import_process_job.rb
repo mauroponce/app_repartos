@@ -45,17 +45,13 @@ class CustomerImportProcessJob < ApplicationJob
     rps = Rutahoy::Config.locationiq_rps
     min_interval = rps.positive? ? (1.0 / rps) : 0.5
     client = locationiq_client || Geocoding::LocationiqClient.new(min_interval: min_interval)
-    locked_customers_by_code = company.customers
-      .where(location_manually_confirmed: true)
-      .where.not(code: nil)
-      .index_by(&:code)
 
     confirmed = 0
     needs_review = 0
     unlocated = 0
 
     rows.each_with_index do |row, index|
-      geocode_single_row!(row, company: company, client: client, locked_by_code: locked_customers_by_code)
+      geocode_single_row!(row, company: company, client: client)
 
       case row.location_status
       when "confirmed" then confirmed += 1
@@ -103,7 +99,6 @@ class CustomerImportProcessJob < ApplicationJob
           row_number: entry[:row_number],
           raw_data: entry[:raw_data],
           normalized_name: ext[:name],
-          normalized_code: ext[:code],
           normalized_phone: ext[:phone],
           normalized_street: ext[:street],
           normalized_street_number: ext[:street_number],
@@ -115,20 +110,7 @@ class CustomerImportProcessJob < ApplicationJob
     end
   end
 
-  def geocode_single_row!(row, company:, client:, locked_by_code:)
-    existing = row.normalized_code.present? ? locked_by_code[row.normalized_code] : nil
-    if existing&.location_manually_confirmed?
-      row.update!(
-        customer: existing,
-        latitude: existing.latitude,
-        longitude: existing.longitude,
-        location_status: "confirmed",
-        manually_confirmed: true,
-        geocode_notes: "Coordenada protegida (confirmada manualmente en cliente existente)"
-      )
-      return
-    end
-
+  def geocode_single_row!(row, company:, client:)
     if row.normalized_street.blank? || row.locality.blank?
       row.update!(
         latitude: nil,

@@ -12,9 +12,11 @@ module Admin
         .includes(
           :driver,
           :vehicle,
+          :incidents,
           stops: [
             { customer: :locality },
             :closed_by,
+            :incidents,
             { stop_evidences: { file_attachment: :blob } }
           ]
         )
@@ -30,6 +32,7 @@ module Admin
       end
 
       @day_totals = DeliveryRoute.build_day_totals(@routes)
+      @day_open_incidents_count = current_company.incidents.active_cases.where(scheduled_date: @date).count
     end
 
     private
@@ -37,7 +40,7 @@ module Admin
     def format_company_time(timestamp)
       return nil if timestamp.blank?
 
-      timestamp.in_time_zone(current_company.time_zone).strftime("%H:%M")
+      timestamp.in_time_zone(Company::BUENOS_AIRES_TIME_ZONE).strftime("%H:%M")
     rescue ArgumentError
       timestamp.strftime("%H:%M")
     end

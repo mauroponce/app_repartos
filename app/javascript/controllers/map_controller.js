@@ -4,6 +4,7 @@ import { createMapLibreMap, buildMapStyle, getPmtilesUrl, maplibregl } from "lib
 const STOP_STATUS_LABELS = {
   pending: "Pendiente",
   delivered: "Entregado",
+  partially_delivered: "Entrega parcial",
   not_delivered: "No entregado",
   rescheduled: "Reprogramado",
   skipped: "Omitido"

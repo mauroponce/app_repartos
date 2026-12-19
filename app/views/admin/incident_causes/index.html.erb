@@ -1,0 +1,169 @@
+<% content_for :title, "Causas de incidencias" %>
+
+<header class="rh-header">
+  <div class="flex items-center gap-3 flex-wrap">
+    <h1>Causas</h1>
+  </div>
+  <div class="flex items-center gap-2">
+    <%= link_to new_admin_incident_cause_path(category: @category_filter == "all" ? nil : @category_filter),
+          data: { turbo_frame: "drawer" },
+          class: "btn-primary" do %>
+      <%= lucide_icon("Plus", size: 16) %> Nueva causa
+    <% end %>
+  </div>
+</header>
+
+<div class="rh-page">
+  <div class="ix-wrap">
+    <div class="ix-intro">
+      <div>
+        <h2 class="text-[16.5px] font-bold m-0 mb-0.5">Motivos para reportar</h2>
+        <div class="text-[13px]" style="color:var(--muted);">
+          El orden de cada grupo se refleja en la vista del repartidor. Desactivar una causa conserva el historial.
+        </div>
+      </div>
+      <%= link_to preview_admin_incident_causes_path,
+            data: { turbo_frame: "drawer" },
+            class: "btn-ghost" do %>
+        <%= lucide_icon("Eye", size: 16) %> Ver como repartidor
+      <% end %>
+    </div>
+
+    <div class="ix-pane">
+      <%# ---- Barra de búsqueda y filtros ---- %>
+      <%= form_with url: admin_incident_causes_path, method: :get, class: "ix-filters" do %>
+        <label class="ix-finder">
+          <%= lucide_icon("Search", size: 17) %>
+          <%= search_field_tag :q, @q,
+                placeholder: "Buscar causa",
+                "aria-label": "Buscar causa" %>
+        </label>
+
+        <label class="rh-field min-w-[175px]">
+          <span style="color:var(--muted);">Grupo</span>
+          <%= select_tag :category,
+                options_for_select(
+                  [ [ "Todos los grupos", "all" ] ] + IncidentCause::CATEGORY_LABELS.map { |k, v| [ v, k ] },
+                  @category_filter
+                ),
+                onchange: "this.form.requestSubmit()",
+                class: "rh-select min-h-[40px] py-1.5 text-[13px]" %>
+        </label>
+
+        <label class="flex items-center gap-2 text-[13.5px] cursor-pointer min-h-[40px] px-1">
+          <%= check_box_tag :show_inactive, "1", @show_inactive,
+                onchange: "this.form.requestSubmit()",
+                class: "w-4 h-4" %>
+          <span>Mostrar inactivas</span>
+        </label>
+
+        <div class="flex items-center gap-1.5">
+          <%= submit_tag "Filtrar", class: "btn-ghost min-h-[40px]" %>
+          <% if @filters_active %>
+            <%= link_to "Limpiar", admin_incident_causes_path, class: "btn-link min-h-[40px]" %>
+          <% end %>
+        </div>
+      <% end %>
+
+      <%# ---- Listado agrupado ---- %>
+      <% @visible_categories.each do |cat| %>
+        <%
+          rows = @causes_by_category[cat] || []
+          full_group = @all_by_category[cat] || []
+          icon_name = IncidentCause::CATEGORY_ICONS[cat] || "ListChecks"
+        %>
+        <div class="ix-group-name">
+          <%= lucide_icon(icon_name, size: 17) %>
+          <span><%= IncidentCause::CATEGORY_LABELS[cat] %></span>
+          <span class="pill pill-grey"><%= rows.size %></span>
+        </div>
+
+        <% if rows.any? %>
+          <% rows.each do |cause| %>
+            <%
+              idx_in_full = full_group.index { |c| c.id == cause.id } || 0
+              is_first = idx_in_full == 0
+              is_last = idx_in_full == full_group.size - 1
+              filter_params = {
+                category: @category_filter == "all" ? nil : @category_filter,
+                q: @q.presence,
+                show_inactive: @show_inactive ? "1" : nil
+              }.compact
+            %>
+            <div class="ix-cause-line" id="incident-cause-<%= cause.id %>">
+              <div class="ix-arrows">
+                <%= button_to move_admin_incident_cause_path(cause, filter_params.merge(direction: "up")),
+                      method: :patch,
+                      disabled: is_first,
+                      form_class: "m-0 leading-none",
+                      class: "ix-arrow-btn",
+                      title: "Subir",
+                      "aria-label": "Subir #{cause.name}" do %>
+                  <%= lucide_icon("ChevronUp", size: 15) %>
+                <% end %>
+
+                <%= button_to move_admin_incident_cause_path(cause, filter_params.merge(direction: "down")),
+                      method: :patch,
+                      disabled: is_last,
+                      form_class: "m-0 leading-none",
+                      class: "ix-arrow-btn",
+                      title: "Bajar",
+                      "aria-label": "Bajar #{cause.name}" do %>
+                  <%= lucide_icon("ChevronDown", size: 15) %>
+                <% end %>
+              </div>
+
+              <%= link_to edit_admin_incident_cause_path(cause),
+                    data: { turbo_frame: "drawer" },
+                    class: "ix-cause-name" do %>
+                <%= cause.name %>
+              <% end %>
+
+              <div>
+                <% if cause.default_urgent? %>
+                  <span class="pill pill-danger">Urgente</span>
+                <% else %>
+                  <span class="pill pill-grey">Normal</span>
+                <% end %>
+              </div>
+
+              <span class="ix-cause-req text-[12.5px]" style="color:var(--muted);">
+                <%= cause.requires_notes? ? "Comentario obligatorio" : "Comentario opcional" %>
+              </span>
+
+              <div class="ix-cause-toggle">
+                <%= button_to toggle_active_admin_incident_cause_path(cause, filter_params),
+                      method: :patch,
+                      form_class: "m-0",
+                      class: "ix-toggle #{cause.active? ? 'is-active' : ''}" do %>
+                  <%= cause.active? ? "Activa" : "Inactiva" %>
+                <% end %>
+              </div>
+
+              <div class="text-right">
+                <%= link_to edit_admin_incident_cause_path(cause),
+                      data: { turbo_frame: "drawer" },
+                      class: "btn-icon w-8 h-8",
+                      title: "Editar #{cause.name}",
+                      "aria-label": "Editar #{cause.name}" do %>
+                  <%= lucide_icon("Pencil", size: 15) %>
+                <% end %>
+              </div>
+            </div>
+          <% end %>
+        <% else %>
+          <div class="ix-empty py-6">
+            <span class="text-[13px]">Sin causas para mostrar en este grupo</span>
+          </div>
+        <% end %>
+      <% end %>
+    </div>
+
+    <div class="ix-bottom">
+      <span>Las causas desactivadas dejan de ofrecerse en nuevos reportes sin afectar casos anteriores.</span>
+      <%= link_to admin_incidents_path, class: "btn-link text-[12.5px]" do %>
+        <%= lucide_icon("CircleAlert", size: 15) %> Ver incidencias
+      <% end %>
+    </div>
+  </div>
+</div>

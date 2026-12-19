@@ -1,5 +1,9 @@
 class Company < ApplicationRecord
+  BUENOS_AIRES_TIME_ZONE = "America/Argentina/Buenos_Aires".freeze
+
   belongs_to :depot_locality, class_name: "Locality", optional: true
+
+  before_validation :ensure_buenos_aires_time_zone
 
   has_many :users, dependent: :destroy
   has_many :vehicles, dependent: :destroy
@@ -11,6 +15,12 @@ class Company < ApplicationRecord
   has_many :stop_evidences, dependent: :destroy
   has_many :sync_operations, dependent: :destroy
   has_many :customer_imports, dependent: :destroy
+  has_many :incident_causes, dependent: :destroy
+  has_many :incidents, dependent: :destroy
+  has_many :incident_events, dependent: :destroy
+  has_many :delivery_route_events, dependent: :destroy
+
+  after_create :seed_default_incident_causes!
 
   validates :name, :province_name, :time_zone, presence: true
   validates :default_departure_time, format: { with: /\A([01]\d|2[0-3]):[0-5]\d\z/, message: "debe tener formato HH:MM" }
@@ -76,6 +86,14 @@ class Company < ApplicationRecord
   end
 
   private
+
+  def ensure_buenos_aires_time_zone
+    self.time_zone = BUENOS_AIRES_TIME_ZONE
+  end
+
+  def seed_default_incident_causes!
+    IncidentCause.seed_defaults_for!(self)
+  end
 
   def validate_depot_coordinates_pair
     if depot_latitude.present? ^ depot_longitude.present?

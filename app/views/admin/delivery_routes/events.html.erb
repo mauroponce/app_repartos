@@ -1,0 +1,34 @@
+<%= turbo_frame_tag "drawer", class: "flex flex-col h-full min-h-0" do %>
+  <div class="flex items-center justify-between px-5 py-4 border-b shrink-0" style="border-color:var(--stroke);">
+    <div class="min-w-0">
+      <h2 class="text-[17px] font-bold truncate m-0">Historial de ruta</h2>
+      <div class="text-[12px] truncate" style="color:var(--muted);">
+        <%= @route.scheduled_date.strftime("%d/%m/%Y") %>
+        · Actual: <%= @route.driver&.name || "Sin repartidor" %>
+        <% if @route.vehicle %> · <%= @route.vehicle.display_name %><% end %>
+      </div>
+    </div>
+    <button type="button" class="btn-icon shrink-0" data-action="drawer#close" aria-label="Cerrar">
+      <%= lucide_icon("X") %>
+    </button>
+  </div>
+
+  <div class="flex-1 overflow-y-auto p-5 space-y-5">
+    <div class="ix-inset flex items-center justify-between gap-2 flex-wrap">
+      <div>
+        <div class="font-bold text-[13.5px]"><%= @route.display_name %></div>
+        <div class="text-[12px]" style="color:var(--muted);">
+          Salida <%= @route.departure_time %>
+          · <%= @route.stops.reject { |s| s.status == "skipped" }.size %> paradas
+        </div>
+      </div>
+      <%= status_pill(DeliveryRoute::STATUS_LABELS[@route.status] || @route.status, @route.status == "completed" ? :green : :blue) %>
+    </div>
+
+    <%= render "admin/delivery_routes/timeline", events: @events, incidents: @incidents %>
+  </div>
+
+  <div class="px-5 py-3.5 border-t flex items-center justify-end gap-2 shrink-0" style="border-color:var(--stroke);">
+    <button type="button" class="btn-ghost" data-action="drawer#close">Cerrar</button>
+  </div>
+<% end %>

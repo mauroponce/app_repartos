@@ -1,0 +1,72 @@
+<%# Partial reutilizable: incidencias y bitácora inmutable de cambios de una ruta %>
+<%
+  tz = Company::BUENOS_AIRES_TIME_ZONE
+%>
+
+<% if incidents.any? %>
+  <div class="space-y-2">
+    <h3 class="text-[13px] font-bold uppercase tracking-wider m-0" style="color:var(--muted);">
+      Incidencias de la ruta (<%= incidents.size %>)
+    </h3>
+    <div class="space-y-2">
+      <% incidents.each do |inc| %>
+        <%= link_to admin_incident_path(inc),
+              data: { turbo_frame: "drawer" },
+              class: "ix-inset block no-underline hover:border-blue-400 transition-colors" do %>
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="font-bold text-[13px]" style="color:var(--text);">
+              #<%= inc.id %> · <%= inc.cause_name %>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <% if inc.urgent? %>
+                <span class="pill pill-danger">Urgente</span>
+              <% end %>
+              <%= incident_status_badge(inc.status) %>
+            </div>
+          </div>
+          <div class="text-[12px] mt-1" style="color:var(--muted);">
+            <%= inc.stop ? inc.stop.customer.name : "En ruta" %>
+            · <%= inc.outcome_label %>
+            · <%= inc.reported_at.in_time_zone(tz).strftime("%H:%M") %>
+          </div>
+          <div class="text-[11.5px] mt-0.5" style="color:var(--muted);">
+            Cargada por <strong style="color:var(--text);"><%= inc.reported_by_name %></strong>
+            · Repartidor en ese momento: <strong style="color:var(--text);"><%= inc.driver_name %></strong>
+          </div>
+        <% end %>
+      <% end %>
+    </div>
+  </div>
+<% end %>
+
+<div class="space-y-2">
+  <h3 class="text-[13px] font-bold uppercase tracking-wider m-0" style="color:var(--muted);">
+    Historial de la ruta (<%= events.size %>)
+  </h3>
+
+  <% if events.any? %>
+    <div class="ix-timeline pt-1">
+      <% events.each do |ev| %>
+        <div class="ix-timeline-item">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <strong><%= ev.actor_name %></strong>
+            <span class="text-[11.5px]" style="color:var(--muted);">
+              <%= ev.occurred_at.in_time_zone(tz).strftime("%d/%m %H:%M") %>
+            </span>
+            <span class="pill pill-grey text-[10.5px] py-0"><%= ev.kind_label %></span>
+          </div>
+          <p class="m-0 mt-0.5 text-[12.5px]" style="color:var(--text);"><%= ev.description %></p>
+          <% if ev.driver_name.present? || ev.vehicle_label.present? %>
+            <div class="text-[11.5px] mt-0.5" style="color:var(--muted);">
+              En ruta: <%= ev.driver_name.presence || "Sin repartidor" %><%= ev.vehicle_label.present? ? " · #{ev.vehicle_label}" : "" %>
+            </div>
+          <% end %>
+        </div>
+      <% end %>
+    </div>
+  <% else %>
+    <div class="p-4 text-center rounded-xl border border-dashed text-[12.5px]" style="border-color:var(--ctrl);color:var(--muted);">
+      Todavía no hay eventos registrados en esta ruta.
+    </div>
+  <% end %>
+</div>

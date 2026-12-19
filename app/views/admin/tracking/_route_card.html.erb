@@ -3,13 +3,16 @@
   total = operational_stops.size
   closed = operational_stops.count(&:closed?)
   delivered = operational_stops.count { |s| s.status == "delivered" }
+  partially_delivered = operational_stops.count { |s| s.status == "partially_delivered" }
   not_delivered = operational_stops.count { |s| s.status == "not_delivered" }
   rescheduled = operational_stops.count { |s| s.status == "rescheduled" }
   pending_count = operational_stops.count { |s| s.status == "pending" }
   pct = total.positive? ? ((closed.to_f / total) * 100).round : 0
   planned_amount = operational_stops.sum { |s| s.amount_to_collect.to_d }
   collected_amount = operational_stops.sum { |s| s.collected_amount.to_d }
-  tz = route.company.time_zone
+  open_route_incidents = route.incidents.select(&:active_case?)
+  vehicle_blocked = open_route_incidents.any?(&:vehicle_blocked?)
+  tz = Company::BUENOS_AIRES_TIME_ZONE
 %>
 
 <div id="tracking-route-<%= route.id %>" class="rh-card p-4 space-y-3.5">
@@ -28,10 +31,40 @@
       </div>
     </div>
 
-    <div class="flex items-center gap-1.5 shrink-0">
+    <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+      <%= link_to events_admin_delivery_route_path(route),
+            data: { turbo_frame: "drawer" },
+            class: "btn-ghost text-[11.5px] min-h-[30px] py-1 px-2",
+            title: "Ver historial de la ruta" do %>
+        <%= lucide_icon("History", size: 13) %> Historial
+      <% end %>
+      <% if route.status != "draft" %>
+        <%= link_to new_admin_incident_path(delivery_route_id: route.id, return_to: "tracking"),
+              data: { turbo_frame: "drawer" },
+              class: "btn-ghost text-[11.5px] min-h-[30px] py-1 px-2",
+              title: "Reportar incidencia en esta ruta" do %>
+          <%= lucide_icon("CircleAlert", size: 13) %> Incidencia
+        <% end %>
+      <% end %>
       <%= status_pill(DeliveryRoute::STATUS_LABELS[route.status], %w[published completed].include?(route.status) ? :green : (route.status == "in_progress" ? :blue : :neutral)) %>
     </div>
   </div>
+
+  <% if open_route_incidents.any? %>
+    <%= link_to admin_incident_path(open_route_incidents.first),
+          data: { turbo_frame: "drawer" },
+          class: "px-3 py-2 rounded-lg text-[12.5px] font-semibold flex items-center justify-between gap-2 no-underline",
+          style: vehicle_blocked || open_route_incidents.any?(&:urgent?) ? "background:var(--dangerbg);color:var(--danger);" : "background:var(--blue);color:var(--link);" do %>
+      <span class="inline-flex items-center gap-1.5">
+        <%= lucide_icon("CircleAlert", size: 15) %>
+        <span>
+          <%= open_route_incidents.size %> <%= open_route_incidents.size == 1 ? "incidencia abierta" : "incidencias abiertas" %>
+          <% if vehicle_blocked %> · Vehículo detenido<% end %>
+        </span>
+      </span>
+      <%= lucide_icon("ChevronRight", size: 14) %>
+    <% end %>
+  <% end %>
 
   <div class="p-3 rounded-lg border space-y-2" style="background:var(--secondary);border-color:var(--stroke);">
     <div class="flex items-center justify-between gap-2 text-[12.5px]">
@@ -55,6 +88,9 @@
 
     <div class="flex flex-wrap gap-1.5 text-[11.5px] pt-0.5">
       <span class="pill pill-green">Entregado: <%= delivered %></span>
+      <% if partially_delivered.positive? %>
+        <span class="pill pill-amber">Parcial: <%= partially_delivered %></span>
+      <% end %>
       <span class="pill pill-amber">No entregado: <%= not_delivered %></span>
       <span class="pill pill-amber">Reprogramado: <%= rescheduled %></span>
       <span class="pill pill-blue">Pendiente: <%= pending_count %></span>
@@ -142,6 +178,29 @@
                         <% end %>
                       <% end %>
                     </div>
+                  <% end %>
+                </div>
+              <% end %>
+
+              <% stop_incident = stop.incidents.first %>
+              <% if stop_incident.present? %>
+                <div class="pt-1">
+                  <%= link_to admin_incident_path(stop_incident),
+                        data: { turbo_frame: "drawer" },
+                        class: "inline-flex items-center gap-1 text-[11.5px] font-semibold no-underline hover:underline",
+                        style: "color:#{stop_incident.urgent? && stop_incident.active_case? ? 'var(--danger)' : 'var(--link)'};" do %>
+                    <%= lucide_icon("CircleAlert", size: 13) %>
+                    <span><%= stop_incident.cause_name %> · Ver #<%= stop_incident.id %></span>
+                  <% end %>
+                </div>
+              <% elsif route.status != "draft" && !stop.closed? %>
+                <div class="pt-0.5">
+                  <%= link_to new_admin_incident_path(delivery_route_id: route.id, stop_id: stop.id, return_to: "tracking"),
+                        data: { turbo_frame: "drawer" },
+                        class: "inline-flex items-center gap-1 text-[11.5px] font-medium no-underline hover:underline",
+                        style: "color:var(--link);" do %>
+                    <%= lucide_icon("CircleAlert", size: 12) %>
+                    <span>Registrar incidencia</span>
                   <% end %>
                 </div>
               <% end %>

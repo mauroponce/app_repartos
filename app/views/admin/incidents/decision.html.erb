@@ -1,0 +1,65 @@
+<%= turbo_frame_tag "drawer", class: "flex flex-col h-full min-h-0" do %>
+  <%
+    titles = {
+      "note" => "Añadir nota",
+      "resolved" => "Resolver incidencia",
+      "dismissed" => "Descartar incidencia"
+    }
+    labels = {
+      "note" => "Nota de seguimiento",
+      "resolved" => "¿Cómo se resolvió?",
+      "dismissed" => "¿Por qué se descarta?"
+    }
+    title = titles[@decision_kind] || "Actualizar caso"
+  %>
+
+  <div class="flex items-center justify-between px-5 py-4 border-b shrink-0" style="border-color:var(--stroke);">
+    <h2 class="text-[17px] font-bold m-0"><%= title %></h2>
+    <button type="button" class="btn-icon" data-action="drawer#close" aria-label="Cerrar">
+      <%= lucide_icon("X") %>
+    </button>
+  </div>
+
+  <%= form_with url: decide_admin_incident_path(@incident), method: :patch, class: "flex flex-col flex-1 min-h-0" do %>
+    <%= hidden_field_tag :kind, @decision_kind %>
+
+    <div class="flex-1 overflow-y-auto p-5 space-y-4">
+      <% if @error_message.present? %>
+        <div class="px-3.5 py-2.5 rounded-lg text-[13px] font-medium" style="background:var(--amberbg);color:var(--amber);">
+          <%= @error_message %>
+        </div>
+      <% end %>
+
+      <div class="ix-inset">
+        <div class="font-bold text-[13.5px]">#<%= @incident.id %> · <%= @incident.cause_name %></div>
+        <div class="text-[12px]" style="color:var(--muted);">
+          <%= @incident.subject_label %> · Repartidor: <%= @incident.driver_name %>
+        </div>
+      </div>
+
+      <label class="rh-field">
+        <span><%= labels[@decision_kind] %></span>
+        <%= text_area_tag :notes, params[:notes],
+              required: true,
+              autofocus: true,
+              rows: 4,
+              maxlength: 600,
+              placeholder: "Escribí un detalle breve…",
+              class: "rh-textarea" %>
+      </label>
+
+      <div class="px-3.5 py-2.5 rounded-lg text-[12.5px] flex items-start gap-2" style="background:var(--blue);color:var(--link);">
+        <%= lucide_icon("Info", size: 16, css_class: "ic shrink-0 mt-0.5") %>
+        <span>
+          Quedará registrado con tu usuario (<strong><%= current_user.name %></strong>) en la actividad del caso.
+          El resultado original de la parada se conserva.<%= " El vehículo volverá a figurar disponible." if @incident.vehicle_blocked? && @decision_kind != "note" %>
+        </span>
+      </div>
+    </div>
+
+    <div class="px-5 py-3.5 border-t flex items-center justify-end gap-2 shrink-0" style="border-color:var(--stroke);">
+      <%= link_to "Volver", admin_incident_path(@incident), data: { turbo_frame: "drawer" }, class: "btn-ghost" %>
+      <button type="submit" class="btn-primary flex-1"><%= title %></button>
+    </div>
+  <% end %>
+<% end %>

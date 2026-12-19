@@ -2,6 +2,8 @@ services:
   db:
     image: postgres:16-alpine
     environment:
+      TZ: America/Argentina/Buenos_Aires
+      PGTZ: America/Argentina/Buenos_Aires
       POSTGRES_USER: ${POSTGRES_USER:-rutahoy}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rutahoy}
       POSTGRES_DB: rutahoy_development
@@ -27,6 +29,7 @@ services:
         required: false
     environment:
       RAILS_ENV: development
+      TZ: America/Argentina/Buenos_Aires
       DB_HOST: db
       DB_PORT: 5432
       DB_USERNAME: ${POSTGRES_USER:-rutahoy}

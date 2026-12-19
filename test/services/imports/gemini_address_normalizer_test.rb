@@ -57,7 +57,6 @@ class Imports::GeminiAddressNormalizerTest < ActiveSupport::TestCase
     gemini_payload = [
       {
         "row_number" => 1,
-        "normalized_code" => "C-001",
         "normalized_name" => "Bar Honduras",
         "normalized_phone" => "11 4444-5555",
         "normalized_street" => "Honduras",
@@ -79,7 +78,6 @@ class Imports::GeminiAddressNormalizerTest < ActiveSupport::TestCase
       },
       {
         "row_number" => 2,
-        "normalized_code" => "C-002",
         "normalized_name" => "Kiosco Colón",
         "normalized_phone" => nil,
         "normalized_street" => "Av. Colón",

@@ -28,16 +28,20 @@ module DriverSync
       end
       stop = @stop_id.present? ? route.stops.find { |s| s.id == @stop_id } : nil
 
-      Turbo::StreamsChannel.broadcast_render_to(
-        company.tracking_stream_key(route.scheduled_date),
-        partial: "admin/tracking/live_update",
-        locals: {
-          route: route,
-          stop: stop,
-          day_totals: day_totals,
-          driver_totals: driver_totals
-        }
-      )
+      I18n.with_locale(:es) do
+        Time.use_zone(Company::BUENOS_AIRES_TIME_ZONE) do
+          Turbo::StreamsChannel.broadcast_render_to(
+            company.tracking_stream_key(route.scheduled_date),
+            partial: "admin/tracking/live_update",
+            locals: {
+              route: route,
+              stop: stop,
+              day_totals: day_totals,
+              driver_totals: driver_totals
+            }
+          )
+        end
+      end
     end
   end
 end

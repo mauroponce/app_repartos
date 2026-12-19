@@ -45,7 +45,6 @@ module Imports
 
             customer.assign_attributes(
               name: row.normalized_name,
-              code: assignable_code(row.normalized_code, existing: customer),
               phone: row.normalized_phone.presence || customer.phone,
               street: row.normalized_street,
               street_number: row.normalized_street_number.presence || customer.street_number,
@@ -86,7 +85,6 @@ module Imports
           else
             customer_attrs = {
               name: row.normalized_name,
-              code: assignable_code(row.normalized_code),
               phone: row.normalized_phone.presence,
               street: row.normalized_street,
               street_number: row.normalized_street_number.presence,
@@ -133,7 +131,6 @@ module Imports
     private
 
     def load_existing_customers!
-      @customers_by_code = {}
       @customers_by_identity = {}
 
       @company.customers.includes(:customer_schedules).find_each do |customer|
@@ -146,7 +143,6 @@ module Imports
     end
 
     def index_customer(customer)
-      @customers_by_code[customer.code] = customer if customer.code.present?
       return if customer.locality_id.blank? || customer.name.blank? || customer.street.blank?
 
       @customers_by_identity[identity_key(customer.locality_id, customer.name, customer.street)] ||= customer
@@ -156,24 +152,7 @@ module Imports
       [ locality_id, name.to_s.downcase.strip, street.to_s.downcase.strip ]
     end
 
-    def assignable_code(raw_code, existing: nil)
-      code = raw_code.to_s.strip.presence
-      return existing&.code if code.blank?
-
-      taken_by = @customers_by_code[code]
-      if taken_by.nil? || taken_by == existing
-        code
-      else
-        existing&.code
-      end
-    end
-
     def find_existing_customer(row)
-      if row.normalized_code.present?
-        found = @customers_by_code[row.normalized_code.to_s.strip]
-        return found if found
-      end
-
       @customers_by_identity[identity_key(row.locality_id, row.normalized_name, row.normalized_street)]
     end
 

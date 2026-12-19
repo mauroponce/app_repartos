@@ -28,6 +28,8 @@ module Admin
           .includes(
             :driver,
             :vehicle,
+            :delivery_route_events,
+            { incidents: { stop: :customer } },
             stops: [
               { customer: :locality },
               :closed_by,
@@ -92,6 +94,7 @@ module Admin
       {
         total_stops: operational.size,
         delivered: operational.count { |s| s.status == "delivered" },
+        partially_delivered: operational.count { |s| s.status == "partially_delivered" },
         not_delivered: operational.count { |s| s.status == "not_delivered" },
         rescheduled: operational.count { |s| s.status == "rescheduled" },
         pending: operational.count { |s| s.status == "pending" },
@@ -108,7 +111,7 @@ module Admin
     def format_company_time(timestamp)
       return nil if timestamp.blank?
 
-      timestamp.in_time_zone(current_company.time_zone).strftime("%H:%M")
+      timestamp.in_time_zone(Company::BUENOS_AIRES_TIME_ZONE).strftime("%H:%M")
     rescue ArgumentError
       timestamp.strftime("%H:%M")
     end

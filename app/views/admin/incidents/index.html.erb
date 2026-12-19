@@ -1,0 +1,178 @@
+<% content_for :title, "Incidencias" %>
+<% if @open_incident.present? %>
+  <% content_for :drawer_src, admin_incident_path(@open_incident) %>
+<% end %>
+
+<header class="rh-header">
+  <div class="flex items-center gap-3 flex-wrap">
+    <h1>Incidencias</h1>
+  </div>
+  <div class="flex items-center gap-2">
+    <%= link_to new_admin_incident_path(date: @date_param),
+          data: { turbo_frame: "drawer" },
+          class: "btn-primary" do %>
+      <%= lucide_icon("Plus", size: 16) %> Reportar
+    <% end %>
+  </div>
+</header>
+
+<div class="rh-page">
+  <div class="ix-wrap">
+    <%# ---- Pestañas por estado ---- %>
+    <div class="ix-tabs" role="tablist" aria-label="Filtrar por estado">
+      <% Admin::IncidentsController::STATUS_TABS.each do |status_key, label| %>
+        <% is_active = (@status_filter == status_key) %>
+        <%= link_to admin_incidents_path(
+              status: status_key == "all" ? nil : status_key,
+              q: @q.presence,
+              driver_id: @driver_id,
+              priority: @priority == "all" ? nil : @priority,
+              date: @date_param
+            ),
+            class: "ix-tab #{is_active ? 'is-active' : ''}" do %>
+          <span><%= label %></span>
+          <span class="pill <%= is_active ? 'pill-blue' : 'pill-grey' %>"><%= @tab_counts[status_key] %></span>
+        <% end %>
+      <% end %>
+    </div>
+
+    <div class="ix-pane">
+      <%# ---- Barra de filtros ---- %>
+      <%= form_with url: admin_incidents_path, method: :get, class: "ix-filters" do %>
+        <% if @status_filter != "all" %>
+          <%= hidden_field_tag :status, @status_filter %>
+        <% end %>
+
+        <label class="ix-finder">
+          <%= lucide_icon("Search", size: 17) %>
+          <%= search_field_tag :q, @q,
+                placeholder: "Buscar cliente, causa, repartidor o #número",
+                "aria-label": "Buscar incidencias" %>
+        </label>
+
+        <label class="rh-field min-w-[180px]">
+          <span style="color:var(--muted);">Repartidor</span>
+          <%= select_tag :driver_id,
+                options_from_collection_for_select(@drivers, :id, :name, @driver_id),
+                include_blank: "Todos los repartidores",
+                onchange: "this.form.requestSubmit()",
+                class: "rh-select min-h-[40px] py-1.5 text-[13px]" %>
+        </label>
+
+        <label class="rh-field min-w-[140px]">
+          <span style="color:var(--muted);">Prioridad</span>
+          <%= select_tag :priority,
+                options_for_select(Admin::IncidentsController::PRIORITY_OPTIONS.invert.to_a, @priority),
+                onchange: "this.form.requestSubmit()",
+                class: "rh-select min-h-[40px] py-1.5 text-[13px]" %>
+        </label>
+
+        <label class="rh-field min-w-[155px]">
+          <span style="color:var(--muted);">Fecha</span>
+          <%= date_field_tag :date, @date_param,
+                onchange: "this.form.requestSubmit()",
+                class: "rh-input min-h-[40px] py-1.5 text-[13px]" %>
+        </label>
+
+        <div class="flex items-center gap-1.5">
+          <%= submit_tag "Buscar", class: "btn-ghost min-h-[40px]" %>
+          <% if @filters_active || @status_filter != "all" %>
+            <%= link_to "Limpiar", admin_incidents_path, class: "btn-link min-h-[40px]" %>
+          <% end %>
+        </div>
+      <% end %>
+
+      <%# ---- Grilla de incidencias ---- %>
+      <% if @incidents.any? %>
+        <div class="ix-row ix-cols">
+          <span>Reporte</span>
+          <span>Incidencia</span>
+          <span>Repartidor en ruta</span>
+          <span>Prioridad</span>
+          <span>Estado</span>
+          <span></span>
+        </div>
+
+        <% @incidents.each do |incident| %>
+          <%
+            reported_time = format_company_time(incident.reported_at)
+            route_meta = [ incident.vehicle_label.presence, incident.delivery_route&.departure_time ].compact.join(" · ")
+          %>
+          <%= link_to admin_incident_path(incident),
+                id: "incident-row-#{incident.id}",
+                data: { turbo_frame: "drawer" },
+                class: "ix-row ix-report #{incident.urgent? && incident.active_case? ? 'is-hot' : ''}" do %>
+            <span class="ix-at">
+              <b class="font-semibold"><%= reported_time %></b>
+              <small><%= short_es_date(incident.scheduled_date) %> · #<%= incident.id %></small>
+              <small>Cargó: <%= incident.reported_by_name %></small>
+            </span>
+
+            <span class="ix-subject">
+              <b><%= incident.cause_name %></b>
+              <small><%= incident.subject_label %> · <%= incident.outcome_label %></small>
+            </span>
+
+            <span class="ix-who">
+              <span class="ix-face" style="background:<%= incident.driver_color %>;"><%= incident.driver_initials %></span>
+              <span class="min-w-0">
+                <span class="font-medium block truncate"><%= incident.driver_name %></span>
+                <% if route_meta.present? %>
+                  <small class="truncate"><%= route_meta %></small>
+                <% end %>
+              </span>
+            </span>
+
+            <span class="ix-priority">
+              <% if incident.urgent? %>
+                <span class="pill pill-danger">Urgente</span>
+              <% else %>
+                <span class="pill pill-grey">Normal</span>
+              <% end %>
+            </span>
+
+            <span class="ix-state">
+              <%= incident_status_badge(incident.status) %>
+            </span>
+
+            <span class="ix-chev" style="color:var(--muted);">
+              <%= lucide_icon("ChevronRight", size: 16) %>
+            </span>
+          <% end %>
+        <% end %>
+
+        <div class="ix-total">
+          <%= @incidents.size %> <%= @incidents.size == 1 ? "incidencia" : "incidencias" %>
+          ·
+          <%= @urgent_open_count %> <%= @urgent_open_count == 1 ? "urgente pendiente" : "urgentes sin resolver" %>
+        </div>
+      <% else %>
+        <div class="ix-empty">
+          <%= lucide_icon("CircleCheck", size: 28) %>
+          <div class="font-bold text-[15px]" style="color:var(--text);">
+            <%= @filters_active || @status_filter != "all" ? "No hay incidencias para estos filtros" : "No hay incidencias registradas" %>
+          </div>
+          <p class="text-[13px] max-w-md m-0">
+            <% if @filters_active || @status_filter != "all" %>
+              Probá limpiando los filtros o cambiando de pestaña para ver todos los reportes.
+            <% else %>
+              Los reportes que carguen los repartidores desde la calle o Administración desde Seguimiento aparecerán acá.
+            <% end %>
+          </p>
+          <% if @filters_active || @status_filter != "all" %>
+            <%= link_to "Ver todas", admin_incidents_path, class: "btn-link" %>
+          <% end %>
+        </div>
+      <% end %>
+    </div>
+
+    <div class="ix-bottom">
+      <span>Se conserva quién cargó cada reporte y qué repartidor tenía asignada la ruta en ese momento.</span>
+      <div class="flex items-center gap-3">
+        <%= link_to admin_incident_causes_path, class: "btn-link text-[12.5px]" do %>
+          <%= lucide_icon("ListChecks", size: 15) %> Administrar causas
+        <% end %>
+      </div>
+    </div>
+  </div>
+</div>

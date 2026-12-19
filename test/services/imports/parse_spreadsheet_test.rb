@@ -24,7 +24,6 @@ class Imports::ParseSpreadsheetTest < ActiveSupport::TestCase
     assert_equal "Mañana", first[:raw_data]["Franja Horaria"]
     assert_equal "12", first[:raw_data]["Bultos Habituales"]
 
-    assert_equal "C-001", first[:extracted][:code]
     assert_equal "Panadería La Espiga de Oro", first[:extracted][:name]
     assert_equal "Av. Hipólito Yrigoyen", first[:extracted][:street]
     assert_equal "8420", first[:extracted][:street_number]

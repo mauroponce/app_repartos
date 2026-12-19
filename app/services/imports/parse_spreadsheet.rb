@@ -8,7 +8,6 @@ module Imports
   class ParseSpreadsheet
     HEADER_ALIASES = {
       name: %w[nombre cliente razon_social nombre_razon_social comercio destinatario name customer],
-      code: %w[codigo code id_cliente cod_cliente numero_cliente],
       phone: %w[telefono tel celular whatsapp phone],
       street: %w[calle direccion domicilio dir address street],
       street_number: %w[altura numero nro num street_number],

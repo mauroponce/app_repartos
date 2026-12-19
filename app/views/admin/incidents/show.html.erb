@@ -1,0 +1,236 @@
+<%= turbo_frame_tag "drawer", class: "flex flex-col h-full min-h-0" do %>
+  <%
+    route = @incident.delivery_route
+    stop = @incident.stop
+    customer = stop&.customer
+    coords = @incident.display_coordinates
+    current_route_driver = route&.driver
+    driver_changed_since = route && current_route_driver&.id != @incident.driver_id
+  %>
+
+  <div class="flex items-center justify-between px-5 py-4 border-b shrink-0" style="border-color:var(--stroke);">
+    <h2 class="text-[17px] font-bold m-0">Incidencia #<%= @incident.id %></h2>
+    <button type="button" class="btn-icon" data-action="drawer#close" aria-label="Cerrar">
+      <%= lucide_icon("X") %>
+    </button>
+  </div>
+
+  <div class="flex-1 overflow-y-auto p-5 space-y-4">
+    <%# ---- Etiquetas de estado, urgencia y tipo ---- %>
+    <div class="flex flex-wrap items-center gap-2">
+      <%= incident_status_badge(@incident.status) %>
+      <% if @incident.urgent? %>
+        <span class="pill pill-danger">Urgente</span>
+      <% end %>
+      <span class="pill pill-grey"><%= @incident.outcome_label %></span>
+    </div>
+
+    <%# ---- Título y trazabilidad de quién la cargó ---- %>
+    <div>
+      <h3 class="text-[19px] font-bold tracking-tight m-0"><%= @incident.cause_name %></h3>
+      <div class="text-[12.5px] mt-1" style="color:var(--muted);">
+        #<%= @incident.id %> · <%= short_es_date(@incident.scheduled_date) %> · <%= format_company_time(@incident.reported_at) %>
+      </div>
+      <div class="text-[12.5px] mt-0.5" style="color:var(--muted);">
+        Cargada por <strong style="color:var(--text);"><%= @incident.reported_by_name %></strong>
+        <span>(<%= @incident.reported_by_role_label %>)</span>
+      </div>
+    </div>
+
+    <%# ---- Contexto de cliente/parada y Repartidor en ese momento ---- %>
+    <div class="ix-inset">
+      <% if customer %>
+        <div class="font-bold text-[14px]"><%= customer.name %></div>
+        <div class="text-[12px]" style="color:var(--muted);"><%= customer.full_address %></div>
+        <% if customer.phone.present? %>
+          <div class="mt-1"><%= whatsapp_phone_link(customer.phone) %></div>
+        <% end %>
+        <% if stop.remito_number.present? || stop.packages_count.present? %>
+          <div class="text-[12px] mt-1" style="color:var(--muted);">
+            <% if stop.remito_number.present? %>Remito <strong><%= stop.remito_number %></strong><% end %>
+            <% if stop.packages_count.present? %> · <%= stop.packages_count %> bultos<% end %>
+          </div>
+        <% end %>
+      <% else %>
+        <div class="font-bold text-[14px]"><%= @incident.vehicle_label.presence || route&.display_name || "Incidencia en ruta" %></div>
+        <div class="text-[12px]" style="color:var(--muted);">
+          Salida <%= route&.departure_time %> · <%= @incident.scheduled_date.strftime("%d/%m/%Y") %>
+        </div>
+      <% end %>
+
+      <div class="ix-sep">
+        <div class="text-[11.5px] font-semibold uppercase tracking-wide mb-1" style="color:var(--muted);">
+          Repartidor en ese momento
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="w-2.5 h-2.5 rounded-full inline-block shrink-0" style="background:<%= @incident.driver_color %>;"></span>
+          <strong><%= @incident.driver_name %></strong>
+          <% if @incident.vehicle_label.present? %>
+            <span style="color:var(--muted);">· <%= @incident.vehicle_label %></span>
+          <% end %>
+        </div>
+        <% if @incident.driver&.phone.present? %>
+          <div class="mt-0.5"><%= whatsapp_phone_link(@incident.driver.phone) %></div>
+        <% end %>
+        <% if driver_changed_since %>
+          <div class="text-[11.5px] mt-1" style="color:var(--amber);">
+            Ruta asignada actualmente a <strong><%= current_route_driver&.name || "Sin repartidor" %></strong>.
+          </div>
+        <% end %>
+      </div>
+
+      <% if @incident.vehicle_blocked? && @incident.active_case? %>
+        <div class="ix-sep ix-hot-text flex items-center gap-1.5">
+          <%= lucide_icon("TriangleAlert", size: 15) %>
+          <span>Vehículo detenido</span>
+        </div>
+      <% end %>
+    </div>
+
+    <%# ---- Comentario ---- %>
+    <% if @incident.notes.present? %>
+      <div>
+        <div class="font-bold text-[13px] mb-1">Comentario</div>
+        <p class="text-[13.5px] whitespace-pre-wrap m-0"><%= @incident.notes %></p>
+      </div>
+    <% end %>
+
+    <%# ---- Saldo pendiente en entregas parciales (sin SKUs) ---- %>
+    <% if @incident.outcome == "partial" %>
+      <div class="ix-inset">
+        <div class="font-bold text-[13px] mb-1">Quedó por entregar</div>
+        <% if @incident.pending_merchandise_summary.present? %>
+          <p class="m-0 text-[13px]"><%= @incident.pending_merchandise_summary %></p>
+        <% end %>
+        <div class="text-[12px] mt-1" style="color:var(--muted);">
+          <% if @incident.pending_packages_count.present? %>
+            <strong><%= @incident.pending_packages_count %></strong> <%= @incident.pending_packages_count == 1 ? "bulto pendiente" : "bultos pendientes" %>
+          <% end %>
+          <% if @incident.delivered_packages_count.present? %>
+            · Entregados: <%= @incident.delivered_packages_count %>
+          <% end %>
+        </div>
+      </div>
+    <% end %>
+
+    <%# ---- Foto adjunta ---- %>
+    <% if @incident.photo.attached? %>
+      <div>
+        <div class="font-bold text-[13px] mb-1.5">Evidencia fotográfica</div>
+        <%= link_to rails_blob_path(@incident.photo, disposition: "inline"), target: "_blank", rel: "noopener" do %>
+          <%= image_tag rails_blob_path(@incident.photo, disposition: "inline"), alt: "Evidencia de incidencia ##{@incident.id}", class: "ix-photo" %>
+        <% end %>
+      </div>
+    <% end %>
+
+    <%# ---- Mini mapa MapLibre ---- %>
+    <% if coords.present? %>
+      <div data-controller="incident-map"
+           data-incident-map-lat-value="<%= coords[0] %>"
+           data-incident-map-lon-value="<%= coords[1] %>"
+           data-incident-map-color-value="<%= @incident.driver_color %>">
+        <div class="text-[12px] mb-1.5" style="color:var(--muted);">
+          <%= @incident.gps_coordinates? ? "Ubicación registrada en el reporte" : "Ubicación del cliente en la parada" %>
+        </div>
+        <div data-incident-map-target="canvas" class="ix-map"></div>
+      </div>
+    <% end %>
+
+    <%# ---- Parada de reintento vinculada ---- %>
+    <% if @incident.rescheduled_stop.present? %>
+      <% retry_stop = @incident.rescheduled_stop %>
+      <div class="ix-inset flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="font-bold text-[13px]">Reintento programado</div>
+          <div class="text-[12px]" style="color:var(--muted);">
+            <%= retry_stop.scheduled_date.strftime("%d/%m/%Y") %>
+            · <%= retry_stop.delivery_route ? "Ruta de #{retry_stop.delivery_route.driver&.name || 'reparto'}" : "En paradas sin asignar" %>
+            · <%= Stop::STATUS_LABELS[retry_stop.status] %>
+          </div>
+        </div>
+        <%= link_to admin_planning_path(date: retry_stop.scheduled_date, route_id: retry_stop.delivery_route_id),
+              data: { turbo_frame: "_top" },
+              class: "btn-ghost text-[12px] min-h-[34px] shrink-0" do %>
+          <%= lucide_icon("Route", size: 14) %> Ver
+        <% end %>
+      </div>
+    <% end %>
+
+    <%# ---- Acciones operativas ---- %>
+    <div class="ix-choices">
+      <% if @incident.can_reschedule? %>
+        <%= link_to reschedule_form_admin_incident_path(@incident),
+              data: { turbo_frame: "drawer" },
+              class: "btn-ghost col-span-2" do %>
+          <%= lucide_icon("Calendar", size: 15) %> Reprogramar / Reasignar entrega
+        <% end %>
+      <% end %>
+
+      <% if @incident.active_case? %>
+        <%= link_to decision_admin_incident_path(@incident, kind: "note"),
+              data: { turbo_frame: "drawer" },
+              class: "btn-ghost" do %>
+          <%= lucide_icon("PencilLine", size: 15) %> Añadir nota
+        <% end %>
+      <% end %>
+
+      <% if route %>
+        <% route_target = (route.scheduled_date < Date.current || route.status == "completed") ? admin_history_path(route_id: route.id) : admin_tracking_path(date: route.scheduled_date, driver_id: route.driver_id) %>
+        <%= link_to route_target, data: { turbo_frame: "_top" }, class: "btn-ghost" do %>
+          <%= lucide_icon("Route", size: 15) %> Ver ruta
+        <% end %>
+
+        <%= link_to events_admin_delivery_route_path(route),
+              data: { turbo_frame: "drawer" },
+              class: "btn-ghost" do %>
+          <%= lucide_icon("History", size: 15) %> Historial de ruta
+        <% end %>
+      <% end %>
+
+      <% if @incident.active_case? %>
+        <%= link_to decision_admin_incident_path(@incident, kind: "dismissed"),
+              data: { turbo_frame: "drawer" },
+              class: "btn-link text-[12.5px]" do %>
+          Descartar caso
+        <% end %>
+      <% end %>
+    </div>
+
+    <%# ---- Línea de tiempo de actividad ---- %>
+    <div class="ix-timeline">
+      <h4 class="font-bold text-[14px] mb-3 m-0">Actividad</h4>
+      <% @incident.incident_events.each do |ev| %>
+        <div class="ix-timeline-item">
+          <div>
+            <strong><%= ev.actor_name %></strong>
+            <span class="text-[11.5px] ml-1" style="color:var(--muted);">
+              <%= ev.occurred_at.in_time_zone(Company::BUENOS_AIRES_TIME_ZONE).strftime("%d/%m %H:%M") %>
+            </span>
+          </div>
+          <p class="m-0 mt-0.5 whitespace-pre-wrap" style="color:var(--muted);"><%= ev.description %></p>
+        </div>
+      <% end %>
+    </div>
+  </div>
+
+  <%# ---- Pie del drawer ---- %>
+  <div class="px-5 py-3.5 border-t flex items-center justify-end gap-2 shrink-0" style="border-color:var(--stroke);">
+    <% if @incident.active_case? %>
+      <% if @incident.status == "open" %>
+        <%= button_to take_admin_incident_path(@incident),
+              method: :patch,
+              form_class: "flex-1",
+              class: "btn-primary w-full" do %>
+          <%= lucide_icon("UserCheck", size: 16) %> Tomar caso
+        <% end %>
+      <% end %>
+      <%= link_to decision_admin_incident_path(@incident, kind: "resolved"),
+            data: { turbo_frame: "drawer" },
+            class: (@incident.status == "open" ? "btn-ghost" : "btn-primary flex-1") do %>
+        <%= lucide_icon("Check", size: 16) %> Resolver
+      <% end %>
+    <% else %>
+      <button type="button" class="btn-ghost" data-action="drawer#close">Cerrar</button>
+    <% end %>
+  </div>
+<% end %>

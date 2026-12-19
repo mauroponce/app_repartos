@@ -50,7 +50,6 @@ module Admin
             row_number: entry[:row_number],
             raw_data: entry[:raw_data],
             normalized_name: ext[:name],
-            normalized_code: ext[:code],
             normalized_phone: ext[:phone],
             normalized_street: ext[:street],
             normalized_street_number: ext[:street_number],

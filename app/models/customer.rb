@@ -16,11 +16,8 @@ class Customer < ApplicationRecord
 
   accepts_nested_attributes_for :customer_schedules, allow_destroy: true, reject_if: :all_blank
 
-  normalizes :code, with: ->(c) { c.to_s.strip.presence }
-
   validates :name, presence: true, length: { maximum: 120 }
   validates :street, presence: true, length: { maximum: 140 }
-  validates :code, uniqueness: { scope: :company_id }, allow_nil: true
   validates :location_status, inclusion: { in: LOCATION_STATUSES }
   validates :default_packages_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
   validates :default_weight_kg, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
@@ -36,7 +33,7 @@ class Customer < ApplicationRecord
     return all if q.blank?
     term = "%#{sanitize_sql_like(q.to_s.strip)}%"
     left_joins(:locality).where(
-      "customers.name ILIKE :q OR customers.street ILIKE :q OR customers.code ILIKE :q OR localities.name ILIKE :q",
+      "customers.name ILIKE :q OR customers.street ILIKE :q OR localities.name ILIKE :q",
       q: term
     )
   }

@@ -70,15 +70,15 @@
       <div class="grid grid-cols-3 gap-2">
         <label class="rh-field">
           <span>Hora pref.</span>
-          <%= f.time_field :preferred_time, class: "rh-input" %>
+          <%= f.time_field :preferred_time, value: stop.preferred_time&.strftime("%H:%M"), class: "rh-input" %>
         </label>
         <label class="rh-field">
           <span>Desde</span>
-          <%= f.time_field :window_start, class: "rh-input" %>
+          <%= f.time_field :window_start, value: stop.window_start&.strftime("%H:%M"), class: "rh-input" %>
         </label>
         <label class="rh-field">
           <span>Hasta</span>
-          <%= f.time_field :window_end, class: "rh-input" %>
+          <%= f.time_field :window_end, value: stop.window_end&.strftime("%H:%M"), class: "rh-input" %>
         </label>
       </div>
     </div>

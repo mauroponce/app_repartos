@@ -17,9 +17,18 @@ module NavigationHelper
         label: "Seguimiento",
         icon: "MapPin",
         path: admin_tracking_path,
-        controllers: %w[tracking history],
+        controllers: %w[tracking incidents incident_causes history],
         items: [
           { label: "En vivo", path: admin_tracking_path, icon: "Radio", controllers: %w[tracking] },
+          {
+            label: "Incidencias",
+            path: admin_incidents_path,
+            icon: "CircleAlert",
+            controllers: %w[incidents],
+            badge_count: open_incidents_nav_badge[:count],
+            badge_tone: open_incidents_nav_badge[:tone]
+          },
+          { label: "Causas", path: admin_incident_causes_path, icon: "ListChecks", controllers: %w[incident_causes] },
           { label: "Historial", path: admin_history_path, icon: "History", controllers: %w[history] }
         ]
       },
@@ -58,5 +67,16 @@ module NavigationHelper
   def active_nav_items
     mod = admin_nav_modules.find { |m| m[:key] == active_nav_module }
     mod ? mod[:items] : []
+  end
+
+  def open_incidents_nav_badge
+    return @open_incidents_nav_badge if defined?(@open_incidents_nav_badge)
+    return @open_incidents_nav_badge = { count: 0, tone: :blue } unless current_company
+
+    rows = current_company.incidents.active_cases.pluck(:urgent)
+    @open_incidents_nav_badge = {
+      count: rows.size,
+      tone: rows.include?(true) ? :danger : :blue
+    }
   end
 end

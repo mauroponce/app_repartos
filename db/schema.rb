@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_17_155814) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_17_193500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -72,7 +72,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_155814) do
     t.integer "row_number", null: false
     t.jsonb "raw_data", default: {}, null: false
     t.string "normalized_name"
-    t.string "normalized_code"
     t.string "normalized_phone"
     t.string "normalized_street"
     t.string "normalized_street_number"
@@ -142,7 +141,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_155814) do
   create_table "customers", force: :cascade do |t|
     t.bigint "company_id", null: false
     t.string "name", limit: 120, null: false
-    t.string "code", limit: 60
     t.string "phone"
     t.string "street", null: false
     t.string "street_number"
@@ -165,7 +163,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_155814) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["company_id", "active", "name"], name: "index_customers_on_company_id_and_active_and_name"
-    t.index ["company_id", "code"], name: "index_customers_on_company_id_and_code", unique: true, where: "(code IS NOT NULL)"
     t.index ["company_id", "location_status"], name: "index_customers_on_company_id_and_location_status"
     t.index ["company_id", "usual_driver_id"], name: "index_customers_on_company_id_and_usual_driver_id"
     t.index ["company_id"], name: "index_customers_on_company_id"
@@ -176,6 +173,28 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_155814) do
     t.check_constraint "location_status::text = ANY (ARRAY['confirmed'::character varying::text, 'needs_review'::character varying::text, 'unlocated'::character varying::text])", name: "customers_valid_location_status"
     t.check_constraint "time_window_mode::text = ANY (ARRAY['any'::character varying::text, 'morning'::character varying::text, 'afternoon'::character varying::text, 'preferred'::character varying::text, 'window'::character varying::text])", name: "customers_valid_time_window_mode"
     t.check_constraint "window_start IS NULL AND window_end IS NULL OR window_start IS NOT NULL AND window_end IS NOT NULL AND window_end > window_start", name: "customers_valid_time_window_range"
+  end
+
+  create_table "delivery_route_events", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "delivery_route_id", null: false
+    t.bigint "actor_id"
+    t.string "actor_name", null: false
+    t.bigint "driver_id"
+    t.string "driver_name"
+    t.string "vehicle_label"
+    t.string "kind", null: false
+    t.text "description", null: false
+    t.jsonb "metadata", default: {}, null: false
+    t.datetime "occurred_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["actor_id"], name: "index_delivery_route_events_on_actor_id"
+    t.index ["company_id"], name: "index_delivery_route_events_on_company_id"
+    t.index ["delivery_route_id", "occurred_at"], name: "idx_delivery_route_events_on_route_and_occurred_at"
+    t.index ["delivery_route_id"], name: "index_delivery_route_events_on_delivery_route_id"
+    t.index ["driver_id"], name: "index_delivery_route_events_on_driver_id"
+    t.check_constraint "kind::text = ANY (ARRAY['created'::character varying, 'published'::character varying, 'driver_changed'::character varying, 'vehicle_changed'::character varying, 'started'::character varying, 'incident_reported'::character varying, 'completed'::character varying]::text[])", name: "delivery_route_events_valid_kind"
   end
 
   create_table "delivery_routes", force: :cascade do |t|
@@ -222,6 +241,92 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_155814) do
     t.index ["replacement_driver_id"], name: "index_driver_absences_on_replacement_driver_id"
     t.check_constraint "ends_on >= starts_on AND (replacement_driver_id IS NULL OR replacement_driver_id <> driver_id)", name: "driver_absences_valid_range_and_replacement"
     t.check_constraint "reason::text = ANY (ARRAY['sick'::character varying::text, 'vacation'::character varying::text, 'day_off'::character varying::text, 'other'::character varying::text])", name: "driver_absences_valid_reason"
+  end
+
+  create_table "incident_causes", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.string "code"
+    t.string "name", limit: 80, null: false
+    t.string "category", null: false
+    t.integer "position", default: 0, null: false
+    t.boolean "default_urgent", default: false, null: false
+    t.boolean "requires_notes", default: false, null: false
+    t.boolean "active", default: true, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index "company_id, category, lower((name)::text)", name: "index_incident_causes_unique_name_per_category", unique: true
+    t.index ["company_id", "category", "position"], name: "index_incident_causes_on_company_category_position"
+    t.index ["company_id"], name: "index_incident_causes_on_company_id"
+    t.check_constraint "\"position\" >= 0", name: "incident_causes_nonnegative_position"
+    t.check_constraint "category::text = ANY (ARRAY['visit'::character varying, 'goods'::character varying, 'route'::character varying]::text[])", name: "incident_causes_valid_category"
+  end
+
+  create_table "incident_events", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "incident_id", null: false
+    t.bigint "actor_id"
+    t.string "actor_name", null: false
+    t.string "kind", null: false
+    t.text "description", null: false
+    t.datetime "occurred_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["actor_id"], name: "index_incident_events_on_actor_id"
+    t.index ["company_id"], name: "index_incident_events_on_company_id"
+    t.index ["incident_id", "occurred_at"], name: "index_incident_events_on_incident_id_and_occurred_at"
+    t.index ["incident_id"], name: "index_incident_events_on_incident_id"
+    t.check_constraint "kind::text = ANY (ARRAY['reported'::character varying, 'taken'::character varying, 'note'::character varying, 'rescheduled'::character varying, 'resolved'::character varying, 'dismissed'::character varying]::text[])", name: "incident_events_valid_kind"
+  end
+
+  create_table "incidents", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "delivery_route_id", null: false
+    t.bigint "stop_id"
+    t.bigint "rescheduled_stop_id"
+    t.bigint "incident_cause_id"
+    t.bigint "reported_by_id"
+    t.string "reported_by_name", null: false
+    t.string "reported_by_role", default: "admin", null: false
+    t.bigint "driver_id"
+    t.string "driver_name", null: false
+    t.string "driver_color", default: "#2362d4", null: false
+    t.bigint "vehicle_id"
+    t.string "vehicle_label"
+    t.date "scheduled_date", null: false
+    t.string "category", null: false
+    t.string "cause_name", null: false
+    t.string "outcome", null: false
+    t.string "status", default: "open", null: false
+    t.boolean "urgent", default: false, null: false
+    t.boolean "vehicle_blocked", default: false, null: false
+    t.text "notes"
+    t.integer "delivered_packages_count"
+    t.integer "pending_packages_count"
+    t.text "pending_merchandise_summary"
+    t.decimal "latitude", precision: 10, scale: 7
+    t.decimal "longitude", precision: 10, scale: 7
+    t.uuid "operation_id"
+    t.datetime "reported_at", null: false
+    t.datetime "resolved_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "operation_id"], name: "index_incidents_on_company_id_and_operation_id", unique: true, where: "(operation_id IS NOT NULL)"
+    t.index ["company_id", "scheduled_date"], name: "index_incidents_on_company_id_and_scheduled_date"
+    t.index ["company_id", "status", "urgent", "reported_at"], name: "index_incidents_on_company_status_urgent_reported"
+    t.index ["company_id"], name: "index_incidents_on_company_id"
+    t.index ["delivery_route_id"], name: "index_incidents_on_delivery_route_id"
+    t.index ["driver_id"], name: "index_incidents_on_driver_id"
+    t.index ["incident_cause_id"], name: "index_incidents_on_incident_cause_id"
+    t.index ["reported_by_id"], name: "index_incidents_on_reported_by_id"
+    t.index ["rescheduled_stop_id"], name: "index_incidents_on_rescheduled_stop_id"
+    t.index ["stop_id"], name: "index_incidents_on_stop_id"
+    t.index ["vehicle_id"], name: "index_incidents_on_vehicle_id"
+    t.check_constraint "(delivered_packages_count IS NULL OR delivered_packages_count >= 0) AND (pending_packages_count IS NULL OR pending_packages_count >= 0)", name: "incidents_nonnegative_packages"
+    t.check_constraint "category::text = ANY (ARRAY['visit'::character varying, 'goods'::character varying, 'route'::character varying]::text[])", name: "incidents_valid_category"
+    t.check_constraint "latitude IS NULL AND longitude IS NULL OR latitude IS NOT NULL AND longitude IS NOT NULL AND latitude >= '-90'::integer::numeric AND latitude <= 90::numeric AND longitude >= '-180'::integer::numeric AND longitude <= 180::numeric", name: "incidents_valid_coordinates"
+    t.check_constraint "outcome::text = ANY (ARRAY['not_delivered'::character varying, 'partial'::character varying, 'pending_visit'::character varying, 'route_issue'::character varying]::text[])", name: "incidents_valid_outcome"
+    t.check_constraint "reported_by_role::text = ANY (ARRAY['super_admin'::character varying, 'admin'::character varying, 'driver'::character varying]::text[])", name: "incidents_valid_reported_by_role"
+    t.check_constraint "status::text = ANY (ARRAY['open'::character varying, 'in_progress'::character varying, 'resolved'::character varying, 'dismissed'::character varying]::text[])", name: "incidents_valid_status"
   end
 
   create_table "localities", force: :cascade do |t|
@@ -311,7 +416,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_155814) do
     t.check_constraint "\"position\" >= 0", name: "stops_nonnegative_position"
     t.check_constraint "failure_reason IS NULL OR (failure_reason::text = ANY (ARRAY['absent'::character varying::text, 'closed'::character varying::text, 'rejected'::character varying::text, 'address_not_found'::character varying::text, 'other'::character varying::text]))", name: "stops_valid_failure_reason"
     t.check_constraint "payment_method IS NULL OR (payment_method::text = ANY (ARRAY['cash'::character varying::text, 'transfer'::character varying::text, 'check'::character varying::text, 'other'::character varying::text]))", name: "stops_valid_payment_method"
-    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying::text, 'delivered'::character varying::text, 'not_delivered'::character varying::text, 'rescheduled'::character varying::text, 'skipped'::character varying::text])", name: "stops_valid_status"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'delivered'::character varying, 'partially_delivered'::character varying, 'not_delivered'::character varying, 'rescheduled'::character varying, 'skipped'::character varying]::text[])", name: "stops_valid_status"
     t.check_constraint "time_window_mode::text = ANY (ARRAY['any'::character varying::text, 'morning'::character varying::text, 'afternoon'::character varying::text, 'preferred'::character varying::text, 'window'::character varying::text])", name: "stops_valid_time_window_mode"
   end
 
@@ -392,12 +497,28 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_155814) do
   add_foreign_key "customers", "companies"
   add_foreign_key "customers", "localities"
   add_foreign_key "customers", "users", column: "usual_driver_id"
+  add_foreign_key "delivery_route_events", "companies"
+  add_foreign_key "delivery_route_events", "delivery_routes"
+  add_foreign_key "delivery_route_events", "users", column: "actor_id"
+  add_foreign_key "delivery_route_events", "users", column: "driver_id"
   add_foreign_key "delivery_routes", "companies"
   add_foreign_key "delivery_routes", "users", column: "driver_id"
   add_foreign_key "delivery_routes", "vehicles"
   add_foreign_key "driver_absences", "companies"
   add_foreign_key "driver_absences", "users", column: "driver_id"
   add_foreign_key "driver_absences", "users", column: "replacement_driver_id"
+  add_foreign_key "incident_causes", "companies"
+  add_foreign_key "incident_events", "companies"
+  add_foreign_key "incident_events", "incidents"
+  add_foreign_key "incident_events", "users", column: "actor_id"
+  add_foreign_key "incidents", "companies"
+  add_foreign_key "incidents", "delivery_routes"
+  add_foreign_key "incidents", "incident_causes"
+  add_foreign_key "incidents", "stops"
+  add_foreign_key "incidents", "stops", column: "rescheduled_stop_id"
+  add_foreign_key "incidents", "users", column: "driver_id"
+  add_foreign_key "incidents", "users", column: "reported_by_id"
+  add_foreign_key "incidents", "vehicles"
   add_foreign_key "sessions", "users"
   add_foreign_key "stop_evidences", "companies"
   add_foreign_key "stop_evidences", "stops"

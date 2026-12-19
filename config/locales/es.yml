@@ -1,25 +1,98 @@
 es:
+  support:
+    array:
+      words_connector: ", "
+      two_words_connector: " y "
+      last_word_connector: " y "
   date:
     abbr_day_names: [dom, lun, mar, mié, jue, vie, sáb]
     day_names: [domingo, lunes, martes, miércoles, jueves, viernes, sábado]
     abbr_month_names: [~, ene, feb, mar, abr, may, jun, jul, ago, sep, oct, nov, dic]
     month_names: [~, enero, febrero, marzo, abril, mayo, junio, julio, agosto, septiembre, octubre, noviembre, diciembre]
+    order:
+      - :day
+      - :month
+      - :year
     formats:
       default: "%d/%m/%Y"
       short: "%a %d %b"
-      long: "%A %d de %B"
+      long: "%A %d de %B de %Y"
   time:
+    am: "am"
+    pm: "pm"
     formats:
       default: "%d/%m/%Y %H:%M"
       short: "%H:%M"
+      long: "%A %d de %B de %Y, %H:%M"
+  datetime:
+    distance_in_words:
+      half_a_minute: "medio minuto"
+      less_than_x_seconds:
+        one: "menos de 1 segundo"
+        other: "menos de %{count} segundos"
+      x_seconds:
+        one: "1 segundo"
+        other: "%{count} segundos"
+      less_than_x_minutes:
+        one: "menos de 1 minuto"
+        other: "menos de %{count} minutos"
+      x_minutes:
+        one: "1 minuto"
+        other: "%{count} minutos"
+      about_x_hours:
+        one: "alrededor de 1 hora"
+        other: "alrededor de %{count} horas"
+      x_days:
+        one: "1 día"
+        other: "%{count} días"
+      about_x_months:
+        one: "alrededor de 1 mes"
+        other: "alrededor de %{count} meses"
+      x_months:
+        one: "1 mes"
+        other: "%{count} meses"
+      about_x_years:
+        one: "alrededor de 1 año"
+        other: "alrededor de %{count} años"
+      over_x_years:
+        one: "más de 1 año"
+        other: "más de %{count} años"
+      almost_x_years:
+        one: "casi 1 año"
+        other: "casi %{count} años"
+  number:
+    format:
+      separator: ","
+      delimiter: "."
+      precision: 2
+    currency:
+      format:
+        format: "%u%n"
+        unit: "$"
+        separator: ","
+        delimiter: "."
+        precision: 0
   errors:
+    format: "%{attribute} %{message}"
     messages:
       blank: "no puede estar en blanco"
+      present: "debe estar en blanco"
       taken: "ya está en uso"
       invalid: "no es válido"
       inclusion: "no es una opción válida"
+      exclusion: "está reservado"
+      confirmation: "no coincide"
+      accepted: "debe ser aceptado"
+      empty: "no puede estar vacío"
+      too_short: "es demasiado corto (mínimo %{count} caracteres)"
+      too_long: "es demasiado largo (máximo %{count} caracteres)"
+      wrong_length: "no tiene la longitud correcta (%{count} caracteres)"
       greater_than: "debe ser mayor que %{count}"
       greater_than_or_equal_to: "debe ser mayor o igual que %{count}"
+      equal_to: "debe ser igual a %{count}"
+      less_than: "debe ser menor que %{count}"
       less_than_or_equal_to: "debe ser menor o igual que %{count}"
+      other_than: "debe ser distinto de %{count}"
       not_a_number: "debe ser un número"
+      not_an_integer: "debe ser un número entero"
       required: "es obligatorio"

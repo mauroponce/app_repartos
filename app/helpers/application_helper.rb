@@ -7,8 +7,9 @@ module ApplicationHelper
 
   def status_pill(label, tone = :neutral)
     tone_class = case tone.to_sym
-    when :ok, :green, :confirmed, :delivered, :published, :active then "pill pill-green"
-    when :warn, :amber, :needs_review, :not_delivered, :rescheduled, :maintenance then "pill pill-amber"
+    when :ok, :green, :confirmed, :delivered, :published, :active, :resolved then "pill pill-green"
+    when :warn, :amber, :needs_review, :not_delivered, :partially_delivered, :rescheduled, :maintenance, :open then "pill pill-amber"
+    when :danger, :red, :urgent then "pill pill-danger"
     when :info, :blue, :in_progress then "pill pill-blue"
     else "pill pill-grey"
     end
@@ -30,10 +31,36 @@ module ApplicationHelper
   def stop_status_badge(status)
     case status
     when "delivered" then status_pill("Entregado", :green)
+    when "partially_delivered" then status_pill("Entrega parcial", :amber)
     when "not_delivered" then status_pill("No entregado", :amber)
     when "rescheduled" then status_pill("Reprogramado", :amber)
     when "skipped" then status_pill("Omitido", :grey)
     else status_pill("Pendiente", :blue)
+    end
+  end
+
+  def incident_status_badge(status)
+    label = Incident::STATUS_LABELS[status] || status
+    tone = case status
+    when "open" then :amber
+    when "in_progress" then :blue
+    when "resolved" then :green
+    else :neutral
+    end
+    status_pill(label, tone)
+  end
+
+  def whatsapp_phone_link(raw_phone)
+    return nil if raw_phone.blank?
+
+    digits = raw_phone.to_s.gsub(/\D/, "")
+    digits = "549#{digits}" if digits.length == 10
+    if digits.length.between?(8, 15)
+      link_to "https://wa.me/#{digits}", target: "_blank", rel: "noopener noreferrer", class: "ix-phone", title: "Abrir WhatsApp" do
+        safe_join([ raw_phone.to_s, lucide_icon("ArrowUpRight", size: 13) ])
+      end
+    else
+      ERB::Util.html_escape(raw_phone)
     end
   end
 
@@ -43,8 +70,28 @@ module ApplicationHelper
   end
 
   def short_es_date(date)
-    I18n.l(date, format: :short).capitalize
+    I18n.l(date.to_date, format: :short, locale: :es).capitalize
   rescue StandardError
     date.strftime("%d/%m")
+  end
+
+  def es_date(date)
+    return nil if date.blank?
+
+    I18n.l(date.to_date, format: :default, locale: :es)
+  end
+
+  def es_datetime(timestamp)
+    return nil if timestamp.blank?
+
+    I18n.l(timestamp.in_time_zone(Company::BUENOS_AIRES_TIME_ZONE), format: :default, locale: :es)
+  end
+
+  def format_company_time(timestamp)
+    return nil if timestamp.blank?
+
+    timestamp.in_time_zone(Company::BUENOS_AIRES_TIME_ZONE).strftime("%H:%M")
+  rescue ArgumentError
+    timestamp.strftime("%H:%M")
   end
 end

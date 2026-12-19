@@ -19,6 +19,7 @@ class Vehicle < ApplicationRecord
 
   has_many :usual_drivers, class_name: "User", foreign_key: :usual_vehicle_id, dependent: :nullify
   has_many :delivery_routes, dependent: :nullify
+  has_many :incidents, dependent: :nullify
 
   normalizes :license_plate, with: ->(p) { p.to_s.strip.upcase.presence }
 
@@ -33,5 +34,9 @@ class Vehicle < ApplicationRecord
 
   def display_name
     [ name, license_plate ].compact_blank.join(" · ")
+  end
+
+  def blocked_by_incident_on?(date)
+    incidents.active_cases.where(scheduled_date: date, vehicle_blocked: true).exists?
   end
 end

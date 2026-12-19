@@ -1,0 +1,10 @@
+<%= turbo_frame_tag "drawer", class: "flex flex-col h-full min-h-0" do %>
+  <div class="flex items-center justify-between px-5 py-4 border-b shrink-0" style="border-color:var(--stroke);">
+    <h2 class="text-[17px] font-bold m-0">Nueva causa</h2>
+    <button type="button" class="btn-icon" data-action="drawer#close" aria-label="Cerrar">
+      <%= lucide_icon("X") %>
+    </button>
+  </div>
+
+  <%= render "form", cause: @cause %>
+<% end %>

@@ -276,16 +276,10 @@
     <details class="pt-3 border-t" style="border-color:var(--stroke);">
       <summary class="text-[12.5px] font-semibold cursor-pointer" style="color:var(--link);">Teléfono, código, carga habitual y estado</summary>
       <div class="mt-3 space-y-3">
-        <div class="grid grid-cols-2 gap-2.5">
-          <label class="rh-field">
-            <span>Teléfono</span>
-            <%= f.telephone_field :phone, class: "rh-input" %>
-          </label>
-          <label class="rh-field">
-            <span>Código cliente</span>
-            <%= f.text_field :code, class: "rh-input" %>
-          </label>
-        </div>
+        <label class="rh-field">
+          <span>Teléfono</span>
+          <%= f.telephone_field :phone, class: "rh-input" %>
+        </label>
         <div class="grid grid-cols-2 gap-2.5">
           <label class="rh-field">
             <span>Bultos habituales</span>

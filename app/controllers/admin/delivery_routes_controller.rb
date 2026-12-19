@@ -1,6 +1,6 @@
 module Admin
   class DeliveryRoutesController < BaseController
-    before_action :set_route, only: %i[update destroy optimize publish reassign]
+    before_action :set_route, only: %i[update destroy optimize publish reassign events]
     before_action :ensure_editable, only: %i[update destroy optimize publish reassign]
 
     def create
@@ -28,12 +28,23 @@ module Admin
         return_to_depot: current_company.depot_coordinates.present? && current_company.return_to_depot?
       )
 
+      route.record_event!(
+        kind: "created",
+        description: "Ruta borrador creada#{driver ? " para #{driver.name}" : ''}#{vehicle ? " · #{vehicle.display_name}" : ''}",
+        actor: current_user
+      )
+
       redirect_to admin_planning_path(date: date, route_id: route.id), notice: "Ruta borrador creada."
     rescue ActiveRecord::RecordInvalid => e
       redirect_to admin_planning_path(date: date), alert: e.record.errors.full_messages.to_sentence
     end
 
     def update
+      old_driver_id = @route.driver_id
+      old_driver_name = @route.driver&.name || "Sin repartidor"
+      old_vehicle_id = @route.vehicle_id
+      old_vehicle_name = @route.vehicle&.display_name || "Sin vehículo"
+
       if @route.update(route_params)
         target_route = @route
         if @route.driver_id.present?
@@ -41,7 +52,25 @@ module Admin
           target_route = current_company.delivery_routes.find_by(id: @route.id) ||
                          current_company.delivery_routes.for_date(@route.scheduled_date).where(driver_id: @route.driver_id).active.first
         end
-        target_route&.recalculate_estimates!
+        if target_route.present?
+          if old_driver_id != target_route.driver_id
+            target_route.record_event!(
+              kind: "driver_changed",
+              description: "Repartidor cambiado de #{old_driver_name} a #{target_route.driver&.name || 'Sin repartidor'}",
+              actor: current_user,
+              metadata: { previous_driver_name: old_driver_name, new_driver_name: target_route.driver&.name }
+            )
+          end
+          if old_vehicle_id != target_route.vehicle_id
+            target_route.record_event!(
+              kind: "vehicle_changed",
+              description: "Vehículo cambiado de #{old_vehicle_name} a #{target_route.vehicle&.display_name || 'Sin vehículo'}",
+              actor: current_user,
+              metadata: { previous_vehicle_label: old_vehicle_name, new_vehicle_label: target_route.vehicle&.display_name }
+            )
+          end
+          target_route.recalculate_estimates!
+        end
         redirect_to admin_planning_path(date: @route.scheduled_date, route_id: target_route&.id), notice: "Ruta actualizada."
       else
         redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
@@ -69,6 +98,11 @@ module Admin
 
       @route.recalculate_estimates!
       @route.update!(status: "published", published_at: Time.current)
+      @route.record_event!(
+        kind: "published",
+        description: "Ruta publicada para #{@route.driver.name}#{@route.vehicle ? " · #{@route.vehicle.display_name}" : ''}",
+        actor: current_user
+      )
       redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
         notice: "Ruta publicada. Ya está disponible en la app de #{@route.driver.name}."
     end
@@ -76,9 +110,15 @@ module Admin
     def reassign
       new_driver = current_company.drivers.find_by(id: params[:driver_id])
       new_vehicle = params.key?(:vehicle_id) ? current_company.vehicles.find_by(id: params[:vehicle_id]) : :keep
-      Planning::ReassignDriver.new(delivery_route: @route, new_driver: new_driver, new_vehicle: new_vehicle).call
+      Planning::ReassignDriver.new(delivery_route: @route, new_driver: new_driver, new_vehicle: new_vehicle, actor: current_user).call
       redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
         notice: "Asignación actualizada."
+    end
+
+    def events
+      @events = @route.delivery_route_events.includes(:actor, :driver).to_a
+      @incidents = @route.incidents.includes(:stop => :customer).to_a
+      render layout: !turbo_frame_request?
     end
 
     def destroy

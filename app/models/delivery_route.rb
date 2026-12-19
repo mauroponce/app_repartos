@@ -16,6 +16,8 @@ class DeliveryRoute < ApplicationRecord
   belongs_to :vehicle, optional: true
   has_many :stops, -> { order(:position, :id) }, dependent: :nullify
   has_many :sync_operations, dependent: :nullify
+  has_many :incidents, -> { order(reported_at: :desc, id: :desc) }, dependent: :destroy
+  has_many :delivery_route_events, -> { order(occurred_at: :desc, id: :desc) }, dependent: :destroy
 
   validates :scheduled_date, presence: true
   validates :status, inclusion: { in: STATUSES }
@@ -42,6 +44,7 @@ class DeliveryRoute < ApplicationRecord
       closed_stops: closed_stops,
       pending_stops: operational_stops.count { |s| s.status == "pending" },
       delivered_stops: operational_stops.count { |s| s.status == "delivered" },
+      partially_delivered_stops: operational_stops.count { |s| s.status == "partially_delivered" },
       not_delivered_stops: operational_stops.count { |s| s.status == "not_delivered" },
       rescheduled_stops: operational_stops.count { |s| s.status == "rescheduled" },
       progress_pct: total_stops.positive? ? ((closed_stops.to_f / total_stops) * 100).round : 0,
@@ -91,6 +94,21 @@ class DeliveryRoute < ApplicationRecord
 
   def recalculate_estimates!
     Routing::RouteEstimator.new(self).call
+  end
+
+  def record_event!(kind:, description:, actor: nil, occurred_at: Time.current, metadata: {})
+    delivery_route_events.create!(
+      company_id: company_id,
+      actor: actor,
+      actor_name: actor&.name || "Sistema",
+      driver: driver,
+      driver_name: driver&.name || "Sin repartidor",
+      vehicle_label: vehicle&.display_name,
+      kind: kind,
+      description: description,
+      metadata: metadata,
+      occurred_at: occurred_at
+    )
   end
 
   private

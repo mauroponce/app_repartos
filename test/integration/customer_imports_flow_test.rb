@@ -44,8 +44,7 @@ class CustomerImportsFlowTest < ActionDispatch::IntegrationTest
   test "flujo completo: subida .xlsx, creación de filas, job encolado, edición MapLibre/exclusión y commit protegiendo ubicación manual" do
     lomas = Locality.find_by!(name: "Lomas de Zamora")
     locked_customer = @company.customers.create!(
-      code: "C-001",
-      name: "Panadería La Espiga (Existente)",
+      name: "Panadería La Espiga de Oro",
       street: "Av. Hipólito Yrigoyen",
       street_number: "8420",
       locality: lomas,
@@ -163,7 +162,7 @@ class CustomerImportsFlowTest < ActionDispatch::IntegrationTest
 
     # 15 filas - 1 excluida = 14 clientes activos en la empresa
     assert_equal 14, @company.customers.count
-    assert_nil @company.customers.find_by(code: "C-013")
+    assert_nil @company.customers.find_by(name: excluded_row.normalized_name)
 
     # Regla crítica: C-001 conserva exactamente sus coordenadas manuales previas
     locked_customer.reload
@@ -175,7 +174,7 @@ class CustomerImportsFlowTest < ActionDispatch::IntegrationTest
     assert_equal @juan.id, locked_customer.usual_driver_id
 
     # C-010 quedó confirmado manualmente desde MapLibre
-    c010 = @company.customers.find_by!(code: "C-010")
+    c010 = @company.customers.find_by!(name: fiorito_row.normalized_name)
     assert_equal true, c010.location_manually_confirmed?
     assert_in_delta(-34.7112345, c010.latitude.to_f, 0.000001)
     assert_equal @carlos.id, c010.usual_driver_id

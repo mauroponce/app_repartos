@@ -18,6 +18,7 @@ RUN apt-get update -qq && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives
 
 ENV RAILS_ENV="development" \
+    TZ="America/Argentina/Buenos_Aires" \
     BUNDLE_PATH="/usr/local/bundle"
 
 RUN gem install foreman

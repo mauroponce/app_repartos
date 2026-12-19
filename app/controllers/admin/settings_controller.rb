@@ -43,7 +43,7 @@ module Admin
 
     def settings_params
       params.require(:company).permit(
-        :name, :province_name, :time_zone,
+        :name, :province_name,
         :depot_street, :depot_street_number, :depot_locality_id,
         :depot_latitude, :depot_longitude, :depot_location_confirmed,
         :default_departure_time, :default_service_minutes, :return_to_depot,

@@ -2,10 +2,11 @@ class Stop < ApplicationRecord
   include TenantScoped
   include TimeWindowable
 
-  STATUSES = %w[pending delivered not_delivered rescheduled skipped].freeze
+  STATUSES = %w[pending delivered partially_delivered not_delivered rescheduled skipped].freeze
   STATUS_LABELS = {
     "pending" => "Pendiente",
     "delivered" => "Entregado",
+    "partially_delivered" => "Entrega parcial",
     "not_delivered" => "No entregado",
     "rescheduled" => "Reprogramado",
     "skipped" => "Omitido"
@@ -32,6 +33,7 @@ class Stop < ApplicationRecord
   belongs_to :closed_by, class_name: "User", optional: true
   has_many :stop_evidences, dependent: :destroy
   has_many :sync_operations, dependent: :nullify
+  has_many :incidents, -> { order(reported_at: :desc, id: :desc) }, dependent: :nullify
 
   validates :scheduled_date, presence: true
   validates :status, inclusion: { in: STATUSES }
@@ -49,7 +51,7 @@ class Stop < ApplicationRecord
   scope :ordered, -> { order(:position, :id) }
 
   def closed?
-    %w[delivered not_delivered rescheduled].include?(status)
+    %w[delivered partially_delivered not_delivered rescheduled].include?(status)
   end
 
   def one_off?

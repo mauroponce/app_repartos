@@ -47,7 +47,7 @@
                 <td>
                   <div class="font-semibold"><%= c.name %></div>
                   <div class="text-[12px]" style="color:var(--muted);">
-                    <%= [ c.code, c.phone ].compact_blank.join(" · ") %>
+                    <%= c.phone %>
                     <% unless c.active? %> <%= status_pill("Inactivo", :grey) %><% end %>
                   </div>
                 </td>

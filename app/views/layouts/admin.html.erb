@@ -59,7 +59,7 @@
     </div>
 
     <dialog id="rh-drawer" class="rh-drawer" data-drawer-target="dialog" data-action="cancel->drawer#close turbo:submit-end->drawer#submitEnd">
-      <%= turbo_frame_tag "drawer", class: "flex flex-col h-full min-h-0", data: { drawer_target: "frame", action: "turbo:frame-load->drawer#open" } %>
+      <%= turbo_frame_tag "drawer", src: (content_for?(:drawer_src) ? yield(:drawer_src) : nil), class: "flex flex-col h-full min-h-0", data: { drawer_target: "frame", action: "turbo:frame-load->drawer#open" } %>
     </dialog>
   </body>
 </html>

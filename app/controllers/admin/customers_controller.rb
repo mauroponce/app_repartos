@@ -47,7 +47,8 @@ module Admin
           customer: @customer,
           previous_usual_driver_id: previous_usual_driver_id
         ).call
-        redirect_to admin_customers_path, notice: "Cliente actualizado."
+        target = request.referer&.include?(admin_recurring_path) ? request.referer : admin_customers_path
+        redirect_to target, notice: "Cliente actualizado."
       else
         load_form_collections
         render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
@@ -60,7 +61,8 @@ module Admin
         customer: @customer,
         previous_usual_driver_id: @customer.usual_driver_id
       ).call
-      redirect_to admin_customers_path, notice: @customer.active? ? "Cliente activado." : "Cliente desactivado."
+      target = request.referer&.include?(admin_recurring_path) ? request.referer : admin_customers_path
+      redirect_to target, notice: @customer.active? ? "Cliente activado." : "Cliente desactivado."
     end
 
     # Consulta puntual a LocationIQ (solo al presionar "Buscar en el mapa")
@@ -106,7 +108,7 @@ module Admin
 
     def customer_params
       params.require(:customer).permit(
-        :name, :code, :phone, :street, :street_number, :address_details, :locality_id,
+        :name, :phone, :street, :street_number, :address_details, :locality_id,
         :latitude, :longitude,
         :usual_driver_id,
         :time_window_mode, :preferred_time, :window_start, :window_end,

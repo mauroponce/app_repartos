@@ -27,6 +27,9 @@
           <% is_current = item[:controllers].include?(controller_name) %>
           <%= link_to item[:path], class: "rh-navitem #{is_current ? 'current' : ''}" do %>
             <%= lucide_icon(item[:icon]) %><span><%= item[:label] %></span>
+            <% if item[:badge_count].to_i.positive? %>
+              <%= status_pill(item[:badge_count].to_s, item[:badge_tone] || :blue) %>
+            <% end %>
           <% end %>
         <% end %>
       <% end %>

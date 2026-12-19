@@ -84,7 +84,14 @@ module DriverSync
 
       sync_op.delivery_route = route
       if route.status == "published"
-        route.update!(status: "in_progress", started_at: sync_op.client_recorded_at || Time.current)
+        started_time = sync_op.client_recorded_at || Time.current
+        route.update!(status: "in_progress", started_at: started_time)
+        route.record_event!(
+          kind: "started",
+          description: "Recorrido iniciado por #{@user.name}",
+          actor: @user,
+          occurred_at: started_time
+        )
       end
       sync_op.status = "applied"
     end
@@ -99,7 +106,14 @@ module DriverSync
 
       sync_op.delivery_route = route
       if %w[published in_progress].include?(route.status)
-        route.update!(status: "completed", completed_at: sync_op.client_recorded_at || Time.current)
+        finished_time = sync_op.client_recorded_at || Time.current
+        route.update!(status: "completed", completed_at: finished_time)
+        route.record_event!(
+          kind: "completed",
+          description: "Ruta finalizada por #{@user.name}",
+          actor: @user,
+          occurred_at: finished_time
+        )
       end
       sync_op.status = "applied"
     end
@@ -172,13 +186,30 @@ module DriverSync
         end
       end
 
+      if new_status == "delivered"
+        resolve_linked_incidents_on_delivery!(stop, client_time || Time.current)
+      end
+
       # Transición automática de la ruta a in_progress o completed
       route = stop.delivery_route
+      event_time = client_time || Time.current
       if route.status == "published"
-        route.update!(status: "in_progress", started_at: client_time || Time.current)
+        route.update!(status: "in_progress", started_at: event_time)
+        route.record_event!(
+          kind: "started",
+          description: "Recorrido iniciado por #{@user.name}",
+          actor: @user,
+          occurred_at: event_time
+        )
       end
       if route.stops.where(status: "pending").none? && route.status == "in_progress"
-        route.update!(status: "completed", completed_at: client_time || Time.current)
+        route.update!(status: "completed", completed_at: event_time)
+        route.record_event!(
+          kind: "completed",
+          description: "Todas las paradas cerradas por #{@user.name}",
+          actor: @user,
+          occurred_at: event_time
+        )
       end
 
       sync_op.status = "applied"
@@ -196,6 +227,24 @@ module DriverSync
       Date.parse(val.to_s)
     rescue ArgumentError
       nil
+    end
+
+    def resolve_linked_incidents_on_delivery!(stop, timestamp)
+      open_incidents = @company.incidents.active_cases.where(rescheduled_stop_id: stop.id)
+        .or(@company.incidents.active_cases.where(stop_id: stop.id, outcome: "pending_visit"))
+
+      open_incidents.find_each do |incident|
+        is_retry = incident.rescheduled_stop_id == stop.id
+        incident.update!(status: "resolved", resolved_at: timestamp)
+        incident.incident_events.create!(
+          company: @company,
+          actor: @user,
+          actor_name: @user.name,
+          kind: "resolved",
+          description: is_retry ? "Reintento entregado y completado por #{@user.name}." : "Parada completada luego del aviso por #{@user.name}.",
+          occurred_at: timestamp
+        )
+      end
     end
   end
 end

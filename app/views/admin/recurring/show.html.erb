@@ -1,52 +1,133 @@
 <% content_for :title, "Recurrentes" %>
+<% day_name = @days.to_h[@weekday] %>
 
-<div class="p-6 max-w-6xl mx-auto">
-  <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
-    <div>
-      <h1 class="text-[20px] font-bold tracking-tight">Clientes recurrentes</h1>
-      <p class="text-[13px]" style="color:var(--muted)">Entregas semanales y quincenales organizadas por día para proyectar la carga habitual.</p>
-    </div>
-    <%= link_to admin_customers_path, class: "btn btn-secondary text-[13px]" do %>
-      <%= lucide_icon("Store", size: 15) %>
-      <span>Ir a Clientes</span>
-    <% end %>
-  </div>
-
-  <% if @schedules.empty? %>
-    <div class="rh-card p-8 text-center">
-      <p class="font-semibold text-[14px] mb-1">Todavía no hay clientes con entrega recurrente</p>
-      <p class="text-[13px] mb-4" style="color:var(--muted)">Cargá clientes con frecuencia semanal o quincenal para verlos distribuidos por día.</p>
-      <%= link_to "Cargar cliente", new_admin_customer_path, class: "btn btn-primary text-[13px]" %>
-    </div>
-  <% else %>
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-      <% @days.each do |wday, day_name| %>
-        <% day_schedules = @schedules_by_weekday[wday] || [] %>
-        <div class="rh-card p-4">
-          <div class="flex items-center justify-between mb-3">
-            <h2 class="font-semibold text-[14px]"><%= day_name %></h2>
-            <span class="pill pill-grey"><%= day_schedules.size %></span>
-          </div>
-          <% if day_schedules.empty? %>
-            <p class="text-[12.5px]" style="color:var(--muted)">Sin entregas programadas.</p>
-          <% else %>
-            <ul class="space-y-2">
-              <% day_schedules.each do |schedule| %>
-                <% customer = schedule.customer %>
-                <li class="flex items-center justify-between gap-2 text-[13px] py-1.5 border-b last:border-b-0" style="border-color:var(--stroke)">
-                  <div class="min-w-0">
-                    <div class="font-medium truncate"><%= customer.name %></div>
-                    <div class="text-[11.5px] truncate" style="color:var(--muted)"><%= customer.full_address %></div>
-                  </div>
-                  <span class="pill <%= schedule.interval_weeks == 1 ? 'pill-blue' : 'pill-amber' %> shrink-0">
-                    <%= CustomerSchedule::INTERVALS[schedule.interval_weeks] %>
-                  </span>
-                </li>
-              <% end %>
-            </ul>
-          <% end %>
-        </div>
+<div class="rh-page">
+  <div class="rh-page-stack">
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <h1 class="text-[21px] font-bold tracking-tight">Clientes recurrentes</h1>
+        <p class="text-[13px] mt-0.5" style="color:var(--muted);">Entregas semanales y quincenales ordenadas por horario de entrega para proyectar cada día.</p>
+      </div>
+      <%= link_to admin_customers_path, class: "btn-ghost" do %>
+        <%= lucide_icon("Store", size: 15) %> Ir a Clientes
       <% end %>
     </div>
-  <% end %>
+
+    <div>
+      <nav class="rh-daytabs mb-3.5" aria-label="Días de la semana">
+        <% @days.each do |wday, name| %>
+          <%= link_to admin_recurring_path(weekday: wday), class: "rh-daytab #{'is-active' if wday == @weekday}", aria: { current: (wday == @weekday ? "page" : nil) } do %>
+            <span><%= name %></span>
+            <span class="rh-daytab-count"><%= @counts[wday] || 0 %></span>
+          <% end %>
+        <% end %>
+      </nav>
+
+      <div class="rh-card">
+        <div class="px-5 py-4 border-b flex items-center justify-between gap-3 flex-wrap" style="border-color:var(--stroke);">
+          <%= form_with url: admin_recurring_path, method: :get, class: "flex items-center gap-2 flex-wrap flex-1", data: { turbo_action: "replace" } do %>
+            <%= hidden_field_tag :weekday, @weekday %>
+            <div class="relative flex-1 min-w-[220px] max-w-md">
+              <%= search_field_tag :q, params[:q], placeholder: "Buscar por nombre, calle, localidad o código…", class: "rh-input" %>
+            </div>
+            <%= select_tag :driver,
+                  options_for_select([ [ "Todos los repartidores", "" ], [ "Sin asignar", "none" ] ] + @drivers.map { |d| [ d.name, d.id.to_s ] }, params[:driver]),
+                  onchange: "this.form.requestSubmit()",
+                  class: "rh-select w-auto min-w-[195px]" %>
+            <%= select_tag :interval,
+                  options_for_select([ [ "Todas las frecuencias", "" ], [ "Semanal", "1" ], [ "Quincenal", "2" ] ], params[:interval]),
+                  onchange: "this.form.requestSubmit()",
+                  class: "rh-select w-auto min-w-[185px]" %>
+            <%= submit_tag "Buscar", class: "btn-ghost" %>
+          <% end %>
+          <span class="text-[12.5px]" style="color:var(--muted);">
+            <%= pluralize(@schedules.size, "cliente", plural: "clientes") %> · <%= @packages_total %> bultos est.
+          </span>
+        </div>
+
+        <div class="overflow-x-auto overflow-y-visible">
+          <table class="rh-table">
+            <thead>
+              <tr>
+                <th>Horario</th>
+                <th>Cliente y dirección</th>
+                <th>Frecuencia</th>
+                <th>Repartidor habitual</th>
+                <th>Bultos est.</th>
+                <th class="text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% if @schedules.empty? %>
+                <tr>
+                  <td colspan="6" class="p-12 text-center">
+                    <div class="font-bold text-[15px] mb-1">Sin entregas programadas para <%= day_name %></div>
+                    <p class="text-[13px]" style="color:var(--muted);">Cuando asignes días de entrega a tus clientes, aparecerán acá ordenados por horario.</p>
+                  </td>
+                </tr>
+              <% else %>
+                <% @schedules.each do |schedule| %>
+                  <% customer = schedule.customer %>
+                  <%
+                    mode = schedule.effective_time_window_mode.presence || "any"
+                    time_main, time_sub = case mode
+                    when "window"
+                      ws, we = schedule.effective_window_start, schedule.effective_window_end
+                      [ ws && we ? "#{ws.strftime('%H:%M')}–#{we.strftime('%H:%M')}" : "Franja", "Franja horaria" ]
+                    when "preferred"
+                      t = schedule.effective_preferred_time
+                      [ t ? t.strftime("%H:%M") : "Preferencial", "Horario preferencial" ]
+                    when "morning" then [ "Mañana", "Turno mañana" ]
+                    when "afternoon" then [ "Tarde", "Turno tarde" ]
+                    else [ "Sin horario", "Cualquier momento" ]
+                    end
+                  %>
+                  <tr>
+                    <td class="whitespace-nowrap">
+                      <div class="mb-1"><%= status_pill(time_main, mode == "any" ? :grey : :blue) %></div>
+                      <div class="text-[11.5px]" style="color:var(--muted);"><%= time_sub %></div>
+                    </td>
+                    <td>
+                      <div class="font-semibold"><%= customer.name %></div>
+                      <div class="text-[12px]" style="color:var(--muted);"><%= customer.full_address %></div>
+                    </td>
+                    <td>
+                      <%= status_pill(schedule.interval_weeks == 1 ? "Semanal" : "Quincenal", schedule.interval_weeks == 1 ? :blue : :grey) %>
+                    </td>
+                    <td>
+                      <% if (driver = customer.usual_driver) %>
+                        <span class="inline-flex items-center gap-1.5 text-[12.5px]">
+                          <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:<%= driver.color %>"></span>
+                          <%= driver.name %>
+                          <% unless driver.active? %><span style="color:var(--danger);">(Inactivo)</span><% end %>
+                        </span>
+                      <% else %>
+                        <span class="text-[12px]" style="color:var(--muted);">Sin asignar</span>
+                      <% end %>
+                    </td>
+                    <td class="tabular-nums"><%= customer.default_packages_count || "—" %></td>
+                    <td class="text-right">
+                      <%= render "shared/row_actions" do %>
+                        <%= link_to "Editar", edit_admin_customer_path(customer),
+                              role: "menuitem",
+                              data: { turbo_frame: "drawer", action: "click->dropdown#close" },
+                              class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5",
+                              style: "color:var(--text)" %>
+                        <%= button_to (customer.active? ? "Desactivar" : "Activar"),
+                              toggle_active_admin_customer_path(customer),
+                              method: :patch,
+                              role: "menuitem",
+                              class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
+                              style: "color:var(--text)" %>
+                      <% end %>
+                    </td>
+                  </tr>
+                <% end %>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>

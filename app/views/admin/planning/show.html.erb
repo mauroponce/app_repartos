@@ -16,7 +16,6 @@
           <%= lucide_icon("Calendar", size: 15) %>
           <span><%= short_es_date(@date) %></span>
           <%= date_field_tag :date, @date.iso8601,
-                onclick: "this.showPicker && this.showPicker()",
                 onchange: "this.form.requestSubmit()",
                 class: "rh-dayctrl-input" %>
         </label>
@@ -332,9 +331,23 @@
                 </span>
                 <span class="inline-flex items-center gap-2">
                   <span><strong><%= km_val.zero? ? "0" : km_val.round(1) %> km</strong> · Fin ~<%= finish_val %></span>
+                  <%= link_to events_admin_delivery_route_path(@selected_route),
+                        data: { turbo_frame: "drawer" },
+                        class: "text-[11.5px] font-semibold no-underline hover:underline",
+                        style: "color:var(--link);",
+                        title: "Ver historial de cambios de esta ruta" do %>
+                    Historial
+                  <% end %>
                   <%= render "admin/planning/route_status_badge", route: @selected_route %>
                 </span>
               </div>
+
+              <% if @selected_route.vehicle&.blocked_by_incident_on?(@date) %>
+                <div class="px-2.5 py-1.5 rounded-lg text-[12px] font-semibold flex items-center gap-1.5" style="background:var(--dangerbg);color:var(--danger);">
+                  <%= lucide_icon("TriangleAlert", size: 14) %>
+                  <span><%= @selected_route.vehicle.display_name %> está detenido por una incidencia abierta.</span>
+                </div>
+              <% end %>
 
               <details class="pt-1.5 border-t text-[12px]" style="border-color:var(--stroke);color:var(--muted);">
                 <summary class="cursor-pointer font-semibold select-none">

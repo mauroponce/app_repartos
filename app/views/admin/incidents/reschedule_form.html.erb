@@ -1,0 +1,78 @@
+<%= turbo_frame_tag "drawer", class: "flex flex-col h-full min-h-0" do %>
+  <%
+    stop = @incident.stop
+    customer = stop.customer
+    pending_pkgs = @incident.outcome == "partial" ? (@incident.pending_packages_count || stop.packages_count) : stop.packages_count
+    pending_summary = @incident.outcome == "partial" ? (@incident.pending_merchandise_summary.presence || stop.merchandise_summary) : stop.merchandise_summary
+  %>
+
+  <div class="flex items-center justify-between px-5 py-4 border-b shrink-0" style="border-color:var(--stroke);">
+    <h2 class="text-[17px] font-bold m-0">Reprogramar entrega</h2>
+    <button type="button" class="btn-icon" data-action="drawer#close" aria-label="Cerrar">
+      <%= lucide_icon("X") %>
+    </button>
+  </div>
+
+  <%= form_with url: reschedule_admin_incident_path(@incident), method: :post, class: "flex flex-col flex-1 min-h-0" do %>
+    <div class="flex-1 overflow-y-auto p-5 space-y-4">
+      <% if @error_message.present? %>
+        <div class="px-3.5 py-2.5 rounded-lg text-[13px] font-medium" style="background:var(--amberbg);color:var(--amber);">
+          <%= @error_message %>
+        </div>
+      <% end %>
+
+      <div class="ix-inset">
+        <div class="font-bold text-[14px]"><%= customer.name %></div>
+        <div class="text-[12px]" style="color:var(--muted);"><%= customer.full_address %></div>
+        <% if pending_summary.present? %>
+          <p class="text-[13px] mt-1.5 mb-0"><%= pending_summary %></p>
+        <% end %>
+        <div class="text-[12px] mt-1" style="color:var(--muted);">
+          <% if pending_pkgs.present? %>
+            <strong><%= pending_pkgs %></strong> <%= pending_pkgs == 1 ? "bulto" : "bultos" %> ·
+          <% end %>
+          <%= @incident.outcome == "partial" ? "Solo el saldo pendiente" : "Entrega completa pendiente" %>
+        </div>
+      </div>
+
+      <label class="rh-field">
+        <span>Fecha del nuevo intento</span>
+        <%= date_field_tag :target_date,
+              (params[:target_date].presence || @default_date.iso8601),
+              required: true,
+              min: @incident.scheduled_date.iso8601,
+              class: "rh-input" %>
+      </label>
+
+      <label class="rh-field">
+        <span>Asignar a repartidor (opcional)</span>
+        <%= select_tag :target_driver_id,
+              options_from_collection_for_select(@drivers, :id, :name, params[:target_driver_id]),
+              include_blank: "Dejar en paradas sin asignar (Planificar)",
+              class: "rh-select" %>
+      </label>
+
+      <label class="rh-field">
+        <span>Notas para el despacho (opcional)</span>
+        <%= text_field_tag :notes,
+              params[:notes].presence || "Reintento incidencia ##{@incident.id}",
+              maxlength: 240,
+              class: "rh-input" %>
+      </label>
+
+      <div class="px-3.5 py-2.5 rounded-lg text-[12.5px] flex items-start gap-2" style="background:var(--blue);color:var(--link);">
+        <%= lucide_icon("Info", size: 16, css_class: "ic shrink-0 mt-0.5") %>
+        <span>
+          Se creará una parada puntual pendiente para la fecha elegida (sin alterar la recurrencia habitual del cliente ni el historial de la ruta original).
+        </span>
+      </div>
+    </div>
+
+    <div class="px-5 py-3.5 border-t flex items-center justify-end gap-2 shrink-0" style="border-color:var(--stroke);">
+      <%= link_to "Volver", admin_incident_path(@incident), data: { turbo_frame: "drawer" }, class: "btn-ghost" %>
+      <button type="submit" class="btn-primary flex-1">
+        <%= lucide_icon("Calendar", size: 15) %> Confirmar reintento
+      </button>
+    </div>
+  <% end %>
+<% end %>

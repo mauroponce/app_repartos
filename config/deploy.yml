@@ -27,6 +27,7 @@ env:
     - R2_ACCESS_KEY_ID
     - R2_SECRET_ACCESS_KEY
   clear:
+    TZ: America/Argentina/Buenos_Aires
     SOLID_QUEUE_IN_PUMA: true
     WEB_CONCURRENCY: 2
     JOB_CONCURRENCY: 1
@@ -62,6 +63,8 @@ accessories:
     port: "127.0.0.1:5432:5432"
     env:
       clear:
+        TZ: America/Argentina/Buenos_Aires
+        PGTZ: America/Argentina/Buenos_Aires
         POSTGRES_USER: rutahoy
         POSTGRES_DB: rutahoy_production
       secret:

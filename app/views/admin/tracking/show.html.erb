@@ -6,19 +6,23 @@
   <div class="flex items-center gap-3 flex-wrap">
     <h1>Seguimiento en vivo</h1>
 
-    <div class="inline-flex items-center rounded-lg border px-1 py-0.5" style="border-color:var(--ctrl);background:var(--surface);">
-      <%= link_to admin_tracking_path(date: @date - 1.day, driver_id: @driver_id), class: "btn-icon", title: "Día anterior" do %>
+    <div class="rh-dayctrl">
+      <%= link_to admin_tracking_path(date: @date - 1.day, driver_id: @driver_id), class: "btn-icon w-8 h-8", title: "Día anterior" do %>
         <%= lucide_icon("ChevronLeft", size: 16) %>
       <% end %>
-      <%= form_with url: admin_tracking_path, method: :get, class: "inline-flex items-center" do %>
+      <%= form_with url: admin_tracking_path, method: :get, class: "inline-flex items-center m-0" do %>
         <% if @driver_id.present? %>
           <%= hidden_field_tag :driver_id, @driver_id %>
         <% end %>
-        <%= date_field_tag :date, @date.iso8601,
-              onchange: "this.form.requestSubmit()",
-              class: "bg-transparent border-0 text-[13px] font-semibold px-1.5 py-1 cursor-pointer focus:outline-none" %>
+        <label class="rh-dayctrl-date" title="Elegir fecha">
+          <%= lucide_icon("Calendar", size: 15) %>
+          <span><%= short_es_date(@date) %></span>
+          <%= date_field_tag :date, @date.iso8601,
+                onchange: "this.form.requestSubmit()",
+                class: "rh-dayctrl-input" %>
+        </label>
       <% end %>
-      <%= link_to admin_tracking_path(date: @date + 1.day, driver_id: @driver_id), class: "btn-icon", title: "Día siguiente" do %>
+      <%= link_to admin_tracking_path(date: @date + 1.day, driver_id: @driver_id), class: "btn-icon w-8 h-8", title: "Día siguiente" do %>
         <%= lucide_icon("ChevronRight", size: 16) %>
       <% end %>
     </div>
@@ -41,6 +45,18 @@
       <% end %>
     <% end %>
 
+    <%= link_to admin_incidents_path(date: @date.iso8601), class: "btn-ghost text-[12.5px]" do %>
+      <%= lucide_icon("CircleAlert", size: 15) %>
+      <span>Incidencias</span>
+      <% if @day_open_incidents_count.to_i.positive? %>
+        <span class="pill pill-danger"><%= @day_open_incidents_count %></span>
+      <% end %>
+    <% end %>
+    <%= link_to new_admin_incident_path(date: @date.iso8601, return_to: "tracking"),
+          data: { turbo_frame: "drawer" },
+          class: "btn-primary text-[12.5px]" do %>
+      <%= lucide_icon("Plus", size: 15) %> Reportar incidencia
+    <% end %>
     <%= link_to admin_planning_path(date: @date), class: "btn-ghost text-[12.5px]" do %>
       <%= lucide_icon("MapPin", size: 15) %> Ver con mapa
     <% end %>

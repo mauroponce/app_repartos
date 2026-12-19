@@ -42,7 +42,14 @@ export function buildMapStyle(theme = currentTheme()) {
   }
 
   const flavorName = theme === "dark" ? "dark" : "light"
-  const flavor = namedFlavor(flavorName)
+  const baseFlavor = namedFlavor(flavorName)
+  const flavor = theme === "dark"
+    ? baseFlavor
+    : {
+        ...baseFlavor,
+        roads_label_minor: "#111827",
+        roads_label_major: "#000000"
+      }
   const tileUrl = pmtilesUrl.startsWith("pmtiles://") ? pmtilesUrl : `pmtiles://${pmtilesUrl}`
 
   return {
@@ -66,7 +73,7 @@ export function createMapLibreMap(container, { center = [-58.3816, -34.6037], zo
     style: buildMapStyle(),
     center,
     zoom,
-    attributionControl: true
+    attributionControl: false
   })
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-left")
   return map

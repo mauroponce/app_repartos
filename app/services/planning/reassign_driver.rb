@@ -1,12 +1,18 @@
 module Planning
   class ReassignDriver
-    def initialize(delivery_route:, new_driver:, new_vehicle: :keep)
+    def initialize(delivery_route:, new_driver:, new_vehicle: :keep, actor: nil)
       @route = delivery_route
       @new_driver = new_driver
       @new_vehicle = new_vehicle
+      @actor = actor
     end
 
     def call
+      old_driver_id = @route.driver_id
+      old_driver_name = @route.driver&.name || "Sin repartidor"
+      old_vehicle_id = @route.vehicle_id
+      old_vehicle_name = @route.vehicle&.display_name || "Sin vehículo"
+
       attrs = { driver: @new_driver }
       if @new_vehicle == :keep
         attrs[:vehicle] = @new_driver&.usual_vehicle if @route.company.use_vehicles? && @route.vehicle.nil? && @new_driver&.usual_vehicle&.status == "active"
@@ -15,12 +21,33 @@ module Planning
       end
 
       @route.update!(attrs)
+      final_route = @route
       if @new_driver.present?
         Planning::ConsolidateDriverRoutes.new(company: @route.company, scheduled_date: @route.scheduled_date).call
-        return @route.company.delivery_routes.find_by(id: @route.id) ||
-               @route.company.delivery_routes.for_date(@route.scheduled_date).where(driver_id: @new_driver.id).active.first
+        final_route = @route.company.delivery_routes.find_by(id: @route.id) ||
+                      @route.company.delivery_routes.for_date(@route.scheduled_date).where(driver_id: @new_driver.id).active.first
       end
-      @route
+
+      if final_route.present?
+        if old_driver_id != final_route.driver_id
+          final_route.record_event!(
+            kind: "driver_changed",
+            description: "Repartidor cambiado de #{old_driver_name} a #{final_route.driver&.name || 'Sin repartidor'}",
+            actor: @actor,
+            metadata: { previous_driver_name: old_driver_name, new_driver_name: final_route.driver&.name }
+          )
+        end
+        if old_vehicle_id != final_route.vehicle_id
+          final_route.record_event!(
+            kind: "vehicle_changed",
+            description: "Vehículo cambiado de #{old_vehicle_name} a #{final_route.vehicle&.display_name || 'Sin vehículo'}",
+            actor: @actor,
+            metadata: { previous_vehicle_label: old_vehicle_name, new_vehicle_label: final_route.vehicle&.display_name }
+          )
+        end
+      end
+
+      final_route
     end
   end
 end

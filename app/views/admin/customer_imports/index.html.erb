@@ -28,7 +28,7 @@
         <tbody>
           <% @imports.each do |imp| %>
             <tr>
-              <td><%= l(imp.created_at, format: :default) %></td>
+              <td><%= es_datetime(imp.created_at) %></td>
               <td class="font-semibold"><%= imp.source_file.attached? ? imp.source_file.filename : "Importación ##{imp.id}" %></td>
               <td><%= status_pill(CustomerImport::STATUS_LABELS[imp.status], imp.status == "completed" ? :green : imp.status == "failed" ? :amber : :blue) %></td>
               <td class="text-[12.5px]">

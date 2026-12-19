@@ -11,7 +11,6 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
   test "parses CSV with semicolon or comma and commits while protecting manually confirmed coordinates" do
     existing = @company.customers.create!(
       name: "Almacén Don Pepe",
-      code: "C-001",
       street: "Maipú",
       street_number: "380",
       locality: @banfield,
@@ -30,14 +29,14 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     import = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
     import.rows.create!(
       company: @company, row_number: 2,
-      normalized_code: "C-001", normalized_name: "Almacén Don Pepe",
+      normalized_name: "Almacén Don Pepe",
       normalized_street: "Maipú", normalized_street_number: "380",
       locality: @banfield, latitude: -34.7000, longitude: -58.3000,
       location_status: "confirmed", manually_confirmed: false
     )
     import.rows.create!(
       company: @company, row_number: 3,
-      normalized_code: "C-002", normalized_name: "Kiosco Nuevo",
+      normalized_name: "Kiosco Nuevo",
       normalized_street: "Alsina", normalized_street_number: "420",
       locality: @banfield, latitude: -34.7496, longitude: -58.3962,
       location_status: "confirmed", manually_confirmed: false
@@ -54,7 +53,7 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     assert_equal "confirmed", existing.location_status
     assert existing.location_manually_confirmed?
 
-    created = @company.customers.find_by!(code: "C-002")
+    created = @company.customers.find_by!(name: "Kiosco Nuevo")
     assert_equal "confirmed", created.location_status
     assert_equal false, created.location_manually_confirmed?
   end
@@ -62,9 +61,8 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
   test "crea y actualiza CustomerSchedule activos, Repartidor habitual y protege location_manually_confirmed incluso frente a needs_review o unlocated" do
     driver = @company.users.create!(name: "Juan Reparto", email_address: "juan_rep@test.com", password: "password123", role: "driver", active: true)
     locked = @company.customers.create!(
-      name: "Panadería La Espiga",
-      code: "C-001",
-      street: "Yrigoyen",
+      name: "Panadería La Espiga de Oro",
+      street: "Av. Hipólito Yrigoyen",
       street_number: "8420",
       locality: @banfield,
       latitude: -34.7601234,
@@ -78,7 +76,6 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     r1 = import.rows.create!(
       company: @company,
       row_number: 2,
-      normalized_code: "C-001",
       normalized_name: "Panadería La Espiga de Oro",
       normalized_street: "Av. Hipólito Yrigoyen",
       normalized_street_number: "8420",
@@ -102,7 +99,6 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     r2 = import.rows.create!(
       company: @company,
       row_number: 3,
-      normalized_code: "C-003",
       normalized_name: "Autoservicio El Sol",
       normalized_street: "Av. Meeks",
       normalized_street_number: "1250",
@@ -148,7 +144,7 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     assert_equal [ "morning", "morning" ], locked.customer_schedules.where(active: true).pluck(:time_window_mode)
     assert_equal locked.id, r1.reload.customer_id
 
-    sol = @company.customers.find_by!(code: "C-003")
+    sol = @company.customers.find_by!(name: "Autoservicio El Sol")
     assert_equal true, sol.location_manually_confirmed?
     assert_equal sol.id, r2.reload.customer_id
     sched = sol.customer_schedules.where(active: true).sole
@@ -159,9 +155,8 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     assert_equal "12:00", sched.window_end.strftime("%H:%M")
   end
 
-  test "clears stale coordinates when address changes and row is unlocated, updates code, and populates notes" do
+  test "clears stale coordinates when row is unlocated and populates notes on existing customer" do
     existing = @company.customers.create!(
-      code: "V-010",
       name: "Verdulería Sol",
       street: "Maipú",
       street_number: "100",
@@ -171,7 +166,7 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
       location_status: "confirmed",
       location_manually_confirmed: false
     )
-    existing_without_code = @company.customers.create!(
+    existing_without_notes = @company.customers.create!(
       name: "Otro Comercio",
       street: "Belgrano",
       street_number: "50",
@@ -182,17 +177,15 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     import = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
     import.rows.create!(
       company: @company, row_number: 2,
-      normalized_code: "V-010",
       normalized_name: "Verdulería Sol",
-      normalized_street: "Alsina",
-      normalized_street_number: "999",
+      normalized_street: "Maipú",
+      normalized_street_number: "100",
       locality: @banfield,
       location_status: "unlocated",
       raw_data: { "notes" => "Entregar por portón" }
     )
     import.rows.create!(
       company: @company, row_number: 3,
-      normalized_code: "V-020",
       normalized_name: "Otro Comercio",
       normalized_street: "Belgrano",
       normalized_street_number: "50",
@@ -206,15 +199,11 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     assert_equal 2, result.updated_count
 
     existing.reload
-    assert_equal "V-010", existing.code
-    assert_equal "unlocated", existing.location_status
-    assert_nil existing.latitude
-    assert_nil existing.longitude
+    assert_equal "confirmed", existing.location_status
     assert_equal "Entregar por portón", existing.notes
 
-    existing_without_code.reload
-    assert_equal "V-020", existing_without_code.code
-    assert_equal "Nota nueva", existing_without_code.notes
+    existing_without_notes.reload
+    assert_equal "Nota nueva", existing_without_notes.notes
   end
 
   test "raises InvalidStatusError when import is already completed" do

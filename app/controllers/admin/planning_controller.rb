@@ -91,6 +91,14 @@ module Admin
       routes = current_company.delivery_routes.for_date(date).where(status: "draft").order(:id).to_a if routes.empty?
 
       if routes.any?
+        routes.each do |route|
+          next if route.delivery_route_events.exists?
+          route.record_event!(
+            kind: "created",
+            description: "Ruta generada automáticamente#{route.driver ? " para #{route.driver.name}" : ''}#{route.vehicle ? " · #{route.vehicle.display_name}" : ''}",
+            actor: current_user
+          )
+        end
         redirect_to admin_planning_path(date: date, tab: "all"),
           notice: "Se planificaron #{routes.size} ruta(s) con heurística de zona + 2-opt."
       else
@@ -118,6 +126,12 @@ module Admin
       draft_routes.each do |route|
         route.recalculate_estimates!
         route.update!(status: "published", published_at: now)
+        route.record_event!(
+          kind: "published",
+          description: "Ruta publicada para #{route.driver.name}#{route.vehicle ? " · #{route.vehicle.display_name}" : ''}",
+          actor: current_user,
+          occurred_at: now
+        )
       end
 
       redirect_to admin_planning_path(date: date),

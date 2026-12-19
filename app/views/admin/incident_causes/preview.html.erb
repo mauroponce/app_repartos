@@ -1,0 +1,30 @@
+<%= turbo_frame_tag "drawer", class: "flex flex-col h-full min-h-0" do %>
+  <div class="flex items-center justify-between px-5 py-4 border-b shrink-0" style="border-color:var(--stroke);">
+    <div>
+      <h2 class="text-[17px] font-bold m-0">Vista del repartidor</h2>
+      <div class="text-[12px]" style="color:var(--muted);">Así se presentan las causas activas en cada contexto</div>
+    </div>
+    <button type="button" class="btn-icon" data-action="drawer#close" aria-label="Cerrar">
+      <%= lucide_icon("X") %>
+    </button>
+  </div>
+
+  <div class="flex-1 overflow-y-auto p-5 space-y-4">
+    <% IncidentCause::CATEGORIES.each do |cat| %>
+      <% list = @active_by_category[cat] || [] %>
+      <label class="rh-field">
+        <span class="flex items-center gap-1.5">
+          <%= lucide_icon(IncidentCause::CATEGORY_ICONS[cat], size: 15) %>
+          <%= IncidentCause::CATEGORY_LABELS[cat] %> (<%= list.size %>)
+        </span>
+        <%= select_tag "preview_#{cat}",
+              options_for_select([ [ "Elegí el motivo", "" ] ] + list.map { |c| [ "#{c.name}#{c.default_urgent? ? ' · Urgente' : ''}#{c.requires_notes? ? ' · Requiere nota' : ''}", c.id ] }),
+              class: "rh-select" %>
+      </label>
+    <% end %>
+  </div>
+
+  <div class="px-5 py-3.5 border-t flex items-center justify-end shrink-0" style="border-color:var(--stroke);">
+    <button type="button" class="btn-primary" data-action="drawer#close">Listo</button>
+  </div>
+<% end %>
