@@ -7,7 +7,7 @@
     <h1>Seguimiento en vivo</h1>
 
     <div class="rh-dayctrl">
-      <%= link_to admin_tracking_path(date: @date - 1.day, driver_id: @driver_id, view: @view), class: "btn-icon w-8 h-8", title: "Día anterior" do %>
+      <%= link_to admin_tracking_path(date: @date - 1.day, driver_id: @driver_id, view: @view, map_tab: @map_tab), class: "btn-icon w-8 h-8", title: "Día anterior" do %>
         <%= lucide_icon("ChevronLeft", size: 16) %>
       <% end %>
       <%= form_with url: admin_tracking_path, method: :get, class: "inline-flex items-center m-0" do %>
@@ -15,6 +15,7 @@
           <%= hidden_field_tag :driver_id, @driver_id %>
         <% end %>
         <%= hidden_field_tag :view, @view %>
+        <%= hidden_field_tag :map_tab, @map_tab if @view == "map" %>
         <label class="rh-dayctrl-date" title="Elegir fecha">
           <%= lucide_icon("Calendar", size: 15) %>
           <span><%= short_es_date(@date) %></span>
@@ -23,7 +24,7 @@
                 class: "rh-dayctrl-input" %>
         </label>
       <% end %>
-      <%= link_to admin_tracking_path(date: @date + 1.day, driver_id: @driver_id, view: @view), class: "btn-icon w-8 h-8", title: "Día siguiente" do %>
+      <%= link_to admin_tracking_path(date: @date + 1.day, driver_id: @driver_id, view: @view, map_tab: @map_tab), class: "btn-icon w-8 h-8", title: "Día siguiente" do %>
         <%= lucide_icon("ChevronRight", size: 16) %>
       <% end %>
     </div>
@@ -47,7 +48,12 @@
           class: "btn-primary text-[12.5px]" do %>
       <%= lucide_icon("Plus", size: 15) %> Reportar incidencia
     <% end %>
-    <%= link_to admin_tracking_path(date: @date, driver_id: @driver_id, view: (@view == "map" ? "table" : "map")),
+    <%= link_to admin_tracking_path(
+          date: @date,
+          driver_id: @driver_id,
+          view: (@view == "map" ? "table" : "map"),
+          map_tab: (@view == "map" ? nil : (@driver_id.present? ? "driver" : "all"))
+        ),
           class: "btn-ghost text-[12.5px]" do %>
       <%= lucide_icon(@view == "map" ? "ListChecks" : "MapPin", size: 15) %>
       <%= @view == "map" ? "Ver tabla" : "Ver con mapa" %>
@@ -58,7 +64,7 @@
   </div>
 </header>
 
-<% if @routes.any? %>
+<% if @routes.any? && @view != "map" %>
   <nav class="rh-daytabs px-5" aria-label="Filtrar por repartidor">
     <%= link_to admin_tracking_path(date: @date, view: @view),
           class: "rh-daytab #{'is-active' if @driver_id.blank?}",
@@ -101,7 +107,54 @@
            data-controller="map"
            data-map-payload-value="<%= @map_payload.to_json %>">
     <div id="planning_map_sync" hidden></div>
-    <div class="rh-map-space" style="grid-column:1 / -1;">
+    <div class="rh-pane">
+      <div class="rh-pane-top">
+        <div class="rh-switch" role="tablist" aria-label="Modo de visualización del seguimiento">
+          <%= link_to admin_tracking_path(date: @date, view: "map", map_tab: "all"),
+                role: "tab",
+                "aria-selected": (@map_tab == "all"),
+                class: "rh-switch-btn #{'is-active' if @map_tab == 'all'}" do %>
+            Todas (<%= @total_stops_count %>)
+          <% end %>
+          <%= link_to admin_tracking_path(date: @date, view: "map", map_tab: "driver", driver_id: (@driver_id || @drivers.first&.id)),
+                role: "tab",
+                "aria-selected": (@map_tab == "driver"),
+                class: "rh-switch-btn #{'is-active' if @map_tab == 'driver'}" do %>
+            Por Repartidor
+          <% end %>
+        </div>
+      </div>
+
+      <div class="rh-pane-scroll space-y-3">
+        <% if @map_tab == "driver" %>
+          <%= form_with url: admin_tracking_path, method: :get, class: "rh-field m-0 mb-2" do %>
+            <%= hidden_field_tag :date, @date.iso8601 %>
+            <%= hidden_field_tag :view, "map" %>
+            <%= hidden_field_tag :map_tab, "driver" %>
+            <label for="tracking-map-driver" class="block text-[12px] font-semibold mb-1.5">Repartidor</label>
+            <%= select_tag :driver_id,
+                  options_from_collection_for_select(@drivers, :id, :name, @driver_id),
+                  id: "tracking-map-driver",
+                  onchange: "this.form.requestSubmit()",
+                  class: "rh-select" %>
+          <% end %>
+        <% end %>
+
+        <% @stop_rows.each_with_index do |(route, stop), index| %>
+          <%= render "admin/tracking/map_stop", route: route, stop: stop, index: index + 1 %>
+        <% end %>
+      </div>
+
+      <div class="rh-pane-foot text-[11.5px] text-center" style="color:var(--muted);">
+        <% if @map_tab == "driver" %>
+          Hacé clic en una parada para centrarla en el mapa.
+        <% else %>
+          Hacé clic en “Por Repartidor” para filtrar las rutas.
+        <% end %>
+      </div>
+    </div>
+
+    <div class="rh-map-space">
       <div class="rh-map-frame">
         <div data-map-target="canvas" class="w-full h-full"></div>
         <div class="rh-map-legend">

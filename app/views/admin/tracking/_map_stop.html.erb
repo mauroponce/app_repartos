@@ -1,0 +1,39 @@
+<article class="rh-stop-card"
+         style="border-left:3px solid <%= route.driver_color %>;"
+         data-action="mouseenter->map#highlightRoute mouseleave->map#clearHighlight"
+         data-map-route-id-param="<%= route.id %>">
+  <div class="flex items-start gap-2.5">
+    <span class="rh-index-badge shrink-0" style="background:<%= stop.status == 'delivered' ? 'var(--ok)' : route.driver_color %>"><%= index %></span>
+    <div class="min-w-0 flex-1">
+      <% if stop.customer.located? %>
+        <button type="button"
+                class="block text-left bg-transparent border-0 p-0 cursor-pointer"
+                data-action="click->map#focusStop"
+                data-map-lat-param="<%= stop.customer.latitude %>"
+                data-map-lon-param="<%= stop.customer.longitude %>">
+          <span class="font-semibold"><%= stop.customer.name %></span>
+          <span class="block text-[11px]" style="color:var(--muted);"><%= stop.customer.full_address %></span>
+        </button>
+      <% else %>
+        <span class="font-semibold"><%= stop.customer.name %></span>
+        <span class="block text-[11px]" style="color:var(--muted);"><%= stop.customer.full_address %></span>
+      <% end %>
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">
+        <span class="inline-flex items-center gap-1 text-[11px]" style="color:var(--muted);">
+          <span class="w-2 h-2 rounded-full inline-block" style="background:<%= route.driver_color %>;"></span>
+          <%= route.driver&.name || "Sin repartidor asignado" %>
+        </span>
+        <span class="text-[11px]" style="color:var(--muted);">
+          <% if stop.estimated_arrival_time.present? %>
+            ETA <%= stop.estimated_arrival_time %>
+          <% elsif stop.time_window_mode != "any" %>
+            <%= stop.effective_time_window_label %>
+          <% else %>
+            Sin horario
+          <% end %>
+        </span>
+        <%= stop_status_badge(stop.status) %>
+      </div>
+    </div>
+  </div>
+</article>

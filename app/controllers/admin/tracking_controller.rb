@@ -4,6 +4,8 @@ module Admin
 
     def show
       @date = parse_scheduled_date(params[:date])
+      @view = params[:view] == "map" ? "map" : "table"
+      @map_tab = params[:map_tab] == "driver" ? "driver" : "all"
       @driver_id = params[:driver_id].presence
 
       all_routes = current_company.delivery_routes
@@ -30,9 +32,15 @@ module Admin
       driver_ids = @drivers.map(&:id)
       @driver_id = @driver_id.to_s if @driver_id.to_s.match?(/\A\d+\z/) && driver_ids.include?(@driver_id.to_i)
       @driver_id = nil unless @driver_id.present?
+      if @view == "map"
+        @driver_id = nil if @map_tab == "all"
+        @driver_id ||= @drivers.first&.id&.to_s if @map_tab == "driver"
+      end
       @total_stops_count = all_routes.sum { |route| route.stops.count { |stop| stop.status != "skipped" } }
       @published_routes_count = all_routes.count { |route| route.status != "draft" }
-      @routes = if @driver_id.present?
+      @routes = if @view == "map" && @map_tab == "driver"
+        @driver_id.present? ? all_routes.select { |route| route.driver_id == @driver_id.to_i } : []
+      elsif @driver_id.present?
         all_routes.select { |route| route.driver_id == @driver_id.to_i }
       else
         all_routes
@@ -52,7 +60,6 @@ module Admin
 
       @day_totals = DeliveryRoute.build_day_totals(@routes)
       @day_open_incidents_count = current_company.incidents.active_cases.where(scheduled_date: @date).count
-      @view = params[:view] == "map" ? "map" : "table"
       @map_payload = build_map_payload
     end
 
