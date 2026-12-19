@@ -5,6 +5,7 @@ module Admin
 
       # Materializamos de forma idempotente las recurrencias activas de la fecha si hay horarios vigentes
       Planning::MaterializeDayStops.new(company: current_company, scheduled_date: @date).call
+      unassign_inactive_driver_routes!
 
       @routes = load_day_routes
       if @routes.select { |r| r.driver_id.present? && r.editable? }.group_by(&:driver_id).any? { |_, list| list.size > 1 }
@@ -140,6 +141,26 @@ module Admin
 
     private
 
+    def unassign_inactive_driver_routes!
+      current_company.delivery_routes
+        .active
+        .where(status: %w[draft published in_progress])
+        .joins(:driver)
+        .where(users: { active: false })
+        .includes(:stops)
+        .find_each do |route|
+          ActiveRecord::Base.transaction do
+            route.stops.update_all(
+              delivery_route_id: nil,
+              position: 0,
+              estimated_arrival_time: nil,
+              out_of_window: false
+            )
+            route.update!(status: "cancelled", driver_id: nil, vehicle_id: nil)
+          end
+        end
+    end
+
     def load_day_routes
       current_company.delivery_routes
         .for_date(@date)
@@ -189,6 +210,12 @@ module Admin
     end
 
     def build_map_payload
+      visible_routes = if @panel_tab == "driver"
+        @selected_route ? [ @selected_route ] : []
+      else
+        @routes
+      end
+
       {
         center: current_company.map_center_coordinates,
         depot: current_company.depot_coordinates ? {
@@ -197,7 +224,7 @@ module Admin
           label: "Depósito · #{current_company.name}"
         } : nil,
         selected_route_id: @panel_tab == "driver" ? @selected_route&.id : nil,
-        routes: @routes.map do |route|
+        routes: visible_routes.map do |route|
           {
             id: route.id,
             name: route.display_name,
@@ -222,7 +249,7 @@ module Admin
             end.compact
           }
         end,
-        unassigned: @unassigned_stops.filter_map do |stop|
+        unassigned: (@panel_tab == "all" ? @unassigned_stops : []).filter_map do |stop|
           next unless stop.customer.located?
           {
             id: stop.id,

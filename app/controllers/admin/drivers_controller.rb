@@ -53,14 +53,34 @@ module Admin
     end
 
     def toggle_active
-      @driver.update!(active: !@driver.active?)
-      redirect_to admin_drivers_path, notice: @driver.active? ? "Repartidor reactivado." : "Repartidor desactivado."
+      became_active = !@driver.active?
+      @driver.update!(active: became_active)
+      unassign_driver_routes! unless became_active
+      redirect_to admin_drivers_path, notice: became_active ? "Repartidor reactivado." : "Repartidor desactivado y sus paradas quedaron sin asignar."
     end
 
     private
 
     def set_driver
       @driver = current_company.drivers.find(params[:id])
+    end
+
+    def unassign_driver_routes!
+      @driver.assigned_delivery_routes
+        .active
+        .where(status: %w[draft published in_progress])
+        .includes(:stops)
+        .find_each do |route|
+          ActiveRecord::Base.transaction do
+            route.stops.update_all(
+              delivery_route_id: nil,
+              position: 0,
+              estimated_arrival_time: nil,
+              out_of_window: false
+            )
+            route.update!(status: "cancelled", driver_id: nil, vehicle_id: nil)
+          end
+        end
     end
 
     def driver_params

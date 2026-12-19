@@ -9,16 +9,19 @@ const STOP_STATUS_LABELS = {
   rescheduled: "Reprogramado",
   skipped: "Omitido"
 }
+const CLOSED_STOP_STATUSES = new Set(["delivered", "partially_delivered", "not_delivered", "rescheduled"])
 
 export default class extends Controller {
   static targets = ["canvas", "notice", "liveSync"]
   static values = { payload: Object }
 
   connect() {
+    if (document.documentElement.hasAttribute("data-turbo-preview") || this.map) return
+
     this.markers = []
     this.hoveredRouteId = null
-    // Evita crear un contexto WebGL extra para el snapshot de vista previa de Turbo
-    if (document.documentElement.hasAttribute("data-turbo-preview")) return
+    this.handleBeforeCache = () => this.teardownMap()
+    document.addEventListener("turbo:before-cache", this.handleBeforeCache)
 
     const payload = this.payloadValue || {}
     const center = payload.center || [-34.6037, -58.3816]
@@ -38,6 +41,18 @@ export default class extends Controller {
       return
     }
 
+    const map = this.map
+    map.on("webglcontextlost", () => {
+      if (this.map === map) this.showContextLostNotice()
+    })
+    map.on("webglcontextrestored", () => {
+      if (this.map !== map) return
+      this.restoreContextNotice()
+      map.once("idle", () => {
+        if (this.map === map) this.renderOverlays(false)
+      })
+    })
+
     if (!getPmtilesUrl() && this.hasNoticeTarget) {
       this.noticeTarget.hidden = false
       this.noticeTarget.textContent = "Configurá PMTILES_URL en .env con la URL pública de tu bucket R2 (ej. https://pub-<id>.r2.dev/amba.pmtiles) para visualizar las calles vectoriales de AMBA."
@@ -52,10 +67,36 @@ export default class extends Controller {
   }
 
   disconnect() {
-    window.removeEventListener("rutahoy:theme-changed", this.onThemeChanged)
+    document.removeEventListener("turbo:before-cache", this.handleBeforeCache)
+    this.teardownMap()
+  }
+
+  teardownMap() {
     this.clearMarkers()
+    this.restoreContextNotice()
+    window.removeEventListener("rutahoy:theme-changed", this.onThemeChanged)
     this.map?.remove()
     this.map = null
+    this.onThemeChanged = null
+  }
+
+  showContextLostNotice() {
+    if (!this.hasNoticeTarget) return
+    if (!this.contextLostNoticeState) {
+      this.contextLostNoticeState = {
+        hidden: this.noticeTarget.hidden,
+        textContent: this.noticeTarget.textContent
+      }
+    }
+    this.noticeTarget.hidden = false
+    this.noticeTarget.textContent = "Se perdió temporalmente la aceleración gráfica. El navegador está intentando recuperar el mapa."
+  }
+
+  restoreContextNotice() {
+    if (!this.contextLostNoticeState || !this.hasNoticeTarget) return
+    this.noticeTarget.hidden = this.contextLostNoticeState.hidden
+    this.noticeTarget.textContent = this.contextLostNoticeState.textContent
+    this.contextLostNoticeState = null
   }
 
   focusStop(event) {
@@ -127,7 +168,7 @@ export default class extends Controller {
         el.className = "rh-pin"
         el.style.background = stop.status === "delivered" ? "#087558" : (route.color || "#2362d4")
         if (!isSelected) el.style.opacity = "0.55"
-        el.innerHTML = `<span>${stop.status === "delivered" ? "✓" : idx + 1}</span>`
+        el.innerHTML = `<span>${CLOSED_STOP_STATUSES.has(stop.status) ? "✓" : idx + 1}</span>`
 
         const statusLabel = STOP_STATUS_LABELS[stop.status] || "Pendiente"
         const popupHtml = `

@@ -7,13 +7,14 @@
     <h1>Seguimiento en vivo</h1>
 
     <div class="rh-dayctrl">
-      <%= link_to admin_tracking_path(date: @date - 1.day, driver_id: @driver_id), class: "btn-icon w-8 h-8", title: "Día anterior" do %>
+      <%= link_to admin_tracking_path(date: @date - 1.day, driver_id: @driver_id, view: @view), class: "btn-icon w-8 h-8", title: "Día anterior" do %>
         <%= lucide_icon("ChevronLeft", size: 16) %>
       <% end %>
       <%= form_with url: admin_tracking_path, method: :get, class: "inline-flex items-center m-0" do %>
         <% if @driver_id.present? %>
           <%= hidden_field_tag :driver_id, @driver_id %>
         <% end %>
+        <%= hidden_field_tag :view, @view %>
         <label class="rh-dayctrl-date" title="Elegir fecha">
           <%= lucide_icon("Calendar", size: 15) %>
           <span><%= short_es_date(@date) %></span>
@@ -22,7 +23,7 @@
                 class: "rh-dayctrl-input" %>
         </label>
       <% end %>
-      <%= link_to admin_tracking_path(date: @date + 1.day, driver_id: @driver_id), class: "btn-icon w-8 h-8", title: "Día siguiente" do %>
+      <%= link_to admin_tracking_path(date: @date + 1.day, driver_id: @driver_id, view: @view), class: "btn-icon w-8 h-8", title: "Día siguiente" do %>
         <%= lucide_icon("ChevronRight", size: 16) %>
       <% end %>
     </div>
@@ -34,17 +35,6 @@
   </div>
 
   <div class="flex items-center gap-2 flex-wrap">
-    <% if @drivers.size > 1 %>
-      <%= form_with url: admin_tracking_path, method: :get, class: "inline-flex items-center gap-1.5" do %>
-        <%= hidden_field_tag :date, @date.iso8601 %>
-        <%= select_tag :driver_id,
-              options_from_collection_for_select(@drivers, :id, :name, @driver_id),
-              include_blank: "Todos los repartidores",
-              onchange: "this.form.requestSubmit()",
-              class: "rh-select min-h-[36px] py-1 text-[12.5px]" %>
-      <% end %>
-    <% end %>
-
     <%= link_to admin_incidents_path(date: @date.iso8601), class: "btn-ghost text-[12.5px]" do %>
       <%= lucide_icon("CircleAlert", size: 15) %>
       <span>Incidencias</span>
@@ -57,8 +47,10 @@
           class: "btn-primary text-[12.5px]" do %>
       <%= lucide_icon("Plus", size: 15) %> Reportar incidencia
     <% end %>
-    <%= link_to admin_planning_path(date: @date), class: "btn-ghost text-[12.5px]" do %>
-      <%= lucide_icon("MapPin", size: 15) %> Ver con mapa
+    <%= link_to admin_tracking_path(date: @date, driver_id: @driver_id, view: (@view == "map" ? "table" : "map")),
+          class: "btn-ghost text-[12.5px]" do %>
+      <%= lucide_icon(@view == "map" ? "ListChecks" : "MapPin", size: 15) %>
+      <%= @view == "map" ? "Ver tabla" : "Ver con mapa" %>
     <% end %>
     <%= link_to admin_history_path, class: "btn-ghost text-[12.5px]" do %>
       <%= lucide_icon("History", size: 15) %> Historial
@@ -66,9 +58,30 @@
   </div>
 </header>
 
-<div class="rh-page">
-  <div class="rh-page-stack">
-    <% if @routes.empty? %>
+<% if @routes.any? %>
+  <nav class="rh-daytabs px-5" aria-label="Filtrar por repartidor">
+    <%= link_to admin_tracking_path(date: @date, view: @view),
+          class: "rh-daytab #{'is-active' if @driver_id.blank?}",
+          aria: { current: (@driver_id.blank? ? "page" : nil) } do %>
+      <span>Todos</span>
+      <span class="rh-daytab-count"><%= @total_stops_count %></span>
+    <% end %>
+    <% @drivers.each do |driver| %>
+      <% route_count = @driver_stop_counts[driver.id] || 0 %>
+      <%= link_to admin_tracking_path(date: @date, driver_id: driver.id, view: @view),
+            class: "rh-daytab #{'is-active' if @driver_id == driver.id.to_s}",
+            aria: { current: (@driver_id == driver.id.to_s ? "page" : nil) } do %>
+        <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:<%= driver.color %>;"></span>
+        <span><%= driver.name %></span>
+        <span class="rh-daytab-count"><%= route_count %></span>
+      <% end %>
+    <% end %>
+  </nav>
+<% end %>
+
+<% if @routes.empty? %>
+  <div class="rh-page">
+    <div class="rh-page-stack">
       <div class="rh-card p-10 text-center max-w-xl mx-auto my-2">
         <div class="inline-flex items-center justify-center w-11 h-11 rounded-full mb-3" style="background:var(--secondary);color:var(--muted);">
           <%= lucide_icon("Radio", size: 22) %>
@@ -81,16 +94,60 @@
         </p>
         <%= link_to "Ir a Rutas del día", admin_planning_path(date: @date), class: "btn-primary text-[13px]" %>
       </div>
-    <% else %>
-      <%= render "admin/tracking/day_totals",
-            day_totals: @day_totals,
-            container_id: @driver_id.present? ? "tracking-day-totals-driver-#{@driver_id}" : "tracking-day-totals" %>
-
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-        <% @routes.each do |route| %>
-          <%= render "admin/tracking/route_card", route: route %>
-        <% end %>
-      </div>
-    <% end %>
+    </div>
   </div>
-</div>
+<% elsif @view == "map" %>
+  <section class="rh-stage"
+           data-controller="map"
+           data-map-payload-value="<%= @map_payload.to_json %>">
+    <div id="planning_map_sync" hidden></div>
+    <div class="rh-map-space" style="grid-column:1 / -1;">
+      <div class="rh-map-frame">
+        <div data-map-target="canvas" class="w-full h-full"></div>
+        <div class="rh-map-legend">
+          <% if current_company.depot_coordinates %>
+            <span class="rh-legend-chip">
+              <span class="w-2.5 h-2.5 rounded-xs inline-block" style="background:#152743;"></span>
+              Depósito
+            </span>
+          <% end %>
+          <% @routes.each do |route| %>
+            <span class="rh-legend-chip">
+              <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:<%= route.driver_color %>;"></span>
+              <%= route.display_name %>
+            </span>
+          <% end %>
+          <span class="rh-legend-chip">
+            <span class="w-3 h-3 inline-flex items-center justify-center rounded-full text-[10px] font-bold" style="background:var(--ok);color:white;">✓</span>
+            Visita cerrada
+          </span>
+        </div>
+        <div data-map-target="notice" hidden class="rh-map-banner"></div>
+      </div>
+    </div>
+  </section>
+<% else %>
+  <div class="rh-page">
+    <div class="rh-page-stack">
+      <div class="rh-card overflow-x-auto">
+        <table class="rh-table min-w-[900px]">
+          <thead>
+            <tr>
+              <th>Orden</th>
+              <th>Horario</th>
+              <th>Cliente y dirección</th>
+              <th>Repartidor</th>
+              <th>Estado</th>
+              <th>Rendición y novedades</th>
+            </tr>
+          </thead>
+          <tbody id="tracking-stops">
+            <% @stop_rows.each do |route, stop| %>
+              <%= render "admin/tracking/stop_row", route: route, stop: stop %>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+<% end %>

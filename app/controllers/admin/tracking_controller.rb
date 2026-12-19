@@ -24,18 +24,92 @@ module Admin
         .to_a
 
       @drivers = current_company.drivers.where(id: all_routes.filter_map(&:driver_id).uniq).order(:name)
+      @driver_stop_counts = all_routes.group_by(&:driver_id).transform_values do |routes|
+        routes.sum { |route| route.stops.count { |stop| stop.status != "skipped" } }
+      end
+      driver_ids = @drivers.map(&:id)
+      @driver_id = @driver_id.to_s if @driver_id.to_s.match?(/\A\d+\z/) && driver_ids.include?(@driver_id.to_i)
+      @driver_id = nil unless @driver_id.present?
+      @total_stops_count = all_routes.sum { |route| route.stops.count { |stop| stop.status != "skipped" } }
       @published_routes_count = all_routes.count { |route| route.status != "draft" }
       @routes = if @driver_id.present?
         all_routes.select { |route| route.driver_id == @driver_id.to_i }
       else
         all_routes
       end
+      @stop_rows = @routes.flat_map do |route|
+        route.stops.reject { |stop| stop.status == "skipped" }.map { |stop| [ route, stop ] }
+      end.sort_by do |route, stop|
+        arrival_time = arrival_sort_value(stop)
+        [
+          arrival_time ? 0 : 1,
+          arrival_time || "24:00",
+          route.departure_time,
+          stop.position,
+          stop.id
+        ]
+      end
 
       @day_totals = DeliveryRoute.build_day_totals(@routes)
       @day_open_incidents_count = current_company.incidents.active_cases.where(scheduled_date: @date).count
+      @view = params[:view] == "map" ? "map" : "table"
+      @map_payload = build_map_payload
     end
 
     private
+
+    def arrival_sort_value(stop)
+      eta = stop.estimated_arrival_time.to_s
+      return eta if eta.match?(/\A(?:[01]\d|2[0-3]):[0-5]\d\z/)
+
+      case stop.time_window_mode.presence || "any"
+      when "preferred"
+        stop.preferred_time&.strftime("%H:%M")
+      when "window"
+        stop.window_start&.strftime("%H:%M")
+      when "morning"
+        "09:00"
+      when "afternoon"
+        "14:00"
+      end
+    end
+
+    def build_map_payload
+      {
+        center: current_company.map_center_coordinates,
+        depot: current_company.depot_coordinates ? {
+          lat: current_company.depot_latitude.to_f,
+          lon: current_company.depot_longitude.to_f,
+          label: "Depósito · #{current_company.name}"
+        } : nil,
+        routes: @routes.map do |route|
+          {
+            id: route.id,
+            name: route.display_name,
+            color: route.driver_color,
+            status: route.status,
+            origin_type: route.origin_type,
+            return_to_depot: route.return_to_depot,
+            stops: route.stops.filter_map do |stop|
+              next if stop.status == "skipped" || !stop.customer.located?
+
+              {
+                id: stop.id,
+                position: stop.position,
+                name: stop.customer.name,
+                address: stop.customer.full_address,
+                status: stop.status,
+                time_window: stop.effective_time_window_label,
+                eta: stop.estimated_arrival_time,
+                out_of_window: stop.out_of_window,
+                lat: stop.customer.latitude.to_f,
+                lon: stop.customer.longitude.to_f
+              }
+            end
+          }
+        end
+      }
+    end
 
     def format_company_time(timestamp)
       return nil if timestamp.blank?

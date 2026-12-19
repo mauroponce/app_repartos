@@ -1,0 +1,72 @@
+<%
+  route_stops = route.stops.reject { |route_stop| route_stop.status == "skipped" }
+  position = stop.position.positive? ? stop.position : route_stops.index(stop).to_i + 1
+  closed_time = stop.completed_at&.in_time_zone(Company::BUENOS_AIRES_TIME_ZONE)&.strftime("%H:%M")
+%>
+
+<tr id="tracking-stop-<%= stop.id %>">
+  <td class="whitespace-nowrap">
+    <span class="rh-index-badge" style="background:<%= stop.status == 'delivered' ? 'var(--ok)' : route.driver_color %>"><%= position %></span>
+  </td>
+  <td class="whitespace-nowrap">
+    <% if closed_time.present? %>
+      <%= closed_time %>
+    <% elsif stop.estimated_arrival_time.present? %>
+      ETA <%= stop.estimated_arrival_time %>
+    <% elsif stop.time_window_mode != "any" %>
+      <%= stop.effective_time_window_label %>
+    <% else %>
+      <span style="color:var(--muted);">—</span>
+    <% end %>
+  </td>
+  <td>
+    <div class="font-semibold"><%= stop.customer.name %></div>
+    <div class="text-[11.5px]" style="color:var(--muted);"><%= stop.customer.full_address %></div>
+  </td>
+  <td class="whitespace-nowrap">
+    <span class="inline-flex items-center gap-1.5">
+      <span class="w-2.5 h-2.5 rounded-full shrink-0 inline-block" style="background:<%= route.driver_color %>;"></span>
+      <%= route.driver&.name || "Sin repartidor asignado" %>
+    </span>
+  </td>
+  <td class="whitespace-nowrap"><%= stop_status_badge(stop.status) %></td>
+  <td class="text-[11.5px]">
+    <% if stop.remito_number.present? %><div><span style="color:var(--muted);">Remito:</span> <strong><%= stop.remito_number %></strong></div><% end %>
+    <% if stop.amount_to_collect.present? || stop.collected_amount.present? %>
+      <div>
+        <span style="color:var(--muted);">Cobrado:</span>
+        <strong style="color:var(--ok);"><%= format_ars(stop.collected_amount || 0) %></strong>
+        <% if stop.amount_to_collect.present? %><span style="color:var(--muted);">/ <%= format_ars(stop.amount_to_collect) %></span><% end %>
+        <% if stop.payment_method.present? %> · <%= Stop::PAYMENT_METHODS[stop.payment_method] || stop.payment_method %><% end %>
+      </div>
+    <% end %>
+    <% if stop.failure_reason.present? %><div style="color:var(--amber);"><strong>Motivo:</strong> <%= Stop::FAILURE_REASONS[stop.failure_reason] || stop.failure_reason %></div><% end %>
+    <% if stop.rescheduled_to_date.present? %><div style="color:var(--amber);"><strong>Reprogramado para:</strong> <%= short_es_date(stop.rescheduled_to_date) %></div><% end %>
+    <% if stop.receiver_name.present? %><div><strong>Recibió:</strong> <%= stop.receiver_name %></div><% end %>
+    <% if stop.driver_notes.present? %><div><span style="color:var(--muted);">Obs:</span> <%= stop.driver_notes %></div><% end %>
+    <% if stop.notes.present? %><div><span style="color:var(--muted);">Nota:</span> <%= stop.notes %></div><% end %>
+    <% stop.stop_evidences.each do |evidence| %>
+      <% label = evidence.kind == "signature" ? "Firma" : "Foto" %>
+      <% if evidence.file.attached? %>
+        <%= link_to label, rails_blob_path(evidence.file, disposition: "inline"), target: "_blank", rel: "noopener", class: "pill pill-blue no-underline" %>
+      <% else %>
+        <span class="pill pill-grey"><%= label %></span>
+      <% end %>
+    <% end %>
+    <% if (incident = stop.incidents.first) %>
+      <div>
+        <%= link_to "#{incident.cause_name} · Ver ##{incident.id}",
+              admin_incident_path(incident),
+              data: { turbo_frame: "drawer" },
+              class: "font-semibold no-underline hover:underline",
+              style: "color:#{incident.urgent? && incident.active_case? ? 'var(--danger)' : 'var(--link)'};" %>
+      </div>
+    <% elsif route.status != "draft" && !stop.closed? %>
+      <%= link_to "Registrar incidencia",
+            new_admin_incident_path(delivery_route_id: route.id, stop_id: stop.id, return_to: "tracking"),
+            data: { turbo_frame: "drawer" },
+            class: "font-medium no-underline hover:underline",
+            style: "color:var(--link);" %>
+    <% end %>
+  </td>
+</tr>
