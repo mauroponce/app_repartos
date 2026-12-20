@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_17_193500) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -370,7 +370,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_193500) do
     t.index ["stop_id"], name: "index_stop_evidences_on_stop_id"
     t.index ["stop_id"], name: "index_stop_evidences_one_signature", unique: true, where: "((kind)::text = 'signature'::text)"
     t.index ["uploaded_by_id"], name: "index_stop_evidences_on_uploaded_by_id"
-    t.check_constraint "kind::text = ANY (ARRAY['photo'::character varying::text, 'signature'::character varying::text])", name: "stop_evidences_valid_kind"
+    t.check_constraint "kind::text = ANY (ARRAY['photo'::character varying, 'signature'::character varying, 'attachment'::character varying]::text[])", name: "stop_evidences_valid_kind"
   end
 
   create_table "stops", force: :cascade do |t|

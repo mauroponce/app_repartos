@@ -2,7 +2,8 @@
      data-controller="driver-pwa"
      data-driver-pwa-date-value="<%= @date.iso8601 %>"
      data-driver-pwa-today-url-value="<%= driver_today_path(date: @date.iso8601, format: :json) %>"
-     data-driver-pwa-sync-url-value="<%= driver_sync_operations_path %>">
+     data-driver-pwa-sync-url-value="<%= driver_sync_operations_path %>"
+     data-driver-pwa-direct-upload-url-value="<%= driver_direct_uploads_path %>">
 
   <header class="sticky top-0 z-10 px-4 py-3 border-b flex items-center justify-between gap-2"
           style="background:var(--surface);border-color:var(--stroke);">
@@ -107,8 +108,9 @@
         </label>
 
         <label class="rh-field">
-          <span>Foto de evidencia (opcional)</span>
-          <input type="file" accept="image/*" capture="environment" class="rh-input py-2 text-[12.5px]" data-driver-pwa-target="photoInput">
+          <span>Archivos adjuntos (fotos o PDF, opcional)</span>
+          <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple class="rh-input py-2 text-[12.5px]" data-driver-pwa-target="attachmentsInput">
+          <span class="text-[11.5px]" style="color:var(--muted);">Se sincronizan al recuperar la conexión.</span>
         </label>
 
         <div data-controller="signature-pad" class="space-y-1.5">

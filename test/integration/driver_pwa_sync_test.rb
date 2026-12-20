@@ -4,6 +4,7 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
   setup do
     @loc = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Quilmes", latitude: -34.7206, longitude: -58.2546)
     @company = Company.create!(name: "Repartos Sur", province_name: "Buenos Aires")
+    @admin = @company.users.create!(name: "Mara Admin", email_address: "mara-sync@test.com", password: "password123", role: "admin")
     @driver = @company.users.create!(name: "Diego", email_address: "diego-sync@test.com", password: "password123", role: "driver")
     @other_driver = @company.users.create!(name: "Leo", email_address: "leo-sync@test.com", password: "password123", role: "driver")
     @customer = @company.customers.create!(name: "Kiosco", street: "Rivadavia", street_number: "100", locality: @loc)
@@ -60,16 +61,16 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     assert response.parsed_body["error_message"].present?
   end
 
-  test "stop_evidences uploads photo, replaces signature, validates file and returns 404 for unknown stop" do
-    photo = build_uploaded_file("foto.png", "image/png", "\x89PNG\r\n\x1a\nfake-png")
+  test "stop_evidences attaches direct-uploaded photos and PDFs, replaces signature and validates files" do
+    photo = build_direct_upload_blob("foto.png", "image/png", "\x89PNG\r\n\x1a\nfake-png")
     ev_uuid = SecureRandom.uuid
 
     post driver_stop_evidences_path(@stop), params: {
       evidence_uuid: ev_uuid,
       operation_id: SecureRandom.uuid,
       kind: "photo",
-      file: photo
-    }
+      signed_blob_id: photo.signed_id
+    }, as: :json
     assert_response :created
     assert_equal false, response.parsed_body["idempotent_replay"]
     assert StopEvidence.find_by!(evidence_uuid: ev_uuid).file.attached?
@@ -79,39 +80,68 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
       evidence_uuid: ev_uuid,
       operation_id: SecureRandom.uuid,
       kind: "photo",
-      file: build_uploaded_file("foto.png", "image/png", "\x89PNG\r\n\x1a\nfake-png")
-    }
+      signed_blob_id: photo.signed_id
+    }, as: :json
     assert_response :ok
     assert_equal true, response.parsed_body["idempotent_replay"]
 
+    pdf = build_direct_upload_blob("remito.pdf", "application/pdf", "%PDF-1.7 prueba")
+    pdf_uuid = SecureRandom.uuid
+    post driver_stop_evidences_path(@stop), params: {
+      evidence_uuid: pdf_uuid,
+      operation_id: SecureRandom.uuid,
+      kind: "attachment",
+      signed_blob_id: pdf.signed_id
+    }, as: :json
+    assert_response :created
+    assert_equal "application/pdf", StopEvidence.find_by!(evidence_uuid: pdf_uuid).file.blob.content_type
+
+    other_company = Company.create!(name: "Otra empresa", province_name: "Buenos Aires")
+    foreign_blob = build_direct_upload_blob(
+      "ajeno.pdf",
+      "application/pdf",
+      "%PDF privado",
+      metadata: { rutahoy_company_id: other_company.id, rutahoy_uploaded_by_id: @driver.id }
+    )
+    post driver_stop_evidences_path(@stop), params: {
+      evidence_uuid: SecureRandom.uuid,
+      operation_id: SecureRandom.uuid,
+      kind: "attachment",
+      signed_blob_id: foreign_blob.signed_id
+    }, as: :json
+    assert_response :unprocessable_entity
+
     # Tipo de archivo inválido -> 422 sin dejar registro huérfano
     bad_uuid = SecureRandom.uuid
+    invalid_blob = build_direct_upload_blob("nota.txt", "text/plain", "hola")
     post driver_stop_evidences_path(@stop), params: {
       evidence_uuid: bad_uuid,
       operation_id: SecureRandom.uuid,
-      kind: "photo",
-      file: build_uploaded_file("nota.txt", "text/plain", "hola")
-    }
+      kind: "attachment",
+      signed_blob_id: invalid_blob.signed_id
+    }, as: :json
     assert_response :unprocessable_entity
     assert_nil StopEvidence.find_by(evidence_uuid: bad_uuid)
 
     # Firma: segunda firma en la misma parada reemplaza la existente
     sig1_uuid = SecureRandom.uuid
     sig2_uuid = SecureRandom.uuid
+    sig1 = build_direct_upload_blob("firma1.png", "image/png", "\x89PNG\r\n\x1a\nsig1")
     post driver_stop_evidences_path(@stop), params: {
       evidence_uuid: sig1_uuid,
       operation_id: SecureRandom.uuid,
       kind: "signature",
-      file: build_uploaded_file("firma1.png", "image/png", "\x89PNG\r\n\x1a\nsig1")
-    }
+      signed_blob_id: sig1.signed_id
+    }, as: :json
     assert_response :created
 
+    sig2 = build_direct_upload_blob("firma2.png", "image/png", "\x89PNG\r\n\x1a\nsig2")
     post driver_stop_evidences_path(@stop), params: {
       evidence_uuid: sig2_uuid,
       operation_id: SecureRandom.uuid,
       kind: "signature",
-      file: build_uploaded_file("firma2.png", "image/png", "\x89PNG\r\n\x1a\nsig2")
-    }
+      signed_blob_id: sig2.signed_id
+    }, as: :json
     assert_response :created
     assert_equal 1, @stop.stop_evidences.where(kind: "signature").count
     assert_equal sig2_uuid, @stop.stop_evidences.find_by!(kind: "signature").evidence_uuid
@@ -119,22 +149,66 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     # Parada de otro repartidor -> 404
     other_route = @company.delivery_routes.create!(scheduled_date: Date.new(2026, 12, 16), driver: @other_driver, status: "published")
     other_stop = @company.stops.create!(scheduled_date: Date.new(2026, 12, 16), delivery_route: other_route, customer: @customer)
+    other_file = build_direct_upload_blob("foto.png", "image/png", "\x89PNG\r\n\x1a\nfake")
     post driver_stop_evidences_path(other_stop), params: {
       evidence_uuid: SecureRandom.uuid,
       operation_id: SecureRandom.uuid,
-      kind: "photo",
-      file: build_uploaded_file("foto.png", "image/png", "\x89PNG\r\n\x1a\nfake")
-    }
+      kind: "attachment",
+      signed_blob_id: other_file.signed_id
+    }, as: :json
     assert_response :not_found
+  end
+
+  test "direct upload metadata endpoint only accepts authenticated drivers and allowed file metadata" do
+    attributes = {
+      filename: "prueba.pdf",
+      byte_size: 12,
+      checksum: Digest::MD5.base64digest("%PDF prueba"),
+      content_type: "application/pdf"
+    }
+
+    post driver_direct_uploads_path, params: { blob: attributes }, as: :json
+    assert_response :success
+    assert response.parsed_body.dig("direct_upload", "url").present?
+    assert response.parsed_body["signed_id"].present?
+
+    delete session_path
+    post driver_direct_uploads_path, params: { blob: attributes }, as: :json
+    assert_response :unauthorized
+  end
+
+  test "admin history shows attached files by their original filename" do
+    blob = build_direct_upload_blob("remito.pdf", "application/pdf", "%PDF remito")
+    evidence = @company.stop_evidences.new(
+      stop: @stop,
+      uploaded_by: @driver,
+      operation_id: SecureRandom.uuid,
+      evidence_uuid: SecureRandom.uuid,
+      kind: "attachment"
+    )
+    evidence.file.attach(blob)
+    evidence.save!
+    @route.update!(status: "completed")
+
+    delete session_path
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+    assert_response :redirect
+
+    get admin_history_path(route_id: @route.id)
+    assert_response :success
+    assert_select "a[href*='/rails/active_storage/blobs/redirect/']", text: "remito.pdf"
   end
 
   private
 
-  def build_uploaded_file(filename, content_type, content)
-    tmp = Tempfile.new([ File.basename(filename, ".*"), File.extname(filename) ])
-    tmp.binmode
-    tmp.write(content)
-    tmp.rewind
-    Rack::Test::UploadedFile.new(tmp.path, content_type, true, original_filename: filename)
+  def build_direct_upload_blob(filename, content_type, content, metadata: {})
+    metadata = { rutahoy_company_id: @company.id, rutahoy_uploaded_by_id: @driver.id }.merge(metadata)
+    ActiveStorage::Blob.create_and_upload!(
+      io: StringIO.new(content),
+      filename: filename,
+      content_type: content_type,
+      metadata: metadata,
+      identify: false
+    )
   end
 end

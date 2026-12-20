@@ -116,6 +116,7 @@ Rails.application.routes.draw do
   # PWA Repartidores (offline-first)
   namespace :driver, path: "repartidor", path_names: { new: "nuevo", edit: "editar" } do
     get "hoy", to: "today#show", as: :today
+    post "cargas-directas", to: "direct_uploads#create", as: :direct_uploads
     resources :sync_operations, path: "sincronizar", only: %i[create]
     resources :stops, path: "paradas", only: [] do
       resources :evidences, path: "evidencias", only: %i[create], controller: "stop_evidences"

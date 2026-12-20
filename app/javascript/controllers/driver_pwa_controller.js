@@ -1,18 +1,23 @@
 import { Controller } from "@hotwired/stimulus"
+import { DirectUpload } from "@rails/activestorage"
 import { OfflineDB, generateUuid } from "lib/offline_db"
 import { compressImageFile } from "lib/image_compressor"
+
+const MAX_EVIDENCE_FILE_SIZE = 10 * 1024 * 1024
+const ALLOWED_EVIDENCE_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"]
 
 export default class extends Controller {
   static targets = [
     "statusBanner", "errorBanner", "errorMessage", "pendingBadge", "routesContainer",
     "closeDialog", "closeTitle", "stopId", "statusInput",
     "failureBox", "failureReason", "rescheduleBox", "rescheduleDate",
-    "collectedAmount", "paymentMethod", "receiverName", "driverNotes", "photoInput"
+    "collectedAmount", "paymentMethod", "receiverName", "driverNotes", "attachmentsInput"
   ]
   static values = {
     date: String,
     todayUrl: String,
-    syncUrl: String
+    syncUrl: String,
+    directUploadUrl: String
   }
 
   async connect() {
@@ -241,7 +246,7 @@ export default class extends Controller {
     this.rescheduleDateTarget.value = stop.rescheduled_to_date || ""
     this.receiverNameTarget.value = stop.receiver_name || ""
     this.driverNotesTarget.value = stop.driver_notes || ""
-    this.photoInputTarget.value = ""
+    this.attachmentsInputTarget.value = ""
 
     this.toggleClosureFields()
     this.closeDialogTarget.showModal()
@@ -315,8 +320,51 @@ export default class extends Controller {
       return
     }
 
+    const selectedFiles = Array.from(this.attachmentsInputTarget.files || [])
+    const invalidFile = selectedFiles.find((file) =>
+      !ALLOWED_EVIDENCE_TYPES.includes(file.type) || file.size > MAX_EVIDENCE_FILE_SIZE
+    )
+    if (invalidFile) {
+      this.showError("Adjuntá fotos JPEG, PNG o WebP, o archivos PDF de hasta 10 MB.")
+      return
+    }
+
     const operationId = generateUuid()
     const nowIso = new Date().toISOString()
+    const queuedEvidences = []
+
+    for (const [index, file] of selectedFiles.entries()) {
+      const blob = file.type.startsWith("image/") ? await compressImageFile(file) : file
+      const filename = blob.type === "image/jpeg" && blob !== file
+        ? `${file.name.replace(/\.[^.]+$/, "")}.jpg`
+        : file.name
+
+      queuedEvidences.push({
+        evidence_uuid: generateUuid(),
+        operation_id: operationId,
+        stop_id: stopId,
+        kind: "attachment",
+        filename: filename || `parada_${stopId}_${index + 1}`,
+        blob,
+        created_at: Date.now()
+      })
+    }
+
+    // Firma opcional
+    const sigEl = this.closeDialogTarget.querySelector('[data-controller="signature-pad"]')
+    const sigCtrl = sigEl && this.application.getControllerForElementAndIdentifier(sigEl, "signature-pad")
+    const sigBlob = sigCtrl ? await sigCtrl.toBlob() : null
+    if (sigBlob) {
+      queuedEvidences.push({
+        evidence_uuid: generateUuid(),
+        operation_id: operationId,
+        stop_id: stopId,
+        kind: "signature",
+        filename: `firma_${stopId}.png`,
+        blob: sigBlob,
+        created_at: Date.now()
+      })
+    }
 
     // Capturar GPS opcional sin bloquear si el teléfono no responde rápido
     const coords = await this.captureQuickPosition()
@@ -342,35 +390,8 @@ export default class extends Controller {
       created_at: Date.now()
     })
 
-    // Foto opcional comprimida
-    const photoFile = this.photoInputTarget.files?.[0]
-    if (photoFile) {
-      const compressed = await compressImageFile(photoFile)
-      await OfflineDB.enqueueEvidence({
-        evidence_uuid: generateUuid(),
-        operation_id: operationId,
-        stop_id: stopId,
-        kind: "photo",
-        filename: `parada_${stopId}.jpg`,
-        blob: compressed,
-        created_at: Date.now()
-      })
-    }
-
-    // Firma opcional
-    const sigEl = this.closeDialogTarget.querySelector('[data-controller="signature-pad"]')
-    const sigCtrl = sigEl && this.application.getControllerForElementAndIdentifier(sigEl, "signature-pad")
-    const sigBlob = sigCtrl ? await sigCtrl.toBlob() : null
-    if (sigBlob) {
-      await OfflineDB.enqueueEvidence({
-        evidence_uuid: generateUuid(),
-        operation_id: operationId,
-        stop_id: stopId,
-        kind: "signature",
-        filename: `firma_${stopId}.png`,
-        blob: sigBlob,
-        created_at: Date.now()
-      })
+    for (const evidence of queuedEvidences) {
+      await OfflineDB.enqueueEvidence(evidence)
     }
 
     // Actualización optimista inmediata en memoria + IndexedDB
@@ -396,6 +417,7 @@ export default class extends Controller {
   async syncNow() {
     if (this.syncing || !navigator.onLine) return
     this.syncing = true
+    let retryExpiredBlobs = false
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content
 
     try {
@@ -433,27 +455,46 @@ export default class extends Controller {
       const evidences = await OfflineDB.listEvidences()
       for (const ev of evidences) {
         try {
-          const fd = new FormData()
-          fd.append("evidence_uuid", ev.evidence_uuid)
-          fd.append("operation_id", ev.operation_id)
-          fd.append("kind", ev.kind)
-          fd.append("file", ev.blob, ev.filename)
+          if (!ev.signed_blob_id) {
+            ev.signed_blob_id = await this.uploadEvidenceDirectly(ev)
+            await OfflineDB.enqueueEvidence(ev)
+          }
 
           const res = await fetch(`/repartidor/paradas/${ev.stop_id}/evidencias`, {
             method: "POST",
-            headers: { "X-CSRF-Token": csrf, Accept: "application/json" },
-            body: fd
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRF-Token": csrf,
+              Accept: "application/json"
+            },
+            body: JSON.stringify({
+              evidence_uuid: ev.evidence_uuid,
+              operation_id: ev.operation_id,
+              kind: ev.kind,
+              signed_blob_id: ev.signed_blob_id
+            })
           })
           if (res.ok) {
             await OfflineDB.removeEvidence(ev.evidence_uuid)
           } else if (res.status === 422 || res.status === 404) {
             const data = await res.json().catch(() => ({}))
-            this.showError(data.error || "No se pudo subir una evidencia adjunta.")
-            await OfflineDB.removeEvidence(ev.evidence_uuid)
+            if (data.code === "blob_not_found") {
+              delete ev.signed_blob_id
+              await OfflineDB.enqueueEvidence(ev)
+              retryExpiredBlobs = true
+            } else {
+              this.showError(data.error || "No se pudo subir una evidencia adjunta.")
+              await OfflineDB.removeEvidence(ev.evidence_uuid)
+            }
           } else {
             this.showError(`Error al subir evidencia (${res.status}). Se reintentará automáticamente.`)
           }
-        } catch (_evErr) {
+        } catch (error) {
+          if (error.message.includes("Status: 422")) {
+            this.showError("El archivo no cumple con el formato o el tamaño permitido.")
+            await OfflineDB.removeEvidence(ev.evidence_uuid)
+            continue
+          }
           this.showError("Error de red al subir evidencia. Se reintentará automáticamente.")
         }
       }
@@ -462,7 +503,25 @@ export default class extends Controller {
       await this.loadRoutes()
     } finally {
       this.syncing = false
+      if (retryExpiredBlobs) this.syncNow()
     }
+  }
+
+  uploadEvidenceDirectly(evidence) {
+    const file = new File([evidence.blob], evidence.filename, {
+      type: evidence.blob.type || "application/octet-stream"
+    })
+
+    return new Promise((resolve, reject) => {
+      const upload = new DirectUpload(file, this.directUploadUrlValue)
+      upload.create((error, blob) => {
+        if (error) {
+          reject(new Error(error))
+        } else {
+          resolve(blob.signed_id)
+        }
+      })
+    })
   }
 
   showError(message) {

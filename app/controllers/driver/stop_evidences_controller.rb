@@ -8,16 +8,46 @@ module Driver
       evidence_uuid = params[:evidence_uuid].to_s.strip
       operation_id = params[:operation_id].to_s.strip
       kind = params[:kind].to_s.strip
-      file = params[:file]
+      signed_blob_id = params[:signed_blob_id].to_s.strip
 
-      if evidence_uuid.blank? || operation_id.blank? || file.blank?
+      if evidence_uuid.blank? || operation_id.blank? || signed_blob_id.blank?
         render json: { error: "Faltan datos de evidencia." }, status: :unprocessable_entity
         return
       end
 
       existing = current_company.stop_evidences.find_by(evidence_uuid: evidence_uuid)
       if existing
+        unless existing.stop_id == stop.id
+          render json: { error: "La evidencia ya pertenece a otra parada." }, status: :conflict
+          return
+        end
+
         render json: { id: existing.id, evidence_uuid: existing.evidence_uuid, idempotent_replay: true }, status: :ok
+        return
+      end
+
+      file_blob = ActiveStorage::Blob.find_signed(signed_blob_id)
+      unless file_blob
+        render json: { error: "El archivo subido no es válido.", code: "blob_not_found" }, status: :unprocessable_entity
+        return
+      end
+
+      unless file_blob.metadata["rutahoy_company_id"].to_s == current_company.id.to_s &&
+          file_blob.metadata["rutahoy_uploaded_by_id"].to_s == current_user.id.to_s
+        render json: { error: "El archivo no pertenece a esta sesión." }, status: :unprocessable_entity
+        return
+      end
+
+      unless StopEvidence::KINDS.include?(kind) &&
+          StopEvidence::ALLOWED_CONTENT_TYPES.include?(file_blob.content_type) &&
+          file_blob.byte_size.between?(1, StopEvidence::MAX_FILE_SIZE)
+        file_blob.purge_later if file_blob.attachments.none?
+        render json: { error: "El archivo debe ser una foto o PDF de hasta 10 MB." }, status: :unprocessable_entity
+        return
+      end
+
+      if file_blob.attachments.exists?
+        render json: { error: "El archivo ya está asociado a una evidencia." }, status: :unprocessable_entity
         return
       end
 
@@ -31,7 +61,7 @@ module Driver
               operation_id: operation_id,
               evidence_uuid: evidence_uuid
             )
-            existing_sig.file.attach(file)
+            existing_sig.file.attach(file_blob)
             existing_sig.save!
             evidence = existing_sig
           end
@@ -45,7 +75,7 @@ module Driver
             evidence_uuid: evidence_uuid,
             kind: kind
           )
-          evidence.file.attach(file)
+          evidence.file.attach(file_blob)
           evidence.save!
         end
       end
@@ -61,6 +91,7 @@ module Driver
       existing = current_company.stop_evidences.find_by(evidence_uuid: evidence_uuid)
       render json: { id: existing&.id, evidence_uuid: evidence_uuid, idempotent_replay: true }, status: :ok
     rescue ActiveRecord::RecordInvalid => e
+      file_blob&.purge_later if file_blob&.attachments&.none?
       render json: { error: e.record.errors.full_messages.to_sentence }, status: :unprocessable_entity
     end
   end

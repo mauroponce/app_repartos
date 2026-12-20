@@ -164,9 +164,19 @@
                   <% if stop.stop_evidences.any? %>
                     <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
                       <% stop.stop_evidences.each do |evidence| %>
-                        <% label = evidence.kind == "signature" ? "Firma" : "Foto" %>
-                        <% icon_name = evidence.kind == "signature" ? "Pencil" : "Camera" %>
                         <% if evidence.file.attached? %>
+                          <%
+                            label = case evidence.kind
+                            when "signature" then "Firma"
+                            when "photo" then "Foto"
+                            else evidence.file.filename.to_s
+                            end
+                            icon_name = case evidence.kind
+                            when "signature" then "Pencil"
+                            when "photo" then "Camera"
+                            else "FileUp"
+                            end
+                          %>
                           <%= link_to rails_blob_path(evidence.file, disposition: "inline"),
                                 target: "_blank",
                                 rel: "noopener",
@@ -174,6 +184,8 @@
                             <%= lucide_icon(icon_name, size: 12) %> <%= label %>
                           <% end %>
                         <% else %>
+                          <% label = evidence.kind == "signature" ? "Firma" : "Foto" %>
+                          <% icon_name = evidence.kind == "signature" ? "Pencil" : "Camera" %>
                           <span class="pill pill-grey"><%= lucide_icon(icon_name, size: 12) %> <%= label %></span>
                         <% end %>
                       <% end %>

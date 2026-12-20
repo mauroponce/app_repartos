@@ -56,7 +56,7 @@
         ),
           class: "btn-ghost text-[12.5px]" do %>
       <%= lucide_icon(@view == "map" ? "ListChecks" : "MapPin", size: 15) %>
-      <%= @view == "map" ? "Ver tabla" : "Ver con mapa" %>
+      <%= @view == "map" ? "Ver tabla" : "Ver mapa" %>
     <% end %>
     <%= link_to admin_history_path, class: "btn-ghost text-[12.5px]" do %>
       <%= lucide_icon("History", size: 15) %> Historial
