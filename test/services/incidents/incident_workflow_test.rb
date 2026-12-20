@@ -125,4 +125,25 @@ class Incidents::IncidentWorkflowTest < ActiveSupport::TestCase
     res.incident.update!(status: "resolved", resolved_at: Time.current)
     assert_not @vehicle.blocked_by_incident_on?(@date)
   end
+
+  test "prioritized incidents can be listed with joined stop and customer records" do
+    cause = @company.incident_causes.find_by!(code: "closed")
+    result = Incidents::ReportIncident.new(
+      company: @company,
+      actor: @admin,
+      params: {
+        delivery_route_id: @route.id,
+        stop_id: @stop.id,
+        outcome: "not_delivered",
+        incident_cause_id: cause.id
+      }
+    ).call
+
+    assert result.success?, result.error
+    incidents_scope = @company.incidents.left_joins(stop: :customer)
+    assert_equal({ "open" => 1 }, incidents_scope.group("incidents.status").count)
+    incidents = incidents_scope.where(incidents: { status: "open" }).prioritized.to_a
+
+    assert_equal [ result.incident ], incidents
+  end
 end

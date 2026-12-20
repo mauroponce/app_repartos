@@ -31,6 +31,7 @@
 
   <body data-controller="theme sidebar drawer">
     <%= render "shared/icons_sprite" %>
+    <%= render "shared/flash_toasts" %>
 
     <div class="rh-shell">
       <%= render "layouts/admin/sidebar" %>
@@ -44,21 +45,6 @@
             <%= link_to "Regresar a Super Admin", impersonation_path, data: { turbo_method: :delete }, class: "underline font-semibold whitespace-nowrap", style: "color:#92400e" %>
           </div>
         <% end %>
-        <% if flash[:notice].present? || flash[:alert].present? %>
-          <div class="px-6 pt-3">
-            <% if flash[:notice].present? %>
-              <div data-controller="flash" class="px-4 py-2.5 rounded-lg text-[13px] font-medium flex items-center justify-between" style="background:var(--okbg);color:var(--ok);">
-                <span><%= flash[:notice] %></span>
-              </div>
-            <% end %>
-            <% if flash[:alert].present? %>
-              <div class="px-4 py-2.5 rounded-lg text-[13px] font-medium flex items-center justify-between" style="background:var(--amberbg);color:var(--amber);">
-                <span><%= flash[:alert] %></span>
-              </div>
-            <% end %>
-          </div>
-        <% end %>
-
         <%= yield %>
       </main>
     </div>

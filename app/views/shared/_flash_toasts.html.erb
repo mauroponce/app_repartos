@@ -1,0 +1,14 @@
+<% if flash[:notice].present? || flash[:alert].present? %>
+  <div class="rh-toasts" aria-live="polite" aria-relevant="additions text" aria-atomic="false">
+    <% if flash[:notice].present? %>
+      <div data-controller="flash" role="status" class="rh-toast" style="background:var(--okbg);color:var(--ok);">
+        <%= flash[:notice] %>
+      </div>
+    <% end %>
+    <% if flash[:alert].present? %>
+      <div data-controller="flash" role="alert" class="rh-toast" style="background:var(--amberbg);color:var(--amber);">
+        <%= flash[:alert] %>
+      </div>
+    <% end %>
+  </div>
+<% end %>

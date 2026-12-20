@@ -30,7 +30,7 @@ module Admin
       @drivers = current_company.drivers.order(:name)
 
       filtered_base = build_filtered_scope
-      grouped_counts = filtered_base.group(:status).count
+      grouped_counts = filtered_base.group("incidents.status").count
       @tab_counts = {
         "all" => grouped_counts.values.sum,
         "open" => grouped_counts["open"].to_i,
@@ -39,7 +39,7 @@ module Admin
         "dismissed" => grouped_counts["dismissed"].to_i
       }
 
-      list_scope = @status_filter == "all" ? filtered_base : filtered_base.where(status: @status_filter)
+      list_scope = @status_filter == "all" ? filtered_base : filtered_base.where(incidents: { status: @status_filter })
       @incidents = list_scope
         .includes(:delivery_route, :incident_cause, stop: { customer: :locality })
         .prioritized
@@ -226,7 +226,7 @@ module Admin
         end
       end
 
-      scope.distinct
+      scope
     end
 
     def prepare_new_form(from_params: {})

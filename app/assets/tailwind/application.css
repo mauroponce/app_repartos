@@ -228,6 +228,51 @@ body.slim .rh-profile {
   min-height: 100dvh;
 }
 
+.rh-toasts {
+  position: fixed;
+  z-index: 10000;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  display: grid;
+  gap: 8px;
+  width: min(420px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.rh-toast {
+  box-sizing: border-box;
+  padding: 10px 16px;
+  border-radius: 9px;
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  font-weight: 500;
+  animation: rh-toast-enter 180ms ease-out both;
+  transition: opacity 260ms ease, transform 260ms ease;
+}
+
+.rh-toast.is-leaving {
+  opacity: 0;
+  transform: translateY(-5px);
+}
+
+@keyframes rh-toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rh-toast {
+    animation: none;
+    transition: none;
+  }
+}
+
 .rh-header {
   background: var(--surface);
   border-bottom: 1px solid var(--stroke);

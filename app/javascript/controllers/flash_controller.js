@@ -5,13 +5,13 @@ export default class extends Controller {
 
   connect() {
     this.timeout = setTimeout(() => {
-      this.element.style.transition = "opacity 300ms ease"
-      this.element.style.opacity = "0"
-      setTimeout(() => this.element.remove(), 300)
+      this.element.classList.add("is-leaving")
+      this.removalTimeout = setTimeout(() => this.element.remove(), 260)
     }, this.delayValue)
   }
 
   disconnect() {
     clearTimeout(this.timeout)
+    clearTimeout(this.removalTimeout)
   }
 }

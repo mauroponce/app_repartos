@@ -48,18 +48,17 @@ class Incident < ApplicationRecord
   validate :validate_coordinates_pair
   validate :validate_photo_attachment
 
-  scope :active_cases, -> { where(status: %w[open in_progress]) }
+  scope :active_cases, -> { where(incidents: { status: %w[open in_progress] }) }
   scope :prioritized, -> {
     order(
       Arel.sql(
         "CASE " \
-        "WHEN status IN ('open', 'in_progress') AND urgent = TRUE THEN 0 " \
-        "WHEN status = 'open' THEN 1 " \
-        "WHEN status = 'in_progress' THEN 2 " \
+        "WHEN incidents.status IN ('open', 'in_progress') AND incidents.urgent = TRUE THEN 0 " \
+        "WHEN incidents.status = 'open' THEN 1 " \
+        "WHEN incidents.status = 'in_progress' THEN 2 " \
         "ELSE 3 END ASC"
       ),
-      reported_at: :desc,
-      id: :desc
+      Arel.sql("incidents.reported_at DESC, incidents.id DESC")
     )
   }
 

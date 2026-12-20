@@ -9,17 +9,6 @@
     </div>
   </div>
 
-  <% if flash[:alert].present? %>
-    <div class="mb-4 px-3.5 py-2.5 rounded-lg text-[13px] font-medium" style="background:var(--amberbg);color:var(--amber);">
-      <%= flash[:alert] %>
-    </div>
-  <% end %>
-  <% if flash[:notice].present? %>
-    <div data-controller="flash" class="mb-4 px-3.5 py-2.5 rounded-lg text-[13px] font-medium" style="background:var(--okbg);color:var(--ok);">
-      <%= flash[:notice] %>
-    </div>
-  <% end %>
-
   <%= form_with url: session_path, class: "space-y-4" do |f| %>
     <label class="rh-field">
       <span>Correo electrónico</span>
