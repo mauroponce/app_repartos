@@ -70,13 +70,15 @@ class Incidents::IncidentWorkflowTest < ActiveSupport::TestCase
         incident_cause_id: short_cause.id,
         delivered_packages_count: 8,
         pending_packages_count: 2,
-        pending_merchandise_summary: "2 cajas harina"
+        pending_merchandise_summary: "2 cajas harina",
+        collected_amount: "5000", payment_method: "cash"
       }
     ).call
 
     assert res.success?, res.error
     incident = res.incident
     assert_equal "partially_delivered", @stop.reload.status
+    assert_equal 5000, @stop.collected_amount.to_i
 
     retry_date = @date + 1.day
     resched = Incidents::RescheduleStop.new(
@@ -90,6 +92,7 @@ class Incidents::IncidentWorkflowTest < ActiveSupport::TestCase
     retry_stop = resched.stop
     assert_equal 2, retry_stop.packages_count
     assert_equal "2 cajas harina", retry_stop.merchandise_summary
+    assert_equal 45000, retry_stop.amount_to_collect.to_i
     assert_equal "in_progress", incident.reload.status
 
     retry_stop.delivery_route.update!(status: "published")
@@ -123,7 +126,7 @@ class Incidents::IncidentWorkflowTest < ActiveSupport::TestCase
     assert_equal "rescheduled", @stop.reload.status
   end
 
-  test "incidencia parcial con entrega identificada no presume qué remito falta" do
+  test "incidencia parcial con entrega identificada conserva Delivery e intentos" do
     delivery = @company.deliveries.create!(customer: @customer, stop: @stop,
       scheduled_date: @date, external_code: "INC-PARCIAL", remito_number: "R-PARCIAL", packages_count: 10)
     cause = @company.incident_causes.find_by!(code: "short")
@@ -134,11 +137,52 @@ class Incidents::IncidentWorkflowTest < ActiveSupport::TestCase
     assert result.success?, result.error
     retry_result = Incidents::RescheduleStop.new(incident: result.incident, actor: @admin,
       target_date: @date + 1).call
-    assert_not retry_result.success?
-    assert_match(/conciliación/, retry_result.error)
-    assert_equal @stop.id, delivery.reload.stop_id
-    assert_equal 1, delivery.delivery_attempts.count
-    assert_nil result.incident.reload.rescheduled_stop_id
+    assert retry_result.success?, retry_result.error
+    assert_equal retry_result.stop.id, delivery.reload.stop_id
+    assert_equal [@stop.id, retry_result.stop.id], delivery.visits_in_order.pluck(:id)
+    assert_equal "partially_delivered", @stop.reload.status
+  end
+
+  test "varios remitos parciales exigen selección explícita y sólo trasladan los elegidos" do
+    first = @company.deliveries.create!(customer: @customer, stop: @stop,
+      scheduled_date: @date, external_code: "PAR-1", remito_number: "RP-1", packages_count: 5)
+    second = @company.deliveries.create!(customer: @customer, stop: @stop,
+      scheduled_date: @date, external_code: "PAR-2", remito_number: "RP-2", packages_count: 5)
+    cause = @company.incident_causes.find_by!(code: "short")
+    result = Incidents::ReportIncident.new(company: @company, actor: @admin, params: {
+      delivery_route_id: @route.id, stop_id: @stop.id, outcome: "partial",
+      incident_cause_id: cause.id, pending_packages_count: 2,
+      pending_merchandise_summary: "Dos cajas pendientes"
+    }).call
+    assert result.success?, result.error
+    omitted = Incidents::RescheduleStop.new(incident: result.incident, actor: @admin,
+      target_date: @date + 1).call
+    assert_not omitted.success?
+    assert_match(/remitos/, omitted.error)
+    chosen = Incidents::RescheduleStop.new(incident: result.incident.reload, actor: @admin,
+      target_date: @date + 1, delivery_ids: [second.id], notes: "Faltan dos cajas",
+      pending_amount_to_collect: "12000").call
+    assert chosen.success?, chosen.error
+    assert_equal @stop.id, first.reload.stop_id
+    assert_equal chosen.stop.id, second.reload.stop_id
+    assert_equal 2, second.delivery_attempts.count
+    assert_equal 12000, chosen.stop.amount_to_collect.to_i
+    assert_equal "partially_delivered", @stop.reload.status
+  end
+
+  test "incidencia de resultado no modifica una visita cerrada ni su cobro" do
+    @stop.update!(status: "rescheduled", rescheduled_to_date: @date + 1,
+      collected_amount: 3000, failure_reason: "closed", completed_at: Time.current)
+    cause = @company.incident_causes.find_by!(code: "short")
+    result = Incidents::ReportIncident.new(company: @company, actor: @admin, params: {
+      delivery_route_id: @route.id, stop_id: @stop.id, outcome: "partial",
+      incident_cause_id: cause.id, pending_packages_count: 2
+    }).call
+    assert_not result.success?
+    assert_match(/corrección administrativa/, result.error)
+    assert_equal "rescheduled", @stop.reload.status
+    assert_equal 3000, @stop.collected_amount.to_i
+    assert_equal 0, @company.incidents.count
   end
 
   test "route incident with vehicle_blocked marks urgent and blocks vehicle until resolved" do

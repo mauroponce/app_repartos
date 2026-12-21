@@ -1,0 +1,12 @@
+{
+  "name": "rutahoy-presentacion-comercial",
+  "private": true,
+  "scripts": {
+    "pdf": "node generar-pdf.mjs",
+    "capturas": "node capturar.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "^5.2.8",
+    "playwright-core": "^1.66.1"
+  }
+}

@@ -1,5 +1,6 @@
 module Incidents
   class ReportIncident
+    InvalidTransition = Class.new(StandardError)
     Result = Struct.new(:incident, :error, keyword_init: true) do
       def success?
         incident.present? && error.blank?
@@ -63,6 +64,20 @@ module Incidents
         pending_summary = nil
       end
 
+      collection = @params[:collected_amount].to_s.strip.presence
+      collection = BigDecimal(collection) if collection
+      if collection && (stop.nil? || !%w[not_delivered partial].include?(outcome))
+        return Result.new(error: "Este resultado no admite una cobranza en la incidencia.")
+      end
+      if collection&.negative?
+        return Result.new(error: "El importe cobrado no puede ser negativo.")
+      end
+      exception_reason = @params[:collection_exception_reason].to_s.strip.presence
+      if collection&.positive? && (stop.amount_to_collect.nil? || collection > stop.amount_to_collect) &&
+          (!cast_bool(@params[:collection_exception_confirmed]) || exception_reason.blank?)
+        return Result.new(error: "Confirmá el cobro superior o no previsto e indicá un motivo.")
+      end
+
       vehicle_blocked = outcome == "route_issue" && cast_bool(@params[:vehicle_blocked])
       urgent = cast_bool(@params[:urgent]) || cause.default_urgent? || vehicle_blocked
       reported_at = Time.current
@@ -74,7 +89,12 @@ module Incidents
           existing = @company.incidents.find_by(operation_id: @params[:operation_id])
           return Result.new(incident: existing) if existing
         end
-
+        if stop.present?
+          stop.lock!
+          if %w[not_delivered partial].include?(outcome) && stop.status != "pending"
+            raise InvalidTransition, "La visita ya tiene un cierre. Usá una corrección administrativa y conciliá cualquier reintento antes de cambiarlo."
+          end
+        end
         incident = @company.incidents.new(
           delivery_route: route,
           stop: stop,
@@ -121,7 +141,7 @@ module Incidents
           occurred_at: reported_at
         )
 
-        apply_stop_effect!(stop, route, incident, reported_at) if stop.present?
+        apply_stop_effect!(stop, route, incident, reported_at, collection, exception_reason) if stop.present?
 
         route.record_event!(
           kind: "incident_reported",
@@ -138,6 +158,10 @@ module Incidents
 
       DriverSync::BroadcastTrackingUpdate.new(delivery_route: route, stop: stop).call
       Result.new(incident: incident)
+    rescue InvalidTransition => e
+      Result.new(error: e.message)
+    rescue ArgumentError
+      Result.new(error: "Indicá un importe cobrado válido.")
     end
 
     private
@@ -150,12 +174,15 @@ module Incidents
       end
     end
 
-    def apply_stop_effect!(stop, route, incident, reported_at)
+    def apply_stop_effect!(stop, route, incident, reported_at, collection, exception_reason)
       case incident.outcome
       when "not_delivered"
         if stop.status == "pending"
           stop.update!(
             status: "not_delivered",
+            collected_amount: collection,
+            payment_method: collection&.positive? ? @params[:payment_method].presence : nil,
+            collection_exception_reason: exception_reason,
             failure_reason: CAUSE_CODE_TO_STOP_REASON[incident.incident_cause&.code] || "other",
             driver_notes: [ stop.driver_notes, incident.notes ].compact_blank.join(" · ").presence,
             completed_at: reported_at,
@@ -168,6 +195,9 @@ module Incidents
           summary_note = incident.pending_merchandise_summary.present? ? "Pendiente: #{incident.pending_merchandise_summary}" : nil
           stop.update!(
             status: "partially_delivered",
+            collected_amount: collection,
+            payment_method: collection&.positive? ? @params[:payment_method].presence : nil,
+            collection_exception_reason: exception_reason,
             driver_notes: [ stop.driver_notes, incident.notes, summary_note ].compact_blank.join(" · ").presence,
             completed_at: stop.completed_at || reported_at,
             closed_by: stop.closed_by || @actor

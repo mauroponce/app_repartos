@@ -81,15 +81,29 @@ module Admin
     def assign
       return reject_closed_stop if @stop.closed?
       old_route = @stop.delivery_route
-      new_route = resolve_target_route(@stop.scheduled_date)
+      new_route = nil
+      ActiveRecord::Base.transaction do
+        @stop.lock!
+        old_route = @stop.delivery_route
+        if @stop.closed? || @stop.status != "pending" && @stop.status != "skipped"
+          @stop.errors.add(:base, "La visita cambió de estado; actualizá la planificación.")
+          raise ActiveRecord::RecordInvalid.new(@stop)
+        end
+        new_route = resolve_target_route(@stop.scheduled_date)
+        new_route&.lock!
+        if new_route && !new_route.editable?
+          @stop.errors.add(:base, "La ruta de destino ya no admite cambios.")
+          raise ActiveRecord::RecordInvalid.new(@stop)
+        end
+        new_pos = new_route ? (new_route.stops.maximum(:position) || 0) + 1 : 0
+        @stop.update!(delivery_route: new_route, position: new_pos, status: "pending") unless new_route.nil? &&
+          (params[:assign_target].to_s.start_with?("route:", "driver:") || params[:delivery_route_id].present?)
+      end
       if new_route.nil? && (params[:assign_target].to_s.start_with?("route:", "driver:") || params[:delivery_route_id].present?)
         redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: old_route&.id),
           alert: "La ruta de destino no está disponible para esta fecha."
         return
       end
-
-      new_pos = new_route ? (new_route.stops.maximum(:position) || 0) + 1 : 0
-      @stop.update!(delivery_route: new_route, position: new_pos, status: "pending")
 
       old_route&.recalculate_estimates!
       new_route&.recalculate_estimates! if new_route != old_route
@@ -98,26 +112,39 @@ module Admin
       target_route_id = tab == "all" ? nil : (new_route&.id || old_route&.id)
       redirect_to admin_planning_path(date: @stop.scheduled_date, tab: tab, route_id: target_route_id),
         notice: new_route ? "Parada asignada a #{new_route.display_name}." : "Parada quitada de la ruta."
+    rescue ActiveRecord::RecordInvalid => e
+      redirect_to admin_planning_path(date: @stop.scheduled_date), alert: e.record.errors.full_messages.to_sentence
     end
 
     def bulk_assign
       date = parse_scheduled_date(params[:date])
       stop_ids = Array(params[:stop_ids]).map(&:to_i).uniq
       stops = current_company.stops.for_date(date).where(id: stop_ids).includes(:delivery_route).to_a
-      target_route = resolve_target_route(date)
 
-      if stops.empty? || target_route.nil?
+      if stops.empty?
         redirect_to admin_planning_path(date: date, tab: "all"),
           alert: "Seleccioná al menos una parada y un repartidor de destino."
         return
       end
-      if stops.any?(&:closed?)
-        redirect_to admin_planning_path(date: date, tab: "all"), alert: "No podés reasignar entregas cerradas. Usá una corrección administrativa."
-        return
-      end
-
-      affected_routes = [ target_route ]
+      target_route = nil
+      affected_routes = []
       ActiveRecord::Base.transaction do
+        stops.sort_by(&:id).each(&:lock!)
+        if stops.any? { |stop| stop.closed? || stop.status != "pending" && stop.status != "skipped" }
+          stops.first.errors.add(:base, "Una visita cambió de estado; actualizá la planificación antes de reasignar el lote.")
+          raise ActiveRecord::RecordInvalid.new(stops.first)
+        end
+        target_route = resolve_target_route(date)
+        unless target_route
+          stops.first.errors.add(:base, "Seleccioná una ruta o repartidor de destino disponible.")
+          raise ActiveRecord::RecordInvalid.new(stops.first)
+        end
+        target_route.lock!
+        unless target_route.editable?
+          target_route.errors.add(:base, "La ruta de destino ya no admite cambios.")
+          raise ActiveRecord::RecordInvalid.new(target_route)
+        end
+        affected_routes << target_route
         next_pos = (target_route.stops.maximum(:position) || 0) + 1
         stops.each do |stop|
           affected_routes << stop.delivery_route if stop.delivery_route.present?
@@ -129,6 +156,8 @@ module Admin
 
       redirect_to admin_planning_path(date: date, tab: "all"),
         notice: "Se asignaron #{stops.size} parada(s) a #{target_route.display_name}."
+    rescue ActiveRecord::RecordInvalid => e
+      redirect_to admin_planning_path(date: date, tab: "all"), alert: e.record.errors.full_messages.to_sentence
     end
 
     def move
@@ -212,6 +241,14 @@ module Admin
       end
       reason = params[:reason].to_s.strip
       status = params[:status].to_s
+      amount = params[:collected_amount].presence
+      exception_reason = params[:collection_exception_reason].to_s.strip.presence
+      if status != "pending" && amount.present? && amount.to_d.positive? &&
+          (@stop.amount_to_collect.nil? || amount.to_d > @stop.amount_to_collect.to_d) &&
+          (params[:collection_exception_confirmed] != "1" || exception_reason.blank?)
+        redirect_to correction_admin_stop_path(@stop), alert: "Confirmá el cobro superior o no previsto e indicá un motivo."
+        return
+      end
       if @stop.status == "rescheduled" || status == "rescheduled"
         redirect_to admin_tracking_path(date: @stop.scheduled_date), alert: "Las reprogramaciones tienen una visita futura vinculada. Revisá esa visita antes de corregir."
         return
@@ -233,6 +270,7 @@ module Admin
           failure_reason: status == "delivered" || status == "pending" ? nil : params[:failure_reason].presence,
           rescheduled_to_date: nil,
           collected_amount: status == "pending" ? nil : params[:collected_amount].presence,
+          collection_exception_reason: status == "pending" ? nil : exception_reason,
           payment_method: status == "pending" ? nil : params[:payment_method].presence,
           receiver_name: status == "pending" ? nil : @stop.receiver_name,
           driver_notes: status == "pending" ? nil : params[:driver_notes].presence,

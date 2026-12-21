@@ -11,7 +11,7 @@ export default class extends Controller {
     "statusBanner", "errorBanner", "errorMessage", "pendingBadge", "routesContainer",
     "closeDialog", "closeTitle", "stopId", "statusInput",
     "failureBox", "failureReason", "rescheduleBox", "rescheduleDate",
-    "collectedAmount", "paymentMethod", "receiverName", "driverNotes", "attachmentsInput"
+    "collectedAmount", "paymentMethod", "collectionException", "collectionExceptionConfirm", "collectionExceptionReason", "receiverName", "driverNotes", "attachmentsInput"
   ]
   static values = {
     companyId: Number,
@@ -283,10 +283,14 @@ export default class extends Controller {
     this.closeTitleTarget.textContent = stop.customer_name
     this.statusInputTarget.value = ["delivered", "not_delivered", "rescheduled"].includes(stop.status) ? stop.status : "delivered"
     this.defaultCollectedAmount = stop.collected_amount ?? stop.amount_to_collect ?? ""
+    this.collectionAmountEdited = false
     this.collectedAmountTarget.value = this.statusInputTarget.value === "delivered" ? this.defaultCollectedAmount : ""
     this.paymentMethodTarget.value = stop.payment_method || ""
     this.failureReasonTarget.value = stop.failure_reason || "absent"
     this.rescheduleDateTarget.value = stop.rescheduled_to_date || ""
+    this.collectionExceptionConfirmTarget.checked = false
+    this.collectionExceptionReasonTarget.value = ""
+    this.updateCollectionWarning()
     this.receiverNameTarget.value = stop.receiver_name || ""
     this.driverNotesTarget.value = stop.driver_notes || ""
     this.attachmentsInputTarget.value = ""
@@ -316,9 +320,16 @@ export default class extends Controller {
       if (!this.collectedAmountTarget.value && this.defaultCollectedAmount) {
         this.collectedAmountTarget.value = this.defaultCollectedAmount
       }
-    } else {
+    } else if (!this.collectionAmountEdited &&
+        String(this.collectedAmountTarget.value) === String(this.defaultCollectedAmount)) {
       this.collectedAmountTarget.value = ""
     }
+    this.updateCollectionWarning()
+  }
+
+  collectionAmountChanged() {
+    this.collectionAmountEdited = true
+    this.updateCollectionWarning()
   }
 
   async startRoute(event) {
@@ -358,6 +369,12 @@ export default class extends Controller {
 
     const stopId = parseInt(this.stopIdTarget.value, 10)
     const status = this.statusInputTarget.value
+    this.updateCollectionWarning()
+    if (!this.collectionExceptionTarget.hidden &&
+        (!this.collectionExceptionConfirmTarget.checked || !this.collectionExceptionReasonTarget.value.trim())) {
+      this.showError("Confirmá el cobro superior o no previsto e indicá un motivo breve.")
+      return
+    }
     if (status === "rescheduled" && !this.rescheduleDateTarget.value) {
       this.rescheduleDateTarget.reportValidity()
       return
@@ -417,7 +434,9 @@ export default class extends Controller {
       status,
       failure_reason: status === "delivered" ? null : this.failureReasonTarget.value,
       rescheduled_to_date: status === "rescheduled" ? this.rescheduleDateTarget.value : null,
-      collected_amount: status === "delivered" ? (this.collectedAmountTarget.value || null) : null,
+      collected_amount: this.collectedAmountTarget.value || null,
+      collection_exception_confirmed: !this.collectionExceptionTarget.hidden && this.collectionExceptionConfirmTarget.checked,
+      collection_exception_reason: this.collectionExceptionTarget.hidden ? null : this.collectionExceptionReasonTarget.value.trim(),
       payment_method: this.paymentMethodTarget.value || null,
       receiver_name: this.receiverNameTarget.value.trim() || null,
       driver_notes: this.driverNotesTarget.value.trim() || null,
@@ -455,6 +474,17 @@ export default class extends Controller {
     this.closeModal()
     await this.updatePendingBadge()
     if (navigator.onLine) this.syncNow()
+  }
+
+  updateCollectionWarning() {
+    const stop = this.findStop(Number(this.stopIdTarget.value))
+    const amount = this.collectedAmountTarget.value
+    const expected = stop?.amount_to_collect
+    const unusual = amount !== "" && Number(amount) > 0 &&
+      (expected == null || Number(amount) > Number(expected))
+    this.collectionExceptionTarget.hidden = !unusual
+    this.collectionExceptionConfirmTarget.required = unusual
+    this.collectionExceptionReasonTarget.required = unusual
   }
 
   async syncNow() {

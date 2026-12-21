@@ -172,7 +172,9 @@ module Admin
         actor: current_user,
         target_date: params[:target_date],
         target_driver_id: params[:target_driver_id],
-        notes: params[:notes]
+        notes: params[:notes],
+        delivery_ids: params[:delivery_ids],
+        pending_amount_to_collect: params[:pending_amount_to_collect]
       ).call
 
       if result.success?
@@ -291,6 +293,10 @@ module Admin
         :delivered_packages_count,
         :pending_packages_count,
         :pending_merchandise_summary,
+        :collected_amount,
+        :payment_method,
+        :collection_exception_confirmed,
+        :collection_exception_reason,
         :photo
       )
     end

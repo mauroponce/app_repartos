@@ -33,6 +33,12 @@ Distribuidoras locales y regionales pymes (panificados, alimentos, bebidas, insu
   - Ver las paradas ordenadas del día, abrir navegación externa (Google Maps / Waze) y cerrar cada parada (`entregado`, `no entregado`, `reprogramar`) con monto cobrado, motivo/observación y evidencia opcional.
   - Funcionar aunque haya señal intermitente y sincronizar sin duplicar operaciones al volver la conexión.
 
+### Integridad de visitas y cobranzas
+- El cobro pertenece a la visita física y puede registrarse aunque la entrega no se complete, se reprograme o sea parcial. Cada reintento sugiere el saldo pendiente descontando lo cobrado antes; los pagos anteriores conservan su visita original.
+- Un importe superior al previsto, o un cobro sin importe previsto, requiere confirmación y motivo. El importe real no se ajusta automáticamente.
+- Una incidencia no cambia el resultado de una visita ya cerrada. La corrección administrativa requiere motivo y conserva el cierre anterior en el historial; si las entregas ya pasaron a un reintento, se concilian antes de corregir.
+- En una visita parcial con varios remitos, administración indica cuáles siguen pendientes. El estado de la visita no establece el resultado individual de cada remito.
+
 ## 4. Límites funcionales explícitos (Qué NO debe hacer)
 - **No** es un sistema de gestión de stock, inventario, compras ni facturación/ERP.
 - **No** obliga a crear un catálogo de productos o SKUs para despachar una parada.

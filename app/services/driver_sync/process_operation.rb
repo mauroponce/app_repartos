@@ -185,11 +185,22 @@ module DriverSync
         return
       end
 
+      collected_amount = payload["collected_amount"].presence
+      exception_reason = payload["collection_exception_reason"].to_s.strip.presence
+      if collected_amount.present? && collected_amount.to_d.positive? &&
+          (stop.amount_to_collect.nil? || collected_amount.to_d > stop.amount_to_collect.to_d) &&
+          (payload["collection_exception_confirmed"] != true || exception_reason.blank?)
+        sync_op.status = "rejected"
+        sync_op.error_message = "Confirmá el cobro superior o no previsto e indicá un motivo."
+        return
+      end
+
       stop.update!(
         status: new_status,
         failure_reason: new_status == "delivered" ? nil : payload["failure_reason"].presence,
         rescheduled_to_date: new_status == "rescheduled" ? rescheduled_date : nil,
-        collected_amount: payload["collected_amount"].presence,
+        collected_amount: collected_amount,
+        collection_exception_reason: exception_reason,
         payment_method: payload["payment_method"].presence,
         receiver_name: payload["receiver_name"].presence,
         driver_notes: payload["driver_notes"].presence,

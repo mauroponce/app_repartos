@@ -353,6 +353,37 @@ class DailyDeliveriesTest < ActionDispatch::IntegrationTest
     assert_nil rows[rows.size - 1]["Cobros anteriores (una vez)"]
     assert_equal Date.current.iso8601, rows.first["Fecha original"]
     assert_equal (Date.current + 2).iso8601, rows.first["Fecha vigente"]
+    get export_admin_deliveries_path(from: Date.current, to: Date.current + 2, view: "visits")
+    visit_rows = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
+    collected = visit_rows.map { |entry| entry["Cobrado en visita"].to_d }.sum
+    assert_equal BigDecimal("70"), collected
+    assert_equal 3, visit_rows.count { |entry| entry["Cobrado en visita"].present? }
+  end
+
+  test "exportación parcial con remitos separados cuenta el cobro original una sola vez" do
+    Imports::CommitDeliveries.new(batch: batch(row(code: "E-P1", remito: "R-P1"),
+      row(code: "E-P2", remito: "R-P2"))).call
+    original = @company.stops.first
+    published_route_for(original)
+    cause = @company.incident_causes.find_by!(code: "short")
+    incident = Incidents::ReportIncident.new(company: @company, actor: @admin, params: {
+      delivery_route_id: original.delivery_route_id, stop_id: original.id,
+      outcome: "partial", incident_cause_id: cause.id, pending_packages_count: 1,
+      collected_amount: "40", payment_method: "cash"
+    }).call
+    assert incident.success?, incident.error
+    chosen = @company.deliveries.find_by!(external_code: "E-P2")
+    retry_result = Incidents::RescheduleStop.new(incident: incident.incident, actor: @admin,
+      target_date: Date.tomorrow, delivery_ids: [chosen.id], notes: "Queda R-P2").call
+    assert retry_result.success?, retry_result.error
+    get export_admin_deliveries_path(from: Date.current, to: Date.tomorrow)
+    rows = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
+    assert_equal 2, rows.size
+    assert_equal BigDecimal("40"), rows.sum { |entry| entry["Cobrado en parada (una vez)"].to_d }
+    assert rows.all? { |entry| entry["Resultado por remito"] == "No registrado" }
+    get export_admin_deliveries_path(from: Date.current, to: Date.tomorrow, view: "visits")
+    visits = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
+    assert_equal BigDecimal("40"), visits.sum { |entry| entry["Cobrado en visita"].to_d }
   end
 
   test "reprogramación histórica sin vínculo no se reconstruye por coincidencia de cliente y fecha" do

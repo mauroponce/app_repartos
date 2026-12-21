@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_20_231000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_21_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -669,6 +669,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_231000) do
     t.bigint "closed_by_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "collection_exception_reason"
     t.index ["closed_by_id"], name: "index_stops_on_closed_by_id"
     t.index ["company_id", "scheduled_date", "customer_schedule_id"], name: "index_stops_unique_daily_schedule", unique: true, where: "(customer_schedule_id IS NOT NULL)"
     t.index ["company_id", "scheduled_date", "delivery_route_id"], name: "idx_on_company_id_scheduled_date_delivery_route_id_31b4899cef"

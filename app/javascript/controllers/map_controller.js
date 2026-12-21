@@ -166,7 +166,7 @@ export default class extends Controller {
       ;(route.stops || []).forEach((stop, idx) => {
         const el = document.createElement("div")
         el.className = "rh-pin"
-        el.style.background = stop.status === "delivered" ? "#087558" : (route.color || "#2362d4")
+        el.style.background = route.color || "#2362d4"
         if (!isSelected) el.style.opacity = "0.55"
         el.innerHTML = `<span>${CLOSED_STOP_STATUSES.has(stop.status) ? "✓" : idx + 1}</span>`
 

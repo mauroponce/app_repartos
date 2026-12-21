@@ -51,6 +51,76 @@ class DriverSync::ProcessOperationTest < ActiveSupport::TestCase
     assert_equal 25000, future_stops.first.amount_to_collect.to_i
   end
 
+  test "visita fallida conserva cobranza y la repetición del UUID no duplica el cierre" do
+    operation_id = SecureRandom.uuid
+    params = { operation_id: operation_id, action: "close_stop",
+      payload: { stop_id: @stop.id, status: "not_delivered", failure_reason: "closed",
+        collected_amount: 5000, payment_method: "cash" } }
+    first = DriverSync::ProcessOperation.new(user: @driver, params: params).call
+    replay = DriverSync::ProcessOperation.new(user: @driver, params: params).call
+    assert_equal "applied", first.operation.status
+    assert replay.idempotent_replay
+    assert_equal 5000, @stop.reload.collected_amount.to_i
+    assert_equal 1, @company.sync_operations.where(operation_id: operation_id).count
+  end
+
+  test "reprogramación con cobranza parcial descuenta sólo lo recibido" do
+    result = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop",
+      payload: { stop_id: @stop.id, status: "rescheduled", rescheduled_to_date: "2026-12-18",
+        collected_amount: 5000, payment_method: "transfer" }
+    }).call
+    assert_equal "applied", result.operation.status
+    assert_equal 5000, @stop.reload.collected_amount.to_i
+    assert_equal 20000, @company.stops.find_by!(customer: @customer, scheduled_date: Date.new(2026, 12, 18)).amount_to_collect.to_i
+  end
+
+  test "cobro superior o sin importe previsto requiere confirmación y motivo" do
+    payload = { stop_id: @stop.id, status: "delivered", collected_amount: 30000 }
+    rejected = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop", payload: payload
+    }).call
+    assert_equal "rejected", rejected.operation.status
+    assert_equal "pending", @stop.reload.status
+    accepted = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop",
+      payload: payload.merge(collection_exception_confirmed: true,
+        collection_exception_reason: "Cobré deuda anterior")
+    }).call
+    assert_equal "applied", accepted.operation.status
+    assert_equal 30000, @stop.reload.collected_amount.to_i
+    assert_equal "Cobré deuda anterior", @stop.collection_exception_reason
+  end
+
+  test "visita sin importe previsto admite cobranza justificada" do
+    other = @company.stops.create!(scheduled_date: @stop.scheduled_date,
+      delivery_route: @route, customer: @customer, amount_to_collect: nil)
+    result = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop",
+      payload: { stop_id: other.id, status: "not_delivered", collected_amount: 300,
+        collection_exception_confirmed: true, collection_exception_reason: "Deuda anterior" }
+    }).call
+    assert_equal "applied", result.operation.status
+    assert_equal 300, other.reload.collected_amount.to_i
+  end
+
+  test "repartidor no puede cerrar una visita de otra empresa" do
+    foreign = Company.create!(name: "Otra distribuidora", province_name: "Buenos Aires")
+    foreign_driver = foreign.users.create!(name: "Ajeno", email_address: "foreign-#{SecureRandom.hex(5)}@test.com",
+      password: "Password123!", role: "driver")
+    foreign_customer = foreign.customers.create!(name: "Ajeno", street: "Mitre", locality: @loc)
+    foreign_route = foreign.delivery_routes.create!(scheduled_date: @stop.scheduled_date,
+      driver: foreign_driver, status: "published")
+    foreign_stop = foreign.stops.create!(scheduled_date: @stop.scheduled_date,
+      delivery_route: foreign_route, customer: foreign_customer)
+    result = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop",
+      payload: { stop_id: foreign_stop.id, status: "delivered" }
+    }).call
+    assert_equal "rejected", result.operation.status
+    assert_equal "pending", foreign_stop.reload.status
+  end
+
   test "manual reschedule preserves a separate visit when customer has recurrent or closed visit" do
     target = Date.new(2026, 12, 18)
     recurrent = @company.stops.create!(customer: @customer, scheduled_date: target,

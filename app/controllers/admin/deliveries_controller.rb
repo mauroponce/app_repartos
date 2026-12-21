@@ -54,8 +54,8 @@ module Admin
         route = current_company.delivery_routes.find(params[:delivery_route_id])
         deliveries = deliveries.where(stops: { delivery_route_id: route.id })
       end
-      deliveries = deliveries.includes(:customer, :attempted_stops, stop: [ :deliveries, { delivery_route: [ :driver, :vehicle ] } ]).order("stops.scheduled_date", "deliveries.id")
-      headers = [ "Código entrega", "Código cliente", "Remito", "Fecha original", "Fecha vigente", "Fecha efectiva", "Estado de la visita", "Resultado por remito", "Intentos", "Historial de visitas", "Motivo fallo", "Bultos", "Importe a cobrar", "Cobrado en parada (una vez)", "Cobros anteriores (una vez)", "Medio de pago", "Repartidor", "Vehículo", "Observaciones", "ID parada" ]
+      deliveries = deliveries.includes(:customer, { attempted_stops: :deliveries }, stop: [ :deliveries, { delivery_route: [ :driver, :vehicle ] } ]).order("stops.scheduled_date", "deliveries.id")
+      headers = [ "Código entrega", "Código cliente", "Remito", "Fecha original", "Fecha vigente", "Fecha efectiva", "Estado de la visita", "Resultado por remito", "Intentos", "Historial de visitas", "Motivo fallo", "Bultos", "Importe a cobrar", "Cobrado en parada (una vez)", "Cobros anteriores (una vez)", "Medio de pago", "Motivo cobro excepcional", "Repartidor", "Vehículo", "Observaciones", "ID parada" ]
       csv = CSV.generate(col_sep: ";", encoding: "UTF-8") do |out|
         out << headers
         deliveries.each do |delivery|
@@ -63,7 +63,8 @@ module Admin
           route = stop.delivery_route
           first = stop.deliveries.min_by(&:id)&.id == delivery.id
           visits = delivery.attempted_stops.to_a.sort_by { |visit| [ visit.scheduled_date, visit.id ] }
-          previous_collections = visits.reject { |visit| visit.id == stop.id || visit.collected_amount.nil? }
+          # Una visita parcial puede conservar otros remitos vigentes: su cobro ya figura en esa fila.
+          previous_collections = visits.reject { |visit| visit.id == stop.id || visit.collected_amount.nil? || visit.deliveries.any? }
             .map { |visit| "##{visit.id} #{visit.scheduled_date.iso8601}: #{visit.collected_amount.to_s('F')}" }.join(" / ")
           visit_status = stop.status == "rescheduled" ? "Reprogramación sin vínculo: revisar" : Stop::STATUS_LABELS.fetch(stop.status, stop.status)
           out << [ delivery.external_code, delivery.customer.external_code, delivery.remito_number,
@@ -73,7 +74,7 @@ module Admin
             Stop::FAILURE_REASONS[stop.failure_reason],
             delivery.packages_count, delivery.amount_to_collect,
             first ? stop.collected_amount : nil, first ? previous_collections.presence : nil,
-            first ? Stop::PAYMENT_METHODS[stop.payment_method] : nil,
+            first ? Stop::PAYMENT_METHODS[stop.payment_method] : nil, first ? stop.collection_exception_reason : nil,
             route&.driver&.name, route&.vehicle&.display_name,
             [ delivery.notes, stop.driver_notes ].compact_blank.join(" / "), stop.id ].map { |value| safe_csv(value) }
         end
@@ -93,7 +94,7 @@ module Admin
       end
       stops = stops.includes(:customer, :attempted_deliveries, delivery_route: [ :driver, :vehicle ])
         .order(:scheduled_date, :id)
-      headers = [ "Fecha de visita", "Fecha efectiva", "ID parada", "Código cliente", "Remitos vinculados", "Estado de la visita", "Motivo fallo", "Cobrado en visita", "Medio de pago", "Repartidor", "Vehículo", "Observaciones" ]
+      headers = [ "Fecha de visita", "Fecha efectiva", "ID parada", "Código cliente", "Remitos vinculados", "Estado de la visita", "Motivo fallo", "Cobrado en visita", "Medio de pago", "Motivo cobro excepcional", "Repartidor", "Vehículo", "Observaciones" ]
       csv = CSV.generate(col_sep: ";", encoding: "UTF-8") do |out|
         out << headers
         stops.each do |stop|
@@ -101,7 +102,7 @@ module Admin
           out << [ stop.scheduled_date.iso8601, stop.completed_at&.to_date&.iso8601, stop.id,
             stop.customer.external_code, ([ stop.remito_number ] + stop.attempted_deliveries.map(&:remito_number)).compact_blank.uniq.join(" / "),
             Stop::STATUS_LABELS.fetch(stop.status, stop.status), Stop::FAILURE_REASONS[stop.failure_reason],
-            stop.collected_amount, Stop::PAYMENT_METHODS[stop.payment_method], route&.driver&.name,
+            stop.collected_amount, Stop::PAYMENT_METHODS[stop.payment_method], stop.collection_exception_reason, route&.driver&.name,
             route&.vehicle&.display_name, stop.driver_notes ].map { |value| safe_csv(value) }
         end
       end

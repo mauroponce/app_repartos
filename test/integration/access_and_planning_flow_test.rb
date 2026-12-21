@@ -209,7 +209,8 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
       operation_id: SecureRandom.uuid,
       action_type: "close_stop",
       client_recorded_at: Time.current.iso8601,
-      payload: { stop_id: stop_id, status: "delivered", collected_amount: 15000, payment_method: "cash" }
+      payload: { stop_id: stop_id, status: "delivered", collected_amount: 15000, payment_method: "cash",
+        collection_exception_confirmed: true, collection_exception_reason: "Cobro de deuda anterior" }
     }, as: :json
     assert_response :success
     assert_equal "delivered", Stop.find(stop_id).status

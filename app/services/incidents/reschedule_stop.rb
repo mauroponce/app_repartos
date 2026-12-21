@@ -6,13 +6,15 @@ module Incidents
       end
     end
 
-    def initialize(incident:, actor:, target_date:, target_driver_id: nil, notes: nil)
+    def initialize(incident:, actor:, target_date:, target_driver_id: nil, notes: nil, delivery_ids: nil, pending_amount_to_collect: nil)
       @incident = incident
       @company = incident.company
       @actor = actor
       @target_date = parse_date(target_date)
       @target_driver_id = target_driver_id.presence
       @notes = notes.to_s.strip
+      @delivery_ids = Array(delivery_ids).reject(&:blank?).map(&:to_i).uniq
+      @pending_amount_to_collect = pending_amount_to_collect
     end
 
     def call
@@ -47,6 +49,20 @@ module Incidents
         next_pos = target_route ? (target_route.stops.maximum(:position) || 0) + 1 : 0
 
         packages, summary, amount = pending_payload_for(original_stop)
+        if @incident.outcome == "partial" && original_stop.deliveries.exists?
+          @delivery_ids = original_stop.deliveries.pluck(:id) if original_stop.deliveries.count == 1 && @delivery_ids.empty?
+          if @delivery_ids.empty?
+            original_stop.errors.add(:base, "Indicá qué remitos quedaron pendientes antes de programar el reintento.")
+            raise ActiveRecord::RecordInvalid.new(original_stop)
+          end
+        end
+        if @pending_amount_to_collect.present?
+          amount = BigDecimal(@pending_amount_to_collect.to_s)
+          if amount.negative?
+            original_stop.errors.add(:base, "El saldo a cobrar no puede ser negativo.")
+            raise ActiveRecord::RecordInvalid.new(original_stop)
+          end
+        end
         composed_notes = [
           @notes.presence || "Reintento por incidencia ##{@incident.id}",
           original_stop.notes
@@ -71,7 +87,8 @@ module Incidents
           window_end: original_stop.window_end
         )
 
-        Deliveries::CarryToVisit.new(source_stop: original_stop, target_stop: new_stop).call
+        Deliveries::CarryToVisit.new(source_stop: original_stop, target_stop: new_stop,
+          delivery_ids: @incident.outcome == "partial" && original_stop.deliveries.exists? ? @delivery_ids : nil).call
 
         target_route&.recalculate_estimates!
 
@@ -92,7 +109,9 @@ module Incidents
           actor: @actor,
           actor_name: @actor.name,
           kind: "rescheduled",
-          description: "Programó reintento para el #{@target_date.strftime('%d/%m/%Y')} (#{assignment_desc}).",
+          description: "Programó reintento para el #{@target_date.strftime('%d/%m/%Y')} (#{assignment_desc}). " \
+            "Remitos pendientes: #{@delivery_ids.join(', ').presence || 'visita sin remitos'}; " \
+            "saldo revisado: #{amount || 'sin importe'}; observación: #{@notes.presence || 'sin observación'}.",
           occurred_at: Time.current
         )
       end
@@ -100,6 +119,8 @@ module Incidents
       Result.new(stop: new_stop)
     rescue ActiveRecord::RecordInvalid => e
       Result.new(error: e.record.errors.full_messages.to_sentence)
+    rescue ArgumentError
+      Result.new(error: "Indicá un saldo a cobrar válido.")
     end
 
     private

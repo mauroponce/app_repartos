@@ -14,6 +14,7 @@ export default class extends Controller {
     "outcomeGroup",
     "outcomeSelect",
     "partialGroup",
+    "collectionGroup", "collectedAmount", "collectionException", "collectionExceptionReason", "collectionExceptionConfirm",
     "deliveredPackages",
     "pendingPackages",
     "causeSelect",
@@ -157,6 +158,10 @@ export default class extends Controller {
     if (this.hasPartialGroupTarget) {
       this.partialGroupTarget.hidden = !isPartial
     }
+    if (this.hasCollectionGroupTarget) {
+      this.collectionGroupTarget.hidden = !hasStop || !["not_delivered", "partial"].includes(outcome)
+      this.updateCollectionWarning()
+    }
     if (this.hasVehicleBlockedGroupTarget) {
       this.vehicleBlockedGroupTarget.hidden = hasStop
       if (hasStop && this.hasVehicleBlockedInputTarget) {
@@ -171,6 +176,18 @@ export default class extends Controller {
     this.populateCauses(outcome, preferredCauseId)
     this.updateRequirementsAndUrgency()
     this.updateEffectHint(hasStop, outcome)
+  }
+
+  updateCollectionWarning() {
+    if (!this.hasCollectionExceptionTarget) return
+    const route = this.currentRoute()
+    const stop = route?.stops?.find((item) => String(item.id) === String(this.stopSelectTarget.value))
+    const amount = this.collectedAmountTarget.value
+    const unusual = !this.collectionGroupTarget.hidden && amount !== "" && Number(amount) > 0 &&
+      (stop?.amount_to_collect == null || Number(amount) > Number(stop.amount_to_collect))
+    this.collectionExceptionTarget.hidden = !unusual
+    this.collectionExceptionReasonTarget.required = unusual
+    this.collectionExceptionConfirmTarget.required = unusual
   }
 
   prefillPartialPackages() {

@@ -11,6 +11,7 @@
             position: idx + 1,
             customer_name: s.customer.name,
             packages_count: s.packages_count,
+            amount_to_collect: s.amount_to_collect,
             closed: s.closed?,
             status_label: Stop::STATUS_LABELS[s.status]
           }
@@ -92,6 +93,23 @@
           <div class="flex items-center gap-2">
             <%= link_to "Día ant.", new_admin_incident_path(date: (@date - 1.day).iso8601, return_to: @return_to), data: { turbo_frame: "drawer" }, class: "btn-link text-[12px] min-h-[26px] py-0.5" %>
             <%= link_to "Día sig.", new_admin_incident_path(date: (@date + 1.day).iso8601, return_to: @return_to), data: { turbo_frame: "drawer" }, class: "btn-link text-[12px] min-h-[26px] py-0.5" %>
+          </div>
+        </div>
+
+        <div data-incident-form-target="collectionGroup" class="ix-inset space-y-2" hidden>
+          <label class="rh-field"><span>Cobrado en esta visita ($)</span>
+            <%= f.number_field :collected_amount, min: 0, step: 0.01, class: "rh-input",
+                  data: { incident_form_target: "collectedAmount", action: "input->incident-form#updateCollectionWarning" } %>
+          </label>
+          <label class="rh-field"><span>Medio de pago</span>
+            <%= f.select :payment_method, Stop::PAYMENT_METHODS.map { |key, label| [label, key] }, { include_blank: "Sin cobro" }, class: "rh-select" %>
+          </label>
+          <div data-incident-form-target="collectionException" hidden>
+            <p class="text-[12px]">El cobro supera lo previsto o no había importe previsto. Podés registrar una deuda anterior.</p>
+            <label class="rh-field"><span>Motivo breve</span><%= f.text_field :collection_exception_reason, maxlength: 120,
+                  class: "rh-input", data: { incident_form_target: "collectionExceptionReason" } %></label>
+            <label class="text-[13px]"><%= f.check_box :collection_exception_confirmed,
+                  data: { incident_form_target: "collectionExceptionConfirm" } %> Confirmo el importe realmente cobrado</label>
           </div>
         </div>
 

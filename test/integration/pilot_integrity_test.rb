@@ -51,6 +51,21 @@ class PilotIntegrityTest < ActionDispatch::IntegrationTest
     assert_equal 2000, @stop.collected_amount.to_i
   end
 
+  test "bulk assignment rejects the entire lot when one visit is closed" do
+    other_customer = @company.customers.create!(name: "Segundo", street: "Mitre", locality: @locality)
+    other_stop = @company.stops.create!(scheduled_date: Date.current, customer: other_customer,
+      delivery_route: @route)
+    target = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, vehicle: @vehicle)
+    @stop.update!(status: "delivered", completed_at: Time.current, collected_amount: 1000)
+    patch bulk_assign_admin_stops_path, params: {
+      date: Date.current, assign_target: "route:#{target.id}", stop_ids: [@stop.id, other_stop.id]
+    }
+    assert_equal @route.id, @stop.reload.delivery_route_id
+    assert_equal @route.id, other_stop.reload.delivery_route_id
+    assert_equal "delivered", @stop.status
+    assert_equal 1000, @stop.collected_amount.to_i
+  end
+
   test "admin correction preserves original values in route event" do
     @stop.update!(status: "delivered", completed_at: Time.current, collected_amount: 2000)
     patch correct_admin_stop_path(@stop), params: { status: "not_delivered", failure_reason: "rejected",

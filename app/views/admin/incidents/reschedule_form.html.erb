@@ -4,6 +4,7 @@
     customer = stop.customer
     pending_pkgs = @incident.outcome == "partial" ? (@incident.pending_packages_count || stop.packages_count) : stop.packages_count
     pending_summary = @incident.outcome == "partial" ? (@incident.pending_merchandise_summary.presence || stop.merchandise_summary) : stop.merchandise_summary
+    suggested_amount = [stop.amount_to_collect.to_d - stop.collected_amount.to_d, 0.to_d].max if stop.amount_to_collect.present?
   %>
 
   <div class="flex items-center justify-between px-5 py-4 border-b shrink-0" style="border-color:var(--stroke);">
@@ -35,6 +36,27 @@
         </div>
       </div>
 
+      <% if @incident.outcome == "partial" && stop.deliveries.any? %>
+        <fieldset class="ix-inset space-y-2">
+          <legend class="font-bold text-[13px]">Remitos con mercadería pendiente</legend>
+          <p class="text-[12px]">Seleccioná sólo los remitos que deben continuar. El resultado individual no se infiere del cierre de la visita.</p>
+          <% stop.deliveries.order(:id).each do |delivery| %>
+            <label class="flex gap-2 text-[13px]">
+              <%= check_box_tag "delivery_ids[]", delivery.id,
+                    Array(params[:delivery_ids]).map(&:to_s).include?(delivery.id.to_s) || (stop.deliveries.one? && params[:delivery_ids].blank?) %>
+              <span><%= delivery.remito_number.presence || delivery.external_code %> · <%= delivery.packages_count %> bultos</span>
+            </label>
+          <% end %>
+        </fieldset>
+      <% end %>
+
+      <label class="rh-field">
+        <span>Saldo sugerido para el reintento ($)</span>
+        <%= number_field_tag :pending_amount_to_collect, params[:pending_amount_to_collect].presence || suggested_amount,
+              min: 0, step: 0.01, class: "rh-input" %>
+        <small>Revisá este importe; descuenta lo cobrado en la visita anterior.</small>
+      </label>
+
       <label class="rh-field">
         <span>Fecha del nuevo intento</span>
         <%= date_field_tag :target_date,
@@ -53,9 +75,9 @@
       </label>
 
       <label class="rh-field">
-        <span>Notas para el despacho (opcional)</span>
+        <span>Mercadería pendiente y notas para el despacho</span>
         <%= text_field_tag :notes,
-              params[:notes].presence || "Reintento incidencia ##{@incident.id}",
+              params[:notes].presence || (@incident.outcome == "partial" ? pending_summary : "Reintento incidencia ##{@incident.id}"),
               maxlength: 240,
               class: "rh-input" %>
       </label>

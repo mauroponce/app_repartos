@@ -86,7 +86,7 @@
         <div class="grid grid-cols-2 gap-3">
           <label class="rh-field">
             <span>Cobrado ($)</span>
-            <input type="number" step="0.01" min="0" inputmode="decimal" class="rh-input" placeholder="0" data-driver-pwa-target="collectedAmount">
+            <input type="number" step="0.01" min="0" inputmode="decimal" class="rh-input" placeholder="0" data-driver-pwa-target="collectedAmount" data-action="input->driver-pwa#collectionAmountChanged">
           </label>
           <label class="rh-field">
             <span>Medio de pago</span>
@@ -97,6 +97,12 @@
               <% end %>
             </select>
           </label>
+        </div>
+
+        <div data-driver-pwa-target="collectionException" hidden class="rh-card p-3" style="background:var(--amberbg);">
+          <p class="text-[13px]">El cobro supera el importe previsto o la visita no tiene importe previsto. Podés registrar una deuda anterior.</p>
+          <label class="rh-field"><span>Motivo breve</span><input type="text" maxlength="120" class="rh-input" data-driver-pwa-target="collectionExceptionReason"></label>
+          <label class="text-[13px]"><input type="checkbox" data-driver-pwa-target="collectionExceptionConfirm"> Confirmo el importe realmente cobrado</label>
         </div>
 
         <label class="rh-field">
