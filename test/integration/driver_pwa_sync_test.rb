@@ -66,7 +66,7 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     assert_equal @driver.id, response.parsed_body["user_id"]
     assert_includes response.headers["Cache-Control"], "no-store"
     assert_equal @company.id, response.parsed_body["company_id"]
-    assert_equal [@route.id], response.parsed_body["routes"].map { |route| route["id"] }
+    assert_equal [ @route.id ], response.parsed_body["routes"].map { |route| route["id"] }
 
     op_id = SecureRandom.uuid
     post driver_sync_operations_path, params: { operation_id: op_id, action_type: "start_route", payload: { delivery_route_id: @route.id } }, as: :json

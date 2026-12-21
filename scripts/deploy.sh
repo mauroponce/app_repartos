@@ -43,12 +43,20 @@ legacy=$(psql -X -qAt -d postgres -c "SELECT datname FROM pg_database WHERE datn
 
 old_release=$(readlink -f "$CURRENT" 2>/dev/null || true)
 stopped=false
+migration_started=false
+backup=''
 on_error() {
   rc=$?
   trap - ERR
   echo "Deploy falló (código $rc). Revisá journalctl y la salida anterior." >&2
+  [[ -z $backup ]] || echo "Backup previo conservado: $backup" >&2
   if [[ $stopped == true ]]; then
-    if [[ -n $old_release ]]; then
+    if [[ $migration_started == true ]]; then
+      sudo -n systemctl stop rutahoy-jobs.service || true
+      sudo -n systemctl stop rutahoy-web.service || true
+      echo 'Las migraciones comenzaron: el esquema puede haber cambiado. Servicios detenidos; no se vuelve automáticamente al código anterior ni se restaura la base.' >&2
+      echo "Revisá el esquema y la compatibilidad. Si el código nuevo es viable, corregí el fallo y reiniciá esa release; si no, seguí docs/DEPLOYMENT.md con el backup previo $backup en una base aislada antes de recuperar." >&2
+    elif [[ -n $old_release ]]; then
       sudo -n systemctl stop rutahoy-jobs.service || true
       sudo -n systemctl stop rutahoy-web.service || true
       ln -sfn "$old_release" "$CURRENT.next"
@@ -107,6 +115,7 @@ fi
 
 backup=$(bash "$release/scripts/backup.sh")
 echo "Backup previo: $backup"
+migration_started=true
 bin/rails db:migrate >/dev/null
 if [[ -z $old_release ]]; then
   bin/rails runner 'Localities::Catalog.load! if Locality.count.zero?'

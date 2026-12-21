@@ -5,7 +5,7 @@ RutaHoy v2 es un SaaS multi-tenant en **Ruby on Rails 8.1** para planificación 
 
 ## Visión funcional obligatoria
 Antes de diseñar modelos, pantallas o flujos nuevos, consultá `docs/product-vision.md`.
-Si una propuesta de implementación agrega complejidad ajena al reparto diario de pymes (como gestión de stock, catálogo de SKUs, datos demo o pasos innecesarios en el alta/reasignación), descartala o simplificala para alinearla con la visión funcional.
+Si una propuesta de implementación agrega complejidad ajena al reparto diario de pymes (como gestión de stock, catálogo de SKUs o pasos innecesarios en el alta/reasignación), descartala o simplificala para alinearla con la visión funcional.
 
 ## Stack obligatorio (No sustituir)
 - **Backend & DB:** Ruby on Rails 8.1 + PostgreSQL.
@@ -30,9 +30,10 @@ Si una propuesta de implementación agrega complejidad ajena al reparto diario d
    - Planificación diaria, asignación/cambio rápido de Repartidor y vehículo, gestión de ausencias y reasignación de paradas entre rutas sin fricción.
    - Cada parada soporta campos opcionales sin catálogo de SKUs: `numero_remito`, `resumen_mercaderia` (texto libre), `bultos`, `peso_kg`, `monto_a_cobrar`, `notas`.
 6. **PWA del repartidor:** Listado de paradas del día, navegación externa (Google Maps / Waze), cierre (`delivered`, `not_delivered`, `rescheduled`), cobranza/observaciones y evidencia opcional (`photo` / `signature`).
+7. **Entregas importadas:** `Delivery` identifica cada entrega/remito y `Stop` representa la visita compartida; `DeliveryAttempt` conserva el vínculo histórico con cada visita. Hay exportación del estado vigente de entregas y exportación de visitas/cobros por jornada. El alcance funcional del MVP está cerrado.
 
 ## Exclusiones estrictas (NUNCA implementar)
-- **NO** crear datos demo, seeds de ejemplo cargados por defecto, tours guiados ni checklists de onboarding.
+- **NO** cargar automáticamente datos ficticios en cuentas reales, seeds de ejemplo por defecto, tours guiados ni checklists de onboarding. Se permite un escenario ficticio opcional, aislado y reproducible para ventas.
 - **NO** crear módulo de "Pedidos" separado ni catálogo de productos, stock o ERP.
 - **NO** usar Leaflet, OSRM, VROOM, Photon ni Redis.
 

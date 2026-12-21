@@ -47,6 +47,8 @@ module Admin
       start_date = parse_scheduled_date(params[:from].presence || params[:date])
       end_date = parse_scheduled_date(params[:to].presence || start_date)
       raise ArgumentError, "Elegí un período de hasta 93 días." if end_date < start_date || (end_date - start_date).to_i > 92
+      return export_visits(start_date, end_date) if params[:view] == "visits"
+
       deliveries = current_company.deliveries.joins(:stop).where(stops: { scheduled_date: start_date..end_date })
       if params[:delivery_route_id].present?
         route = current_company.delivery_routes.find(params[:delivery_route_id])
@@ -82,6 +84,29 @@ module Admin
     end
 
     private
+
+    def export_visits(start_date, end_date)
+      stops = current_company.stops.where(scheduled_date: start_date..end_date)
+      if params[:delivery_route_id].present?
+        route = current_company.delivery_routes.find(params[:delivery_route_id])
+        stops = stops.where(delivery_route_id: route.id)
+      end
+      stops = stops.includes(:customer, :attempted_deliveries, delivery_route: [ :driver, :vehicle ])
+        .order(:scheduled_date, :id)
+      headers = [ "Fecha de visita", "Fecha efectiva", "ID parada", "Código cliente", "Remitos vinculados", "Estado de la visita", "Motivo fallo", "Cobrado en visita", "Medio de pago", "Repartidor", "Vehículo", "Observaciones" ]
+      csv = CSV.generate(col_sep: ";", encoding: "UTF-8") do |out|
+        out << headers
+        stops.each do |stop|
+          route = stop.delivery_route
+          out << [ stop.scheduled_date.iso8601, stop.completed_at&.to_date&.iso8601, stop.id,
+            stop.customer.external_code, stop.attempted_deliveries.map(&:remito_number).compact_blank.uniq.join(" / "),
+            Stop::STATUS_LABELS.fetch(stop.status, stop.status), Stop::FAILURE_REASONS[stop.failure_reason],
+            stop.collected_amount, Stop::PAYMENT_METHODS[stop.payment_method], route&.driver&.name,
+            route&.vehicle&.display_name, stop.driver_notes ].map { |value| safe_csv(value) }
+        end
+      end
+      send_data "\uFEFF#{csv}", filename: "visitas_cobros_#{start_date}_#{end_date}.csv", type: "text/csv; charset=utf-8"
+    end
 
     def filtered_scope
       scope = current_company.deliveries

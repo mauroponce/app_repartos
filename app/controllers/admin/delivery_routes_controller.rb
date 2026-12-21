@@ -127,7 +127,7 @@ module Admin
 
     def events
       @events = @route.delivery_route_events.includes(:actor, :driver).to_a
-      @incidents = @route.incidents.includes(:stop => :customer).to_a
+      @incidents = @route.incidents.includes(stop: :customer).to_a
       render layout: !turbo_frame_request?
     end
 

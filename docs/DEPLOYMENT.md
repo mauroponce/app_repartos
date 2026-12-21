@@ -107,7 +107,7 @@ cd /srv/rutahoy/current
 bash scripts/deploy.sh
 ```
 
-El script toma un lock, comprueba espacio, clona `main` en una release nueva (o el SHA indicado con `DEPLOY_COMMIT`), registra el SHA en `/srv/rutahoy/shared/deployments.log`, detiene web y jobs para mantener RAM disponible, reutiliza gemas/assets si no cambiaron, hace backup antes de migrar, migra, cambia el symlink de forma atómica y comprueba `/up`. Si falla, vuelve al código anterior y trata de levantar sus servicios. Conserva las últimas tres releases gestionadas por el script. Los archivos persistentes viven en PostgreSQL, R2 y `/srv/rutahoy/shared`; nunca dentro de una release. El downtime abarca instalación de gemas y assets cuando cambian, por lo que puede durar varios minutos en 1 GB. Programarlo fuera del reparto activo.
+El script toma un lock, comprueba espacio, clona `main` en una release nueva (o el SHA indicado con `DEPLOY_COMMIT`), registra el SHA en `/srv/rutahoy/shared/deployments.log`, detiene web y jobs para mantener RAM disponible, reutiliza gemas/assets si no cambiaron, hace backup antes de migrar, migra, cambia el symlink de forma atómica y comprueba `/up`. Ante un fallo previo a migrar, vuelve al código anterior. Desde que empieza `db:migrate`, deja los servicios detenidos y exige revisar compatibilidad antes de recuperar; no restaura datos automáticamente. Conserva el backup previo y las últimas tres releases gestionadas por el script. Los archivos persistentes viven en PostgreSQL, R2 y `/srv/rutahoy/shared`; nunca dentro de una release. El downtime abarca instalación de gemas y assets cuando cambian, por lo que puede durar varios minutos en 1 GB. Programarlo fuera del reparto activo.
 
 La instalación de gemas usa `bundle install --jobs=1`; la compilación de assets corre con web y jobs detenidos. El deploy exige 1,5 GB libres antes de empezar. En un VPS de 20 GB, revisar `df -h /` antes de cada actualización y copiar backups fuera del VPS.
 
@@ -136,11 +136,13 @@ sudo -iu rutahoy pg_restore --list /srv/rutahoy/shared/backups/ARCHIVO.dump | he
 
 Ensayo local del 20/12/2026: un `pg_dump -Fc` de una base aislada con dos filas ficticias pasó `pg_restore --list` y una restauración transaccional en otra base nueva devolvió ambas filas. Repetir el ensayo con una copia real **en otra base vacía** antes del primer piloto y luego cada mes; comparar empresas, clientes, rutas, paradas, operaciones y adjuntos. No se tocó producción.
 
-**Un backup en el mismo VPS no cubre pérdida total del VPS.** Copiar los dumps periódicamente a un equipo propio mediante `scp -r rutahoy_production:/srv/rutahoy/shared/backups ./backups-rutahoy/` y verificar restauraciones en un PostgreSQL aislado. R2 ya guarda adjuntos fuera del VPS, pero también hay que exportar o replicar el bucket de evidencias y guardar su configuración; el dump guarda metadatos, no bytes R2. No se configura ningún servicio pago adicional.
+**Un backup en el mismo VPS no cubre pérdida total del VPS.** Opcionalmente, crear un bucket R2 **privado y distinto del bucket de evidencias**, sin acceso público ni CORS, y credenciales limitadas a lectura/escritura/borrado de ese bucket. Configurar las variables `BACKUP_R2_*` de [production.env.example](../ops/production.env.example) en `/etc/rutahoy/rutahoy.env` (root:rutahoy, 0640); nunca poner secretos en Git ni en argumentos de comandos. `setup_server.sh` instala `rclone`; si el VPS ya está instalado, instalarlo con `sudo apt-get install rclone`. Reiniciar el timer no es necesario: cada ejecución lee el archivo de entorno. Probar con `sudo systemctl start rutahoy-backup.service` y revisar `journalctl -u rutahoy-backup.service -n 30 --no-pager`. El backup local se conserva, el archivo remoto se verifica descargando y comparando contenido, y sólo luego se eliminan dumps remotos de más de 30 días (configurable). Ante fallo de transferencia/verificación/retención, el servicio falla, registra el error en journald y conserva el dump local. Supervisar diariamente el timer; sin variables R2 continúa sólo el backup local. El operador debe comprobar la privacidad y política de las credenciales en Cloudflare antes de habilitarlo. Como alternativa manual, copiar los dumps por `scp` a un equipo propio y ensayar restauraciones aisladas. El dump guarda metadatos de adjuntos, no los bytes del bucket de evidencias.
 
 Para R2, conservar una copia separada del bucket privado con la herramienta S3 que use el operador. Registrar fecha, cantidad de objetos y tamaño, y comprobar que una clave de `active_storage_blobs` pueda leerse de la copia. Ensayar la recuperación de una foto ficticia en un bucket de prueba; no restaurar sobre el bucket productivo. Conservar las credenciales R2 y `RAILS_MASTER_KEY` fuera del VPS y de Git. Revisar el resultado del timer cada mañana de reparto y copiar los dumps fuera del VPS al menos semanalmente.
 
 Para restaurar tras pérdida total: crear otro VPS, repetir instalación y configuración Git, detener web/jobs, restaurar los objetos R2 y colocar el mismo `RAILS_MASTER_KEY` y demás secretos. Copiar desde tu equipo el dump conservado fuera del VPS y, ya dentro del VPS, instalarlo con permisos del usuario `rutahoy`:
+
+Si el dump está en R2, descargarlo primero a un equipo seguro con las credenciales de backup y `rclone copyto offsite:BUCKET/PREFIJO/ARCHIVO.dump ./ARCHIVO.dump`; comprobar `pg_restore --list ./ARCHIVO.dump` antes de transferirlo por SSH. No restaurar sobre una base con datos.
 
 ```bash
 # En tu equipo:
@@ -170,10 +172,10 @@ El SHA debe existir en el repositorio GitHub y contener los scripts de despliegu
 Rollback de código a una release conservada:
 
 ```bash
-sudo -iu rutahoy bash /srv/rutahoy/current/scripts/rollback.sh SHA_DEL_COMMIT
+sudo -iu rutahoy env ROLLBACK_SCHEMA_COMPATIBLE=1 bash /srv/rutahoy/current/scripts/rollback.sh SHA_DEL_COMMIT
 ```
 
-El rollback cambia sólo el symlink y reinicia servicios; requiere que el esquema actual sea compatible con el commit anterior. Conservá al menos dos releases. No es una restauración de datos.
+Antes de definir `ROLLBACK_SCHEMA_COMPATIBLE=1`, comparar migraciones ejecutadas y consultas del código anterior con el esquema actual; si hubo una migración incompatible, recuperar hacia adelante o restaurar **una copia** del backup en una base aislada y planificar el corte. El rollback cambia sólo el symlink y reinicia servicios. Conservá al menos dos releases. No es una restauración de datos.
 
 ## 7. Operación y recursos
 
@@ -194,6 +196,15 @@ curl -I https://app.rutahoy.com/up
 ```
 
 Para trabajos fallidos, entrar a consola Rails como `rutahoy` con las variables cargadas como en el primer deploy y consultar `SolidQueue::FailedExecution.count`; revisar el journal de jobs antes de reintentar. Vigilar también errores LocationIQ/Gemini/R2 y espacio libre. El health check comprueba boot HTTP, no garantiza integraciones externas ni procesamiento de jobs.
+
+Comprobación operativa breve después de cada deploy, con la empresa demo y sin datos personales:
+
+1. **PostgreSQL y job real:** `sudo -iu rutahoy psql -d rutahoy_production -Atqc 'SELECT 1'` debe devolver `1`. En la consola Rails de producción, ejecutar `job = OperationalCheckJob.perform_later(SecureRandom.uuid); puts job.job_id`. Luego comprobar en `sudo journalctl -u rutahoy-jobs -n 50 --no-pager` la línea «Verificación de Solid Queue completada» y consultar `SolidQueue::Job.find_by(active_job_id: ID)&.finished_at` antes de la limpieza horaria. Un job encolado sin esa confirmación no valida el worker.
+2. **Caddy, HTTPS y Cable:** `curl -I https://app.rutahoy.com/up` debe devolver 200 con certificado válido. Con sesión de administración, abrir Seguimiento en dos navegadores y cerrar una parada ficticia en uno; el cambio debe aparecer en el otro sin recargar. En herramientas del navegador, verificar conexión `wss://app.rutahoy.com/cable` con respuesta 101 y mensajes recibidos.
+3. **Mapas y geocodificación:** abrir Planificar y Seguimiento, verificar en red que cargan teselas PMTiles sin error; en un cliente ficticio usar «Buscar en el mapa», confirmar respuesta LocationIQ y pin correcto. Registrar errores HTTP sin copiar claves.
+4. **Importación:** subir una planilla ficticia de clientes; comprobar que pasa de procesamiento a revisión, que las filas esperadas se confirman y que no hay jobs fallidos. Probar una entrega diaria ficticia por separado.
+5. **Evidencia R2:** desde la PWA subir una foto ficticia, abrirla desde administración y verificar que se descarga el mismo contenido. Confirmar que el bucket sigue privado; retirar la evidencia ficticia según el flujo normal de la demo.
+6. **Recursos:** `free -h`, `swapon --show`, `df -h /srv/rutahoy`, `systemd-cgtop` y `journalctl -k -g 'Out of memory|Killed process' -n 30 --no-pager`. Registrar memoria, swap y espacio libre después de importar y generar rutas.
 
 Con Puma sin workers, 2 threads, Queue async con 1 worker y PostgreSQL limitado a 64 MB de `shared_buffers`, **1 GB es una prueba de capacidad, no una garantía**. Reservar aproximadamente 150–250 MB para Ubuntu/Caddy/PostgreSQL, 200–350 MB para Puma y 180–320 MB para Queue; importaciones y precompilación elevan el pico. El swap de 2 GB amortigua picos. Si hay OOM, swap sostenido, demoras al abrir rutas, jobs acumulados o más de 80 % de RAM en uso durante varios días, escalar a **2 GB**; con importaciones simultáneas y varias rutas grandes, considerar **4 GB**. Tras Hetzner Rescale, subir `RAILS_MAX_THREADS`, `DB_POOL` y `JOB_THREADS` gradualmente en `/etc/rutahoy/rutahoy.env`, reiniciar servicios y medir. No subirlos todos por defecto.
 

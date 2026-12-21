@@ -199,14 +199,8 @@ module DriverSync
         closed_by: @user
       )
 
-      # Si la parada se reprogramó a una fecha futura, creamos automáticamente una visita puntual para esa fecha (sin duplicar)
+      # Cada cierre reprogramado conserva su propia visita; el operation_id evita duplicados por reintento.
       if new_status == "rescheduled" && rescheduled_date.present? && rescheduled_date > stop.scheduled_date
-        has_deliveries = stop.deliveries.exists?
-        already_scheduled = !has_deliveries && @company.stops.exists?(
-          scheduled_date: rescheduled_date,
-          customer_id: stop.customer_id
-        )
-        unless already_scheduled
           retry_stop = @company.stops.create!(
             scheduled_date: rescheduled_date,
             customer: stop.customer,
@@ -224,7 +218,6 @@ module DriverSync
             window_end: stop.window_end
           )
           Deliveries::CarryToVisit.new(source_stop: stop, target_stop: retry_stop).call
-        end
       end
 
       if new_status == "delivered"

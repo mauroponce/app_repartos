@@ -44,7 +44,7 @@ class DriverSync::ConcurrentCloseTest < ActiveSupport::TestCase
     2.times { gate << true }
     threads.each(&:join)
     assert_equal %w[applied conflict], 2.times.map { results.pop }.sort
-    assert_includes [1000, 1001], @stop.reload.collected_amount.to_i
+    assert_includes [ 1000, 1001 ], @stop.reload.collected_amount.to_i
     assert_equal 1, @company.sync_operations.where(status: "applied", action: "close_stop").count
   end
 end

@@ -6,7 +6,9 @@ BACKUP_DIR=${BACKUP_DIR:-/srv/rutahoy/shared/backups}
 DB_NAME=${DB_NAME:-rutahoy_production}
 BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-7}
 BACKUP_MIN_FREE_MB=${BACKUP_MIN_FREE_MB:-512}
+BACKUP_R2_RETENTION_DAYS=${BACKUP_R2_RETENTION_DAYS:-30}
 [[ $BACKUP_RETENTION_DAYS =~ ^[0-9]+$ && $BACKUP_MIN_FREE_MB =~ ^[0-9]+$ ]] || { echo 'Retención/espacio inválidos' >&2; exit 1; }
+[[ $BACKUP_R2_RETENTION_DAYS =~ ^[1-9][0-9]*$ ]] || { echo 'Retención R2 inválida' >&2; exit 1; }
 mkdir -p "$BACKUP_DIR"
 exec 9>"$BACKUP_DIR/.backup.lock"
 flock -n 9 || { echo 'Ya hay un backup en curso' >&2; exit 1; }
@@ -26,5 +28,29 @@ pg_dump -Fc -Z 6 -d "$DB_NAME" -f "$partial"
 pg_restore --file=/dev/null "$partial"
 mv -- "$partial" "$backup"
 trap - EXIT
+if [[ ${BACKUP_R2_BUCKET:-} ]]; then
+  [[ $BACKUP_R2_BUCKET != "${R2_BUCKET:-}" ]] || { echo "El backup requiere un bucket distinto al de evidencias; se conservó $backup" >&2; exit 1; }
+  for key in BACKUP_R2_ENDPOINT BACKUP_R2_ACCESS_KEY_ID BACKUP_R2_SECRET_ACCESS_KEY; do
+    [[ -n ${!key:-} ]] || { echo "Falta $key para backup externo; se conservó $backup" >&2; exit 1; }
+  done
+  [[ ${BACKUP_R2_BUCKET} =~ ^[a-z0-9][a-z0-9.-]*$ ]] || { echo "Bucket R2 inválido; se conservó $backup" >&2; exit 1; }
+  prefix=${BACKUP_R2_PREFIX:-database}
+  [[ $prefix =~ ^[a-zA-Z0-9/_-]+$ && $prefix != /* && $prefix != *..* ]] || { echo "Prefijo R2 inválido; se conservó $backup" >&2; exit 1; }
+  command -v rclone >/dev/null || { echo "Falta rclone; se conservó $backup" >&2; exit 1; }
+  export RCLONE_CONFIG_OFFSITE_TYPE=s3 RCLONE_CONFIG_OFFSITE_PROVIDER=Cloudflare
+  export RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID="$BACKUP_R2_ACCESS_KEY_ID"
+  export RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY="$BACKUP_R2_SECRET_ACCESS_KEY"
+  export RCLONE_CONFIG_OFFSITE_ENDPOINT="$BACKUP_R2_ENDPOINT"
+  remote="offsite:${BACKUP_R2_BUCKET}/${prefix}"
+  if ! rclone copyto "$backup" "$remote/$(basename "$backup")" --s3-no-check-bucket --quiet ||
+      ! rclone check "$backup" "$remote" --download --one-way --quiet; then
+    echo "Falló transferencia/verificación R2; se conservó $backup" >&2
+    exit 1
+  fi
+  if ! rclone delete "$remote" --min-age "${BACKUP_R2_RETENTION_DAYS}d" --include 'rutahoy_*.dump' --quiet; then
+    echo "Falló retención R2; se conservó $backup" >&2
+    exit 1
+  fi
+fi
 find "$BACKUP_DIR" -maxdepth 1 -type f -name 'rutahoy_*.dump' -mtime "+$BACKUP_RETENTION_DAYS" -delete
 echo "$backup"

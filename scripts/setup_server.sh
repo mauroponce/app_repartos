@@ -33,7 +33,7 @@ apt-cache show caddy >/dev/null 2>&1 || { echo 'Habilitá el repositorio Ubuntu 
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
   build-essential ca-certificates curl git openssh-client \
   libssl-dev libreadline-dev zlib1g-dev libyaml-dev libffi-dev libgdbm-dev libpq-dev \
-  libvips postgresql-16 postgresql-client-16 caddy ufw unattended-upgrades
+  libvips postgresql-16 postgresql-client-16 caddy rclone ufw unattended-upgrades
 printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' >/etc/apt/apt.conf.d/20auto-upgrades
 
 if ! id "$APP_USER" >/dev/null 2>&1; then

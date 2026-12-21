@@ -51,6 +51,33 @@ class DriverSync::ProcessOperationTest < ActiveSupport::TestCase
     assert_equal 25000, future_stops.first.amount_to_collect.to_i
   end
 
+  test "manual reschedule preserves a separate visit when customer has recurrent or closed visit" do
+    target = Date.new(2026, 12, 18)
+    recurrent = @company.stops.create!(customer: @customer, scheduled_date: target,
+      customer_schedule: @company.customer_schedules.create!(customer: @customer, weekday: 5, starts_on: target),
+      status: "delivered", remito_number: "R-OTRO", amount_to_collect: 9000,
+      collected_amount: 9000, driver_notes: "Otra mercadería")
+    pending = @company.stops.create!(customer: @customer, scheduled_date: target,
+      status: "pending", remito_number: "R-NUEVO", amount_to_collect: 4000, notes: "Otra obligación")
+    result = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop",
+      payload: { stop_id: @stop.id, status: "rescheduled", rescheduled_to_date: target.iso8601,
+        collected_amount: 5000, driver_notes: "Quedan tres cajas" }
+    }).call
+    assert_equal "applied", result.operation.status
+    visits = @company.stops.for_date(target).where(customer: @customer).order(:id).to_a
+    assert_equal 3, visits.size
+    retry_visit = visits.find { |visit| ![ recurrent.id, pending.id ].include?(visit.id) }
+    assert_equal "R-123", retry_visit.remito_number
+    assert_equal BigDecimal("20000"), retry_visit.amount_to_collect
+    assert_includes retry_visit.notes, "Quedan tres cajas"
+    assert_equal "delivered", recurrent.reload.status
+    assert_equal BigDecimal("9000"), recurrent.collected_amount
+    assert_equal "R-NUEVO", pending.reload.remito_number
+    assert_equal BigDecimal("4000"), pending.amount_to_collect
+    assert_equal "Otra obligación", pending.notes
+  end
+
   test "different UUID cannot overwrite an already closed stop" do
     first_params = {
       operation_id: SecureRandom.uuid,

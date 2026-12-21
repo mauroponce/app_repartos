@@ -3,6 +3,7 @@ set -Eeuo pipefail
 APP_ROOT=/srv/rutahoy
 [[ $(id -un) == rutahoy ]] || { echo 'Ejecutá como rutahoy' >&2; exit 1; }
 [[ ${1:-} =~ ^[0-9a-f]{7,40}$ ]] || { echo 'Uso: bash scripts/rollback.sh COMMIT' >&2; exit 1; }
+[[ ${ROLLBACK_SCHEMA_COMPATIBLE:-} == 1 ]] || { echo 'Verificá compatibilidad del código anterior con el esquema actual y ejecutá con ROLLBACK_SCHEMA_COMPATIBLE=1. No se revierte la base.' >&2; exit 1; }
 exec 9>"$APP_ROOT/shared/deploy.lock"
 flock -n 9 || { echo 'Hay otro deploy en curso' >&2; exit 1; }
 old=$(readlink -f "$APP_ROOT/current")

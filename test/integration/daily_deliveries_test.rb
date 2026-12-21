@@ -369,6 +369,37 @@ class DailyDeliveriesTest < ActionDispatch::IntegrationTest
     assert_equal 0, @company.deliveries.for_visit_date(Date.current + 1).count
   end
 
+  test "exporta cobros de lunes y martes por visita sin duplicarlos ni asignarlos a un remito" do
+    monday = Date.new(2026, 12, 14)
+    tuesday = monday + 1
+    Imports::CommitDeliveries.new(batch: batch(row(code: "E-PAGO", remito: "R-PAGO", date: monday, amount: "100000"))).call
+    delivery = @company.deliveries.find_by!(external_code: "E-PAGO")
+    monday_stop = delivery.stop
+    published_route_for(monday_stop)
+    assert_equal "applied", close_visit(monday_stop, status: "rescheduled", date: tuesday, collected: 30000).operation.status
+    tuesday_stop = delivery.reload.stop
+    published_route_for(tuesday_stop)
+    assert_equal "applied", close_visit(tuesday_stop, status: "delivered", collected: 70000).operation.status
+
+    { monday..monday => [ [ monday.iso8601, "30000.0", monday_stop.id.to_s ] ],
+      tuesday..tuesday => [ [ tuesday.iso8601, "70000.0", tuesday_stop.id.to_s ] ],
+      monday..tuesday => [ [ monday.iso8601, "30000.0", monday_stop.id.to_s ],
+        [ tuesday.iso8601, "70000.0", tuesday_stop.id.to_s ] ] }.each do |period, expected|
+      get export_admin_deliveries_path(from: period.begin, to: period.end, view: "visits")
+      rows = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
+      assert_equal expected, rows.map { |entry| [ entry["Fecha de visita"], entry["Cobrado en visita"], entry["ID parada"] ] }
+      assert_equal [ "R-PAGO" ] * expected.size, rows.map { |entry| entry["Remitos vinculados"] }
+    end
+
+    get export_admin_deliveries_path(from: monday, to: monday)
+    assert_equal 0, CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true).size
+    get export_admin_deliveries_path(from: tuesday, to: tuesday)
+    rows = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
+    assert_equal 1, rows.size
+    assert_equal monday.iso8601, rows.first["Fecha original"]
+    assert_equal tuesday.iso8601, rows.first["Fecha vigente"]
+  end
+
   test "dos confirmaciones simultáneas del mismo código producen una sola entrega" do
     first = batch(row(code: "E-COMP", remito: "R-COMP"))
     second = batch(row(code: "E-COMP", remito: "R-COMP"))
