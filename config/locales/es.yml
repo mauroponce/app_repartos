@@ -1,4 +1,8 @@
 es:
+  activerecord:
+    attributes:
+      stop:
+        payment_method: "El medio de pago"
   support:
     array:
       words_connector: ", "

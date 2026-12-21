@@ -35,7 +35,7 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
       operation_id: op_id,
       action_type: "close_stop",
       client_recorded_at: Time.current.iso8601,
-      payload: { stop_id: @stop.id, status: "delivered", collected_amount: 15000 }
+      payload: { stop_id: @stop.id, status: "delivered", collected_amount: 15000, payment_method: "cash" }
     }, as: :json
     assert_response :ok
     assert_equal "delivered", @stop.reload.status
@@ -59,6 +59,42 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
     assert_equal "conflict", response.parsed_body["status"]
     assert response.parsed_body["error_message"].present?
+  end
+
+  test "sync de entrega parcial es idempotente y conserva cobro e incidencia" do
+    operation_id = SecureRandom.uuid
+    payload = { stop_id: @stop.id, status: "partially_delivered",
+      pending_merchandise_summary: "Una caja pendiente", collected_amount: 5000,
+      payment_method: "transfer", driver_notes: "Faltó un bulto" }
+
+    2.times do |attempt|
+      post driver_sync_operations_path, params: {
+        operation_id: operation_id, action_type: "close_stop", payload: payload
+      }, as: :json
+      assert_response :ok
+      assert_equal(attempt == 1, response.parsed_body["idempotent_replay"])
+    end
+
+    assert_equal "partially_delivered", @stop.reload.status
+    assert_equal BigDecimal("5000"), @stop.collected_amount
+    assert_equal "transfer", @stop.payment_method
+    assert_equal 1, @company.incidents.where(stop: @stop, outcome: "partial").count
+    assert_equal 1, @company.sync_operations.where(operation_id: operation_id).count
+    assert_equal 1, @company.stops.count
+
+    photo = build_direct_upload_blob("faltante.png", "image/png", "\x89PNG\r\n\x1a\nfoto")
+    post driver_stop_evidences_path(@stop), params: {
+      evidence_uuid: SecureRandom.uuid, operation_id: operation_id,
+      kind: "attachment", signed_blob_id: photo.signed_id
+    }, as: :json
+    assert_response :created
+    assert_equal 1, @stop.stop_evidences.count
+
+    delete session_path
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+    get admin_incident_path(@company.incidents.find_by!(operation_id: operation_id))
+    assert_response :success
+    assert_select "a", text: "faltante.png"
   end
 
   test "changing driver account returns only the new identity and never replays another driver operation" do

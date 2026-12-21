@@ -33,7 +33,11 @@ module Imports
               delivery.stop.lock!
               raise UnresolvedRows, "La entrega de la fila #{row.row_number} ya está cerrada u omitida." if delivery.stop.closed? || delivery.stop.status == "skipped"
               raise UnresolvedRows, "La ruta de la fila #{row.row_number} ya fue publicada." if delivery.stop.delivery_route && delivery.stop.delivery_route.status != "draft"
-              delivery.update!(attrs)
+              delivery.assign_attributes(attrs)
+              if retry_visit?(delivery.stop) && (delivery.changed - [ "notes" ]).any?
+                raise UnresolvedRows, "La entrega de la fila #{row.row_number} tiene un reintento pendiente. Conciliá sus importes y bultos desde administración."
+              end
+              delivery.save!
               stop = delivery.stop
               updated += 1
               row.update!(status: "updated", message: "Actualizada.")
@@ -62,6 +66,7 @@ module Imports
       stop = candidates.find do |candidate|
         (candidate.delivery_route.nil? || candidate.delivery_route.status == "draft") &&
           (candidate.customer_schedule_id.present? || candidate.deliveries.any?) &&
+          !retry_visit?(candidate) &&
           compatible_window?(candidate, attrs)
       end
       if stop
@@ -86,6 +91,8 @@ module Imports
     end
 
     def aggregate_visit!(stop)
+      return if retry_visit?(stop)
+
       deliveries = stop.deliveries.order(:id).to_a
       windows = deliveries.select { |d| d.window_start.present? }
       if windows.any?
@@ -120,6 +127,11 @@ module Imports
       stop.amount_to_collect = [ deliveries.sum { |d| d.amount_to_collect.to_d } - prior_collections, 0.to_d ].max
       stop.remito_number = deliveries.one? ? deliveries.first.remito_number : nil
       stop.save!
+    end
+
+    def retry_visit?(stop)
+      stop.deliveries.joins(:delivery_attempts)
+        .where.not(delivery_attempts: { stop_id: stop.id }).exists?
     end
   end
 end

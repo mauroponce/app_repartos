@@ -48,6 +48,7 @@ class Stop < ApplicationRecord
   validate :customer_belongs_to_same_company
   validate :delivery_route_belongs_to_same_company
   validate :delivery_route_matches_scheduled_date
+  validate :collection_has_consistent_payment_method
 
   scope :for_date, ->(date) { where(scheduled_date: date) }
   scope :unassigned, -> { where(delivery_route_id: nil).where.not(status: "skipped") }
@@ -77,6 +78,14 @@ class Stop < ApplicationRecord
   end
 
   private
+
+  def collection_has_consistent_payment_method
+    if collected_amount.to_d.positive? && payment_method.blank?
+      errors.add(:payment_method, "es obligatorio cuando hay un importe cobrado")
+    elsif !collected_amount.to_d.positive? && payment_method.present?
+      errors.add(:payment_method, "requiere un importe cobrado positivo")
+    end
+  end
 
   def customer_belongs_to_same_company
     return if customer.blank? || company_id.blank?

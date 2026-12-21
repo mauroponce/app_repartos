@@ -111,6 +111,11 @@
           <% end %>
         </div>
       </div>
+      <% if @incident.stop&.collected_amount.present? %>
+        <p class="text-[13px] m-0">Cobrado en la visita: <strong><%= number_to_currency(@incident.stop.collected_amount, unit: "$", delimiter: ".", separator: ",") %></strong>
+          <% if @incident.stop.payment_method.present? %> · <%= Stop::PAYMENT_METHODS[@incident.stop.payment_method] %><% end %>
+        </p>
+      <% end %>
     <% end %>
 
     <%# ---- Foto adjunta ---- %>
@@ -119,6 +124,16 @@
         <div class="font-bold text-[13px] mb-1.5">Evidencia fotográfica</div>
         <%= link_to rails_blob_path(@incident.photo, disposition: "inline"), target: "_blank", rel: "noopener" do %>
           <%= image_tag rails_blob_path(@incident.photo, disposition: "inline"), alt: "Evidencia de incidencia ##{@incident.id}", class: "ix-photo" %>
+        <% end %>
+      </div>
+    <% end %>
+    <% if @incident.stop&.stop_evidences&.any? %>
+      <div>
+        <div class="font-bold text-[13px] mb-1.5">Evidencias de la visita</div>
+        <% @incident.stop.stop_evidences.each do |evidence| %>
+          <%= link_to(evidence.kind == "signature" ? "Firma" : evidence.file.filename.to_s,
+                rails_blob_path(evidence.file, disposition: "inline"), target: "_blank", rel: "noopener",
+                class: "btn-link text-[12px] mr-2") %>
         <% end %>
       </div>
     <% end %>

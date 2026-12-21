@@ -102,7 +102,8 @@
                   data: { incident_form_target: "collectedAmount", action: "input->incident-form#updateCollectionWarning" } %>
           </label>
           <label class="rh-field"><span>Medio de pago</span>
-            <%= f.select :payment_method, Stop::PAYMENT_METHODS.map { |key, label| [label, key] }, { include_blank: "Sin cobro" }, class: "rh-select" %>
+            <%= f.select :payment_method, Stop::PAYMENT_METHODS.map { |key, label| [label, key] }, { include_blank: "Sin cobro" }, class: "rh-select",
+                  data: { incident_form_target: "paymentMethod" } %>
           </label>
           <div data-incident-form-target="collectionException" hidden>
             <p class="text-[12px]">El cobro supera lo previsto o no había importe previsto. Podés registrar una deuda anterior.</p>

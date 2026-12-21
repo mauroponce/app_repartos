@@ -14,7 +14,7 @@ export default class extends Controller {
     "outcomeGroup",
     "outcomeSelect",
     "partialGroup",
-    "collectionGroup", "collectedAmount", "collectionException", "collectionExceptionReason", "collectionExceptionConfirm",
+    "collectionGroup", "collectedAmount", "paymentMethod", "collectionException", "collectionExceptionReason", "collectionExceptionConfirm",
     "deliveredPackages",
     "pendingPackages",
     "causeSelect",
@@ -183,6 +183,11 @@ export default class extends Controller {
     const route = this.currentRoute()
     const stop = route?.stops?.find((item) => String(item.id) === String(this.stopSelectTarget.value))
     const amount = this.collectedAmountTarget.value
+    if (this.hasPaymentMethodTarget) {
+      const positive = !this.collectionGroupTarget.hidden && Number(amount) > 0
+      this.paymentMethodTarget.required = positive
+      if (!positive) this.paymentMethodTarget.value = ""
+    }
     const unusual = !this.collectionGroupTarget.hidden && amount !== "" && Number(amount) > 0 &&
       (stop?.amount_to_collect == null || Number(amount) > Number(stop.amount_to_collect))
     this.collectionExceptionTarget.hidden = !unusual

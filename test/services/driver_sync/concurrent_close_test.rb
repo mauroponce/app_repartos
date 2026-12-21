@@ -8,6 +8,7 @@ class DriverSync::ConcurrentCloseTest < ActiveSupport::TestCase
       if (gate = Thread.current[:rutahoy_assignment_gate])
         gate[:entered] << true
         gate[:release].pop
+        Thread.current[:rutahoy_assignment_gate] = nil
       end
       super
     end
@@ -47,7 +48,7 @@ class DriverSync::ConcurrentCloseTest < ActiveSupport::TestCase
           gate.pop
           result = DriverSync::ProcessOperation.new(user: User.find(@driver.id), params: {
             operation_id: SecureRandom.uuid, action: "close_stop",
-            payload: { stop_id: @stop.id, status: "delivered", collected_amount: 1000 + index }
+            payload: { stop_id: @stop.id, status: "delivered", collected_amount: 1000 + index, payment_method: "cash" }
           }).call
           results << result.operation.status
         end
@@ -80,7 +81,7 @@ class DriverSync::ConcurrentCloseTest < ActiveSupport::TestCase
     Timeout.timeout(10) { gate[:entered].pop }
     result = DriverSync::ProcessOperation.new(user: @driver, params: {
       operation_id: SecureRandom.uuid, action: "close_stop",
-      payload: { stop_id: @stop.id, status: "delivered", collected_amount: 1000 }
+      payload: { stop_id: @stop.id, status: "delivered", collected_amount: 1000, payment_method: "cash" }
     }).call
     assert_equal "applied", result.operation.status
     gate[:release] << true
@@ -91,5 +92,127 @@ class DriverSync::ConcurrentCloseTest < ActiveSupport::TestCase
   ensure
     gate[:release] << true if gate && assignment&.alive?
     assignment&.join
+  end
+
+  test "administrative edit, omission, recovery and deletion cannot change a concurrent closure" do
+    route = @stop.delivery_route
+    helpers = Rails.application.routes.url_helpers
+    actions = [
+      [ :patch, :admin_stop_path, { stop: { notes: "Cambio tardío" } } ],
+      [ :patch, :skip_admin_stop_path, {} ],
+      [ :patch, :restore_admin_stop_path, {} ],
+      [ :delete, :admin_stop_path, {} ]
+    ]
+    actions.each_with_index do |(method, route_name, params), index|
+      stop = index.zero? ? @stop : @company.stops.create!(scheduled_date: Date.current,
+        customer: @stop.customer, delivery_route: route, amount_to_collect: 2000)
+      path = helpers.public_send(route_name, stop)
+      route.reload.update!(status: "published", completed_at: nil)
+      race_admin_action(method, path, params, stop)
+      assert_equal "delivered", stop.reload.status
+      assert_equal 1000, stop.collected_amount.to_i
+      assert_equal route.id, stop.delivery_route_id
+      assert_nil stop.notes
+    end
+  end
+
+  test "route deletion and driver change cannot discard a concurrent closure" do
+    route = @stop.delivery_route
+    helpers = Rails.application.routes.url_helpers
+    race_admin_action(:delete, helpers.admin_delivery_route_path(route), {}, @stop)
+    assert_equal "delivered", @stop.reload.status
+    assert route.reload.persisted?
+
+    second = @company.stops.create!(scheduled_date: Date.current, customer: @stop.customer,
+      delivery_route: route, amount_to_collect: 2000)
+    route.reload.update!(status: "published", completed_at: nil)
+    other_driver = @company.users.create!(name: "Otro", email_address: "other-#{SecureRandom.hex(5)}@test.com",
+      password: "Password123!", role: "driver")
+    race_admin_action(:patch, helpers.admin_delivery_route_path(route),
+      { delivery_route: { driver_id: other_driver.id } }, second)
+    assert_equal "delivered", second.reload.status
+    assert_equal @driver.id, route.reload.driver_id
+  end
+
+  test "reordering cannot move a visit closed while the request waits" do
+    @stop.update!(position: 1)
+    neighbor = @company.stops.create!(scheduled_date: Date.current, customer: @stop.customer,
+      delivery_route: @stop.delivery_route, position: 2)
+    race_admin_action(:patch, Rails.application.routes.url_helpers.move_admin_stop_path(@stop),
+      { direction: "down" }, @stop)
+    assert_equal "delivered", @stop.reload.status
+    assert_equal 1, @stop.position
+    assert_equal 2, neighbor.reload.position
+  end
+
+  test "route consolidation rechecks a visit closed during its lock wait" do
+    extra = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, status: "published")
+    extra_stop = @company.stops.create!(scheduled_date: Date.current, customer: @stop.customer,
+      delivery_route: extra, amount_to_collect: 2000)
+    gate = { entered: Queue.new, release: Queue.new }
+    consolidation = Thread.new do
+      ActiveRecord::Base.connection_pool.with_connection do
+        Thread.current[:rutahoy_assignment_gate] = gate
+        Planning::ConsolidateDriverRoutes.new(company: @company, scheduled_date: Date.current).call
+      ensure
+        Thread.current[:rutahoy_assignment_gate] = nil
+      end
+    end
+    Timeout.timeout(15) { gate[:entered].pop }
+    result = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop",
+      payload: { stop_id: extra_stop.id, status: "delivered" }
+    }).call
+    assert_equal "applied", result.operation.status
+    gate[:release] << true
+    consolidation.value
+    assert_equal extra.id, extra_stop.reload.delivery_route_id
+    assert_equal "delivered", extra_stop.status
+  ensure
+    gate[:release] << true if gate && consolidation&.alive?
+    consolidation&.join
+  end
+
+  test "planning refresh cannot cancel a route closed during inactive driver cleanup" do
+    @driver.update!(active: false)
+    route = @stop.delivery_route
+    race_admin_action(:get, Rails.application.routes.url_helpers.admin_planning_path(date: Date.current), {}, @stop)
+    assert_equal "delivered", @stop.reload.status
+    assert_equal route.id, @stop.delivery_route_id
+    assert_equal "completed", route.reload.status
+    assert_equal @driver.id, route.driver_id
+  end
+
+  private
+
+  def race_admin_action(method, path, params, stop)
+    admin = @company.users.find_or_create_by!(email_address: "admin-#{@company.id}@test.com") do |user|
+      user.name = "Admin"
+      user.password = "Password123!"
+      user.role = "admin"
+    end
+    session = ActionDispatch::Integration::Session.new(Rails.application)
+    session.post Rails.application.routes.url_helpers.session_path,
+      params: { email_address: admin.email_address, password: "Password123!" }
+    gate = { entered: Queue.new, release: Queue.new }
+    action = Thread.new do
+      ActiveRecord::Base.connection_pool.with_connection do
+        Thread.current[:rutahoy_assignment_gate] = gate
+        session.public_send(method, path, params: params)
+      ensure
+        Thread.current[:rutahoy_assignment_gate] = nil
+      end
+    end
+    Timeout.timeout(15) { gate[:entered].pop }
+    result = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop",
+      payload: { stop_id: stop.id, status: "delivered", collected_amount: 1000, payment_method: "cash" }
+    }).call
+    assert_equal "applied", result.operation.status, "#{method} #{path}: #{result.operation.error_message}"
+    gate[:release] << true
+    action.value
+  ensure
+    gate[:release] << true if gate && action&.alive?
+    action&.join
   end
 end

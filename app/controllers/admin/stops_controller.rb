@@ -52,29 +52,32 @@ module Admin
     end
 
     def update
-      return reject_closed_stop if @stop.closed?
-      if @stop.deliveries.exists?
-        redirect_to admin_deliveries_path(date: @stop.scheduled_date), alert: "Editá los remitos desde una nueva importación; esta parada reúne entregas identificadas."
-        return
-      end
-      old_route = @stop.delivery_route
-      @stop.assign_attributes(stop_params)
-      customer = scoped_customer(@stop.customer_id)
-      new_route = scoped_delivery_route(@stop.delivery_route_id)
+      ActiveRecord::Base.transaction do
+        @stop.lock!
+        return reject_closed_stop if @stop.closed?
+        if @stop.deliveries.exists?
+          redirect_to admin_deliveries_path(date: @stop.scheduled_date), alert: "Editá los remitos desde una nueva importación; esta parada reúne entregas identificadas."
+          return
+        end
+        old_route = @stop.delivery_route
+        @stop.assign_attributes(stop_params)
+        customer = scoped_customer(@stop.customer_id)
+        new_route = scoped_delivery_route(@stop.delivery_route_id)
 
-      if new_route.present? && new_route != old_route
-        @stop.position = (new_route.stops.maximum(:position) || 0) + 1
-        @stop.status = "pending" if @stop.status == "skipped"
-      end
+        if new_route.present? && new_route != old_route
+          @stop.position = (new_route.stops.maximum(:position) || 0) + 1
+          @stop.status = "pending" if @stop.status == "skipped"
+        end
 
-      if save_with_scoped_associations(@stop, customer:, route: new_route)
-        old_route&.recalculate_estimates!
-        new_route&.recalculate_estimates! if new_route != old_route
-        redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: @stop.delivery_route_id),
-          notice: "Parada actualizada."
-      else
-        @routes = current_company.delivery_routes.for_date(@stop.scheduled_date).active.includes(:driver)
-        render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
+        if save_with_scoped_associations(@stop, customer:, route: new_route)
+          old_route&.recalculate_estimates!
+          new_route&.recalculate_estimates! if new_route != old_route
+          redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: @stop.delivery_route_id),
+            notice: "Parada actualizada."
+        else
+          @routes = current_company.delivery_routes.for_date(@stop.scheduled_date).active.includes(:driver)
+          render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
+        end
       end
     end
 
@@ -161,68 +164,80 @@ module Admin
     end
 
     def move
-      return reject_closed_stop if @stop.closed?
-      route = @stop.delivery_route
-      if route.present?
-        ordered = route.stops.ordered.to_a
-        idx = ordered.index(@stop)
-        if idx
-          target = params[:direction] == "up" ? idx - 1 : idx + 1
-          if target.between?(0, ordered.size - 1)
-            if ordered[target].closed?
-              redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: route.id),
-                alert: "No podés mover una entrega cerrada."
-              return
-            end
+      route = nil
+      ActiveRecord::Base.transaction do
+        @stop.lock!
+        return reject_closed_stop if @stop.closed?
+        route = @stop.delivery_route
+        if route
+          ordered = route.stops.ordered.to_a
+          ordered.sort_by(&:id).each(&:lock!)
+          route.lock!
+          return reject_closed_stop if @stop.reload.closed?
+          ordered = route.stops.ordered.to_a
+          idx = ordered.index { |stop| stop.id == @stop.id }
+          target = params[:direction] == "up" ? idx - 1 : idx + 1 if idx
+          if target&.between?(0, ordered.size - 1) && !ordered[target].reload.closed?
             ordered[idx], ordered[target] = ordered[target], ordered[idx]
-            ActiveRecord::Base.transaction do
-              ordered.each_with_index { |s, i| s.update_column(:position, i + 1) }
-            end
-            route.recalculate_estimates!
+            ordered.each_with_index { |stop, i| stop.update_column(:position, i + 1) }
           end
         end
       end
-
+      route&.recalculate_estimates!
       redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: route&.id)
     end
 
     def skip
-      return reject_closed_stop if @stop.closed?
-      old_route = @stop.delivery_route
-      @stop.update!(delivery_route: nil, position: 0, status: "skipped")
+      old_route = nil
+      ActiveRecord::Base.transaction do
+        @stop.lock!
+        return reject_closed_stop if @stop.closed?
+        old_route = @stop.delivery_route
+        old_route&.lock!
+        @stop.update!(delivery_route: nil, position: 0, status: "skipped")
+      end
       old_route&.recalculate_estimates!
       redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: old_route&.id),
         notice: "Visita omitida para esta fecha."
     end
 
     def restore
-      return reject_closed_stop if @stop.closed?
-      @stop.update!(status: "pending")
+      ActiveRecord::Base.transaction do
+        @stop.lock!
+        return reject_closed_stop if @stop.closed?
+        @stop.update!(status: "pending")
+      end
       redirect_to admin_planning_path(date: @stop.scheduled_date), notice: "Visita recuperada a pendientes."
     end
 
     def destroy
-      return reject_closed_stop if @stop.closed?
-      if @stop.deliveries.exists?
-        redirect_to admin_deliveries_path(date: @stop.scheduled_date), alert: "Esta parada contiene entregas importadas. Omitila si no se reparte hoy."
-        return
-      end
       date = @stop.scheduled_date
-      route = @stop.delivery_route
-      if @stop.customer_schedule_id.present?
-        @stop.update!(status: "skipped", delivery_route: nil, position: 0)
-        notice_msg = "Visita omitida para esta fecha."
-      else
-        @stop.destroy!
-        notice_msg = "Parada eliminada."
+      route = nil
+      notice_msg = nil
+      ActiveRecord::Base.transaction do
+        @stop.lock!
+        return reject_closed_stop if @stop.closed?
+        if @stop.deliveries.exists?
+          redirect_to admin_deliveries_path(date: @stop.scheduled_date), alert: "Esta parada contiene entregas importadas. Omitila si no se reparte hoy."
+          return
+        end
+        route = @stop.delivery_route
+        route&.lock!
+        if @stop.customer_schedule_id.present?
+          @stop.update!(status: "skipped", delivery_route: nil, position: 0)
+          notice_msg = "Visita omitida para esta fecha."
+        else
+          @stop.destroy!
+          notice_msg = "Parada eliminada."
+        end
       end
       route&.recalculate_estimates!
       redirect_to admin_planning_path(date: date, route_id: route&.id), notice: notice_msg
     end
 
     def correction
-      if @stop.delivery_attempts.exists? && @stop.deliveries.none?
-        redirect_to admin_tracking_path(date: @stop.scheduled_date), alert: "Esta visita tiene entregas en un reintento. Conciliá el reintento antes de corregir el cierre anterior."
+      if later_attempt?(@stop)
+        redirect_to admin_tracking_path(date: @stop.scheduled_date), alert: "Esta visita tiene un reintento vinculado. Conciliá el reintento antes de corregir el cierre anterior."
       elsif @stop.status == "rescheduled"
         redirect_to admin_tracking_path(date: @stop.scheduled_date), alert: "Revisá primero la visita futura vinculada a esta reprogramación."
       elsif !@stop.closed?
@@ -231,8 +246,8 @@ module Admin
     end
 
     def correct
-      if @stop.delivery_attempts.exists? && @stop.deliveries.none?
-        redirect_to admin_tracking_path(date: @stop.scheduled_date), alert: "Esta visita tiene entregas en un reintento. Conciliá el reintento antes de corregir el cierre anterior."
+      if later_attempt?(@stop)
+        redirect_to admin_tracking_path(date: @stop.scheduled_date), alert: "Esta visita tiene un reintento vinculado. Conciliá el reintento antes de corregir el cierre anterior."
         return
       end
       unless @stop.closed?
@@ -261,8 +276,8 @@ module Admin
       route = @stop.delivery_route
       ActiveRecord::Base.transaction do
         @stop.lock!
-        if @stop.delivery_attempts.exists? && @stop.deliveries.none?
-          @stop.errors.add(:base, "Las entregas ya están en otro intento.")
+        if later_attempt?(@stop)
+          @stop.errors.add(:base, "La visita tiene un reintento vinculado.")
           raise ActiveRecord::RecordInvalid.new(@stop)
         end
         old = @stop.attributes.slice("status", "failure_reason", "rescheduled_to_date", "collected_amount", "payment_method", "receiver_name", "driver_notes", "recorded_latitude", "recorded_longitude", "completed_at", "closed_by_id")
@@ -293,6 +308,16 @@ module Admin
     end
 
     private
+
+    def later_attempt?(stop)
+      moved_delivery = stop.delivery_attempts.includes(delivery: :stop).any? do |attempt|
+        current = attempt.delivery.stop
+        current.id != stop.id
+      end
+      moved_delivery || stop.incidents.includes(:rescheduled_stop).any? do |incident|
+        incident.rescheduled_stop_id.present?
+      end
+    end
 
     def set_stop
       @stop = current_company.stops.find(params[:id])

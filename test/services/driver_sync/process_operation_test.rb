@@ -64,6 +64,64 @@ class DriverSync::ProcessOperationTest < ActiveSupport::TestCase
     assert_equal 1, @company.sync_operations.where(operation_id: operation_id).count
   end
 
+  test "entrega parcial cierra visita e incidencia una sola vez sin crear reintento" do
+    operation_id = SecureRandom.uuid
+    params = { operation_id: operation_id, action: "close_stop", payload: {
+      stop_id: @stop.id, status: "partially_delivered", pending_packages_count: 2,
+      pending_merchandise_summary: "Dos cajas", collected_amount: 5000,
+      payment_method: "cash", driver_notes: "Faltó carga", receiver_name: "María"
+    } }
+    before_stops = @company.stops.count
+
+    first = DriverSync::ProcessOperation.new(user: @driver, params: params).call
+    replay = DriverSync::ProcessOperation.new(user: @driver, params: params).call
+
+    assert_equal "applied", first.operation.status
+    assert replay.idempotent_replay
+    assert_equal "partially_delivered", @stop.reload.status
+    assert_equal BigDecimal("5000"), @stop.collected_amount
+    assert_equal "cash", @stop.payment_method
+    assert_equal "María", @stop.receiver_name
+    assert_equal before_stops, @company.stops.count
+    incident = @company.incidents.find_by!(operation_id: operation_id)
+    assert_equal @stop, incident.stop
+    assert_equal "partial", incident.outcome
+    assert_equal 2, incident.pending_packages_count
+    assert_equal "Dos cajas", incident.pending_merchandise_summary
+    assert_equal 1, @company.incidents.where(stop: @stop).count
+  end
+
+  test "entrega parcial rechaza faltante vacío o cobro sin medio sin generar incidencia" do
+    [ { pending_packages_count: nil, pending_merchandise_summary: nil },
+      { pending_packages_count: 1, collected_amount: 100 } ].each do |fields|
+      result = DriverSync::ProcessOperation.new(user: @driver, params: {
+        operation_id: SecureRandom.uuid, action: "close_stop",
+        payload: { stop_id: @stop.id, status: "partially_delivered" }.merge(fields)
+      }).call
+      assert_equal "rejected", result.operation.status
+      assert_equal "pending", @stop.reload.status
+      assert_equal 0, @company.incidents.count
+    end
+  end
+
+  test "cierre offline rechaza cobro sin medio y medio sin cobro" do
+    [ { collected_amount: 100 }, { payment_method: "cash" } ].each do |payment|
+      result = DriverSync::ProcessOperation.new(user: @driver, params: {
+        operation_id: SecureRandom.uuid, action: "close_stop",
+        payload: { stop_id: @stop.id, status: "delivered" }.merge(payment)
+      }).call
+      assert_equal "rejected", result.operation.status
+      assert_equal "pending", @stop.reload.status
+    end
+
+    result = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop",
+      payload: { stop_id: @stop.id, status: "delivered" }
+    }).call
+    assert_equal "applied", result.operation.status
+    assert_nil @stop.reload.collected_amount
+  end
+
   test "reprogramación con cobranza parcial descuenta sólo lo recibido" do
     result = DriverSync::ProcessOperation.new(user: @driver, params: {
       operation_id: SecureRandom.uuid, action: "close_stop",
@@ -84,7 +142,7 @@ class DriverSync::ProcessOperationTest < ActiveSupport::TestCase
     assert_equal "pending", @stop.reload.status
     accepted = DriverSync::ProcessOperation.new(user: @driver, params: {
       operation_id: SecureRandom.uuid, action: "close_stop",
-      payload: payload.merge(collection_exception_confirmed: true,
+      payload: payload.merge(payment_method: "cash", collection_exception_confirmed: true,
         collection_exception_reason: "Cobré deuda anterior")
     }).call
     assert_equal "applied", accepted.operation.status
@@ -98,7 +156,7 @@ class DriverSync::ProcessOperationTest < ActiveSupport::TestCase
     result = DriverSync::ProcessOperation.new(user: @driver, params: {
       operation_id: SecureRandom.uuid, action: "close_stop",
       payload: { stop_id: other.id, status: "not_delivered", collected_amount: 300,
-        collection_exception_confirmed: true, collection_exception_reason: "Deuda anterior" }
+        payment_method: "cash", collection_exception_confirmed: true, collection_exception_reason: "Deuda anterior" }
     }).call
     assert_equal "applied", result.operation.status
     assert_equal 300, other.reload.collected_amount.to_i
@@ -126,13 +184,13 @@ class DriverSync::ProcessOperationTest < ActiveSupport::TestCase
     recurrent = @company.stops.create!(customer: @customer, scheduled_date: target,
       customer_schedule: @company.customer_schedules.create!(customer: @customer, weekday: 5, starts_on: target),
       status: "delivered", remito_number: "R-OTRO", amount_to_collect: 9000,
-      collected_amount: 9000, driver_notes: "Otra mercadería")
+      collected_amount: 9000, payment_method: "cash", driver_notes: "Otra mercadería")
     pending = @company.stops.create!(customer: @customer, scheduled_date: target,
       status: "pending", remito_number: "R-NUEVO", amount_to_collect: 4000, notes: "Otra obligación")
     result = DriverSync::ProcessOperation.new(user: @driver, params: {
       operation_id: SecureRandom.uuid, action: "close_stop",
       payload: { stop_id: @stop.id, status: "rescheduled", rescheduled_to_date: target.iso8601,
-        collected_amount: 5000, driver_notes: "Quedan tres cajas" }
+        collected_amount: 5000, payment_method: "cash", driver_notes: "Quedan tres cajas" }
     }).call
     assert_equal "applied", result.operation.status
     visits = @company.stops.for_date(target).where(customer: @customer).order(:id).to_a

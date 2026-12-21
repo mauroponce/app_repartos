@@ -10,7 +10,7 @@ export default class extends Controller {
   static targets = [
     "statusBanner", "errorBanner", "errorMessage", "pendingBadge", "routesContainer",
     "closeDialog", "closeTitle", "stopId", "statusInput",
-    "failureBox", "failureReason", "rescheduleBox", "rescheduleDate",
+    "failureBox", "failureReason", "partialBox", "pendingPackages", "pendingMerchandise", "rescheduleBox", "rescheduleDate",
     "collectedAmount", "paymentMethod", "collectionException", "collectionExceptionConfirm", "collectionExceptionReason", "receiverName", "driverNotes", "attachmentsInput"
   ]
   static values = {
@@ -211,10 +211,11 @@ export default class extends Controller {
   }
 
   renderStopCard(stop, idx) {
-    const isClosed = ["delivered", "not_delivered", "rescheduled"].includes(stop.status)
+    const isClosed = ["delivered", "partially_delivered", "not_delivered", "rescheduled"].includes(stop.status)
     const statusMap = {
       pending: ["Pendiente", "pill-blue"],
       delivered: ["Entregado", "pill-green"],
+      partially_delivered: ["Entrega parcial", "pill-amber"],
       not_delivered: ["No entregado", "pill-amber"],
       rescheduled: ["Reprogramado", "pill-amber"]
     }
@@ -281,13 +282,13 @@ export default class extends Controller {
 
     this.stopIdTarget.value = stop.id
     this.closeTitleTarget.textContent = stop.customer_name
-    this.statusInputTarget.value = ["delivered", "not_delivered", "rescheduled"].includes(stop.status) ? stop.status : "delivered"
-    this.defaultCollectedAmount = stop.collected_amount ?? stop.amount_to_collect ?? ""
-    this.collectionAmountEdited = false
-    this.collectedAmountTarget.value = this.statusInputTarget.value === "delivered" ? this.defaultCollectedAmount : ""
+    this.statusInputTarget.value = ["delivered", "partially_delivered", "not_delivered", "rescheduled"].includes(stop.status) ? stop.status : "delivered"
+    this.collectedAmountTarget.value = stop.collected_amount ?? ""
     this.paymentMethodTarget.value = stop.payment_method || ""
     this.failureReasonTarget.value = stop.failure_reason || "absent"
     this.rescheduleDateTarget.value = stop.rescheduled_to_date || ""
+    this.pendingPackagesTarget.value = ""
+    this.pendingMerchandiseTarget.value = ""
     this.collectionExceptionConfirmTarget.checked = false
     this.collectionExceptionReasonTarget.value = ""
     this.updateCollectionWarning()
@@ -313,23 +314,38 @@ export default class extends Controller {
   toggleClosureFields() {
     const st = this.statusInputTarget.value
     const isDelivered = st === "delivered"
-    this.failureBoxTarget.hidden = isDelivered
+    this.failureBoxTarget.hidden = isDelivered || st === "partially_delivered"
+    this.partialBoxTarget.hidden = st !== "partially_delivered"
     this.rescheduleBoxTarget.hidden = st !== "rescheduled"
     this.rescheduleDateTarget.required = st === "rescheduled"
-    if (isDelivered) {
-      if (!this.collectedAmountTarget.value && this.defaultCollectedAmount) {
-        this.collectedAmountTarget.value = this.defaultCollectedAmount
-      }
-    } else if (!this.collectionAmountEdited &&
-        String(this.collectedAmountTarget.value) === String(this.defaultCollectedAmount)) {
-      this.collectedAmountTarget.value = ""
-    }
     this.updateCollectionWarning()
   }
 
   collectionAmountChanged() {
-    this.collectionAmountEdited = true
     this.updateCollectionWarning()
+  }
+
+  collectFullAmount() {
+    const stop = this.findStop(Number(this.stopIdTarget.value))
+    if (stop?.amount_to_collect == null) return
+    this.collectedAmountTarget.value = stop.amount_to_collect
+    this.updateCollectionWarning()
+    this.paymentMethodTarget.focus()
+  }
+
+  collectionIsValid() {
+    const amount = Number(this.collectedAmountTarget.value || 0)
+    if (amount > 0 && !this.paymentMethodTarget.value) {
+      this.showError("Elegí un medio de pago para el importe cobrado.")
+      this.paymentMethodTarget.focus()
+      return false
+    }
+    if (amount <= 0 && this.paymentMethodTarget.value) {
+      this.showError("Indicá un importe cobrado positivo o quitá el medio de pago.")
+      this.collectedAmountTarget.focus()
+      return false
+    }
+    return true
   }
 
   async startRoute(event) {
@@ -370,6 +386,7 @@ export default class extends Controller {
     const stopId = parseInt(this.stopIdTarget.value, 10)
     const status = this.statusInputTarget.value
     this.updateCollectionWarning()
+    if (!this.collectionIsValid()) return
     if (!this.collectionExceptionTarget.hidden &&
         (!this.collectionExceptionConfirmTarget.checked || !this.collectionExceptionReasonTarget.value.trim())) {
       this.showError("Confirmá el cobro superior o no previsto e indicá un motivo breve.")
@@ -377,6 +394,12 @@ export default class extends Controller {
     }
     if (status === "rescheduled" && !this.rescheduleDateTarget.value) {
       this.rescheduleDateTarget.reportValidity()
+      return
+    }
+    if (status === "partially_delivered" &&
+        !this.pendingPackagesTarget.value && !this.pendingMerchandiseTarget.value.trim()) {
+      this.showError("Indicá los bultos pendientes o qué mercadería faltó entregar.")
+      this.pendingPackagesTarget.focus()
       return
     }
 
@@ -432,7 +455,9 @@ export default class extends Controller {
     const payload = {
       stop_id: stopId,
       status,
-      failure_reason: status === "delivered" ? null : this.failureReasonTarget.value,
+      failure_reason: ["delivered", "partially_delivered"].includes(status) ? null : this.failureReasonTarget.value,
+      pending_packages_count: status === "partially_delivered" ? (this.pendingPackagesTarget.value || null) : null,
+      pending_merchandise_summary: status === "partially_delivered" ? (this.pendingMerchandiseTarget.value.trim() || null) : null,
       rescheduled_to_date: status === "rescheduled" ? this.rescheduleDateTarget.value : null,
       collected_amount: this.collectedAmountTarget.value || null,
       collection_exception_confirmed: !this.collectionExceptionTarget.hidden && this.collectionExceptionConfirmTarget.checked,

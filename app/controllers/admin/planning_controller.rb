@@ -170,6 +170,10 @@ module Admin
         .includes(:stops)
         .find_each do |route|
           ActiveRecord::Base.transaction do
+            stop_ids = route.stops.pluck(:id).sort
+            route.stops.where(id: stop_ids).order(:id).each(&:lock!)
+            route.lock!
+            next unless route.stops.pluck(:id).sort == stop_ids && %w[draft published in_progress].include?(route.status)
             has_closed = route.stops.any?(&:closed?)
             route.stops.where(status: "pending").update_all(
               delivery_route_id: nil,

@@ -264,7 +264,7 @@ class DailyDeliveriesTest < ActionDispatch::IntegrationTest
     get export_admin_deliveries_path(from: Date.current, to: Date.current)
     assert_response :success
     assert_includes response.body, "'=SUMA"
-    stop.update!(status: "delivered", collected_amount: 100, completed_at: Time.current)
+    stop.update!(status: "delivered", collected_amount: 100, payment_method: "cash", completed_at: Time.current)
     get export_admin_deliveries_path(from: Date.current, to: Date.current)
     rows = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
     assert_equal [ "No registrado", "No registrado" ], rows.map { |entry| entry["Resultado por remito"] }
@@ -360,6 +360,55 @@ class DailyDeliveriesTest < ActionDispatch::IntegrationTest
     assert_equal 3, visit_rows.count { |entry| entry["Cobrado en visita"].present? }
   end
 
+  test "reimportar no rehace saldo bultos ni observaciones de un reintento conciliado" do
+    Imports::CommitDeliveries.new(batch: batch(row(code: "E-SALDO", remito: "R-SALDO", amount: "100"))).call
+    original = @company.deliveries.find_by!(external_code: "E-SALDO").stop
+    published_route_for(original)
+    assert_equal "applied", close_visit(original, status: "rescheduled", date: Date.tomorrow, collected: 20).operation.status
+    retry_stop = @company.deliveries.find_by!(external_code: "E-SALDO").stop
+    retry_stop.update!(amount_to_collect: 60, packages_count: 1, notes: "Saldo revisado por administración")
+
+    notes = batch(row(code: "E-SALDO", remito: "R-SALDO", amount: "100").merge("notes" => "Llamar antes"))
+    notes.rows.first.update!(update_existing: true)
+    assert_equal 1, Imports::CommitDeliveries.new(batch: notes).call[:updated]
+    assert_equal [ BigDecimal("60"), 1, "Saldo revisado por administración" ],
+      retry_stop.reload.attributes.values_at("amount_to_collect", "packages_count", "notes")
+
+    changed = batch(row(code: "E-SALDO", remito: "R-SALDO", amount: "120"))
+    changed.rows.first.update!(update_existing: true)
+    assert_raises(Imports::CommitDeliveries::UnresolvedRows) { Imports::CommitDeliveries.new(batch: changed).call }
+    assert_equal BigDecimal("60"), retry_stop.reload.amount_to_collect
+
+    Imports::CommitDeliveries.new(batch: batch(row(code: "E-OTRA", remito: "R-OTRA", date: Date.tomorrow))).call
+    assert_not_equal retry_stop.id, @company.deliveries.find_by!(external_code: "E-OTRA").stop_id
+    assert_equal "Saldo revisado por administración", retry_stop.reload.notes
+  end
+
+  test "corrección histórica bloquea remito trasladado aunque otro siga en la visita" do
+    Imports::CommitDeliveries.new(batch: batch(row(code: "E-P1", remito: "R-P1"),
+      row(code: "E-P2", remito: "R-P2"))).call
+    original = @company.stops.first
+    published_route_for(original)
+    cause = @company.incident_causes.find_by!(code: "short")
+    incident = Incidents::ReportIncident.new(company: @company, actor: @admin, params: {
+      delivery_route_id: original.delivery_route_id, stop_id: original.id,
+      outcome: "partial", incident_cause_id: cause.id, pending_packages_count: 1
+    }).call
+    assert incident.success?, incident.error
+    chosen = @company.deliveries.find_by!(external_code: "E-P2")
+    retry_result = Incidents::RescheduleStop.new(incident: incident.incident, actor: @admin,
+      target_date: Date.tomorrow, delivery_ids: [ chosen.id ]).call
+    assert retry_result.success?, retry_result.error
+    assert original.reload.deliveries.exists?
+
+    patch correct_admin_stop_path(original), params: {
+      status: "delivered", reason: "Corrección de visita histórica", collected_amount: "0"
+    }
+    assert_equal "partially_delivered", original.reload.status
+    assert_equal 0, original.delivery_route.delivery_route_events.where(kind: "stop_corrected").count
+    assert_includes flash[:alert], "Conciliá"
+  end
+
   test "exportación parcial con remitos separados cuenta el cobro original una sola vez" do
     Imports::CommitDeliveries.new(batch: batch(row(code: "E-P1", remito: "R-P1"),
       row(code: "E-P2", remito: "R-P2"))).call
@@ -374,7 +423,7 @@ class DailyDeliveriesTest < ActionDispatch::IntegrationTest
     assert incident.success?, incident.error
     chosen = @company.deliveries.find_by!(external_code: "E-P2")
     retry_result = Incidents::RescheduleStop.new(incident: incident.incident, actor: @admin,
-      target_date: Date.tomorrow, delivery_ids: [chosen.id], notes: "Queda R-P2").call
+      target_date: Date.tomorrow, delivery_ids: [ chosen.id ], notes: "Queda R-P2").call
     assert retry_result.success?, retry_result.error
     get export_admin_deliveries_path(from: Date.current, to: Date.tomorrow)
     rows = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
@@ -433,7 +482,7 @@ class DailyDeliveriesTest < ActionDispatch::IntegrationTest
 
   test "exportación de visitas incluye remito manual y no repite remito compartido con entregas" do
     manual = @company.stops.create!(customer: @customers.first, scheduled_date: Date.current,
-      remito_number: "R-MANUAL", status: "delivered", collected_amount: 1500)
+      remito_number: "R-MANUAL", status: "delivered", collected_amount: 1500, payment_method: "cash")
     Imports::CommitDeliveries.new(batch: batch(row(code: "E-MIXTA", remito: "R-COMPARTIDO"))).call
     imported = @company.deliveries.find_by!(external_code: "E-MIXTA").stop
     imported.update!(remito_number: "R-COMPARTIDO")

@@ -14,10 +14,11 @@ module Incidents
       "address" => "address_not_found"
     }.freeze
 
-    def initialize(company:, actor:, params:)
+    def initialize(company:, actor:, params:, broadcast: true)
       @company = company
       @actor = actor
       @params = params.to_h.symbolize_keys
+      @broadcast = broadcast
     end
 
     def call
@@ -71,6 +72,12 @@ module Incidents
       end
       if collection&.negative?
         return Result.new(error: "El importe cobrado no puede ser negativo.")
+      end
+      if collection&.positive? && @params[:payment_method].blank?
+        return Result.new(error: "Elegí un medio de pago para el importe cobrado.")
+      end
+      if !collection&.positive? && @params[:payment_method].present?
+        return Result.new(error: "El medio de pago requiere un importe cobrado positivo.")
       end
       exception_reason = @params[:collection_exception_reason].to_s.strip.presence
       if collection&.positive? && (stop.amount_to_collect.nil? || collection > stop.amount_to_collect) &&
@@ -156,7 +163,7 @@ module Incidents
         return Result.new(error: incident&.errors&.full_messages&.to_sentence.presence || "No se pudo guardar la incidencia.")
       end
 
-      DriverSync::BroadcastTrackingUpdate.new(delivery_route: route, stop: stop).call
+      DriverSync::BroadcastTrackingUpdate.new(delivery_route: route, stop: stop).call if @broadcast
       Result.new(incident: incident)
     rescue InvalidTransition => e
       Result.new(error: e.message)

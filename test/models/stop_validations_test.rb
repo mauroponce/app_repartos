@@ -1,6 +1,20 @@
 require "test_helper"
 
 class StopValidationsTest < ActiveSupport::TestCase
+  test "collection requires payment method only for a positive amount" do
+    stop = Stop.new(collected_amount: 100, payment_method: nil)
+    stop.valid?
+    assert_includes stop.errors[:payment_method], "es obligatorio cuando hay un importe cobrado"
+
+    stop.assign_attributes(collected_amount: 0, payment_method: "cash")
+    stop.valid?
+    assert_includes stop.errors[:payment_method], "requiere un importe cobrado positivo"
+
+    stop.assign_attributes(collected_amount: 50, payment_method: "cash")
+    stop.valid?
+    assert_empty stop.errors[:payment_method]
+  end
+
   test "stop rejects customer from a different company" do
     company_a = Company.new(id: 1)
     company_b = Company.new(id: 2)

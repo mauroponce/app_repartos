@@ -22,9 +22,15 @@ module Planning
         grouped.each_value do |routes|
           next if routes.size <= 1
 
+          stop_ids = routes.flat_map { |route| route.stops.map(&:id) }.uniq.sort
+          @company.stops.where(id: stop_ids).order(:id).each(&:lock!)
+          routes.sort_by(&:id).each(&:lock!)
+          next unless routes.all?(&:editable?)
+          next unless routes.flat_map { |route| route.stops.pluck(:id) }.uniq.sort == stop_ids
+
           primary = routes.find { |r| r.status == "published" } || routes.find { |r| r.vehicle_id.present? } || routes.first
           extras = routes - [ primary ]
-          next if extras.any? { |route| route.stops.any?(&:closed?) }
+          next if routes.any? { |route| route.stops.any?(&:closed?) }
 
           driver = primary.driver
           if primary.vehicle_id.nil? && @company.use_vehicles? && driver&.usual_vehicle&.status == "active"

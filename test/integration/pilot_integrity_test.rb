@@ -44,7 +44,7 @@ class PilotIntegrityTest < ActionDispatch::IntegrationTest
     patch assign_admin_stop_path(@stop), params: { assign_target: "route:#{next_route.id}" }
     assert_equal @route.id, @stop.reload.delivery_route_id
 
-    @stop.update!(status: "delivered", completed_at: Time.current, collected_amount: 2000)
+    @stop.update!(status: "delivered", completed_at: Time.current, collected_amount: 2000, payment_method: "cash")
     patch assign_admin_stop_path(@stop), params: { assign_target: "route:#{next_route.id}" }
     assert_equal @route.id, @stop.reload.delivery_route_id
     assert_equal "delivered", @stop.status
@@ -56,9 +56,9 @@ class PilotIntegrityTest < ActionDispatch::IntegrationTest
     other_stop = @company.stops.create!(scheduled_date: Date.current, customer: other_customer,
       delivery_route: @route)
     target = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, vehicle: @vehicle)
-    @stop.update!(status: "delivered", completed_at: Time.current, collected_amount: 1000)
+    @stop.update!(status: "delivered", completed_at: Time.current, collected_amount: 1000, payment_method: "cash")
     patch bulk_assign_admin_stops_path, params: {
-      date: Date.current, assign_target: "route:#{target.id}", stop_ids: [@stop.id, other_stop.id]
+      date: Date.current, assign_target: "route:#{target.id}", stop_ids: [ @stop.id, other_stop.id ]
     }
     assert_equal @route.id, @stop.reload.delivery_route_id
     assert_equal @route.id, other_stop.reload.delivery_route_id
@@ -67,7 +67,7 @@ class PilotIntegrityTest < ActionDispatch::IntegrationTest
   end
 
   test "admin correction preserves original values in route event" do
-    @stop.update!(status: "delivered", completed_at: Time.current, collected_amount: 2000)
+    @stop.update!(status: "delivered", completed_at: Time.current, collected_amount: 2000, payment_method: "cash")
     patch correct_admin_stop_path(@stop), params: { status: "not_delivered", failure_reason: "rejected",
       collected_amount: "0", reason: "El chofer informó cierre equivocado" }
     assert_redirected_to admin_tracking_path(date: Date.current)
@@ -76,5 +76,35 @@ class PilotIntegrityTest < ActionDispatch::IntegrationTest
     assert_equal "delivered", event.metadata.dig("before", "status")
     assert_equal "not_delivered", event.metadata.dig("after", "status")
     assert_equal @admin.id, event.actor_id
+  end
+
+  test "admin correction rejects collected amount without payment method" do
+    @stop.update!(status: "delivered", completed_at: Time.current, amount_to_collect: 1000)
+    patch correct_admin_stop_path(@stop), params: {
+      status: "delivered", reason: "Corrección del cobro informado", collected_amount: "500",
+      payment_method: ""
+    }
+    assert_nil @stop.reload.collected_amount
+    assert_equal 0, @route.delivery_route_events.where(kind: "stop_corrected").count
+    assert_includes flash[:alert], "medio de pago"
+  end
+
+  test "manual partial visit cannot be corrected while its retry is pending" do
+    @route.update!(status: "published")
+    cause = @company.incident_causes.find_by!(code: "short")
+    incident = Incidents::ReportIncident.new(company: @company, actor: @admin, params: {
+      delivery_route_id: @route.id, stop_id: @stop.id, outcome: "partial",
+      incident_cause_id: cause.id, pending_packages_count: 1
+    }).call
+    assert incident.success?, incident.error
+    retry_result = Incidents::RescheduleStop.new(incident: incident.incident, actor: @admin,
+      target_date: Date.tomorrow).call
+    assert retry_result.success?, retry_result.error
+
+    patch correct_admin_stop_path(@stop), params: {
+      status: "delivered", reason: "Corrección de visita manual", collected_amount: "0"
+    }
+    assert_equal "partially_delivered", @stop.reload.status
+    assert_includes flash[:alert], "Conciliá"
   end
 end

@@ -60,6 +60,7 @@
           <span>Resultado</span>
           <select class="rh-select" data-driver-pwa-target="statusInput" data-action="change->driver-pwa#toggleClosureFields">
             <option value="delivered">Entregado</option>
+            <option value="partially_delivered">Entrega parcial</option>
             <option value="not_delivered">No entregado</option>
             <option value="rescheduled">Reprogramar</option>
           </select>
@@ -76,6 +77,18 @@
           </label>
         </div>
 
+        <div data-driver-pwa-target="partialBox" hidden class="rh-card p-3 space-y-2">
+          <p class="text-[12px] m-0">Indicá los bultos pendientes o describí qué mercadería faltó. Administración revisará los remitos.</p>
+          <label class="rh-field">
+            <span>Bultos pendientes</span>
+            <input type="number" min="1" step="1" inputmode="numeric" class="rh-input" data-driver-pwa-target="pendingPackages">
+          </label>
+          <label class="rh-field">
+            <span>Mercadería pendiente</span>
+            <textarea rows="2" class="rh-textarea" data-driver-pwa-target="pendingMerchandise"></textarea>
+          </label>
+        </div>
+
         <div data-driver-pwa-target="rescheduleBox" hidden>
           <label class="rh-field">
             <span>Reprogramar para el día</span>
@@ -84,6 +97,10 @@
         </div>
 
         <div class="grid grid-cols-2 gap-3">
+          <div class="col-span-2 flex gap-2 text-[12px]">
+            <button type="button" class="btn-ghost" data-action="driver-pwa#collectFullAmount">Cobré todo</button>
+            <span class="self-center" style="color:var(--muted);">Para cobro parcial, escribí el importe. Dejalo vacío si no cobraste.</span>
+          </div>
           <label class="rh-field">
             <span>Cobrado ($)</span>
             <input type="number" step="0.01" min="0" inputmode="decimal" class="rh-input" placeholder="0" data-driver-pwa-target="collectedAmount" data-action="input->driver-pwa#collectionAmountChanged">
@@ -91,7 +108,7 @@
           <label class="rh-field">
             <span>Medio de pago</span>
             <select class="rh-select" data-driver-pwa-target="paymentMethod">
-              <option value="">Sin cobro</option>
+              <option value="">Elegir medio</option>
               <% Stop::PAYMENT_METHODS.each do |k, label| %>
                 <option value="<%= k %>"><%= label %></option>
               <% end %>

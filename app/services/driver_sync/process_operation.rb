@@ -172,7 +172,7 @@ module DriverSync
       end
 
       new_status = payload["status"].to_s
-      unless %w[delivered not_delivered rescheduled].include?(new_status)
+      unless %w[delivered partially_delivered not_delivered rescheduled].include?(new_status)
         sync_op.status = "rejected"
         sync_op.error_message = "Estado de cierre inválido: #{new_status}"
         return
@@ -192,6 +192,11 @@ module DriverSync
           (payload["collection_exception_confirmed"] != true || exception_reason.blank?)
         sync_op.status = "rejected"
         sync_op.error_message = "Confirmá el cobro superior o no previsto e indicá un motivo."
+        return
+      end
+
+      if new_status == "partially_delivered"
+        report_partial_delivery(sync_op, stop, route, payload)
         return
       end
 
@@ -256,6 +261,42 @@ module DriverSync
         )
       end
 
+      sync_op.status = "applied"
+    end
+
+    def report_partial_delivery(sync_op, stop, route, payload)
+      cause = @company.incident_causes.active.find_by(code: "short", category: "goods")
+      unless cause
+        sync_op.status = "rejected"
+        sync_op.error_message = "No hay una causa activa para registrar la entrega parcial. Avisá a administración."
+        return
+      end
+
+      result = Incidents::ReportIncident.new(company: @company, actor: @user, broadcast: false, params: {
+        delivery_route_id: route.id,
+        stop_id: stop.id,
+        incident_cause_id: cause.id,
+        outcome: "partial",
+        pending_packages_count: payload["pending_packages_count"],
+        pending_merchandise_summary: payload["pending_merchandise_summary"],
+        collected_amount: payload["collected_amount"],
+        payment_method: payload["payment_method"],
+        collection_exception_confirmed: payload["collection_exception_confirmed"],
+        collection_exception_reason: payload["collection_exception_reason"],
+        notes: payload["driver_notes"],
+        latitude: payload["recorded_latitude"],
+        longitude: payload["recorded_longitude"],
+        operation_id: sync_op.operation_id
+      }).call
+      unless result.success?
+        sync_op.status = "rejected"
+        sync_op.error_message = result.error
+        return
+      end
+
+      stop.update!(receiver_name: payload["receiver_name"].presence,
+        recorded_latitude: payload["recorded_latitude"].presence,
+        recorded_longitude: payload["recorded_longitude"].presence)
       sync_op.status = "applied"
     end
 
