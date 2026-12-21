@@ -99,7 +99,7 @@ module Admin
         stops.each do |stop|
           route = stop.delivery_route
           out << [ stop.scheduled_date.iso8601, stop.completed_at&.to_date&.iso8601, stop.id,
-            stop.customer.external_code, stop.attempted_deliveries.map(&:remito_number).compact_blank.uniq.join(" / "),
+            stop.customer.external_code, ([ stop.remito_number ] + stop.attempted_deliveries.map(&:remito_number)).compact_blank.uniq.join(" / "),
             Stop::STATUS_LABELS.fetch(stop.status, stop.status), Stop::FAILURE_REASONS[stop.failure_reason],
             stop.collected_amount, Stop::PAYMENT_METHODS[stop.payment_method], route&.driver&.name,
             route&.vehicle&.display_name, stop.driver_notes ].map { |value| safe_csv(value) }

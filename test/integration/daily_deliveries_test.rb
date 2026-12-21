@@ -400,6 +400,22 @@ class DailyDeliveriesTest < ActionDispatch::IntegrationTest
     assert_equal tuesday.iso8601, rows.first["Fecha vigente"]
   end
 
+  test "exportación de visitas incluye remito manual y no repite remito compartido con entregas" do
+    manual = @company.stops.create!(customer: @customers.first, scheduled_date: Date.current,
+      remito_number: "R-MANUAL", status: "delivered", collected_amount: 1500)
+    Imports::CommitDeliveries.new(batch: batch(row(code: "E-MIXTA", remito: "R-COMPARTIDO"))).call
+    imported = @company.deliveries.find_by!(external_code: "E-MIXTA").stop
+    imported.update!(remito_number: "R-COMPARTIDO")
+
+    get export_admin_deliveries_path(from: Date.current, to: Date.current, view: "visits")
+    rows = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
+    assert_equal 2, rows.size
+    by_stop = rows.index_by { |entry| entry["ID parada"] }
+    assert_equal "R-MANUAL", by_stop.fetch(manual.id.to_s)["Remitos vinculados"]
+    assert_equal "1500.0", by_stop.fetch(manual.id.to_s)["Cobrado en visita"]
+    assert_equal "R-COMPARTIDO", by_stop.fetch(imported.id.to_s)["Remitos vinculados"]
+  end
+
   test "dos confirmaciones simultáneas del mismo código producen una sola entrega" do
     first = batch(row(code: "E-COMP", remito: "R-COMP"))
     second = batch(row(code: "E-COMP", remito: "R-COMP"))
