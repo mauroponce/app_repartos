@@ -1,6 +1,10 @@
 module Driver
   class SyncOperationsController < BaseController
     def create
+      if client_identity_mismatch?
+        render json: { code: "session_changed", error: "Cambió la sesión del repartidor. Ingresá nuevamente." }, status: :conflict
+        return
+      end
       result = DriverSync::ProcessOperation.new(
         user: current_user,
         params: params.permit(:operation_id, :action_type, :client_recorded_at, payload: {})
@@ -16,6 +20,14 @@ module Driver
       }, status: result.operation.status == "applied" ? :ok : :unprocessable_entity
     rescue ArgumentError => e
       render json: { error: e.message }, status: :bad_request
+    end
+
+    private
+
+    def client_identity_mismatch?
+      return false if params[:client_company_id].blank? && params[:client_user_id].blank?
+
+      params[:client_company_id].to_s != current_company.id.to_s || params[:client_user_id].to_s != current_user.id.to_s
     end
   end
 end

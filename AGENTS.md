@@ -16,7 +16,7 @@ Si una propuesta de implementación agrega complejidad ajena al reparto diario d
 - **Normalización de importaciones:** `gemini-3.5-flash-lite` contra el catálogo de localidades de la provincia de la empresa.
 - **Ruteo:** Algoritmo propio en Ruby (*cluster-first* + Haversine × factor calle AMBA + ventanas horarias flexibles + `2-opt`). **Prohibido OSRM, VROOM o Photon.**
 - **PWA Repartidores:** Instalable, offline-first, con cierre de parada y sincronización idempotente mediante `operation_id` UUID.
-- **Despliegue:** Docker + Kamal 2 en VPS único.
+- **Despliegue:** producción en VPS único con Ruby, PostgreSQL, Caddy y systemd; Docker Compose sólo para desarrollo local.
 
 ## Alcance funcional: Qué SÍ existe
 1. **Multitenencia (`company_id`):** Toda entidad de negocio pertenece a `Company` y debe filtrarse por empresa activa.

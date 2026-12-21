@@ -1,6 +1,11 @@
 module Driver
   class StopEvidencesController < BaseController
     def create
+      if (params[:client_company_id].present? || params[:client_user_id].present?) &&
+          (params[:client_company_id].to_s != current_company.id.to_s || params[:client_user_id].to_s != current_user.id.to_s)
+        render json: { code: "session_changed", error: "Cambió la sesión del repartidor. Ingresá nuevamente." }, status: :conflict
+        return
+      end
       stop = current_company.stops.joins(:delivery_route)
         .where(delivery_routes: { driver_id: current_user.id })
         .find(params[:stop_id])
@@ -12,6 +17,13 @@ module Driver
 
       if evidence_uuid.blank? || operation_id.blank? || signed_blob_id.blank?
         render json: { error: "Faltan datos de evidencia." }, status: :unprocessable_entity
+        return
+      end
+
+      closure = current_company.sync_operations.find_by(operation_id: operation_id, user_id: current_user.id,
+        stop_id: stop.id, action: "close_stop", status: "applied")
+      unless closure
+        render json: { error: "La entrega todavía no tiene un cierre confirmado para esta evidencia." }, status: :unprocessable_entity
         return
       end
 
@@ -56,14 +68,9 @@ module Driver
         if kind == "signature"
           existing_sig = stop.stop_evidences.lock.find_by(kind: "signature")
           if existing_sig
-            existing_sig.assign_attributes(
-              uploaded_by: current_user,
-              operation_id: operation_id,
-              evidence_uuid: evidence_uuid
-            )
-            existing_sig.file.attach(file_blob)
-            existing_sig.save!
-            evidence = existing_sig
+            file_blob.purge_later if file_blob.attachments.none?
+            render json: { error: "La firma ya fue registrada. Pedí una corrección a administración." }, status: :conflict
+            return
           end
         end
 

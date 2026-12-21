@@ -1,6 +1,5 @@
-const CACHE_VERSION = "rutahoy-pwa-v2-2"
+const CACHE_VERSION = "rutahoy-pwa-v2-3"
 const SHELL_URLS = [
-  "/repartidor/hoy",
   "/manifest"
 ]
 
@@ -44,16 +43,5 @@ self.addEventListener("fetch", (event) => {
     return
   }
 
-  // Shell del repartidor (/driver/today): Network-first con fallback offline a cache
-  if (url.pathname.startsWith("/repartidor/")) {
-    event.respondWith(
-      fetch(req).then((res) => {
-        if (res.ok && !res.redirected) {
-          const copy = res.clone()
-          caches.open(CACHE_VERSION).then((c) => c.put(req, copy))
-        }
-        return res
-      }).catch(() => caches.match(req))
-    )
-  }
+  // Las respuestas autenticadas nunca se guardan en Cache Storage.
 })

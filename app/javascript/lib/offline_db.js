@@ -1,12 +1,18 @@
-const DB_NAME = "rutahoy_driver_pwa_v1"
+const DB_PREFIX = "rutahoy_driver_pwa_v2"
 const DB_VERSION = 1
 
 let dbPromise = null
+let identity = null
+
+function dbName() {
+  if (!identity) throw new Error("Falta identificar la sesión del repartidor")
+  return `${DB_PREFIX}_${identity.companyId}_${identity.userId}`
+}
 
 function openDB() {
   if (dbPromise) return dbPromise
   dbPromise = new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION)
+    const req = indexedDB.open(dbName(), DB_VERSION)
     req.onupgradeneeded = () => {
       const db = req.result
       if (!db.objectStoreNames.contains("cache")) {
@@ -49,6 +55,63 @@ async function withStore(storeName, mode, fn) {
 }
 
 export const OfflineDB = {
+  async legacyPendingCount() {
+    return new Promise((resolve) => {
+      const clearEmpty = (db) => {
+        db.close()
+        const deletion = indexedDB.deleteDatabase("rutahoy_driver_pwa_v1")
+        deletion.onsuccess = () => resolve(0)
+        deletion.onerror = () => resolve(1)
+        deletion.onblocked = () => resolve(1)
+      }
+      const request = indexedDB.open("rutahoy_driver_pwa_v1")
+      request.onerror = () => resolve(0)
+      request.onsuccess = () => {
+        const db = request.result
+        const names = ["operations", "evidences"].filter((name) => db.objectStoreNames.contains(name))
+        if (!names.length) { clearEmpty(db); return }
+        const tx = db.transaction(names, "readonly")
+        let count = 0
+        names.forEach((name) => {
+          const query = tx.objectStore(name).count()
+          query.onsuccess = () => { count += query.result }
+        })
+        tx.oncomplete = () => {
+          if (count === 0) clearEmpty(db)
+          else { db.close(); resolve(count) }
+        }
+        tx.onerror = () => { db.close(); resolve(1) }
+      }
+    })
+  },
+
+  setIdentity(companyId, userId) {
+    const next = { companyId: Number(companyId), userId: Number(userId) }
+    if (!next.companyId || !next.userId) throw new Error("Identidad de repartidor inválida")
+    if (identity && (identity.companyId !== next.companyId || identity.userId !== next.userId)) {
+      throw new Error("Cambió la cuenta del repartidor: recargá la página")
+    }
+    identity = next
+  },
+
+  async clearIdentity() {
+    const name = dbName()
+    await this.closeConnection()
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(name)
+      request.onsuccess = resolve
+      request.onerror = () => reject(request.error)
+      request.onblocked = () => reject(new Error("Cerrá otras pestañas de RutaHoy antes de salir"))
+    })
+    identity = null
+  },
+
+  async closeConnection() {
+    const db = await dbPromise
+    db?.close()
+    dbPromise = null
+  },
+
   async saveSnapshot(dateKey, data) {
     return withStore("cache", "readwrite", (s) => s.put({ key: `today:${dateKey}`, data, saved_at: Date.now() }))
   },
@@ -71,6 +134,10 @@ export const OfflineDB = {
     return withStore("operations", "readwrite", (s) => s.delete(operationId))
   },
 
+  async rejectOperation(op, message) {
+    return withStore("operations", "readwrite", (s) => s.put({ ...op, sync_state: "rejected", error_message: message }))
+  },
+
   async enqueueEvidence(evidence) {
     return withStore("evidences", "readwrite", (s) => s.put(evidence))
   },
@@ -82,6 +149,10 @@ export const OfflineDB = {
 
   async removeEvidence(evidenceUuid) {
     return withStore("evidences", "readwrite", (s) => s.delete(evidenceUuid))
+  },
+
+  async rejectEvidence(evidence, message) {
+    return withStore("evidences", "readwrite", (s) => s.put({ ...evidence, sync_state: "rejected", error_message: message }))
   }
 }
 

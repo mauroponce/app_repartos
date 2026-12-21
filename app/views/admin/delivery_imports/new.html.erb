@@ -1,0 +1,22 @@
+<% content_for :title, "Importar entregas" %>
+<header class="rh-header"><h1>Importar entregas del día</h1><%= link_to "Volver a planificación", admin_planning_path, class: "btn-ghost" %></header>
+<div class="rh-card p-5 max-w-3xl space-y-4">
+  <p>Subí una exportación CSV o XLSX de hasta 1.000 filas y 5 MB. Vas a revisar clientes, repetidos y cambios antes de confirmar. No se consultan mapas ni servicios externos.</p>
+  <p>Usá <strong>Código cliente</strong> cuando exista. Si la empresa trabaja sólo con Excel, agregá un código estable a cada cliente o incluí el nombre exacto para elegirlo en la revisión. Para evitar duplicados, cada entrega importada necesita un código de entrega o la combinación cliente + fecha + remito. Bultos e importe son opcionales. Para una visita sin remito ni código, usá «Parada puntual» desde Planificar.</p>
+  <%= link_to "Descargar plantilla CSV", template_admin_delivery_imports_path, class: "btn-ghost" %>
+  <%= form_with url: admin_delivery_imports_path, multipart: true, class: "space-y-3" do |form| %>
+    <%= form.file_field :file, name: "file", accept: ".csv,.xlsx", required: true, class: "rh-input" %>
+    <%= form.submit "Revisar planilla", class: "btn-primary" %>
+  <% end %>
+</div>
+<% if @imports.any? %>
+  <section class="rh-card p-5 mt-5 max-w-3xl">
+    <h2 class="font-bold mb-3">Lotes recientes</h2>
+    <% @imports.each do |batch| %>
+      <div class="py-2 border-b flex justify-between gap-3" style="border-color:var(--stroke);">
+        <%= link_to batch.filename, admin_delivery_import_path(batch), class: "btn-link" %>
+        <span><%= batch.total_rows %> filas · <%= batch.status == "committed" ? "Confirmado" : "En revisión" %></span>
+      </div>
+    <% end %>
+  </section>
+<% end %>

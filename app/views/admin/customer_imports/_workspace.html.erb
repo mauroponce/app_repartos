@@ -141,6 +141,8 @@
                             class: "space-y-2" do |f| %>
                         <div class="flex items-center gap-1.5 flex-wrap">
                           <%= f.text_field :normalized_name, placeholder: "Nombre", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[145px]" %>
+                          <%= f.text_field :normalized_external_code, placeholder: "Código externo", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[110px]" %>
+                          <%= f.number_field :customer_id, placeholder: "ID cliente existente", min: 1, title: "Para vincular una fila ambigua, buscá el ID en Clientes", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[110px]" %>
                           <%= f.text_field :normalized_street, placeholder: "Calle", data: { location_picker_target: "street" }, class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[145px]" %>
                           <%= f.text_field :normalized_street_number, placeholder: "Altura", data: { location_picker_target: "streetNumber" }, class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[70px]" %>
                           <%= f.select :locality_id,

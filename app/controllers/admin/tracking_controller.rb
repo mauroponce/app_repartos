@@ -60,6 +60,11 @@ module Admin
 
       @day_totals = DeliveryRoute.build_day_totals(@routes)
       @day_open_incidents_count = current_company.incidents.active_cases.where(scheduled_date: @date).count
+      @rejected_sync_operations = current_company.sync_operations
+        .joins(:delivery_route)
+        .where(delivery_routes: { scheduled_date: @date })
+        .where(status: %w[rejected conflict])
+        .includes(:user, :stop).order(created_at: :desc).limit(10)
       @map_payload = build_map_payload
     end
 

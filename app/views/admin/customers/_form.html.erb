@@ -39,6 +39,7 @@
     <label class="rh-field">
       <span>Nombre del comercio / cliente</span>
       <%= f.text_field :name, required: true, autofocus: true, class: "rh-input", placeholder: "Ej. Almacén San José" %>
+      <%= f.text_field :external_code, class: "rh-input", placeholder: "Código del sistema de origen (opcional)" %>
     </label>
 
     <div class="grid grid-cols-3 gap-2.5">

@@ -24,6 +24,7 @@ module Planning
 
           primary = routes.find { |r| r.status == "published" } || routes.find { |r| r.vehicle_id.present? } || routes.first
           extras = routes - [ primary ]
+          next if extras.any? { |route| route.stops.any?(&:closed?) }
 
           driver = primary.driver
           if primary.vehicle_id.nil? && @company.use_vehicles? && driver&.usual_vehicle&.status == "active"

@@ -68,5 +68,8 @@
             class: "font-medium no-underline hover:underline",
             style: "color:var(--link);" %>
     <% end %>
+    <% if stop.closed? %>
+      <div><%= link_to "Corregir cierre", correction_admin_stop_path(stop), class: "font-medium no-underline hover:underline", style: "color:var(--link);" %></div>
+    <% end %>
   </td>
 </tr>

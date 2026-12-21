@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_20_231000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -60,7 +60,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
     t.boolean "active", default: true, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.boolean "demo", default: false, null: false
+    t.datetime "support_allowed_until"
+    t.bigint "support_authorized_by_id"
+    t.index ["demo"], name: "index_companies_on_single_demo", unique: true, where: "(demo = true)"
     t.index ["depot_locality_id"], name: "index_companies_on_depot_locality_id"
+    t.index ["support_authorized_by_id"], name: "index_companies_on_support_authorized_by_id"
     t.check_constraint "default_departure_time::text ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text AND default_service_minutes >= 0 AND default_service_minutes <= 240", name: "companies_valid_routing_defaults"
     t.check_constraint "depot_latitude IS NULL AND depot_longitude IS NULL OR depot_latitude IS NOT NULL AND depot_longitude IS NOT NULL AND depot_latitude >= '-90'::integer::numeric AND depot_latitude <= 90::numeric AND depot_longitude >= '-180'::integer::numeric AND depot_longitude <= 180::numeric", name: "companies_valid_depot_coordinates"
   end
@@ -86,6 +91,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
     t.boolean "excluded", default: false, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "normalized_external_code"
     t.index ["company_id"], name: "index_customer_import_rows_on_company_id"
     t.index ["customer_id"], name: "index_customer_import_rows_on_customer_id"
     t.index ["customer_import_id", "location_status"], name: "idx_on_customer_import_id_location_status_4d34d97a85"
@@ -162,7 +168,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
     t.boolean "active", default: true, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "external_code"
     t.index ["company_id", "active", "name"], name: "index_customers_on_company_id_and_active_and_name"
+    t.index ["company_id", "external_code"], name: "index_customers_on_company_and_external_code", unique: true, where: "(external_code IS NOT NULL)"
     t.index ["company_id", "location_status"], name: "index_customers_on_company_id_and_location_status"
     t.index ["company_id", "usual_driver_id"], name: "index_customers_on_company_id_and_usual_driver_id"
     t.index ["company_id"], name: "index_customers_on_company_id"
@@ -173,6 +181,82 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
     t.check_constraint "location_status::text = ANY (ARRAY['confirmed'::character varying::text, 'needs_review'::character varying::text, 'unlocated'::character varying::text])", name: "customers_valid_location_status"
     t.check_constraint "time_window_mode::text = ANY (ARRAY['any'::character varying::text, 'morning'::character varying::text, 'afternoon'::character varying::text, 'preferred'::character varying::text, 'window'::character varying::text])", name: "customers_valid_time_window_mode"
     t.check_constraint "window_start IS NULL AND window_end IS NULL OR window_start IS NOT NULL AND window_end IS NOT NULL AND window_end > window_start", name: "customers_valid_time_window_range"
+  end
+
+  create_table "deliveries", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "customer_id", null: false
+    t.bigint "stop_id", null: false
+    t.string "external_code"
+    t.string "remito_number"
+    t.date "scheduled_date", null: false
+    t.integer "packages_count", default: 0, null: false
+    t.decimal "weight_kg", precision: 10, scale: 2
+    t.decimal "amount_to_collect", precision: 12, scale: 2
+    t.text "notes"
+    t.string "window_start"
+    t.string "window_end"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "customer_id", "scheduled_date", "remito_number"], name: "index_deliveries_on_customer_date_remito", unique: true, where: "(remito_number IS NOT NULL)"
+    t.index ["company_id", "external_code"], name: "index_deliveries_on_company_and_external_code", unique: true, where: "(external_code IS NOT NULL)"
+    t.index ["company_id", "scheduled_date"], name: "index_deliveries_on_company_id_and_scheduled_date"
+    t.index ["company_id"], name: "index_deliveries_on_company_id"
+    t.index ["customer_id"], name: "index_deliveries_on_customer_id"
+    t.index ["stop_id"], name: "index_deliveries_on_stop_id"
+    t.check_constraint "external_code IS NOT NULL OR remito_number IS NOT NULL", name: "deliveries_require_identity"
+    t.check_constraint "packages_count >= 0", name: "deliveries_nonnegative_packages"
+  end
+
+  create_table "delivery_attempts", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "delivery_id", null: false
+    t.bigint "stop_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "stop_id"], name: "index_delivery_attempts_on_company_id_and_stop_id"
+    t.index ["company_id"], name: "index_delivery_attempts_on_company_id"
+    t.index ["delivery_id", "stop_id"], name: "index_delivery_attempts_on_delivery_id_and_stop_id", unique: true
+    t.index ["delivery_id"], name: "index_delivery_attempts_on_delivery_id"
+    t.index ["stop_id"], name: "index_delivery_attempts_on_stop_id"
+  end
+
+  create_table "delivery_import_rows", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "delivery_import_id", null: false
+    t.bigint "customer_id"
+    t.bigint "delivery_id"
+    t.integer "row_number", null: false
+    t.jsonb "data", default: {}, null: false
+    t.string "status", default: "review", null: false
+    t.text "message"
+    t.boolean "excluded", default: false, null: false
+    t.boolean "update_existing", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "status"], name: "index_delivery_import_rows_on_company_id_and_status"
+    t.index ["company_id"], name: "index_delivery_import_rows_on_company_id"
+    t.index ["customer_id"], name: "index_delivery_import_rows_on_customer_id"
+    t.index ["delivery_id"], name: "index_delivery_import_rows_on_delivery_id"
+    t.index ["delivery_import_id", "row_number"], name: "idx_on_delivery_import_id_row_number_96af78e69b", unique: true
+    t.index ["delivery_import_id"], name: "index_delivery_import_rows_on_delivery_import_id"
+  end
+
+  create_table "delivery_imports", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "uploaded_by_id", null: false
+    t.string "filename", null: false
+    t.string "status", default: "review", null: false
+    t.integer "total_rows", default: 0, null: false
+    t.integer "created_count", default: 0, null: false
+    t.integer "updated_count", default: 0, null: false
+    t.integer "duplicate_count", default: 0, null: false
+    t.jsonb "ignored_headers", default: [], null: false
+    t.datetime "committed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id"], name: "index_delivery_imports_on_company_id"
+    t.index ["uploaded_by_id"], name: "index_delivery_imports_on_uploaded_by_id"
   end
 
   create_table "delivery_route_events", force: :cascade do |t|
@@ -194,7 +278,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
     t.index ["delivery_route_id", "occurred_at"], name: "idx_delivery_route_events_on_route_and_occurred_at"
     t.index ["delivery_route_id"], name: "index_delivery_route_events_on_delivery_route_id"
     t.index ["driver_id"], name: "index_delivery_route_events_on_driver_id"
-    t.check_constraint "kind::text = ANY (ARRAY['created'::character varying, 'published'::character varying, 'driver_changed'::character varying, 'vehicle_changed'::character varying, 'started'::character varying, 'incident_reported'::character varying, 'completed'::character varying]::text[])", name: "delivery_route_events_valid_kind"
+    t.check_constraint "kind::text = ANY (ARRAY['created'::character varying::text, 'published'::character varying::text, 'driver_changed'::character varying::text, 'vehicle_changed'::character varying::text, 'started'::character varying::text, 'incident_reported'::character varying::text, 'completed'::character varying::text, 'stop_corrected'::character varying::text])", name: "delivery_route_events_valid_kind"
   end
 
   create_table "delivery_routes", force: :cascade do |t|
@@ -258,7 +342,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
     t.index ["company_id", "category", "position"], name: "index_incident_causes_on_company_category_position"
     t.index ["company_id"], name: "index_incident_causes_on_company_id"
     t.check_constraint "\"position\" >= 0", name: "incident_causes_nonnegative_position"
-    t.check_constraint "category::text = ANY (ARRAY['visit'::character varying, 'goods'::character varying, 'route'::character varying]::text[])", name: "incident_causes_valid_category"
+    t.check_constraint "category::text = ANY (ARRAY['visit'::character varying::text, 'goods'::character varying::text, 'route'::character varying::text])", name: "incident_causes_valid_category"
   end
 
   create_table "incident_events", force: :cascade do |t|
@@ -275,7 +359,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
     t.index ["company_id"], name: "index_incident_events_on_company_id"
     t.index ["incident_id", "occurred_at"], name: "index_incident_events_on_incident_id_and_occurred_at"
     t.index ["incident_id"], name: "index_incident_events_on_incident_id"
-    t.check_constraint "kind::text = ANY (ARRAY['reported'::character varying, 'taken'::character varying, 'note'::character varying, 'rescheduled'::character varying, 'resolved'::character varying, 'dismissed'::character varying]::text[])", name: "incident_events_valid_kind"
+    t.check_constraint "kind::text = ANY (ARRAY['reported'::character varying::text, 'taken'::character varying::text, 'note'::character varying::text, 'rescheduled'::character varying::text, 'resolved'::character varying::text, 'dismissed'::character varying::text])", name: "incident_events_valid_kind"
   end
 
   create_table "incidents", force: :cascade do |t|
@@ -322,11 +406,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
     t.index ["stop_id"], name: "index_incidents_on_stop_id"
     t.index ["vehicle_id"], name: "index_incidents_on_vehicle_id"
     t.check_constraint "(delivered_packages_count IS NULL OR delivered_packages_count >= 0) AND (pending_packages_count IS NULL OR pending_packages_count >= 0)", name: "incidents_nonnegative_packages"
-    t.check_constraint "category::text = ANY (ARRAY['visit'::character varying, 'goods'::character varying, 'route'::character varying]::text[])", name: "incidents_valid_category"
+    t.check_constraint "category::text = ANY (ARRAY['visit'::character varying::text, 'goods'::character varying::text, 'route'::character varying::text])", name: "incidents_valid_category"
     t.check_constraint "latitude IS NULL AND longitude IS NULL OR latitude IS NOT NULL AND longitude IS NOT NULL AND latitude >= '-90'::integer::numeric AND latitude <= 90::numeric AND longitude >= '-180'::integer::numeric AND longitude <= 180::numeric", name: "incidents_valid_coordinates"
-    t.check_constraint "outcome::text = ANY (ARRAY['not_delivered'::character varying, 'partial'::character varying, 'pending_visit'::character varying, 'route_issue'::character varying]::text[])", name: "incidents_valid_outcome"
-    t.check_constraint "reported_by_role::text = ANY (ARRAY['super_admin'::character varying, 'admin'::character varying, 'driver'::character varying]::text[])", name: "incidents_valid_reported_by_role"
-    t.check_constraint "status::text = ANY (ARRAY['open'::character varying, 'in_progress'::character varying, 'resolved'::character varying, 'dismissed'::character varying]::text[])", name: "incidents_valid_status"
+    t.check_constraint "outcome::text = ANY (ARRAY['not_delivered'::character varying::text, 'partial'::character varying::text, 'pending_visit'::character varying::text, 'route_issue'::character varying::text])", name: "incidents_valid_outcome"
+    t.check_constraint "reported_by_role::text = ANY (ARRAY['super_admin'::character varying::text, 'admin'::character varying::text, 'driver'::character varying::text])", name: "incidents_valid_reported_by_role"
+    t.check_constraint "status::text = ANY (ARRAY['open'::character varying::text, 'in_progress'::character varying::text, 'resolved'::character varying::text, 'dismissed'::character varying::text])", name: "incidents_valid_status"
   end
 
   create_table "localities", force: :cascade do |t|
@@ -347,6 +431,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
     t.index ["province_name"], name: "index_localities_on_province_name"
   end
 
+  create_table "login_throttles", force: :cascade do |t|
+    t.string "key_digest", null: false
+    t.integer "failed_count", default: 0, null: false
+    t.datetime "blocked_until"
+    t.datetime "last_attempt_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["key_digest"], name: "index_login_throttles_on_key_digest", unique: true
+  end
+
   create_table "sessions", force: :cascade do |t|
     t.bigint "user_id", null: false
     t.string "ip_address"
@@ -354,6 +448,176 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["user_id"], name: "index_sessions_on_user_id"
+  end
+
+  create_table "solid_cable_messages", force: :cascade do |t|
+    t.binary "channel", null: false
+    t.binary "payload", null: false
+    t.datetime "created_at", null: false
+    t.bigint "channel_hash", null: false
+    t.index ["channel_hash"], name: "index_solid_cable_messages_on_channel_hash"
+    t.index ["created_at"], name: "index_solid_cable_messages_on_created_at"
+  end
+
+  create_table "solid_cache_entries", force: :cascade do |t|
+    t.binary "key", null: false
+    t.binary "value", null: false
+    t.datetime "created_at", null: false
+    t.bigint "key_hash", null: false
+    t.integer "byte_size", null: false
+    t.index ["byte_size"], name: "index_solid_cache_entries_on_byte_size"
+    t.index ["key_hash", "byte_size"], name: "index_solid_cache_entries_on_key_hash_and_byte_size"
+    t.index ["key_hash"], name: "index_solid_cache_entries_on_key_hash", unique: true
+  end
+
+  create_table "solid_queue_batch_executions", force: :cascade do |t|
+    t.bigint "job_id", null: false
+    t.bigint "batch_id", null: false
+    t.datetime "created_at", null: false
+    t.index ["batch_id"], name: "index_solid_queue_batch_executions_on_batch_id"
+    t.index ["job_id"], name: "index_solid_queue_batch_executions_on_job_id", unique: true
+  end
+
+  create_table "solid_queue_batches", force: :cascade do |t|
+    t.string "active_job_batch_id"
+    t.string "description"
+    t.text "on_finish"
+    t.text "on_success"
+    t.text "on_failure"
+    t.text "metadata"
+    t.integer "total_jobs", default: 0, null: false
+    t.integer "completed_jobs", default: 0, null: false
+    t.integer "failed_jobs", default: 0, null: false
+    t.datetime "enqueued_at"
+    t.datetime "finished_at"
+    t.datetime "failed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["active_job_batch_id"], name: "index_solid_queue_batches_on_active_job_batch_id", unique: true
+    t.index ["finished_at"], name: "index_solid_queue_batches_on_finished_at"
+  end
+
+  create_table "solid_queue_blocked_executions", force: :cascade do |t|
+    t.bigint "job_id", null: false
+    t.string "queue_name", null: false
+    t.integer "priority", default: 0, null: false
+    t.string "concurrency_key", null: false
+    t.datetime "expires_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["concurrency_key", "priority", "job_id"], name: "index_solid_queue_blocked_executions_for_release"
+    t.index ["expires_at", "concurrency_key"], name: "index_solid_queue_blocked_executions_for_maintenance"
+    t.index ["job_id"], name: "index_solid_queue_blocked_executions_on_job_id", unique: true
+  end
+
+  create_table "solid_queue_claimed_executions", force: :cascade do |t|
+    t.bigint "job_id", null: false
+    t.bigint "process_id"
+    t.datetime "created_at", null: false
+    t.index ["job_id"], name: "index_solid_queue_claimed_executions_on_job_id", unique: true
+    t.index ["process_id", "job_id"], name: "index_solid_queue_claimed_executions_on_process_id_and_job_id"
+  end
+
+  create_table "solid_queue_failed_executions", force: :cascade do |t|
+    t.bigint "job_id", null: false
+    t.text "error"
+    t.datetime "created_at", null: false
+    t.index ["job_id"], name: "index_solid_queue_failed_executions_on_job_id", unique: true
+  end
+
+  create_table "solid_queue_jobs", force: :cascade do |t|
+    t.string "queue_name", null: false
+    t.string "class_name", null: false
+    t.text "arguments"
+    t.integer "priority", default: 0, null: false
+    t.string "active_job_id"
+    t.datetime "scheduled_at"
+    t.datetime "finished_at"
+    t.string "concurrency_key"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.bigint "batch_id"
+    t.index ["active_job_id"], name: "index_solid_queue_jobs_on_active_job_id"
+    t.index ["batch_id"], name: "index_solid_queue_jobs_on_batch_id"
+    t.index ["class_name"], name: "index_solid_queue_jobs_on_class_name"
+    t.index ["finished_at"], name: "index_solid_queue_jobs_on_finished_at"
+    t.index ["queue_name", "finished_at"], name: "index_solid_queue_jobs_for_filtering"
+    t.index ["scheduled_at", "finished_at"], name: "index_solid_queue_jobs_for_alerting"
+  end
+
+  create_table "solid_queue_pauses", force: :cascade do |t|
+    t.string "queue_name", null: false
+    t.datetime "created_at", null: false
+    t.index ["queue_name"], name: "index_solid_queue_pauses_on_queue_name", unique: true
+  end
+
+  create_table "solid_queue_processes", force: :cascade do |t|
+    t.string "kind", null: false
+    t.datetime "last_heartbeat_at", null: false
+    t.bigint "supervisor_id"
+    t.integer "pid", null: false
+    t.string "hostname"
+    t.text "metadata"
+    t.datetime "created_at", null: false
+    t.string "name", null: false
+    t.index ["last_heartbeat_at"], name: "index_solid_queue_processes_on_last_heartbeat_at"
+    t.index ["name", "supervisor_id"], name: "index_solid_queue_processes_on_name_and_supervisor_id", unique: true
+    t.index ["supervisor_id"], name: "index_solid_queue_processes_on_supervisor_id"
+  end
+
+  create_table "solid_queue_ready_executions", force: :cascade do |t|
+    t.bigint "job_id", null: false
+    t.string "queue_name", null: false
+    t.integer "priority", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.index ["job_id"], name: "index_solid_queue_ready_executions_on_job_id", unique: true
+    t.index ["priority", "job_id"], name: "index_solid_queue_poll_all"
+    t.index ["queue_name", "priority", "job_id"], name: "index_solid_queue_poll_by_queue"
+  end
+
+  create_table "solid_queue_recurring_executions", force: :cascade do |t|
+    t.bigint "job_id", null: false
+    t.string "task_key", null: false
+    t.datetime "run_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["job_id"], name: "index_solid_queue_recurring_executions_on_job_id", unique: true
+    t.index ["task_key", "run_at"], name: "index_solid_queue_recurring_executions_on_task_key_and_run_at", unique: true
+  end
+
+  create_table "solid_queue_recurring_tasks", force: :cascade do |t|
+    t.string "key", null: false
+    t.string "schedule", null: false
+    t.string "command", limit: 2048
+    t.string "class_name"
+    t.text "arguments"
+    t.string "queue_name"
+    t.integer "priority", default: 0
+    t.boolean "static", default: true, null: false
+    t.text "description"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["key"], name: "index_solid_queue_recurring_tasks_on_key", unique: true
+    t.index ["static"], name: "index_solid_queue_recurring_tasks_on_static"
+  end
+
+  create_table "solid_queue_scheduled_executions", force: :cascade do |t|
+    t.bigint "job_id", null: false
+    t.string "queue_name", null: false
+    t.integer "priority", default: 0, null: false
+    t.datetime "scheduled_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["job_id"], name: "index_solid_queue_scheduled_executions_on_job_id", unique: true
+    t.index ["scheduled_at", "priority", "job_id"], name: "index_solid_queue_dispatch_all"
+  end
+
+  create_table "solid_queue_semaphores", force: :cascade do |t|
+    t.string "key", null: false
+    t.integer "value", default: 1, null: false
+    t.datetime "expires_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["expires_at"], name: "index_solid_queue_semaphores_on_expires_at"
+    t.index ["key", "value"], name: "index_solid_queue_semaphores_on_key_and_value"
+    t.index ["key"], name: "index_solid_queue_semaphores_on_key", unique: true
   end
 
   create_table "stop_evidences", force: :cascade do |t|
@@ -370,7 +634,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
     t.index ["stop_id"], name: "index_stop_evidences_on_stop_id"
     t.index ["stop_id"], name: "index_stop_evidences_one_signature", unique: true, where: "((kind)::text = 'signature'::text)"
     t.index ["uploaded_by_id"], name: "index_stop_evidences_on_uploaded_by_id"
-    t.check_constraint "kind::text = ANY (ARRAY['photo'::character varying, 'signature'::character varying, 'attachment'::character varying]::text[])", name: "stop_evidences_valid_kind"
+    t.check_constraint "kind::text = ANY (ARRAY['photo'::character varying::text, 'signature'::character varying::text, 'attachment'::character varying::text])", name: "stop_evidences_valid_kind"
   end
 
   create_table "stops", force: :cascade do |t|
@@ -416,8 +680,34 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
     t.check_constraint "\"position\" >= 0", name: "stops_nonnegative_position"
     t.check_constraint "failure_reason IS NULL OR (failure_reason::text = ANY (ARRAY['absent'::character varying::text, 'closed'::character varying::text, 'rejected'::character varying::text, 'address_not_found'::character varying::text, 'other'::character varying::text]))", name: "stops_valid_failure_reason"
     t.check_constraint "payment_method IS NULL OR (payment_method::text = ANY (ARRAY['cash'::character varying::text, 'transfer'::character varying::text, 'check'::character varying::text, 'other'::character varying::text]))", name: "stops_valid_payment_method"
-    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'delivered'::character varying, 'partially_delivered'::character varying, 'not_delivered'::character varying, 'rescheduled'::character varying, 'skipped'::character varying]::text[])", name: "stops_valid_status"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying::text, 'delivered'::character varying::text, 'partially_delivered'::character varying::text, 'not_delivered'::character varying::text, 'rescheduled'::character varying::text, 'skipped'::character varying::text])", name: "stops_valid_status"
     t.check_constraint "time_window_mode::text = ANY (ARRAY['any'::character varying::text, 'morning'::character varying::text, 'afternoon'::character varying::text, 'preferred'::character varying::text, 'window'::character varying::text])", name: "stops_valid_time_window_mode"
+  end
+
+  create_table "support_accesses", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "super_admin_id", null: false
+    t.bigint "represented_user_id", null: false
+    t.string "reason", null: false
+    t.datetime "started_at", null: false
+    t.datetime "ended_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id"], name: "index_support_accesses_on_company_id"
+    t.index ["represented_user_id"], name: "index_support_accesses_on_represented_user_id"
+    t.index ["super_admin_id"], name: "index_support_accesses_on_super_admin_id"
+  end
+
+  create_table "support_actions", force: :cascade do |t|
+    t.bigint "support_access_id", null: false
+    t.string "http_method", null: false
+    t.string "path", null: false
+    t.string "controller_action", null: false
+    t.jsonb "record_ids", default: {}, null: false
+    t.integer "response_status", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["support_access_id"], name: "index_support_actions_on_support_access_id"
   end
 
   create_table "sync_operations", force: :cascade do |t|
@@ -486,6 +776,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "companies", "localities", column: "depot_locality_id"
+  add_foreign_key "companies", "users", column: "support_authorized_by_id"
   add_foreign_key "customer_import_rows", "companies"
   add_foreign_key "customer_import_rows", "customer_imports"
   add_foreign_key "customer_import_rows", "customers"
@@ -497,6 +788,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
   add_foreign_key "customers", "companies"
   add_foreign_key "customers", "localities"
   add_foreign_key "customers", "users", column: "usual_driver_id"
+  add_foreign_key "deliveries", "companies"
+  add_foreign_key "deliveries", "customers"
+  add_foreign_key "deliveries", "stops"
+  add_foreign_key "delivery_attempts", "companies"
+  add_foreign_key "delivery_attempts", "deliveries"
+  add_foreign_key "delivery_attempts", "stops"
+  add_foreign_key "delivery_import_rows", "companies"
+  add_foreign_key "delivery_import_rows", "customers"
+  add_foreign_key "delivery_import_rows", "deliveries"
+  add_foreign_key "delivery_import_rows", "delivery_imports"
+  add_foreign_key "delivery_imports", "companies"
+  add_foreign_key "delivery_imports", "users", column: "uploaded_by_id"
   add_foreign_key "delivery_route_events", "companies"
   add_foreign_key "delivery_route_events", "delivery_routes"
   add_foreign_key "delivery_route_events", "users", column: "actor_id"
@@ -520,6 +823,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
   add_foreign_key "incidents", "users", column: "reported_by_id"
   add_foreign_key "incidents", "vehicles"
   add_foreign_key "sessions", "users"
+  add_foreign_key "solid_queue_batch_executions", "solid_queue_batches", column: "batch_id", on_delete: :cascade
+  add_foreign_key "solid_queue_batch_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
+  add_foreign_key "solid_queue_blocked_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
+  add_foreign_key "solid_queue_claimed_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
+  add_foreign_key "solid_queue_failed_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
+  add_foreign_key "solid_queue_ready_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
+  add_foreign_key "solid_queue_recurring_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
+  add_foreign_key "solid_queue_scheduled_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "stop_evidences", "companies"
   add_foreign_key "stop_evidences", "stops"
   add_foreign_key "stop_evidences", "users", column: "uploaded_by_id"
@@ -528,6 +839,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_232500) do
   add_foreign_key "stops", "customers"
   add_foreign_key "stops", "delivery_routes"
   add_foreign_key "stops", "users", column: "closed_by_id"
+  add_foreign_key "support_accesses", "companies"
+  add_foreign_key "support_accesses", "users", column: "represented_user_id"
+  add_foreign_key "support_accesses", "users", column: "super_admin_id"
+  add_foreign_key "support_actions", "support_accesses"
   add_foreign_key "sync_operations", "companies"
   add_foreign_key "sync_operations", "delivery_routes"
   add_foreign_key "sync_operations", "stops"

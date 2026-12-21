@@ -54,7 +54,7 @@ module Geocoding
         )
       end
 
-      results.filter_map { |item| build_candidate(item, expected_number: street_number, expected_locality: locality) }
+      results.filter_map { |item| build_candidate(item, expected_street: street, expected_number: street_number, expected_locality: locality) }
     end
 
     # Forward Geocoding para importación masiva:
@@ -80,7 +80,7 @@ module Geocoding
         limit: limit
       )
 
-      results.filter_map { |item| build_candidate(item, expected_number: street_number, expected_locality: loc_name) }
+      results.filter_map { |item| build_candidate(item, expected_street: street, expected_number: street_number, expected_locality: loc_name) }
     end
 
     # Arma la consulta desde una Locality del catálogo: provincia de la localidad
@@ -135,7 +135,7 @@ module Geocoding
       []
     end
 
-    def build_candidate(item, expected_number:, expected_locality:)
+    def build_candidate(item, expected_street:, expected_number:, expected_locality:)
       lat = item["lat"]&.to_f
       lon = item["lon"]&.to_f
       return nil unless lat && lon && lat.between?(-90, 90) && lon.between?(-180, 180)
@@ -150,11 +150,14 @@ module Geocoding
       expected_digits = expected_number.to_s.gsub(/\D/, "")
       found_digits = found_house.gsub(/\D/, "")
       exact_number = expected_digits.present? && found_digits.present? && found_digits == expected_digits
+      expected_road = Locality.normalize_text(expected_street).gsub(/\bavenida\b/, "av").gsub(/\bcalle\b/, "").squish
+      actual_road = Locality.normalize_text(found_road).gsub(/\bavenida\b/, "av").gsub(/\bcalle\b/, "").squish
+      exact_street = expected_road.present? && expected_road == actual_road
 
       match_code = item.dig("matchquality", "matchcode").to_s
-      high_confidence = match_code.blank? || %w[exact interpolated].include?(match_code) || item.dig("matchquality", "matchlevel").to_s == "house_number"
+      high_confidence = %w[exact interpolated].include?(match_code) || item.dig("matchquality", "matchlevel").to_s == "house_number"
 
-      status = if exact_number && found_road.present? && locality_matches && high_confidence
+      status = if exact_number && exact_street && locality_matches && high_confidence
         "confirmed"
       else
         "needs_review"

@@ -50,6 +50,7 @@ module Admin
             row_number: entry[:row_number],
             raw_data: entry[:raw_data],
             normalized_name: ext[:name],
+            normalized_external_code: ext[:external_code],
             normalized_phone: ext[:phone],
             normalized_street: ext[:street],
             normalized_street_number: ext[:street_number],
@@ -79,18 +80,28 @@ module Admin
     def update_row
       row = @import.rows.find(params[:row_id])
       attrs = params.require(:customer_import_row).permit(
-        :normalized_name, :normalized_street, :normalized_street_number, :normalized_address_details,
+        :normalized_name, :normalized_external_code, :customer_id, :normalized_street, :normalized_street_number, :normalized_address_details,
         :locality_id, :latitude, :longitude, :excluded
       )
 
       if attrs.key?(:locality_id) && attrs[:locality_id].present? && !current_company.service_localities.exists?(id: attrs[:locality_id])
         attrs.delete(:locality_id) # solo localidades del catálogo de la empresa
       end
+      if attrs[:customer_id].present? && !current_company.customers.exists?(id: attrs[:customer_id])
+        redirect_to admin_customer_import_path(@import), alert: "El cliente elegido no pertenece a esta empresa."
+        return
+      end
 
+      address_changed = (attrs.key?(:normalized_street) && attrs[:normalized_street].to_s != row.normalized_street.to_s) ||
+                        (attrs.key?(:normalized_street_number) && attrs[:normalized_street_number].to_s != row.normalized_street_number.to_s) ||
+                        (attrs.key?(:locality_id) && attrs[:locality_id].to_s != row.locality_id.to_s)
       coords_changed = (attrs.key?(:latitude) && attrs[:latitude].to_s != row.latitude.to_s) ||
                        (attrs.key?(:longitude) && attrs[:longitude].to_s != row.longitude.to_s)
 
       row.assign_attributes(attrs)
+      if address_changed && !coords_changed
+        row.assign_attributes(latitude: nil, longitude: nil, location_status: "unlocated", manually_confirmed: false)
+      end
       confirm_flag = ActiveModel::Type::Boolean.new.cast(params[:confirm_location])
       if row.latitude.present? && row.longitude.present? && (confirm_flag || coords_changed)
         row.location_status = "confirmed"

@@ -8,13 +8,14 @@ module Imports
   class ParseSpreadsheet
     HEADER_ALIASES = {
       name: %w[nombre cliente razon_social nombre_razon_social comercio destinatario name customer],
+      external_code: %w[codigo codigo_cliente cod_cliente id_cliente numero_cliente customer_code external_code],
       phone: %w[telefono tel celular whatsapp phone],
       street: %w[calle direccion domicilio dir address street],
       street_number: %w[altura numero nro num street_number],
       address_details: %w[piso depto departamento detalle piso_depto entre_calles entre_calles_piso_depto referencia observaciones_direccion],
       locality: %w[localidad ciudad barrio partido city locality],
       notes: %w[notas observaciones comentarios notes],
-      usual_driver: %w[Repartidor Repartidor_habitual repartidor repartidor_habitual driver],
+      usual_driver: %w[repartidor repartidor_habitual chofer chofer_habitual driver],
       weekdays: %w[dias dias_de_entrega dias_visita dias_de_visita dias_reparto],
       frequency: %w[frecuencia periodicidad recurrencia frequency],
       time_window: %w[franja_horaria horario ventana_horaria franja hora_entrega],
@@ -116,7 +117,17 @@ module Imports
         last = sheet.last_row
         return [] if first.nil? || last.nil? || last < first
 
-        (first..last).map { |row_idx| sheet.row(row_idx) }
+        code_column = sheet.row(first).index do |header|
+          HEADER_ALIASES[:external_code].include?(normalize_header(header))
+        end
+        (first..last).map do |row_idx|
+          values = sheet.row(row_idx)
+          if row_idx > first && code_column
+            formatted_code = sheet.formatted_value(row_idx, code_column + 1)
+            values[code_column] = formatted_code if formatted_code.present?
+          end
+          values
+        end
       end
     rescue Roo::FileNotFound
       io.rewind if io.respond_to?(:rewind)

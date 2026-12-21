@@ -1,0 +1,53 @@
+<% content_for :title, "Revisar entregas" %>
+<header class="rh-header">
+  <div><h1>Revisar <%= @batch.filename %></h1><p><%= @batch.total_rows %> filas · <%= @batch.status == "committed" ? "Confirmado" : "Sin confirmar" %></p></div>
+  <%= link_to "Nueva planilla", new_admin_delivery_import_path, class: "btn-ghost" %>
+</header>
+<div class="rh-summaryline">
+  <span><strong><%= @counts.values.sum %></strong> filas</span>
+  <span><strong><%= @counts.fetch("ready", 0) + @counts.fetch("update", 0) %></strong> válidas (incluye cambios autorizados)</span>
+  <span><strong><%= @counts.fetch("duplicate", 0) %></strong> repetidas</span>
+  <span><strong><%= @counts.fetch("invalid", 0) + @counts.fetch("conflict", 0) %></strong> por resolver</span>
+  <span><strong><%= @missing_customer_count %></strong> clientes sin identificar</span>
+  <span><strong><%= @counts.fetch("excluded", 0) %></strong> excluidas</span>
+  <% if @batch.status == "committed" %><span><strong><%= @batch.created_count %></strong> importadas · <%= @batch.updated_count %> actualizadas</span><% end %>
+</div>
+<% if @batch.ignored_headers.any? %>
+  <div class="rh-card p-3 mb-3" style="color:var(--amber);">Columnas no utilizadas: <%= @batch.ignored_headers.join(", ") %>. Revisá si contienen datos necesarios para el reparto.</div>
+<% end %>
+<% if @batch.status == "review" %>
+  <div class="rh-card p-4 mb-4 max-w-5xl">
+    <p class="text-sm mb-3">Las filas inválidas o con cambios deben corregirse, autorizarse o excluirse. Las repetidas se omiten. La confirmación es completa: si una fila falla, no se guarda ninguna entrega.</p>
+    <%= button_to "Confirmar importación", commit_admin_delivery_import_path(@batch), method: :post, class: "btn-primary", disabled: @counts.fetch("invalid", 0).positive? || @counts.fetch("conflict", 0).positive? %>
+  </div>
+<% end %>
+<div class="space-y-3 max-w-5xl">
+  <% @rows.each do |row| %>
+    <details class="rh-card p-4" <%= 'open' if %w[invalid conflict].include?(row.status) %>>
+      <summary class="cursor-pointer flex items-center gap-3 flex-wrap">
+        <strong>Fila <%= row.row_number %></strong>
+        <span><%= row.data["customer_name"].presence || row.customer&.name || row.data["customer_code"] %></span>
+        <span>Remito <%= row.data["remito_number"].presence || "s/n" %></span>
+        <span><%= row.data["scheduled_date"] %></span>
+        <span class="font-semibold" style="color:<%= %w[invalid conflict].include?(row.status) ? 'var(--amber)' : 'var(--muted)' %>;"><%= row.message %></span>
+      </summary>
+      <% if @batch.status == "review" %>
+        <%= form_with url: update_row_admin_delivery_import_path(@batch, row_id: row.id, page: @page), method: :patch, class: "grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4" do %>
+          <label class="rh-field sm:col-span-2"><span>Cliente de esta empresa</span>
+            <%= select_tag "row[customer_id]", options_for_select(@customers.map { |name, code, id| [ "#{name}#{code.present? ? " (#{code})" : ''}", id ] }, row.customer_id), include_blank: "Elegir por código o nombre", class: "rh-select" %>
+          </label>
+          <% { external_code: "Código entrega", customer_code: "Código cliente", customer_name: "Nombre cliente", remito_number: "Remito", scheduled_date: "Fecha DD/MM/AAAA", packages_count: "Bultos", weight_kg: "Peso kg", amount_to_collect: "Importe a cobrar", notes: "Observaciones", window_start: "Ventana desde HH:MM", window_end: "Ventana hasta HH:MM" }.each do |field, label| %>
+            <label class="rh-field"><span><%= label %></span><%= text_field_tag "row[data][#{field}]", row.data[field.to_s], class: "rh-input" %></label>
+          <% end %>
+          <label class="flex items-center gap-2"><%= hidden_field_tag "row[update_existing]", "0" %><%= check_box_tag "row[update_existing]", "1", row.update_existing? %> Autorizar cambio en pendiente</label>
+          <label class="flex items-center gap-2"><%= hidden_field_tag "row[excluded]", "0" %><%= check_box_tag "row[excluded]", "1", row.excluded? %> Excluir fila</label>
+          <div><%= submit_tag "Guardar y revisar", class: "btn-primary" %></div>
+        <% end %>
+      <% end %>
+    </details>
+  <% end %>
+</div>
+<div class="flex gap-3 mt-5">
+  <% if @page > 1 %><%= link_to "Anterior", admin_delivery_import_path(@batch, page: @page - 1), class: "btn-ghost" %><% end %>
+  <% if @page * 50 < @batch.total_rows %><%= link_to "Siguiente", admin_delivery_import_path(@batch, page: @page + 1), class: "btn-ghost" %><% end %>
+</div>

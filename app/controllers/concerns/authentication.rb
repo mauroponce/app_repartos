@@ -38,9 +38,19 @@ module Authentication
     return nil unless cookies.signed[:session_id]
 
     session = Session.includes(user: :company).find_by(id: cookies.signed[:session_id])
+    return nil if session && session.created_at < 30.days.ago
     return nil unless session&.user&.active?
     return nil if !session.user.super_admin? && !session.user.company&.active?
 
+    if session && self.session[:support_access_id]
+      access = SupportAccess.find_by(id: self.session[:support_access_id], represented_user_id: session.user_id, ended_at: nil)
+      if access && !access.company.support_allowed_until&.future?
+        access.update!(ended_at: Time.current)
+        return nil
+      end
+      return nil unless access
+      Current.support_access = access
+    end
     session
   end
 
@@ -55,27 +65,34 @@ module Authentication
   def start_new_session_for(user)
     user.sessions.create!(user_agent: request.user_agent, ip_address: request.remote_ip).tap do |new_session|
       Current.session = new_session
-      cookies.signed.permanent[:session_id] = {
+      cookies.signed[:session_id] = {
         value: new_session.id,
+        expires: 30.days.from_now,
         httponly: true,
+        secure: Rails.env.production?,
         same_site: :lax
       }
     end
   end
 
   def terminate_session
+    Current.support_access&.update!(ended_at: Time.current)
+    Current.support_access = nil
     Current.session&.destroy
     Current.session = nil
     cookies.delete(:session_id)
     session.delete(:impersonator_session_id)
+    session.delete(:support_access_id)
   end
 
   def impersonating?
     impersonator_session.present?
   end
 
-  def impersonate_user!(user)
+  def impersonate_user!(user, access:)
     session[:impersonator_session_id] = Current.session.id
+    session[:support_access_id] = access.id
+    Current.support_access = access
     start_new_session_for(user)
   end
 
@@ -84,13 +101,18 @@ module Authentication
     return false unless original_session
 
     Current.session&.destroy
+    Current.support_access&.update!(ended_at: Time.current)
+    Current.support_access = nil
     Current.session = original_session
-    cookies.signed.permanent[:session_id] = {
+    cookies.signed[:session_id] = {
       value: original_session.id,
+      expires: 30.days.from_now,
       httponly: true,
+      secure: Rails.env.production?,
       same_site: :lax
     }
     session.delete(:impersonator_session_id)
+    session.delete(:support_access_id)
     true
   end
 

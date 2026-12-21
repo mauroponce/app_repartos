@@ -1,5 +1,7 @@
 <div class="max-w-lg mx-auto"
      data-controller="driver-pwa"
+     data-driver-pwa-company-id-value="<%= current_company.id %>"
+     data-driver-pwa-user-id-value="<%= current_user.id %>"
      data-driver-pwa-date-value="<%= @date.iso8601 %>"
      data-driver-pwa-today-url-value="<%= driver_today_path(date: @date.iso8601, format: :json) %>"
      data-driver-pwa-sync-url-value="<%= driver_sync_operations_path %>"
@@ -17,7 +19,7 @@
         <%= lucide_icon("RefreshCw", size: 14) %>
         <span data-driver-pwa-target="pendingBadge">Al día</span>
       </button>
-      <%= button_to session_path, method: :delete, class: "btn-icon", title: "Cerrar sesión" do %>
+      <%= button_to session_path, method: :delete, class: "btn-icon", title: "Cerrar sesión", form: { data: { action: "submit->driver-pwa#beforeLogout" } } do %>
         <%= lucide_icon("LogOut", size: 16) %>
       <% end %>
     </div>

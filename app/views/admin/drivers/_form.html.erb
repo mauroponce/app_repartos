@@ -23,9 +23,9 @@
       </label>
       <div class="space-y-1.5" <%= 'data-controller="password-visibility"'.html_safe if driver.new_record? %>>
         <label class="rh-field">
-          <span><%= driver.new_record? ? "Clave (opcional)" : "Nueva clave (opcional)" %></span>
+          <span><%= driver.new_record? ? "Clave inicial (mín. 10 caracteres)" : "Nueva clave (opcional)" %></span>
           <% if driver.new_record? %>
-            <%= f.text_field :password, value: driver.password, autocomplete: "new-password", class: "rh-input", data: { password_visibility_target: "input" } %>
+            <%= f.password_field :password, required: true, minlength: 10, autocomplete: "new-password", class: "rh-input", data: { password_visibility_target: "input" } %>
           <% else %>
             <%= f.password_field :password, autocomplete: "new-password", class: "rh-input" %>
           <% end %>

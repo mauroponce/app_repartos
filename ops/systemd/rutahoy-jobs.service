@@ -1,0 +1,29 @@
+[Unit]
+Description=RutaHoy Solid Queue
+After=network-online.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=rutahoy
+Group=rutahoy
+WorkingDirectory=/srv/rutahoy/current
+EnvironmentFile=/etc/rutahoy/rutahoy.env
+Environment=RAILS_ENV=production
+Environment=BUNDLE_PATH=/srv/rutahoy/shared/bundle
+Environment=BUNDLE_WITHOUT=development:test
+Environment=BUNDLE_DEPLOYMENT=true
+Environment=BOOTSNAP_CACHE_DIR=/srv/rutahoy/shared/tmp/bootsnap
+Environment=SOLID_QUEUE_SUPERVISOR_MODE=async
+Environment=PATH=/opt/rutahoy/ruby/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/rutahoy/ruby/bin/bundle exec ruby bin/jobs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

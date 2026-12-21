@@ -46,6 +46,7 @@
               <tr>
                 <td>
                   <div class="font-semibold"><%= c.name %></div>
+                  <div class="text-[11px]" style="color:var(--muted);">ID <%= c.id %><%= " · Código #{c.external_code}" if c.external_code.present? %></div>
                   <div class="text-[12px]" style="color:var(--muted);">
                     <%= c.phone %>
                     <% unless c.active? %> <%= status_pill("Inactivo", :grey) %><% end %>

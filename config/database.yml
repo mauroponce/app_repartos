@@ -1,7 +1,7 @@
 default: &default
   adapter: postgresql
   encoding: unicode
-  max_connections: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
+  max_connections: <%= ENV.fetch("DB_POOL", 5) %>
   <% if ENV["DB_HOST"].present? %>
   host: <%= ENV["DB_HOST"] %>
   port: <%= ENV.fetch("DB_PORT", 5432) %>
@@ -14,34 +14,23 @@ default: &default
   <% end %>
 
 development:
-  primary: &primary_development
-    <<: *default
-    database: rutahoy_development
-  queue:
-    <<: *primary_development
-    database: rutahoy_development_queue
-    migrations_paths: db/queue_migrate
+  <<: *default
+  database: rutahoy_development
 
 test:
   <<: *default
-  database: rutahoy_test
+  <%# Exigir un nombre aislado evita que db:prepare/test borren rutahoy_test. %>
+  <% require "uri"
+     test_url = Rails.env.test? && ENV["RUTAHOY_TEST_DATABASE"].blank? ? ENV["DATABASE_URL"].presence : nil
+     test_name = test_url ? URI.parse(test_url).path.delete_prefix("/") : ENV.fetch("RUTAHOY_TEST_DATABASE", "rutahoy_test_unconfigured")
+     raise "Test requiere DATABASE_URL o RUTAHOY_TEST_DATABASE con nombre rutahoy_test_<identificador>" if Rails.env.test? && !test_name.match?(/\Arutahoy_test_[a-z0-9_]+\z/) %>
+  <% if test_url %>
+  url: <%= test_url %>
+  <% else %>
+  database: <%= test_name %>
+  <% end %>
 
 production:
-  primary: &primary_production
-    <<: *default
-    host: <%= ENV.fetch("DB_HOST", "localhost") %>
-    database: rutahoy_production
-    username: rutahoy
-    password: <%= ENV["RUTAHOY_DATABASE_PASSWORD"] %>
-  cache:
-    <<: *primary_production
-    database: rutahoy_production_cache
-    migrations_paths: db/cache_migrate
-  queue:
-    <<: *primary_production
-    database: rutahoy_production_queue
-    migrations_paths: db/queue_migrate
-  cable:
-    <<: *primary_production
-    database: rutahoy_production_cable
-    migrations_paths: db/cable_migrate
+  <<: *default
+  database: rutahoy_production
+  username: rutahoy

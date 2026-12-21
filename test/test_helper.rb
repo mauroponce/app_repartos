@@ -2,6 +2,12 @@ ENV["RAILS_ENV"] ||= "test"
 require_relative "../config/environment"
 require "rails/test_help"
 
+expected_test_database = ActiveRecord::Base.connection_db_config.database
+actual_test_database = ActiveRecord::Base.connection.select_value("SELECT current_database()")
+unless expected_test_database.match?(/\Arutahoy_test_[a-z0-9_]+\z/) && actual_test_database == expected_test_database
+  raise "Base de test insegura: configurada=#{expected_test_database.inspect}, conectada=#{actual_test_database.inspect}"
+end
+
 module ActiveSupport
   class TestCase
     # Run tests in parallel with specified workers

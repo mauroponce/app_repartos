@@ -16,22 +16,29 @@ class SessionsController < ApplicationController
 
   def create
     email = params[:email_address].to_s.strip.downcase
-    user = User.find_by(email_address: email)
-
-    if user&.authenticate(params[:password].to_s)
-      if !user.active?
-        flash.now[:alert] = "Tu usuario está inactivo. Contactá a un administrador."
-        render :new, status: :unprocessable_entity
-      elsif !user.super_admin? && !user.company&.active?
-        flash.now[:alert] = "La empresa se encuentra suspendida."
-        render :new, status: :unprocessable_entity
-      else
-        start_new_session_for(user)
-        redirect_to session.delete(:return_to_after_authenticating) || home_path_for(user)
+    throttle = LoginThrottle.for_attempt(email: email, ip: request.remote_ip)
+    user = nil
+    blocked = false
+    throttle.with_lock do
+      blocked = throttle.blocked?
+      unless blocked
+        candidate = User.find_by(email_address: email)
+        if candidate&.authenticate(params[:password].to_s) && candidate.active? &&
+            (candidate.super_admin? || candidate.company&.active?)
+          user = candidate
+          throttle.clear!
+        else
+          throttle.register_failure!
+        end
       end
+    end
+
+    if user
+      start_new_session_for(user)
+      redirect_to session.delete(:return_to_after_authenticating) || home_path_for(user)
     else
-      flash.now[:alert] = "Email o contraseña incorrectos."
-      render :new, status: :unprocessable_entity
+      flash.now[:alert] = blocked ? "Demasiados intentos. Esperá 15 minutos antes de volver a ingresar." : "Email o contraseña incorrectos."
+      render :new, status: blocked ? :too_many_requests : :unprocessable_entity
     end
   end
 

@@ -169,15 +169,8 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     get admin_tracking_path
     assert_response :success
 
-    # Estados de rutas del día
-    assert_includes response.body, "En curso"
-    assert_includes response.body, "Borrador"
-    assert_includes response.body, "Publicada"
-    assert_includes response.body, "Finalizada"
-
-    # Barra de progreso por Repartidor (3 cerradas de 4 totales = 75%)
-    assert_includes response.body, "3/4 paradas cerradas (75%)"
-    assert_select "#tracking-route-#{in_progress_route.id} [role='progressbar'][aria-valuenow='75']", count: 1
+    # Resumen diario (3 cerradas de 4 totales = 75%).
+    assert_select "#tracking-day-totals", text: /3\/4 \(75%\)/
 
     # Resumen por parada: estados, hora de cierre, monto cobrado vs a cobrar, medio de pago, notas y evidencias
     assert_includes response.body, "Entregado"

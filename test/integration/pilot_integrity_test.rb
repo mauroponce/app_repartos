@@ -1,0 +1,65 @@
+require "test_helper"
+
+class PilotIntegrityTest < ActionDispatch::IntegrationTest
+  setup do
+    @locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Banfield",
+      latitude: -34.74, longitude: -58.39)
+    @company = Company.create!(name: "Piloto", province_name: "Buenos Aires", use_vehicles: true)
+    @admin = @company.users.create!(name: "Admin", email_address: "pilot-admin@test.com", password: "Password123!", role: "admin")
+    @driver = @company.users.create!(name: "Chofer", email_address: "pilot-driver@test.com", password: "Password123!", role: "driver")
+    @vehicle = @company.vehicles.create!(name: "Fiorino", vehicle_type: "van", status: "active")
+    @customer = @company.customers.create!(name: "Comercio", street: "Maipú", street_number: "100",
+      locality: @locality, latitude: -34.74, longitude: -58.39, location_status: "confirmed")
+    @route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, vehicle: @vehicle)
+    @stop = @company.stops.create!(scheduled_date: Date.current, delivery_route: @route, customer: @customer)
+    post session_path, params: { email_address: @admin.email_address, password: "Password123!" }
+  end
+
+  test "publication rejects unconfirmed pin and missing vehicle" do
+    @customer.update!(location_status: "needs_review")
+    post publish_admin_delivery_route_path(@route)
+    assert_equal "draft", @route.reload.status
+    assert_includes flash[:alert], "ubicaciones"
+
+    @customer.update!(location_status: "confirmed")
+    @route.update!(vehicle: nil)
+    post publish_admin_delivery_route_path(@route)
+    assert_equal "draft", @route.reload.status
+    assert_includes flash[:alert], "vehículo"
+  end
+
+  test "publication rejects another route with same driver or vehicle" do
+    @route.update!(status: "published")
+    other_customer = @company.customers.create!(name: "Otro", street: "Mitre", locality: @locality,
+      latitude: -34.75, longitude: -58.38, location_status: "confirmed")
+    other_route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, vehicle: @vehicle)
+    @company.stops.create!(scheduled_date: Date.current, delivery_route: other_route, customer: other_customer)
+    post publish_admin_delivery_route_path(other_route)
+    assert_equal "draft", other_route.reload.status
+    assert_includes flash[:alert], "otra ruta"
+  end
+
+  test "cross-date assignment and closed stop mutation are rejected" do
+    next_route = @company.delivery_routes.create!(scheduled_date: Date.tomorrow, driver: @driver, vehicle: @vehicle)
+    patch assign_admin_stop_path(@stop), params: { assign_target: "route:#{next_route.id}" }
+    assert_equal @route.id, @stop.reload.delivery_route_id
+
+    @stop.update!(status: "delivered", completed_at: Time.current, collected_amount: 2000)
+    patch assign_admin_stop_path(@stop), params: { assign_target: "route:#{next_route.id}" }
+    assert_equal @route.id, @stop.reload.delivery_route_id
+    assert_equal "delivered", @stop.status
+    assert_equal 2000, @stop.collected_amount.to_i
+  end
+
+  test "admin correction preserves original values in route event" do
+    @stop.update!(status: "delivered", completed_at: Time.current, collected_amount: 2000)
+    patch correct_admin_stop_path(@stop), params: { status: "not_delivered", failure_reason: "rejected",
+      collected_amount: "0", reason: "El chofer informó cierre equivocado" }
+    assert_redirected_to admin_tracking_path(date: Date.current)
+    assert_equal "not_delivered", @stop.reload.status
+    event = @route.delivery_route_events.find_by!(kind: "stop_corrected")
+    assert_equal "delivered", event.metadata.dig("before", "status")
+    assert_equal "not_delivered", event.metadata.dig("after", "status")
+    assert_equal @admin.id, event.actor_id
+  end
+end

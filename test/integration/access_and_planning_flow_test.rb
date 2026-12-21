@@ -33,7 +33,7 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     assert_difference -> { Company.count } => 1, -> { User.where(role: "admin").count } => 1 do
       post super_admin_companies_path, params: {
         company: { name: "Distribuidora Nueva", province_name: "Buenos Aires", depot_street: "Laprida", depot_locality_id: @loc.id },
-        admin: { name: "Owner", email_address: "owner@nueva.test" }
+        admin: { name: "Owner", email_address: "owner@nueva.test", password: "password123" }
       }
     end
     assert_redirected_to super_admin_companies_path
@@ -162,6 +162,8 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
   end
 
   test "end-to-end planning, publish, and driver PWA offline sync" do
+    vehicle = @company_a.vehicles.create!(name: "Utilitario A", license_plate: "AA123BB")
+    @driver_a.update!(usual_vehicle: vehicle)
     sign_in_as(@admin_a)
     post admin_customers_path, params: {
       customer: {
@@ -228,10 +230,12 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     customer.customer_schedules.create!(company: @company_a, weekday: 4, interval_weeks: 2)
 
     sign_in_as(@admin_a)
-    get admin_recurring_path
+    get admin_recurring_path(weekday: 1)
     assert_response :success
     assert_includes response.body, "Panadería Central"
     assert_includes response.body, "Semanal"
+    get admin_recurring_path(weekday: 4)
+    assert_response :success
     assert_includes response.body, "Quincenal"
     assert_select "header.moduleLine nav.modTabs" do
       assert_select "a.modTab.is-active[href='#{admin_planning_path}'] svg use[href='#ic-Route']"
@@ -256,8 +260,8 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     get admin_tracking_path
     assert_response :success
     assert_includes response.body, "Repartidor A"
-    assert_includes response.body, "Kangoo · AB123CD"
-    assert_includes response.body, "1/1 entregadas"
+    assert_includes response.body, "Almacén Sur"
+    assert_includes response.body, "1/1 (100%)"
 
     get admin_history_path
     assert_response :success

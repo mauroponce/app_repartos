@@ -14,6 +14,8 @@ export default class extends Controller {
     "collectedAmount", "paymentMethod", "receiverName", "driverNotes", "attachmentsInput"
   ]
   static values = {
+    companyId: Number,
+    userId: Number,
     date: String,
     todayUrl: String,
     syncUrl: String,
@@ -21,8 +23,27 @@ export default class extends Controller {
   }
 
   async connect() {
+    try {
+      OfflineDB.setIdentity(this.companyIdValue, this.userIdValue)
+    } catch (_error) {
+      // Turbo conserva módulos JS entre cuentas; una recarga descarta la identidad en memoria.
+      window.location.reload()
+      return
+    }
     this.snapshot = null
     this.syncing = false
+    this.accountChanged = false
+    this.logoutChannel = "BroadcastChannel" in window ? new BroadcastChannel("rutahoy-driver-session") : null
+    if (this.logoutChannel) this.logoutChannel.onmessage = (event) => {
+      if (event.data?.type === "logout" && event.data.companyId === this.companyIdValue && event.data.userId === this.userIdValue) {
+        this.lockForAccountChange()
+        OfflineDB.closeConnection()
+      }
+      if (event.data?.type === "login" && (event.data.companyId !== this.companyIdValue || event.data.userId !== this.userIdValue)) this.lockForAccountChange()
+    }
+    this.logoutChannel?.postMessage({ type: "login", companyId: this.companyIdValue, userId: this.userIdValue })
+    this.onVisible = () => { if (!document.hidden && navigator.onLine) this.verifyIdentity() }
+    document.addEventListener("visibilitychange", this.onVisible)
 
     this.onOnline = () => {
       this.updateNetworkStatus()
@@ -33,12 +54,20 @@ export default class extends Controller {
     window.addEventListener("offline", this.onOffline)
 
     this.updateNetworkStatus()
+    if (await OfflineDB.legacyPendingCount() > 0) {
+      this.accountChanged = true
+      this.routesContainerTarget.innerHTML = "<div class='rh-card p-6'>Hay cierres de una versión anterior sin dueño verificable. Contactá a soporte antes de seguir usando este navegador.</div>"
+      this.showError("No se borraron las operaciones anteriores. Soporte debe conciliarlas antes de continuar.")
+      return
+    }
     await this.loadRoutes()
     await this.updatePendingBadge()
     if (navigator.onLine) this.syncNow()
   }
 
   disconnect() {
+    document.removeEventListener("visibilitychange", this.onVisible)
+    this.logoutChannel?.close()
     window.removeEventListener("online", this.onOnline)
     window.removeEventListener("offline", this.onOffline)
   }
@@ -57,6 +86,7 @@ export default class extends Controller {
   }
 
   async loadRoutes() {
+    if (this.accountChanged) return
     // 1. Cargar snapshot offline primero para respuesta instantánea
     const cached = await OfflineDB.loadSnapshot(this.dateValue)
     if (cached) {
@@ -70,6 +100,7 @@ export default class extends Controller {
         const res = await fetch(this.todayUrlValue, { headers: { Accept: "application/json" } })
         if (res.ok) {
           const fresh = await res.json()
+          if (!this.identityMatches(fresh)) return this.lockForAccountChange()
           this.snapshot = await this.mergePendingIntoSnapshot(fresh)
           await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
           this.renderRoutes()
@@ -92,6 +123,15 @@ export default class extends Controller {
   async mergePendingIntoSnapshot(snapshot) {
     const pendingOps = await OfflineDB.listOperations()
     pendingOps.forEach((op) => {
+      if (op.sync_state === "rejected") {
+        if (op.action_type === "close_stop") {
+          snapshot.routes.forEach((route) => {
+            const stop = route.stops.find((item) => item.id === op.payload.stop_id)
+            if (stop) stop.sync_error = op.error_message || "Operación rechazada"
+          })
+        }
+        return
+      }
       if (op.action_type === "close_stop") {
         const p = op.payload
         snapshot.routes.forEach((r) => {
@@ -188,7 +228,8 @@ export default class extends Controller {
       : ""
 
     const metaParts = []
-    if (stop.remito_number) metaParts.push(`Remito ${this.esc(stop.remito_number)}`)
+    if (stop.remito_number && !stop.deliveries?.length) metaParts.push(`Remito ${this.esc(stop.remito_number)}`)
+    if (stop.deliveries?.length > 1) metaParts.push(`${stop.deliveries.length} entregas`)
     if (stop.packages_count) metaParts.push(`${stop.packages_count} bultos`)
     if (stop.weight_kg) metaParts.push(`${stop.weight_kg} kg`)
     if (stop.amount_to_collect) metaParts.push(`Cobrar $${Number(stop.amount_to_collect).toLocaleString("es-AR")}`)
@@ -205,13 +246,15 @@ export default class extends Controller {
           </div>
           <div class="flex flex-col items-end gap-1 shrink-0">
             <span class="pill ${statusClass}">${statusLabel}</span>
-            ${stop.pending_sync ? `<span class="pill pill-grey text-[10.5px]">Pend. sync</span>` : ""}
+            ${stop.pending_sync ? `<span class="pill pill-grey text-[10.5px]">Sin confirmar</span>` : ""}
+            ${stop.sync_error ? `<span class="pill pill-amber text-[10.5px]">Requiere atención</span>` : ""}
           </div>
         </div>
 
         <div class="mt-2 text-[12.5px] space-y-1" style="color:var(--muted);">
           <div>Horario: <strong>${this.esc(stop.time_window)}</strong>${stop.estimated_arrival_time ? ` · ETA ${this.esc(stop.estimated_arrival_time)}` : ""}</div>
           ${metaParts.length ? `<div>${metaParts.join(" · ")}</div>` : ""}
+          ${stop.deliveries?.length ? `<div>${stop.deliveries.map(delivery => `Remito ${this.esc(delivery.remito_number || "s/n")}${delivery.external_code ? ` · ${this.esc(delivery.external_code)}` : ""} · ${delivery.packages_count} bultos${delivery.notes ? ` · ${this.esc(delivery.notes)}` : ""}`).join("<br>")}</div>` : ""}
           ${stop.merchandise_summary ? `<div style="color:var(--text);">${this.esc(stop.merchandise_summary)}</div>` : ""}
           ${stop.notes ? `<div>Nota: ${this.esc(stop.notes)}</div>` : ""}
           ${stop.customer_phone ? `<div>Tel: <a href="tel:${this.esc(stop.customer_phone)}" class="underline">${this.esc(stop.customer_phone)}</a></div>` : ""}
@@ -220,11 +263,11 @@ export default class extends Controller {
         ${navButtons}
 
         <div class="mt-3 pt-3 border-t flex gap-2" style="border-color:var(--stroke);">
-          <button type="button" class="btn-primary flex-1 min-h-[42px]"
+          <button type="button" class="btn-primary flex-1 min-h-[42px]" ${isClosed || stop.pending_sync || stop.sync_error ? "disabled" : ""}
                   data-action="click->driver-pwa#openCloseModal"
                   data-stop-id="${stop.id}"
                   data-default-status="delivered">
-            ${isClosed ? "Actualizar cierre" : "Cerrar parada"}
+            ${isClosed ? "Cierre registrado" : stop.sync_error ? "Requiere atención" : "Cerrar parada"}
           </button>
         </div>
       </article>
@@ -415,14 +458,17 @@ export default class extends Controller {
   }
 
   async syncNow() {
-    if (this.syncing || !navigator.onLine) return
+    if (this.syncing || !navigator.onLine || this.accountChanged) return
     this.syncing = true
     let retryExpiredBlobs = false
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content
 
     try {
+      if (!await this.verifyIdentity()) return
       const ops = await OfflineDB.listOperations()
       for (const op of ops) {
+        if (this.accountChanged) break
+        if (op.sync_state === "rejected") continue
         try {
           const res = await fetch(this.syncUrlValue, {
             method: "POST",
@@ -432,6 +478,8 @@ export default class extends Controller {
               Accept: "application/json"
             },
             body: JSON.stringify({
+              client_company_id: this.companyIdValue,
+              client_user_id: this.userIdValue,
               operation_id: op.operation_id,
               action_type: op.action_type,
               client_recorded_at: op.client_recorded_at,
@@ -440,10 +488,24 @@ export default class extends Controller {
           })
           if (res.ok) {
             await OfflineDB.removeOperation(op.operation_id)
-          } else if (res.status === 422) {
+            if (op.action_type === "close_stop") {
+              const stop = this.findStop(Number(op.payload.stop_id))
+              if (stop) {
+                stop.pending_sync = false
+                await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
+                this.renderRoutes()
+              }
+            }
+          } else if ([400, 404, 409, 422].includes(res.status)) {
             const data = await res.json().catch(() => ({}))
-            this.showError(data.error_message || data.error || "No se pudo aplicar una operación por datos inválidos.")
-            await OfflineDB.removeOperation(op.operation_id)
+            if (data.code === "session_changed") {
+              this.lockForAccountChange()
+              break
+            }
+            const message = data.error_message || data.error || "No se pudo aplicar una operación por datos inválidos."
+            this.showError(`${message} Avisá a administración; el registro permanece en este teléfono.`)
+            await OfflineDB.rejectOperation(op, message)
+            await this.markRejectedLocally(op, message)
           } else {
             this.showError(`Error al sincronizar (${res.status}). Los cambios pendientes se reintentarán automáticamente.`)
           }
@@ -454,6 +516,8 @@ export default class extends Controller {
 
       const evidences = await OfflineDB.listEvidences()
       for (const ev of evidences) {
+        if (this.accountChanged) break
+        if (ev.sync_state === "rejected") continue
         try {
           if (!ev.signed_blob_id) {
             ev.signed_blob_id = await this.uploadEvidenceDirectly(ev)
@@ -468,6 +532,8 @@ export default class extends Controller {
               Accept: "application/json"
             },
             body: JSON.stringify({
+              client_company_id: this.companyIdValue,
+              client_user_id: this.userIdValue,
               evidence_uuid: ev.evidence_uuid,
               operation_id: ev.operation_id,
               kind: ev.kind,
@@ -476,15 +542,19 @@ export default class extends Controller {
           })
           if (res.ok) {
             await OfflineDB.removeEvidence(ev.evidence_uuid)
-          } else if (res.status === 422 || res.status === 404) {
+          } else if ([404, 409, 422].includes(res.status)) {
             const data = await res.json().catch(() => ({}))
+            if (data.code === "session_changed") {
+              this.lockForAccountChange()
+              break
+            }
             if (data.code === "blob_not_found") {
               delete ev.signed_blob_id
               await OfflineDB.enqueueEvidence(ev)
               retryExpiredBlobs = true
             } else {
               this.showError(data.error || "No se pudo subir una evidencia adjunta.")
-              await OfflineDB.removeEvidence(ev.evidence_uuid)
+              await OfflineDB.rejectEvidence(ev, data.error || "Evidencia rechazada")
             }
           } else {
             this.showError(`Error al subir evidencia (${res.status}). Se reintentará automáticamente.`)
@@ -492,7 +562,7 @@ export default class extends Controller {
         } catch (error) {
           if (error.message.includes("Status: 422")) {
             this.showError("El archivo no cumple con el formato o el tamaño permitido.")
-            await OfflineDB.removeEvidence(ev.evidence_uuid)
+            await OfflineDB.rejectEvidence(ev, "Formato o tamaño no permitido")
             continue
           }
           this.showError("Error de red al subir evidencia. Se reintentará automáticamente.")
@@ -538,9 +608,60 @@ export default class extends Controller {
   async updatePendingBadge() {
     const ops = await OfflineDB.listOperations()
     const evs = await OfflineDB.listEvidences()
-    const total = ops.length + evs.length
+    const rejected = ops.filter((item) => item.sync_state === "rejected").length + evs.filter((item) => item.sync_state === "rejected").length
+    const pending = ops.length + evs.length - rejected
     if (this.hasPendingBadgeTarget) {
-      this.pendingBadgeTarget.textContent = total > 0 ? `Sincronizar (${total})` : "Al día"
+      this.pendingBadgeTarget.textContent = rejected > 0 ? `Atención (${rejected})` : pending > 0 ? `Sin confirmar (${pending})` : "Al día"
+    }
+  }
+
+  identityMatches(payload) {
+    return Number(payload.company_id) === this.companyIdValue && Number(payload.user_id) === this.userIdValue
+  }
+
+  async verifyIdentity() {
+    try {
+      const response = await fetch(this.todayUrlValue, { headers: { Accept: "application/json" }, cache: "no-store" })
+      if (!response.ok || !this.identityMatches(await response.json())) {
+        this.lockForAccountChange()
+        return false
+      }
+      return true
+    } catch (_error) {
+      return false
+    }
+  }
+
+  lockForAccountChange() {
+    this.accountChanged = true
+    this.snapshot = null
+    this.routesContainerTarget.innerHTML = "<div class='rh-card p-6'>Cambió la sesión. Ingresá nuevamente con tu cuenta para ver tus recorridos.</div>"
+    this.showError("Cambió la cuenta. Los registros locales de la cuenta anterior no se enviarán con esta sesión.")
+  }
+
+  async markRejectedLocally(op, message) {
+    if (op.action_type !== "close_stop") return
+    const stop = this.findStop(Number(op.payload.stop_id))
+    if (!stop) return
+    stop.pending_sync = false
+    stop.sync_error = message
+    await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
+    this.renderRoutes()
+  }
+
+  async beforeLogout(event) {
+    event.preventDefault()
+    const pending = (await OfflineDB.listOperations()).length + (await OfflineDB.listEvidences()).length
+    if (pending > 0) {
+      this.showError(`Hay ${pending} registro(s) sin confirmar o que requieren atención. Sincronizá o pedí ayuda antes de cerrar sesión.`)
+      return
+    }
+    try {
+      this.logoutChannel?.postMessage({ type: "logout", companyId: this.companyIdValue, userId: this.userIdValue })
+      await OfflineDB.clearIdentity()
+      event.target.submit()
+    } catch (error) {
+      this.showError(error.message)
     }
   }
 

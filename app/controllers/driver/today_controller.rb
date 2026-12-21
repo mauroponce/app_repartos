@@ -11,7 +11,7 @@ module Driver
         .for_date(@date)
         .where(driver_id: current_user.id)
         .visible_to_driver
-        .includes(:vehicle, stops: [ { customer: :locality }, :stop_evidences ])
+        .includes(:vehicle, stops: [ { customer: :locality }, :stop_evidences, :attempted_deliveries ])
         .order(:departure_time, :id)
 
       respond_to do |format|
@@ -26,6 +26,8 @@ module Driver
       {
         date: @date.iso8601,
         company_name: current_company.name,
+        company_id: current_company.id,
+        user_id: current_user.id,
         driver_name: current_user.name,
         fetched_at: Time.current.iso8601,
         routes: @routes.map do |route|
@@ -52,6 +54,12 @@ module Driver
                 time_window: stop.effective_time_window_label,
                 estimated_arrival_time: stop.estimated_arrival_time,
                 remito_number: stop.remito_number,
+                deliveries: stop.attempted_deliveries.map { |delivery| {
+                  external_code: delivery.external_code,
+                  remito_number: delivery.remito_number,
+                  packages_count: delivery.packages_count,
+                  notes: delivery.notes
+                } },
                 merchandise_summary: stop.merchandise_summary,
                 packages_count: stop.packages_count,
                 weight_kg: stop.weight_kg&.to_f,

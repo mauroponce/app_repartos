@@ -105,6 +105,42 @@ class Incidents::IncidentWorkflowTest < ActiveSupport::TestCase
     assert_equal "resolved", incident.reload.status
   end
 
+  test "incidencia de visita fallida conserva la entrega al crear un reintento" do
+    delivery = @company.deliveries.create!(customer: @customer, stop: @stop,
+      scheduled_date: @date, external_code: "INC-1", remito_number: "R-INC-1", packages_count: 10)
+    cause = @company.incident_causes.find_by!(code: "closed")
+    result = Incidents::ReportIncident.new(company: @company, actor: @driver_a, params: {
+      delivery_route_id: @route.id, stop_id: @stop.id, outcome: "not_delivered",
+      incident_cause_id: cause.id
+    }).call
+    assert result.success?, result.error
+    retry_result = Incidents::RescheduleStop.new(incident: result.incident, actor: @admin,
+      target_date: @date + 1, target_driver_id: @driver_b.id).call
+    assert retry_result.success?, retry_result.error
+    assert_equal retry_result.stop.id, delivery.reload.stop_id
+    assert_equal [ @stop.id, retry_result.stop.id ], delivery.visits_in_order.pluck(:id)
+    assert_equal "R-INC-1", retry_result.stop.deliveries.first.remito_number
+    assert_equal "rescheduled", @stop.reload.status
+  end
+
+  test "incidencia parcial con entrega identificada no presume qué remito falta" do
+    delivery = @company.deliveries.create!(customer: @customer, stop: @stop,
+      scheduled_date: @date, external_code: "INC-PARCIAL", remito_number: "R-PARCIAL", packages_count: 10)
+    cause = @company.incident_causes.find_by!(code: "short")
+    result = Incidents::ReportIncident.new(company: @company, actor: @driver_a, params: {
+      delivery_route_id: @route.id, stop_id: @stop.id, outcome: "partial",
+      incident_cause_id: cause.id, delivered_packages_count: 8, pending_packages_count: 2
+    }).call
+    assert result.success?, result.error
+    retry_result = Incidents::RescheduleStop.new(incident: result.incident, actor: @admin,
+      target_date: @date + 1).call
+    assert_not retry_result.success?
+    assert_match(/conciliación/, retry_result.error)
+    assert_equal @stop.id, delivery.reload.stop_id
+    assert_equal 1, delivery.delivery_attempts.count
+    assert_nil result.incident.reload.rescheduled_stop_id
+  end
+
   test "route incident with vehicle_blocked marks urgent and blocks vehicle until resolved" do
     vehicle_cause = @company.incident_causes.find_by!(code: "delay")
     res = Incidents::ReportIncident.new(

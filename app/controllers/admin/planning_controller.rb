@@ -16,7 +16,7 @@ module Admin
       @unassigned_stops = current_company.stops
         .for_date(@date)
         .unassigned
-        .includes(customer: [ :locality, :usual_driver ])
+        .includes(:deliveries, customer: [ :locality, :usual_driver ])
         .order(:id)
         .to_a
 
@@ -71,6 +71,7 @@ module Admin
       assigned_stops = @routes.flat_map { |r| r.stops.reject { |s| s.status == "skipped" } }
       all_day_stops = assigned_stops + @unassigned_stops
       @total_stops_count = all_day_stops.size
+      @total_deliveries_count = current_company.deliveries.for_visit_date(@date).count
       @total_packages_count = all_day_stops.sum { |s| s.packages_count.to_i }
       @located_stops_count = all_day_stops.count { |s| s.customer.located? }
       @review_stops_count = all_day_stops.count { |s| s.customer.location_status != "confirmed" }
@@ -123,16 +124,35 @@ module Admin
         return
       end
 
-      now = Time.current
-      draft_routes.each do |route|
-        route.recalculate_estimates!
-        route.update!(status: "published", published_at: now)
-        route.record_event!(
-          kind: "published",
-          description: "Ruta publicada para #{route.driver.name}#{route.vehicle ? " · #{route.vehicle.display_name}" : ''}",
-          actor: current_user,
-          occurred_at: now
-        )
+      problems = []
+      current_company.with_lock do
+        draft_routes.each(&:reload)
+        problems = draft_routes.filter_map do |route|
+          errors = route.publication_errors
+          "#{route.display_name}: #{errors.join(', ')}" if errors.any?
+        end
+        drivers = draft_routes.filter_map(&:driver_id)
+        vehicles = draft_routes.filter_map(&:vehicle_id)
+        problems << "Hay repartidores asignados a más de una ruta" if drivers.uniq.size != drivers.size
+        problems << "Hay vehículos asignados a más de una ruta" if vehicles.uniq.size != vehicles.size
+        if problems.empty?
+          now = Time.current
+          draft_routes.each do |route|
+            route.recalculate_estimates!
+            route.update!(status: "published", published_at: now)
+            route.record_event!(
+              kind: "published",
+              description: "Ruta publicada para #{route.driver.name}#{route.vehicle ? " · #{route.vehicle.display_name}" : ''}",
+              actor: current_user,
+              occurred_at: now
+            )
+          end
+        end
+      end
+
+      if problems.any?
+        redirect_to admin_planning_path(date: date), alert: problems.join(". ")
+        return
       end
 
       redirect_to admin_planning_path(date: date),
@@ -150,13 +170,14 @@ module Admin
         .includes(:stops)
         .find_each do |route|
           ActiveRecord::Base.transaction do
-            route.stops.update_all(
+            has_closed = route.stops.any?(&:closed?)
+            route.stops.where(status: "pending").update_all(
               delivery_route_id: nil,
               position: 0,
               estimated_arrival_time: nil,
               out_of_window: false
             )
-            route.update!(status: "cancelled", driver_id: nil, vehicle_id: nil)
+            route.update!(status: "cancelled", driver_id: nil, vehicle_id: nil) unless has_closed
           end
         end
     end
@@ -165,7 +186,7 @@ module Admin
       current_company.delivery_routes
         .for_date(@date)
         .active
-        .includes(:driver, :vehicle, stops: [ { customer: :locality }, :stop_evidences ])
+        .includes(:driver, :vehicle, stops: [ { customer: :locality }, :stop_evidences, :deliveries ])
         .order(:created_at, :id)
         .to_a
     end

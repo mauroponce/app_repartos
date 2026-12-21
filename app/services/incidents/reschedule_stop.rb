@@ -37,6 +37,12 @@ module Incidents
       new_stop = nil
 
       ActiveRecord::Base.transaction do
+        original_stop.lock!
+        @incident.lock!
+        unless @incident.can_reschedule?
+          @incident.errors.add(:base, "Esta incidencia ya tiene un reintento o fue cerrada.")
+          raise ActiveRecord::RecordInvalid.new(@incident)
+        end
         target_route = resolve_or_create_target_route(target_driver)
         next_pos = target_route ? (target_route.stops.maximum(:position) || 0) + 1 : 0
 
@@ -64,6 +70,8 @@ module Incidents
           window_start: original_stop.window_start,
           window_end: original_stop.window_end
         )
+
+        Deliveries::CarryToVisit.new(source_stop: original_stop, target_stop: new_stop).call
 
         target_route&.recalculate_estimates!
 
@@ -131,7 +139,9 @@ module Incidents
         amount = remaining.positive? ? remaining : nil
         [ pkgs, summary, amount ]
       else
-        [ original_stop.packages_count, original_stop.merchandise_summary, original_stop.amount_to_collect ]
+        amount = original_stop.amount_to_collect.nil? ? nil :
+          [ original_stop.amount_to_collect.to_d - original_stop.collected_amount.to_d, 0.to_d ].max
+        [ original_stop.packages_count, original_stop.merchandise_summary, amount ]
       end
     end
 

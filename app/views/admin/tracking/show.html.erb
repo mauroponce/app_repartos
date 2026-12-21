@@ -64,6 +64,15 @@
   </div>
 </header>
 
+<% if @rejected_sync_operations.any? %>
+  <div class="mx-5 mt-3 rh-card p-3 text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
+    <strong>Operaciones del repartidor que requieren atención</strong>
+    <% @rejected_sync_operations.each do |op| %>
+      <div><%= op.user.name %> · parada #<%= op.stop_id || "—" %> · <%= op.error_message %></div>
+    <% end %>
+  </div>
+<% end %>
+
 <% if @routes.any? && @view != "map" %>
   <nav class="rh-daytabs px-5" aria-label="Filtrar por repartidor">
     <%= link_to admin_tracking_path(date: @date, view: @view),
@@ -83,6 +92,14 @@
       <% end %>
     <% end %>
   </nav>
+<% end %>
+
+<% if @routes.any? %>
+  <div class="px-5 py-3">
+    <%= render "admin/tracking/day_totals", day_totals: @day_totals,
+          container_id: (@driver_id.present? ? "tracking-day-totals-driver-#{@driver_id}" : "tracking-day-totals") %>
+    <p class="text-[11.5px] mt-2" style="color:var(--muted);">Las entregas hechas sin señal aparecen pendientes hasta que el teléfono sincronice. Conciliá con el repartidor al cierre.</p>
+  </div>
 <% end %>
 
 <% if @routes.empty? %>

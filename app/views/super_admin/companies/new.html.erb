@@ -33,8 +33,8 @@
         <%= email_field_tag "admin[email_address]", params.dig(:admin, :email_address), required: true, class: "rh-input", placeholder: "admin@empresa.com" %>
       </label>
       <label class="rh-field">
-        <span>Contraseña inicial <span class="font-normal" style="color:var(--muted)">(opcional)</span></span>
-        <%= text_field_tag "admin[password]", nil, class: "rh-input", placeholder: "Vacío = se genera aleatoria" %>
+        <span>Contraseña inicial (mín. 10 caracteres)</span>
+        <%= password_field_tag "admin[password]", nil, required: true, minlength: 10, autocomplete: "new-password", class: "rh-input" %>
       </label>
     </div>
 

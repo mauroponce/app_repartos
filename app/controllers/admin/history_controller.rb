@@ -33,6 +33,7 @@ module Admin
             stops: [
               { customer: :locality },
               :closed_by,
+              :attempted_deliveries,
               { stop_evidences: { file_attachment: :blob } }
             ]
           )

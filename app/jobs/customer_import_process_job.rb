@@ -99,6 +99,7 @@ class CustomerImportProcessJob < ApplicationJob
           row_number: entry[:row_number],
           raw_data: entry[:raw_data],
           normalized_name: ext[:name],
+          normalized_external_code: ext[:external_code],
           normalized_phone: ext[:phone],
           normalized_street: ext[:street],
           normalized_street_number: ext[:street_number],
@@ -135,12 +136,13 @@ class CustomerImportProcessJob < ApplicationJob
     best = candidates.first
 
     if best
+      ambiguous = candidates.size > 1
       row.update!(
         latitude: best.latitude,
         longitude: best.longitude,
-        location_status: best.location_status,
+        location_status: ambiguous ? "needs_review" : best.location_status,
         manually_confirmed: false,
-        geocode_notes: best.match_detail
+        geocode_notes: ambiguous ? "Varios resultados posibles; revisar pin" : best.match_detail
       )
     else
       row.update!(
@@ -161,7 +163,7 @@ class CustomerImportProcessJob < ApplicationJob
         street_number: row.normalized_street_number,
         locality: row.locality,
         province_name: row.locality.province_name.presence || company.province_name,
-        limit: 1
+        limit: 3
       )
     rescue Geocoding::LocationiqClient::RateLimitError
       raise if attempts >= 3

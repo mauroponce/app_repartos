@@ -52,7 +52,7 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
     follow_redirect!
   end
 
-  test "planning view places map controller on rh-stage and includes inactive assigned driver and maintenance vehicle" do
+  test "planning view cancels a route assigned to an inactive driver" do
     inactive_driver = @company.users.create!(
       name: "Repartidor Inactivo",
       email_address: "inactivo-#{SecureRandom.hex(4)}@example.com",
@@ -77,8 +77,10 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
     get admin_planning_path(date: Date.current, route_id: route.id)
     assert_response :success
     assert_select "section.rh-stage[data-controller='map']"
-    assert_select "select[name='delivery_route[driver_id]'] option[selected]", text: "Repartidor Inactivo"
-    assert_select "select[name='delivery_route[vehicle_id]'] option[selected]", text: /Fiorino Taller/
+    assert_equal "cancelled", route.reload.status
+    assert_nil route.driver_id
+    assert_select "select[name='selection'] option", text: "Camila Reparto"
+    assert_select "select[name='selection'] option", text: "Repartidor Inactivo", count: 0
   end
 
   test "planning view disables route editing controls when route is in_progress" do
@@ -101,6 +103,21 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
     assert_select "select[name='delivery_route[driver_id]'][disabled]"
     assert_select "button[disabled]", text: /Optimizar orden/
     assert_select "button[disabled]", text: /Publicar/
+  end
+
+  test "planning permite asignar otro vehículo a una ruta borrador" do
+    other_vehicle = @company.vehicles.create!(name: "Fiorino 2", vehicle_type: "van")
+    route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver,
+      vehicle: @vehicle, status: "draft")
+
+    get admin_planning_path(date: Date.current, route_id: route.id)
+    assert_response :success
+    assert_select "select[name='delivery_route[vehicle_id]'] option[value='#{other_vehicle.id}']"
+
+    patch admin_delivery_route_path(route), params: { delivery_route: { vehicle_id: other_vehicle.id } }
+    assert_redirected_to admin_planning_path(date: route.scheduled_date, route_id: route.id)
+    assert_equal other_vehicle.id, route.reload.vehicle_id
+    assert route.delivery_route_events.where(kind: "vehicle_changed").exists?
   end
 
   test "delivery routes controller blocks mutations on non-editable routes" do
@@ -211,6 +228,7 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
         user: {
           name: "Nuevo Repartidor",
           email_address: "nuevo-#{SecureRandom.hex(4)}@example.com",
+          password: "password123",
           active: "1"
         },
         work_schedule: {

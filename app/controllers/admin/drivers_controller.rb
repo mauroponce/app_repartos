@@ -9,8 +9,7 @@ module Admin
     def new
       used_colors = current_company.drivers.pluck(:color)
       next_color = (User::DRIVER_COLORS - used_colors).first || User::DRIVER_COLORS.first
-      default_password = format("%08d", SecureRandom.random_number(100_000_000))
-      @driver = current_company.users.new(role: "driver", active: true, color: next_color, password: default_password)
+      @driver = current_company.users.new(role: "driver", active: true, color: next_color)
       @vehicles = current_company.vehicles.order(:name)
       render layout: false if turbo_frame_request?
     end
@@ -18,13 +17,19 @@ module Admin
     def create
       @driver = current_company.users.new(driver_params.merge(role: "driver"))
       @driver.work_schedule = build_work_schedule
-      pwd = params.dig(:user, :password).presence || format("%08d", SecureRandom.random_number(100_000_000))
+      pwd = params.dig(:user, :password).to_s
+      if pwd.length < 10
+        @driver.errors.add(:password, "debe tener al menos 10 caracteres")
+        @vehicles = current_company.vehicles.order(:name)
+        render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
+        return
+      end
       @driver.password = pwd
       @driver.password_confirmation = pwd
 
       if @driver.save
         redirect_to admin_drivers_path,
-          notice: "Repartidor creado. Email: #{@driver.email_address} · Clave: #{pwd}"
+          notice: "Repartidor creado. Entregá la clave por un canal privado; no queda visible en la aplicación."
       else
         @vehicles = current_company.vehicles.order(:name)
         render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
@@ -39,12 +44,19 @@ module Admin
     def update
       attrs = driver_params
       if params.dig(:user, :password).present?
+        if params.dig(:user, :password).length < 10
+          @driver.errors.add(:password, "debe tener al menos 10 caracteres")
+          @vehicles = current_company.vehicles.order(:name)
+          render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
+          return
+        end
         attrs = attrs.merge(password: params.dig(:user, :password), password_confirmation: params.dig(:user, :password))
       end
       @driver.assign_attributes(attrs)
       @driver.work_schedule = build_work_schedule if params[:work_schedule].present?
 
       if @driver.save
+        @driver.sessions.delete_all if params.dig(:user, :password).present?
         redirect_to admin_drivers_path, notice: "Repartidor actualizado."
       else
         @vehicles = current_company.vehicles.order(:name)
@@ -72,13 +84,14 @@ module Admin
         .includes(:stops)
         .find_each do |route|
           ActiveRecord::Base.transaction do
-            route.stops.update_all(
+            has_closed = route.stops.any?(&:closed?)
+            route.stops.where(status: "pending").update_all(
               delivery_route_id: nil,
               position: 0,
               estimated_arrival_time: nil,
               out_of_window: false
             )
-            route.update!(status: "cancelled", driver_id: nil, vehicle_id: nil)
+            route.update!(status: "cancelled", driver_id: nil, vehicle_id: nil) unless has_closed
           end
         end
     end

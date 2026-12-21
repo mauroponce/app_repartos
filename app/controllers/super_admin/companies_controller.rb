@@ -20,7 +20,11 @@ module SuperAdmin
       ActiveRecord::Base.transaction do
         @company.save!(context: :onboarding)
         if admin_attrs[:email_address].present?
-          generated_password = admin_attrs[:password].presence || SecureRandom.base58(14)
+          generated_password = admin_attrs[:password].to_s
+          if generated_password.length < 10
+            @company.errors.add(:base, "La contraseña inicial debe tener al menos 10 caracteres")
+            raise ActiveRecord::RecordInvalid.new(@company)
+          end
           @created_admin = @company.users.create!(
             name: admin_attrs[:name].presence || "Admin #{@company.name}",
             email_address: admin_attrs[:email_address],
@@ -29,14 +33,13 @@ module SuperAdmin
             role: "admin",
             active: true
           )
-          @generated_password = generated_password
         end
       end
 
       located = Companies::LocateDepot.call(@company)
       msg = [
         "Empresa creada.",
-        (@created_admin && "Admin: #{@created_admin.email_address} · Clave: #{@generated_password}."),
+        (@created_admin && "Admin: #{@created_admin.email_address}. Entregá la clave por un canal privado."),
         (located ? "Depósito ubicado (pendiente de confirmar en Configuración)." : "No se pudo ubicar el depósito automáticamente: el admin debe marcarlo en Configuración.")
       ].compact.join(" ")
       redirect_to super_admin_companies_path, notice: msg
@@ -73,6 +76,15 @@ module SuperAdmin
     end
 
     def impersonate
+      unless @company.support_allowed_until&.future?
+        redirect_to super_admin_companies_path, alert: "La empresa debe autorizar el acceso de soporte desde Configuración."
+        return
+      end
+      reason = params[:reason].to_s.strip
+      if reason.blank?
+        redirect_to super_admin_companies_path, alert: "Indicá el motivo del acceso de soporte."
+        return
+      end
       unless @company.active?
         redirect_to super_admin_companies_path, alert: "No podés impersonar una empresa suspendida."
         return
@@ -84,7 +96,9 @@ module SuperAdmin
         return
       end
 
-      impersonate_user!(admin)
+      access = SupportAccess.create!(company: @company, super_admin: current_user,
+        represented_user: admin, reason: reason, started_at: Time.current)
+      impersonate_user!(admin, access: access)
       redirect_to admin_planning_path, notice: "Impersonando a #{admin.email_address}."
     end
 

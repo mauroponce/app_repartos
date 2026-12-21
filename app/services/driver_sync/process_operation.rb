@@ -14,7 +14,10 @@ module DriverSync
       raise ArgumentError, "operation_id es obligatorio" if op_id.blank?
 
       existing = @company.sync_operations.find_by(operation_id: op_id)
-      return Result.new(operation: existing, idempotent_replay: true) if existing
+      if existing
+        raise ArgumentError, "La operación pertenece a otro repartidor" if existing.user_id != @user.id
+        return Result.new(operation: existing, idempotent_replay: true)
+      end
 
       action = @params["action"].to_s
       payload = @params["payload"].is_a?(Hash) ? @params["payload"] : {}
@@ -56,6 +59,7 @@ module DriverSync
       result
     rescue ActiveRecord::RecordNotUnique
       existing = @company.sync_operations.find_by!(operation_id: op_id)
+      raise ArgumentError, "La operación pertenece a otro repartidor" if existing.user_id != @user.id
       Result.new(operation: existing, idempotent_replay: true)
     rescue ActiveRecord::RecordInvalid => e
       rejected_op = @company.sync_operations.new(
@@ -83,6 +87,11 @@ module DriverSync
       end
 
       sync_op.delivery_route = route
+      unless %w[published in_progress].include?(route.status)
+        sync_op.status = route.status == "completed" ? "applied" : "rejected"
+        sync_op.error_message = "La ruta todavía no está publicada." if sync_op.status == "rejected"
+        return
+      end
       if route.status == "published"
         started_time = sync_op.client_recorded_at || Time.current
         route.update!(status: "in_progress", started_at: started_time)
@@ -105,6 +114,17 @@ module DriverSync
       end
 
       sync_op.delivery_route = route
+      route.lock!
+      unless %w[published in_progress completed].include?(route.status)
+        sync_op.status = "rejected"
+        sync_op.error_message = "La ruta todavía no está publicada."
+        return
+      end
+      if route.stops.where(status: "pending").exists?
+        sync_op.status = "rejected"
+        sync_op.error_message = "Quedan paradas pendientes. Cerrá o reasigná todas antes de finalizar."
+        return
+      end
       if %w[published in_progress].include?(route.status)
         finished_time = sync_op.client_recorded_at || Time.current
         route.update!(status: "completed", completed_at: finished_time)
@@ -129,8 +149,27 @@ module DriverSync
         return
       end
 
+      stop.lock!
+      route = stop.delivery_route
+      unless route && route.driver_id == @user.id
+        sync_op.status = "rejected"
+        sync_op.error_message = "La parada ya no pertenece a tu ruta."
+        return
+      end
+      route.lock!
       sync_op.stop = stop
-      sync_op.delivery_route = stop.delivery_route
+      sync_op.delivery_route = route
+
+      if stop.closed? || stop.status == "skipped"
+        sync_op.status = "conflict"
+        sync_op.error_message = "La parada ya tiene un cierre confirmado. Pedí una corrección a administración."
+        return
+      end
+      unless %w[published in_progress].include?(route.status) && route.driver_id == @user.id
+        sync_op.status = "rejected"
+        sync_op.error_message = "La ruta ya no admite cierres de paradas."
+        return
+      end
 
       new_status = payload["status"].to_s
       unless %w[delivered not_delivered rescheduled].include?(new_status)
@@ -162,12 +201,13 @@ module DriverSync
 
       # Si la parada se reprogramó a una fecha futura, creamos automáticamente una visita puntual para esa fecha (sin duplicar)
       if new_status == "rescheduled" && rescheduled_date.present? && rescheduled_date > stop.scheduled_date
-        already_scheduled = @company.stops.exists?(
+        has_deliveries = stop.deliveries.exists?
+        already_scheduled = !has_deliveries && @company.stops.exists?(
           scheduled_date: rescheduled_date,
           customer_id: stop.customer_id
         )
         unless already_scheduled
-          @company.stops.create!(
+          retry_stop = @company.stops.create!(
             scheduled_date: rescheduled_date,
             customer: stop.customer,
             customer_schedule: nil,
@@ -176,13 +216,14 @@ module DriverSync
             merchandise_summary: stop.merchandise_summary,
             packages_count: stop.packages_count,
             weight_kg: stop.weight_kg,
-            amount_to_collect: stop.amount_to_collect,
+            amount_to_collect: stop.amount_to_collect.nil? ? nil : [ stop.amount_to_collect.to_d - stop.collected_amount.to_d, 0.to_d ].max,
             notes: [ "Reprogramada del #{stop.scheduled_date.strftime('%d/%m')}", stop.driver_notes, stop.notes ].compact_blank.join(" · "),
             time_window_mode: stop.time_window_mode,
             preferred_time: stop.preferred_time,
             window_start: stop.window_start,
             window_end: stop.window_end
           )
+          Deliveries::CarryToVisit.new(source_stop: stop, target_stop: retry_stop).call
         end
       end
 
@@ -191,7 +232,6 @@ module DriverSync
       end
 
       # Transición automática de la ruta a in_progress o completed
-      route = stop.delivery_route
       event_time = client_time || Time.current
       if route.status == "published"
         route.update!(status: "in_progress", started_at: event_time)

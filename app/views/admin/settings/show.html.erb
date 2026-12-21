@@ -7,6 +7,16 @@
 
 <div class="rh-page">
   <div class="rh-page-stack">
+    <div class="rh-card p-5 space-y-2">
+      <h2 class="font-bold">Acceso de soporte</h2>
+      <p class="text-[13px]">RutaHoy sólo puede ingresar a tu cuenta administrativa cuando lo autorizás. La autorización dura 24 horas y podés revocarla.</p>
+      <% if @company.support_allowed_until&.future? %>
+        <p class="text-[12px]">Autorizado hasta <%= l(@company.support_allowed_until, format: :short) %>.</p>
+        <%= button_to "Revocar acceso", revoke_support_admin_settings_path, method: :delete, class: "btn-ghost" unless impersonating? %>
+      <% elsif !impersonating? %>
+        <%= button_to "Autorizar soporte por 24 horas", authorize_support_admin_settings_path, method: :post, class: "btn-ghost" %>
+      <% end %>
+    </div>
     <%= form_with model: @company, url: admin_settings_path, method: :patch,
           data: {
             controller: "location-picker locality-select",

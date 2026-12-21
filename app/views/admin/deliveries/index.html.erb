@@ -1,0 +1,55 @@
+<% content_for :title, "Entregas del día" %>
+<header class="rh-header">
+  <div><h1>Entregas del día</h1><p><%= short_es_date(@date) %> · <%= @counts[:total] %> entregas, <%= @counts[:unassigned] %> sin asignar, <%= @counts[:address] %> con pin a revisar</p></div>
+  <div class="flex gap-2 flex-wrap">
+    <%= link_to "Planificar", admin_planning_path(date: @date), class: "btn-ghost" %>
+    <%= link_to "Importar planilla", new_admin_delivery_import_path, class: "btn-primary" %>
+    <%= link_to "Exportar resultados CSV", export_admin_deliveries_path(from: @date, to: @date), class: "btn-ghost" %>
+  </div>
+</header>
+<div class="rh-card p-4 mb-4">
+  <%= form_with url: admin_deliveries_path, method: :get, class: "flex flex-wrap gap-2 items-end" do %>
+    <label class="rh-field"><span>Fecha</span><%= date_field_tag :date, @date.iso8601, class: "rh-input" %></label>
+    <label class="rh-field"><span>Cliente, código o remito</span><%= text_field_tag :q, params[:q], class: "rh-input" %></label>
+    <label class="rh-field"><span>Estado</span><%= select_tag :status, options_for_select([ [ "Todos", "" ], [ "Sin asignar", "unassigned" ], [ "Asignadas", "assigned" ], [ "Domicilio a revisar", "address_problem" ] ] + Stop::STATUS_LABELS.map { |key, label| [ label, key ] }, params[:status]), class: "rh-select" %></label>
+    <label class="rh-field"><span>Recorrido</span><%= select_tag :delivery_route_id, options_for_select(current_company.delivery_routes.for_date(@date).includes(:driver).map { |r| [ r.display_name, r.id ] }, params[:delivery_route_id]), include_blank: "Todos", class: "rh-select" %></label>
+    <label class="rh-field"><span>Repartidor</span><%= select_tag :driver_id, options_for_select(@drivers, params[:driver_id]), include_blank: "Todos", class: "rh-select" %></label>
+    <label class="rh-field"><span>Vehículo</span><%= select_tag :vehicle_id, options_for_select(@vehicles, params[:vehicle_id]), include_blank: "Todos", class: "rh-select" %></label>
+    <%= submit_tag "Filtrar", class: "btn-ghost" %>
+  <% end %>
+  <div class="mt-2 text-sm"><%= @total %> resultado(s). Para exportar un período, usá fecha desde/hasta en el enlace:</div>
+  <%= form_with url: export_admin_deliveries_path, method: :get, class: "flex gap-2 items-end flex-wrap mt-2" do %>
+    <label class="rh-field"><span>Desde</span><%= date_field_tag :from, @date.iso8601, class: "rh-input" %></label>
+    <label class="rh-field"><span>Hasta</span><%= date_field_tag :to, @date.iso8601, class: "rh-input" %></label>
+    <label class="rh-field"><span>Recorrido (opcional)</span><%= select_tag :delivery_route_id, options_for_select(current_company.delivery_routes.for_date(@date).includes(:driver).map { |route| [ route.display_name, route.id ] }, params[:delivery_route_id]), include_blank: "Todos", class: "rh-select" %></label>
+    <%= submit_tag "Descargar período", class: "btn-ghost" %>
+  <% end %>
+</div>
+<%= form_with url: bulk_assign_admin_deliveries_path(date: @date), method: :patch, data: { controller: "delivery-selection" } do %>
+  <div class="rh-card p-4 mb-3 flex gap-2 items-end flex-wrap">
+    <label class="rh-field"><span>Asignar seleccionadas a recorrido borrador</span><%= select_tag :delivery_route_id, options_for_select(@routes.map { |r| [ "#{r.display_name}#{r.vehicle ? " · #{r.vehicle.display_name}" : ''}", r.id ] }), prompt: "Elegí recorrido", required: true, class: "rh-select" %></label>
+    <%= submit_tag "Asignar", class: "btn-primary" %>
+    <span class="text-sm">Si elegís varios remitos de una parada, se mueve una sola visita.</span>
+  </div>
+  <div class="rh-card overflow-x-auto">
+    <table class="w-full text-sm"><thead><tr class="text-left border-b" style="border-color:var(--stroke);"><th class="p-3"><input type="checkbox" aria-label="Seleccionar entregas de esta página" data-action="delivery-selection#toggleAll"></th><th class="p-3">Cliente / código</th><th class="p-3">Entrega / remito</th><th class="p-3">Bultos</th><th class="p-3">Parada / recorrido</th><th class="p-3">Estado</th></tr></thead>
+      <tbody>
+        <% @deliveries.each do |delivery| %>
+          <% stop = delivery.stop %>
+          <tr class="border-b" style="border-color:var(--stroke);">
+            <td class="p-3"><%= check_box_tag "delivery_ids[]", delivery.id, false, disabled: stop.closed? || (stop.delivery_route && stop.delivery_route.status != "draft"), data: { delivery_selection_target: "item" } %></td>
+            <td class="p-3"><strong><%= delivery.customer.name %></strong><br><%= delivery.customer.external_code || "Sin código" %><% if delivery.customer.location_status != "confirmed" || !delivery.customer.located? %><br><span style="color:var(--amber);">Revisar pin</span><% end %></td>
+            <td class="p-3"><%= delivery.external_code || "Sin código" %><br>Remito <%= delivery.remito_number || "s/n" %></td>
+            <td class="p-3"><%= delivery.packages_count %></td>
+            <td class="p-3">#<%= stop.id %> · <%= stop.delivery_route&.display_name || "Sin asignar" %><br><%= stop.delivery_route&.vehicle&.display_name %><% if delivery.scheduled_date != stop.scheduled_date %><br>Reintento del <%= delivery.scheduled_date.strftime("%d/%m/%Y") %><% end %></td>
+            <td class="p-3"><%= Stop::STATUS_LABELS.fetch(stop.status, stop.status) %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+<% end %>
+<div class="flex gap-3 mt-4">
+  <% if @page > 1 %><%= link_to "Anterior", admin_deliveries_path(date: @date, page: @page - 1, q: params[:q], status: params[:status], delivery_route_id: params[:delivery_route_id], driver_id: params[:driver_id], vehicle_id: params[:vehicle_id]), class: "btn-ghost" %><% end %>
+  <% if @page * 50 < @total %><%= link_to "Siguiente", admin_deliveries_path(date: @date, page: @page + 1, q: params[:q], status: params[:status], delivery_route_id: params[:delivery_route_id], driver_id: params[:driver_id], vehicle_id: params[:vehicle_id]), class: "btn-ghost" %><% end %>
+</div>

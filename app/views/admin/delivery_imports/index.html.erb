@@ -1,0 +1,10 @@
+<% content_for :title, "Importaciones de entregas" %>
+<header class="rh-header"><h1>Importaciones de entregas</h1><%= link_to "Nueva importación", new_admin_delivery_import_path, class: "btn-primary" %></header>
+<div class="rh-card p-5 max-w-4xl space-y-2">
+  <% @imports.each do |batch| %>
+    <div class="flex justify-between border-b py-2" style="border-color:var(--stroke);">
+      <%= link_to batch.filename, admin_delivery_import_path(batch), class: "btn-link" %>
+      <span><%= batch.total_rows %> filas · <%= batch.status == "committed" ? "Confirmado" : "En revisión" %></span>
+    </div>
+  <% end %>
+</div>

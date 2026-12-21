@@ -1,6 +1,16 @@
 require "test_helper"
 
 class Geocoding::LocationiqClientTest < ActiveSupport::TestCase
+  test "same house number on another street remains under review" do
+    client = Geocoding::LocationiqClient.new(api_key: "test")
+    candidate = client.send(:build_candidate, {
+      "lat" => "-34.70", "lon" => "-58.40", "display_name" => "Otra calle 100",
+      "address" => { "road" => "Otra calle", "house_number" => "100", "city" => "Banfield" },
+      "matchquality" => { "matchcode" => "exact", "matchlevel" => "house_number" }
+    }, expected_street: "Maipú", expected_number: "100", expected_locality: "Banfield")
+    assert_equal "needs_review", candidate.location_status
+  end
+
   test "search_address usa la provincia de la localidad y agrega partido solo si es ambigua" do
     gerli = Locality.create!(georef_id: "1", province_code: "AR-B", province_name: "Buenos Aires", department_name: "Lanús", name: "Gerli", name_ambiguous: true)
     palermo = Locality.create!(georef_id: "2", province_code: "AR-C", province_name: "Ciudad Autónoma de Buenos Aires", department_name: "Comuna 14", name: "Palermo")

@@ -33,6 +33,10 @@
               <span class="ml-2" style="color:var(--muted)"><%= admin.email_address %></span>
             </div>
             <%= status_pill(admin.active? ? "Activo" : "Inactivo", admin.active? ? :green : :grey) %>
+            <%= form_with url: super_admin_company_admin_path(@company, admin), method: :patch, scope: :user, class: "flex gap-1" do |f| %>
+              <%= f.password_field :password, required: true, minlength: 10, autocomplete: "new-password", placeholder: "Nueva clave", class: "rh-input text-[12px]" %>
+              <%= f.submit "Restablecer", class: "btn-ghost text-[12px]" %>
+            <% end %>
           </li>
         <% end %>
       </ul>
@@ -43,6 +47,7 @@
       <%= form_with url: super_admin_company_admins_path(@company), scope: :user, class: "grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t", style: "border-color:var(--stroke)" do |f| %>
         <%= f.text_field :name, required: true, placeholder: "Nombre", class: "rh-input" %>
         <%= f.email_field :email_address, required: true, placeholder: "Email", class: "rh-input" %>
+        <%= f.password_field :password, required: true, minlength: 10, autocomplete: "new-password", placeholder: "Clave inicial (mín. 10)", class: "rh-input" %>
         <%= f.submit "Agregar admin", class: "btn-primary" %>
       <% end %>
     </div>

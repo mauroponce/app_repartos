@@ -29,7 +29,7 @@ class LocalitiesAndOnboardingTest < ActionDispatch::IntegrationTest
       post super_admin_companies_path, params: {
         company: { name: "Distribuidora Sur", province_name: "Buenos Aires", depot_street: "Av. Meeks", depot_street_number: "500", depot_locality_id: @lomas.id,
                    default_service_minutes: 99 },
-        admin: { name: "Owner", email_address: "owner@sur.test" }
+        admin: { name: "Owner", email_address: "owner@sur.test", password: "password123" }
       }
     end
     assert_redirected_to super_admin_companies_path

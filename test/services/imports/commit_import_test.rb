@@ -25,6 +25,7 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     assert_equal 2, parsed.size
     assert_equal "Maipú", parsed.first[:extracted][:street]
     assert_equal "380", parsed.first[:extracted][:street_number]
+    assert_equal "C-001", parsed.first[:extracted][:external_code]
 
     import = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
     import.rows.create!(
@@ -56,6 +57,60 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     created = @company.customers.find_by!(name: "Kiosco Nuevo")
     assert_equal "confirmed", created.location_status
     assert_equal false, created.location_manually_confirmed?
+  end
+
+  test "reimport by stable code updates renamed customer without creating another" do
+    customer = @company.customers.create!(name: "Nombre viejo", street: "Maipú", street_number: "100",
+      locality: @banfield, external_code: "EXT-7")
+    import = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+    import.rows.create!(company: @company, row_number: 2, normalized_external_code: "EXT-7",
+      normalized_name: "Nombre nuevo", normalized_street: "Mitre", normalized_street_number: "200", locality: @banfield)
+
+    result = Imports::CommitImport.new(import).call
+    assert_equal 1, result.updated_count
+    assert_equal 1, @company.customers.count
+    assert_equal "Nombre nuevo", customer.reload.name
+    assert_equal "Mitre", customer.street
+  end
+
+  test "reimport by code clears an old street number and pin when the new address has no number" do
+    customer = @company.customers.create!(name: "Sucursal", street: "Maipú", street_number: "100",
+      locality: @banfield, external_code: "EXT-8", latitude: -34.74, longitude: -58.39,
+      location_status: "confirmed", location_manually_confirmed: true)
+    import = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+    import.rows.create!(company: @company, row_number: 2, normalized_external_code: "EXT-8",
+      normalized_name: "Sucursal", normalized_street: "Maipú", locality: @banfield,
+      location_status: "unlocated")
+
+    Imports::CommitImport.new(import).call
+
+    customer.reload
+    assert_nil customer.street_number
+    assert_nil customer.latitude
+    assert_equal "unlocated", customer.location_status
+    assert_not customer.location_manually_confirmed?
+  end
+
+  test "duplicate external codes in one import require explicit resolution" do
+    import = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+    2.times do |index|
+      import.rows.create!(company: @company, row_number: index + 2, normalized_external_code: "EXT-8",
+        normalized_name: "Local #{index}", normalized_street: "Maipú", normalized_street_number: (10 + index).to_s,
+        locality: @banfield)
+    end
+
+    assert_raises(Imports::CommitImport::AmbiguousIdentityError) { Imports::CommitImport.new(import).call }
+    assert_equal 0, @company.customers.count
+    assert_equal "ready_for_review", import.reload.status
+  end
+
+  test "same name and street with different number are separate delivery points" do
+    @company.customers.create!(name: "Cadena", street: "Maipú", street_number: "10", locality: @banfield)
+    import = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+    import.rows.create!(company: @company, row_number: 2, normalized_name: "Cadena", normalized_street: "Maipú",
+      normalized_street_number: "20", locality: @banfield)
+    assert_equal 1, Imports::CommitImport.new(import).call.created_count
+    assert_equal 2, @company.customers.count
   end
 
   test "crea y actualiza CustomerSchedule activos, Repartidor habitual y protege location_manually_confirmed incluso frente a needs_review o unlocated" do

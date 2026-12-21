@@ -1,0 +1,11 @@
+[Unit]
+Description=Backup diario RutaHoy
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=20m
+Persistent=true
+Unit=rutahoy-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -51,7 +51,7 @@ class DriverSync::ProcessOperationTest < ActiveSupport::TestCase
     assert_equal 25000, future_stops.first.amount_to_collect.to_i
   end
 
-  test "does not duplicate future stop when re-updating an already rescheduled stop" do
+  test "different UUID cannot overwrite an already closed stop" do
     first_params = {
       operation_id: SecureRandom.uuid,
       action: "close_stop",
@@ -78,7 +78,8 @@ class DriverSync::ProcessOperationTest < ActiveSupport::TestCase
       }
     }
     result = DriverSync::ProcessOperation.new(user: @driver, params: second_params).call
-    assert_equal "applied", result.operation.status
+    assert_equal "conflict", result.operation.status
+    assert_nil @stop.reload.driver_notes
 
     future_stops = @company.stops.for_date(Date.new(2026, 12, 18)).where(customer: @customer)
     assert_equal 1, future_stops.count
@@ -144,7 +145,49 @@ class DriverSync::ProcessOperationTest < ActiveSupport::TestCase
       }
     ).call
 
-    assert_equal "applied", finish_res.operation.status
-    assert_equal "completed", @route.reload.status
+    assert_equal "rejected", finish_res.operation.status
+    assert_equal "in_progress", @route.reload.status
+  end
+
+  test "repeated closure with another UUID preserves payment and first close" do
+    first = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop",
+      payload: { stop_id: @stop.id, status: "delivered", collected_amount: 25000, payment_method: "cash" }
+    }).call
+    assert_equal "applied", first.operation.status
+
+    second = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop",
+      payload: { stop_id: @stop.id, status: "not_delivered", failure_reason: "closed", collected_amount: 0 }
+    }).call
+    assert_equal "conflict", second.operation.status
+    assert_equal "delivered", @stop.reload.status
+    assert_equal 25000, @stop.collected_amount.to_i
+  end
+
+  test "same operation id cannot replay as another driver" do
+    other = @company.users.create!(name: "Otro", email_address: "otro@test.com", password: "password123", role: "driver")
+    operation_id = SecureRandom.uuid
+    DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: operation_id, action: "start_route", payload: { delivery_route_id: @route.id }
+    }).call
+    assert_raises(ArgumentError) do
+      DriverSync::ProcessOperation.new(user: other, params: {
+        operation_id: operation_id, action: "start_route", payload: { delivery_route_id: @route.id }
+      }).call
+    end
+  end
+
+  test "draft routes reject start and stop closures" do
+    @route.update!(status: "draft")
+    start = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "start_route", payload: { delivery_route_id: @route.id }
+    }).call
+    close = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop", payload: { stop_id: @stop.id, status: "delivered" }
+    }).call
+    assert_equal "rejected", start.operation.status
+    assert_equal "rejected", close.operation.status
+    assert_equal "pending", @stop.reload.status
   end
 end

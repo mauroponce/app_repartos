@@ -32,7 +32,7 @@ class StopValidationsTest < ActiveSupport::TestCase
   test "stop allows customer and delivery_route from the same company" do
     company = Company.new(id: 1)
     customer = Customer.new(id: 10, company: company)
-    route = DeliveryRoute.new(id: 20, company: company)
+    route = DeliveryRoute.new(id: 20, company: company, scheduled_date: Date.current)
 
     stop = Stop.new(
       company: company,

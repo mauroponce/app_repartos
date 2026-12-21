@@ -13,6 +13,8 @@ SaaS multi-tenant en **Ruby on Rails 8.1** para la planificación y ejecución d
 
 ## Comandos principales (Docker)
 
+Producción en VPS: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
 ### Levantar toda la aplicación (PostgreSQL 16 + Rails + Solid Queue + Tailwind)
 
 ```bash
@@ -22,15 +24,21 @@ docker compose up
 ### Correr tests dentro del contenedor
 
 ```bash
-docker compose exec web bin/rails test
+docker compose exec -e RAILS_ENV=test -e RUTAHOY_TEST_DATABASE=rutahoy_test_mi_sesion_nueva web bin/rails db:create
+docker compose exec -e RAILS_ENV=test -e RUTAHOY_TEST_DATABASE=rutahoy_test_mi_sesion_nueva web bin/rails db:schema:load
+docker compose exec -e RAILS_ENV=test -e RUTAHOY_TEST_DATABASE=rutahoy_test_mi_sesion_nueva web bin/rails test
 ```
 
-### Consola Rails y carga de catálogo geográfico (`db:seed`, solo en development)
+Elegí un nombre **nuevo** `rutahoy_test_<identificador>` y comprobá que no exista antes de correr `test`, `db:create`, `db:migrate` o `db:schema:load`: esos comandos pueden preparar o reinicializar la base de test. Por ejemplo, `docker compose exec db psql -U rutahoy -d postgres -Atc "SELECT datname FROM pg_database WHERE datname = 'rutahoy_test_mi_sesion_nueva'"` no debe devolver filas. La configuración rechaza `rutahoy_test` y cualquier nombre de desarrollo o producción; `RUTAHOY_TEST_DATABASE` prevalece sobre un `DATABASE_URL` heredado de `.env`. Si se usa sólo `DATABASE_URL`, su nombre también debe cumplir el patrón aislado. Cada test crea sus propias localidades; `test/services/localities/catalog_test.rb` carga un catálogo mínimo propio. Para cargar el catálogo completo en un entorno de demo, ejecutá `bin/rails localities:load` allí.
+
+### Consola Rails y carga de catálogo geográfico
 
 ```bash
 docker compose exec web bin/rails console
-docker compose exec web bin/rails db:seed
+docker compose exec web bin/rails localities:load
 ```
+
+`db:seed` carga el catálogo y crea el superadministrador inicial sólo en development. No crea empresas de ejemplo.
 
 ### Recrear contenedor luego de cambios (por ej. en `.env`)
 

@@ -1,0 +1,272 @@
+# Despliegue de RutaHoy en un VPS
+
+Producción: Ubuntu Server **24.04 LTS** x86_64, Ruby 3.4.13, Rails 8.1.4.1, Puma, PostgreSQL 16 local, Solid Queue, Caddy y systemd. Una base `rutahoy_production` contiene aplicación, Queue, Cache y Cable. `app.rutahoy.com` aloja la app; `rutahoy.com` puede seguir mostrando la landing. Docker Compose continúa siendo el entorno local.
+
+## 1. Crear el servidor
+
+1. En Hetzner Cloud, verificar que el VPS tenga Ubuntu Server 24.04 LTS x86_64, 20 GB o más y acceso mediante tu clave SSH. En los comandos locales, `rutahoy_production` es el alias de `~/.ssh/config`, que ya define la IP, el usuario `root` y la clave.
+2. Desde tu equipo, comprobar el acceso: `ssh rutahoy_production`. Salir con `exit` y verificar que podés iniciar una **segunda sesión** con tu clave antes de desactivar contraseñas SSH.
+3. Preparar un registro DNS `A` para `app.rutahoy.com` apuntando a `95.216.211.50`. Caddy emitirá el certificado cuando DNS y puertos 80/443 funcionen.
+4. El puerto SSH se obtiene de la sesión actual. Si ejecutás la instalación desde consola web o un puerto especial, pasar `SSH_PORT=PUERTO` expresamente.
+
+## 2. Instalación inicial
+
+Primero, desde tu equipo y con estos cambios ya publicados en `main`, copiar sólo los archivos de arranque (sin `.env` ni claves):
+
+```bash
+ssh rutahoy_production 'mkdir -p /root/rutahoy-bootstrap'
+scp -r .ruby-version scripts ops rutahoy_production:/root/rutahoy-bootstrap/
+ssh rutahoy_production
+```
+
+Desde la primera sesión SSH abierta en el VPS, ejecutar:
+
+```bash
+cat /etc/os-release | grep -E '^(ID|VERSION_ID)='
+df -h /
+sudo SSH_PORT="${SSH_CONNECTION##* }" bash /root/rutahoy-bootstrap/scripts/setup_server.sh
+swapon --show
+sudo systemctl status postgresql caddy --no-pager
+test -x /opt/rutahoy/ruby/bin/ruby
+sudo -iu rutahoy test -r /etc/rutahoy/rutahoy.env
+sudo -iu rutahoy test -w /srv/rutahoy/releases
+sudo -iu rutahoy psql -d rutahoy_production -Atqc 'SELECT 1'
+```
+
+El instalador exige 6 GB libres, crea **2 GB de swap antes de APT**, compila Ruby con `make -j1` y SHA256 verificado, crea `rutahoy`, PostgreSQL y su base, Caddy, servicios, backup diario, firewall y actualizaciones de seguridad. Reemplaza el sitio de ejemplo de Caddy por el import del subdominio y guarda una copia del archivo original; se detiene si encuentra un Caddyfile personalizado. Puede tardar varios minutos en 1 vCPU. Es repetible y **no** carga clientes ni ejecuta seeds. Las unidades se habilitan, pero el primer deploy las inicia al terminar.
+
+Agregá la clave pública mostrada al repositorio GitHub `mauroponce/app_repartos` en *Settings → Deploy keys*, con acceso **sólo lectura**. Antes de confiar en GitHub, comparar las huellas SSH con [las huellas oficiales de GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints):
+
+```bash
+ssh-keyscan github.com >/tmp/github_hosts
+ssh-keygen -lf /tmp/github_hosts
+# Comparar huellas; sólo después:
+sudo install -o rutahoy -g rutahoy -m 0644 /tmp/github_hosts /srv/rutahoy/.ssh/known_hosts
+sudo -iu rutahoy git clone --depth 1 --branch main git@github.com:mauroponce/app_repartos.git /srv/rutahoy/bootstrap
+```
+
+Editar `/etc/rutahoy/rutahoy.env` como root (`sudoedit /etc/rutahoy/rutahoy.env`). Sustituir todos los `REEMPLAZAR` de [production.env.example](../ops/production.env.example), especialmente `RAILS_MASTER_KEY` del archivo local no versionado `config/master.key`, R2, LocationIQ, Gemini y `PMTILES_URL`. Usar una asignación `CLAVE='valor'` por línea, sin `export`, espacios alrededor de `=` ni comentarios al final. Las comillas simples permiten que **systemd y Bash lean el mismo valor**, incluso si una URL contiene `&` o un secreto contiene `$`; el valor no puede contener una comilla simple ni un salto de línea. El archivo debe seguir con `root:rutahoy` y modo `0640`:
+
+```bash
+sudo chown root:rutahoy /etc/rutahoy/rutahoy.env
+sudo chmod 0640 /etc/rutahoy/rutahoy.env
+sudo bash -n /etc/rutahoy/rutahoy.env
+sudo -iu rutahoy bash -c 'set -a; source /etc/rutahoy/rutahoy.env; test "$APP_HOST" = app.rutahoy.com && test -n "$RAILS_MASTER_KEY" && test "$ACTIVE_STORAGE_SERVICE" = cloudflare_r2'
+```
+
+Las evidencias se suben a R2 desde el navegador. Configurar CORS del bucket privado para `https://app.rutahoy.com`, método `PUT` y encabezados indicados en README. `ACTIVE_STORAGE_SERVICE=cloudflare_r2` es obligatorio. PostgreSQL usa el socket Unix y autenticación local del usuario `rutahoy`; no necesita contraseña de base. Rails imprime logs en journald. Action Mailer está cargado, pero no hay SMTP configurado ni correos funcionales que el despliegue requiera.
+
+La app acepta `Host: app.rutahoy.com`, genera URLs HTTPS, limita el origen de Action Cable a `https://app.rutahoy.com` y usa `wss://app.rutahoy.com/cable`; Caddy reenvía WebSockets. Las cookies son `Secure` y quedan limitadas al subdominio porque no se configura `Domain`. No cambiar DNS ni Caddy de `rutahoy.com`: esa landing sigue en su alojamiento actual.
+
+Verificar la clave SSH de acceso al VPS; luego deshabilitar autenticación por contraseña en `/etc/ssh/sshd_config.d/90-rutahoy.conf` con `PasswordAuthentication no`, ejecutar `sudo sshd -t && sudo systemctl reload ssh` y probar una sesión nueva. El script no cambia SSH a ciegas para evitar bloquear el acceso.
+
+## 3. Primer deploy
+
+**Confirmar antes si ya existe producción con datos.** En un servidor realmente nuevo, la tabla pública debe estar vacía:
+
+```bash
+sudo -iu rutahoy psql -d rutahoy_production -Atqc "SELECT count(*) FROM pg_tables WHERE schemaname='public'"
+```
+
+Si devuelve `0` y no hay datos de producción en otro VPS o contenedor, registrar esa revisión una sola vez:
+
+```bash
+sudo -iu rutahoy touch /srv/rutahoy/shared/data_state_verified
+sudo -iu rutahoy bash /srv/rutahoy/bootstrap/scripts/deploy.sh
+curl -I https://app.rutahoy.com/up
+```
+
+El primer deploy ejecuta las migraciones y carga sólo el catálogo oficial de localidades. **No usar `db:seed`**. Para crear el primer superadmin sin guardar la clave en el historial de shell:
+
+```bash
+sudo -iu rutahoy
+cd /srv/rutahoy/current
+set -a; source /etc/rutahoy/rutahoy.env; set +a
+export PATH="/opt/rutahoy/ruby/bin:$PATH" BUNDLE_PATH=/srv/rutahoy/shared/bundle BUNDLE_WITHOUT=development:test RAILS_ENV=production
+bin/rails console
+```
+
+Dentro de la consola Rails (reemplazar sólo el email; la clave se escribe oculta):
+
+```ruby
+require "io/console"
+print "Clave: "; password = STDIN.noecho(&:gets).chomp; puts
+User.create!(name: "Super Admin", email_address: "tu-email@dominio.com", password: password, password_confirmation: password, role: "super_admin", company: nil)
+password = nil
+```
+
+Salir con `exit`. No apuntar DNS a una instancia vacía si hay datos anteriores sin migrar.
+
+## 4. Deploys siguientes
+
+Conectarse por SSH, entrar como `rutahoy` y ejecutar siempre:
+
+```bash
+sudo -iu rutahoy
+cd /srv/rutahoy/current
+bash scripts/deploy.sh
+```
+
+El script toma un lock, comprueba espacio, clona `main` en una release nueva (o el SHA indicado con `DEPLOY_COMMIT`), registra el SHA en `/srv/rutahoy/shared/deployments.log`, detiene web y jobs para mantener RAM disponible, reutiliza gemas/assets si no cambiaron, hace backup antes de migrar, migra, cambia el symlink de forma atómica y comprueba `/up`. Si falla, vuelve al código anterior y trata de levantar sus servicios. Conserva las últimas tres releases gestionadas por el script. Los archivos persistentes viven en PostgreSQL, R2 y `/srv/rutahoy/shared`; nunca dentro de una release. El downtime abarca instalación de gemas y assets cuando cambian, por lo que puede durar varios minutos en 1 GB. Programarlo fuera del reparto activo.
+
+La instalación de gemas usa `bundle install --jobs=1`; la compilación de assets corre con web y jobs detenidos. El deploy exige 1,5 GB libres antes de empezar. En un VPS de 20 GB, revisar `df -h /` antes de cada actualización y copiar backups fuera del VPS.
+
+## 5. Datos existentes en las cuatro bases antiguas
+
+La migración de [ConsolidateSolidTablesIntoPrimary](../db/migrate/20261220120000_consolidate_solid_tables_into_primary.rb) crea las tablas Solid en `rutahoy_production`. El deploy **se niega a arrancar** si detecta bases `_queue`, `_cache` o `_cable` sin revisión. No restaura ni elimina datos automáticamente.
+
+Para una instalación anterior, programar downtime y hacer una migración asistida:
+
+1. Identificar dónde están realmente las cuatro bases (el antiguo PostgreSQL puede estar en Docker). Guardar `pg_dump -Fc -Z 6` de **cada una** y verificar con `pg_restore --list`; copiar las cuatro copias fuera del VPS. Guardar también credenciales y contenido R2. Si PostgreSQL antiguo ocupa 5432, usar otro VPS para preparar el nuevo o detenerlo sólo en la ventana acordada.
+2. Detener el Puma/Queue antiguos; verificar que no queden trabajos en ejecución (`solid_queue_claimed_executions` debe estar vacío o cada trabajo debe resolverse antes de copiar). Restaurar el dump de la base principal en una `rutahoy_production` **vacía** del PostgreSQL nuevo, con `--no-owner --no-acl` y sin `--clean` sobre una base existente. Comparar conteos de `companies`, `customers`, `stops`, `active_storage_blobs` y `schema_migrations`.
+3. En el checkout nuevo, con el entorno de producción cargado, instalar gemas y ejecutar `bin/rails db:migrate` para crear las tablas Solid. Importar el **data-only** de todas las tablas y secuencias `public.solid_queue_*` desde la base Queue antigua a la base principal mediante `pg_dump -Fc --data-only --table='public.solid_queue_*' --exclude-table-data='public.solid_queue_processes'` y `pg_restore --data-only --single-transaction --exit-on-error`. No copiar filas de `solid_queue_processes`: representan procesos ya detenidos. Cache y Cable son datos temporales; sus tablas quedan vacías en la base nueva.
+4. Comparar por tabla los conteos de jobs pendientes, programados, fallidos, recurrentes y batches, junto con `max(id)`/secuencias. Probar un job inocuo en el entorno nuevo. Guardar los dumps y **no borrar** las bases antiguas durante la validación. Sólo entonces crear `data_state_verified` y `legacy_consolidated` en `/srv/rutahoy/shared`, ejecutar el deploy y verificar el seguimiento en dos sesiones.
+
+Este procedimiento necesita adaptar los comandos de extracción a la ubicación real de PostgreSQL antiguo. Una migración de esquema posterior puede impedir volver al código antiguo; el rollback de código **no** revierte migraciones. Ante duda, restaurar dumps en un servidor de ensayo y comparar datos antes de la ventana real.
+
+## 6. Backups, restauración y rollback
+
+`rutahoy-backup.timer` crea un `pg_dump` comprimido diario en `/srv/rutahoy/shared/backups` (retención 7 días por defecto). También puede iniciarse manualmente:
+
+```bash
+sudo systemctl start rutahoy-backup.service
+sudo systemctl status rutahoy-backup.service
+sudo -iu rutahoy pg_restore --list /srv/rutahoy/shared/backups/ARCHIVO.dump | head
+```
+
+Ensayo local del 20/12/2026: un `pg_dump -Fc` de una base aislada con dos filas ficticias pasó `pg_restore --list` y una restauración transaccional en otra base nueva devolvió ambas filas. Repetir el ensayo con una copia real **en otra base vacía** antes del primer piloto y luego cada mes; comparar empresas, clientes, rutas, paradas, operaciones y adjuntos. No se tocó producción.
+
+**Un backup en el mismo VPS no cubre pérdida total del VPS.** Copiar los dumps periódicamente a un equipo propio mediante `scp -r rutahoy_production:/srv/rutahoy/shared/backups ./backups-rutahoy/` y verificar restauraciones en un PostgreSQL aislado. R2 ya guarda adjuntos fuera del VPS, pero también hay que exportar o replicar el bucket de evidencias y guardar su configuración; el dump guarda metadatos, no bytes R2. No se configura ningún servicio pago adicional.
+
+Para R2, conservar una copia separada del bucket privado con la herramienta S3 que use el operador. Registrar fecha, cantidad de objetos y tamaño, y comprobar que una clave de `active_storage_blobs` pueda leerse de la copia. Ensayar la recuperación de una foto ficticia en un bucket de prueba; no restaurar sobre el bucket productivo. Conservar las credenciales R2 y `RAILS_MASTER_KEY` fuera del VPS y de Git. Revisar el resultado del timer cada mañana de reparto y copiar los dumps fuera del VPS al menos semanalmente.
+
+Para restaurar tras pérdida total: crear otro VPS, repetir instalación y configuración Git, detener web/jobs, restaurar los objetos R2 y colocar el mismo `RAILS_MASTER_KEY` y demás secretos. Copiar desde tu equipo el dump conservado fuera del VPS y, ya dentro del VPS, instalarlo con permisos del usuario `rutahoy`:
+
+```bash
+# En tu equipo:
+scp ./backups-rutahoy/ARCHIVO.dump rutahoy_production:/root/ARCHIVO.dump
+# En el VPS:
+sudo install -o rutahoy -g rutahoy -m 0600 /root/ARCHIVO.dump /srv/rutahoy/shared/backups/ARCHIVO.dump
+```
+
+La base creada por el instalador debe seguir vacía (`SELECT count(*) FROM pg_tables WHERE schemaname='public'` devuelve `0`). Restaurar el dump sin `--clean` ni `--create`, marcar el estado de datos y desplegar el SHA completo del código compatible con ese dump:
+
+```bash
+sudo systemctl stop rutahoy-jobs.service rutahoy-web.service
+sudo -iu rutahoy psql -d rutahoy_production -Atqc "SELECT count(*) FROM pg_tables WHERE schemaname='public'"
+sudo -iu rutahoy pg_restore --exit-on-error --single-transaction --no-owner --no-acl -d rutahoy_production /srv/rutahoy/shared/backups/ARCHIVO.dump
+sudo -iu rutahoy touch /srv/rutahoy/shared/data_state_verified
+sudo -iu rutahoy
+read -r -p 'SHA completo compatible con el backup: ' DEPLOY_COMMIT
+cd /srv/rutahoy/bootstrap
+DEPLOY_COMMIT="$DEPLOY_COMMIT" bash scripts/deploy.sh
+git -C /srv/rutahoy/current rev-parse HEAD
+exit
+curl -I https://app.rutahoy.com/up
+```
+
+El SHA debe existir en el repositorio GitHub y contener los scripts de despliegue de esta arquitectura; guardalo junto con cada backup copiado fuera del VPS. `deploy.sh` rechaza un SHA que no tenga 40 caracteres hexadecimales o que no pueda obtener de GitHub. Comparar luego conteos de empresas, clientes, rutas, paradas, operaciones y una evidencia R2 con el respaldo. **Nunca restaurar encima de una base con datos sin preparar antes una base vacía de ensayo.**
+
+Rollback de código a una release conservada:
+
+```bash
+sudo -iu rutahoy bash /srv/rutahoy/current/scripts/rollback.sh SHA_DEL_COMMIT
+```
+
+El rollback cambia sólo el symlink y reinicia servicios; requiere que el esquema actual sea compatible con el commit anterior. Conservá al menos dos releases. No es una restauración de datos.
+
+## 7. Operación y recursos
+
+```bash
+sudo systemctl status rutahoy-web rutahoy-jobs caddy postgresql rutahoy-backup.timer
+sudo systemctl restart rutahoy-web.service
+sudo systemctl restart rutahoy-jobs.service
+sudo journalctl -u rutahoy-web -u rutahoy-jobs -n 100 --no-pager
+sudo journalctl -u postgresql -n 100 --no-pager
+sudo journalctl -u rutahoy-backup.service -n 30 --no-pager
+free -h
+swapon --show
+vmstat 1 5
+df -h /srv/rutahoy
+systemd-cgtop
+journalctl -k -g 'Out of memory|Killed process' -n 30 --no-pager
+curl -I https://app.rutahoy.com/up
+```
+
+Para trabajos fallidos, entrar a consola Rails como `rutahoy` con las variables cargadas como en el primer deploy y consultar `SolidQueue::FailedExecution.count`; revisar el journal de jobs antes de reintentar. Vigilar también errores LocationIQ/Gemini/R2 y espacio libre. El health check comprueba boot HTTP, no garantiza integraciones externas ni procesamiento de jobs.
+
+Con Puma sin workers, 2 threads, Queue async con 1 worker y PostgreSQL limitado a 64 MB de `shared_buffers`, **1 GB es una prueba de capacidad, no una garantía**. Reservar aproximadamente 150–250 MB para Ubuntu/Caddy/PostgreSQL, 200–350 MB para Puma y 180–320 MB para Queue; importaciones y precompilación elevan el pico. El swap de 2 GB amortigua picos. Si hay OOM, swap sostenido, demoras al abrir rutas, jobs acumulados o más de 80 % de RAM en uso durante varios días, escalar a **2 GB**; con importaciones simultáneas y varias rutas grandes, considerar **4 GB**. Tras Hetzner Rescale, subir `RAILS_MAX_THREADS`, `DB_POOL` y `JOB_THREADS` gradualmente en `/etc/rutahoy/rutahoy.env`, reiniciar servicios y medir. No subirlos todos por defecto.
+
+Para migrar a otro servidor: copiar dumps verificados, objetos R2, `RAILS_MASTER_KEY`, entorno y despliegue Git; repetir setup, restaurar en base vacía, marcar estado de datos, desplegar SHA compatible, probar antes de cambiar DNS. Mantener el VPS anterior sin escrituras durante el corte para evitar divergencia.
+
+## 8. Empresa demo para reuniones
+
+En esta etapa, `app.rutahoy.com` y la **misma base `rutahoy_production`** alojan una empresa ficticia para demos. No se crea otra instancia ni otra base. El primer deploy deja la app vacía salvo el catálogo de localidades; crear el superadmin antes de preparar la demo. `demo:prepare` se niega si existe cualquier empresa no demo, o si ya existe la demo. La variable de habilitación se aplica sólo al comando, nunca al archivo de entorno de systemd. No ejecutar `db:seed`.
+
+Desde la sesión SSH como `root`, con el primer deploy terminado, ejecutar lo siguiente. Las claves se ingresan sin eco y no quedan en el historial de shell:
+
+```bash
+sudo -iu rutahoy
+cd /srv/rutahoy/current
+set -a; source /etc/rutahoy/rutahoy.env; set +a
+export PATH="/opt/rutahoy/ruby/bin:$PATH" BUNDLE_PATH=/srv/rutahoy/shared/bundle BUNDLE_WITHOUT=development:test RAILS_ENV=production
+read -r -p 'Email del admin demo: ' DEMO_ADMIN_EMAIL
+read -r -s -p 'Clave nueva del admin demo: ' DEMO_ADMIN_PASSWORD; echo
+read -r -s -p 'Clave distinta para los repartidores demo: ' DEMO_DRIVER_PASSWORD; echo
+export DEMO_ADMIN_EMAIL DEMO_ADMIN_PASSWORD DEMO_DRIVER_PASSWORD
+ALLOW_DEMO_IN_PRODUCTION=1 bin/rails demo:prepare
+unset DEMO_ADMIN_EMAIL DEMO_ADMIN_PASSWORD DEMO_DRIVER_PASSWORD
+exit
+```
+
+Anotá el ID que informa la tarea. Ingresá en `https://app.rutahoy.com/ingresar` con el email/clave del admin demo. Los repartidores ficticios usan `chofer1@demo.rutahoy.test` a `chofer5@demo.rutahoy.test` y la clave ingresada. No usar esas claves para clientes reales. La preparación crea sólo registros asociados a la empresa demo; no borra empresas ni datos existentes. Los pines son ficticios y sirven sólo para mostrar la interfaz.
+
+Para reiniciar la demo, anotá el ID exacto y ejecutá desde una sesión `rutahoy` con el mismo entorno Rails cargado:
+
+```bash
+read -r -p 'ID de la empresa demo a borrar: ' DEMO_COMPANY_ID
+DEMO_CONFIRMATION="REINICIAR DEMO $DEMO_COMPANY_ID" ALLOW_DEMO_IN_PRODUCTION=1 DEMO_COMPANY_ID="$DEMO_COMPANY_ID" bin/rails demo:reset
+unset DEMO_COMPANY_ID
+```
+
+`demo:reset` exige marca `demo=true`, nombre reservado, ID y frase coincidentes; también se niega si ya hay empresas reales en la base. El borrado queda limitado a esa empresa. Una vez incorporado un cliente real, desactivar las demos en este entorno y no ejecutar el reinicio hasta definir una separación operativa. El guion está en [demo_comercial.md](demo_comercial.md).
+
+## 9. Validación funcional después del primer deploy
+
+Usar sólo cuentas y datos ficticios de la empresa demo. Registrar el resultado de cada paso antes de empezar reuniones:
+
+1. **Autenticación y permisos:** entrar como superadmin, admin demo y repartidor en perfiles distintos; comprobar que cada rol ve sólo sus pantallas, salir y volver a entrar.
+2. **Importaciones Excel:** subir la planilla ficticia de clientes desde la UI, comprobar procesamiento por job, revisión de filas y confirmación; probar la importación diaria de entregas con la planilla de [demo_comercial.md](demo_comercial.md), revisar conteos y errores antes de confirmar.
+3. **Recorridos:** abrir Planificar, asignar cinco vehículos/repartidores, revisar pines y publicar una ruta borrador; comprobar que aparece en Seguimiento y en la cuenta del chofer correspondiente.
+4. **Repartidor y cobranzas:** en un navegador aparte, cerrar una parada pendiente como entregada con cobro ficticio; comprobar en Seguimiento e Historial el estado, importe y medio. Probar también una fallida con motivo.
+5. **Mapas:** cargar mapa de planificación y de seguimiento, confirmar que llegan las teselas de R2 y abrir el enlace de navegación de una parada. Los pines ficticios no validan direcciones reales.
+6. **R2:** subir una foto ficticia de evidencia desde la PWA, abrirla desde administración y confirmar que se guardó en el bucket privado. No usar imágenes personales.
+7. **Jobs y salud:** confirmar que `rutahoy-web`, `rutahoy-jobs`, `postgresql` y `caddy` siguen activos, que `/up` responde 200 y que no hay trabajos fallidos nuevos ni errores de LocationIQ, Gemini o R2 en el journal.
+
+Si falla un paso, conservar la empresa y el estado para diagnóstico; no reiniciar la demo hasta conciliar operaciones pendientes.
+
+## 10. Validaciones locales previas al primer deploy (20/12/2026)
+
+- Suite completa en base `rutahoy_test_deploycheck` y contenedor Ruby 3.4.13: **123 tests, 1.094 aserciones, 0 fallos, 0 errores, 0 omisiones**. No se desactivaron tests; las expectativas corregidas acompañan los cambios reales de pantalla y transiciones.
+- Se creó una base PostgreSQL 16 vacía y se ejecutó únicamente `RAILS_ENV=production bin/rails db:migrate`, igual que hará el primer deploy. Resultado: 42 tablas de aplicación según `db/schema.rb`, más `schema_migrations` y `ar_internal_metadata`; ninguna faltante. Otra base nueva pasó `db:create db:migrate`. Primary, Solid Queue, Solid Cache y Solid Cable apuntaron a la misma base. Las dos bases de ensayo se borraron al terminar.
+- `RAILS_ENV=production bin/rails assets:precompile` completó. En peticiones simuladas de producción, `app.rutahoy.com/ingresar` respondió 200, `rutahoy.com/ingresar` respondió 403 y `127.0.0.1/up` respondió 200. URLs de Rails y Mailer apuntaron a HTTPS; Action Cable a WSS.
+- `docker compose build web` completó con la imagen Ruby 3.4.13; después de `docker compose up -d --no-deps --force-recreate web`, `ruby -v` mostró 3.4.13, `bundle check` pasó, Puma y Solid Queue arrancaron y `http://127.0.0.1:3000/up` devolvió 200. La primera construcción local tardó por I/O de Docker; no es una medición del VPS.
+- En una imagen limpia de Ubuntu 24.04 se encontraron todos los paquetes del instalador. `bash -n`, `docker compose config --quiet` y `git diff --check` pasaron; `systemd-analyze verify` sólo señaló que la ruta de Ruby del VPS todavía no existe en el equipo local.
+- `bundler-audit check --no-update` no encontró vulnerabilidades y Brakeman 8.1.1 informó 0 advertencias. La tarea demo pasó su test de aislamiento y reinicio confirmado.
+- Ajustes finales: `Demo::CommercialTest` pasó en una base nueva aislada (**1 test, 31 aserciones**). Un clon superficial de Git pudo obtener y activar un SHA anterior; el script ahora acepta `DEPLOY_COMMIT` y verifica el SHA resultante. Bash y una unidad transitoria de systemd leyeron el mismo archivo de entorno con `$`, `&` y `#` literales. Pasaron `bash -n`, `docker compose config --quiet` y `git diff --check` tras estos cambios.
+
+No se ejecutó el instalador en un CPX02 ni se verificaron DNS, certificado, R2, correo o rendimiento con 1 GB reales. Esos controles se hacen en el primer deploy antes de usar datos de clientes. No se desplegó producción.
+
+## 11. Control previo al piloto: intentos de entrega
+
+La migración `20261220231000_create_delivery_attempts.rb` crea una relación intermedia y registra la visita actualmente asociada a cada `Delivery`. Es aditiva y no borra entregas, paradas, cierres, cobros ni evidencias. El script de deploy la aplicará **sólo cuando se autorice un despliegue**. Antes: guardar backup verificable y anotar `SELECT count(*) FROM deliveries`. Después: comprobar que cada entrega tenga al menos un intento y que el total inicial de vínculos coincida con el total de entregas previo:
+
+```sql
+SELECT count(*) FROM delivery_attempts;
+SELECT d.id, d.external_code, d.remito_number, d.stop_id, s.customer_id, s.scheduled_date, s.rescheduled_to_date
+FROM deliveries d JOIN stops s ON s.id = d.stop_id
+WHERE s.status = 'rescheduled'
+ORDER BY d.company_id, d.id;
+```
+
+La segunda consulta enumera entregas con reprogramación histórica cuyo reintento no puede atribuirse inequívocamente. Conciliarlas con el cliente antes de usar el CSV como seguimiento de reintentos; no enlazarlas por coincidencia de cliente/fecha. Probar en la demo una visita con dos remitos, reprogramarla, reasignar el reintento, cerrarlo y exportar ambos días. Comprobar una sola entrega por código, visitas y cobros preservados, foto visible en la visita original y ningún nuevo trabajo fallido. Si se vuelve a un SHA anterior después de operar reintentos, verificar compatibilidad de datos: el código anterior no conoce los vínculos históricos.

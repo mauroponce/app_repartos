@@ -50,6 +50,24 @@ class CustomerTest < ActiveSupport::TestCase
     assert_includes customer.errors[:locality].join, "Buenos Aires"
   end
 
+  test "changing address invalidates old confirmed pin" do
+    customer = @company.customers.create!(name: "Comercio", street: "Maipú", street_number: "10",
+      locality: @banfield, latitude: -34.74, longitude: -58.39,
+      location_status: "confirmed", location_manually_confirmed: true)
+    customer.update!(street_number: "20")
+    assert_nil customer.reload.coordinates
+    assert_equal "unlocated", customer.location_status
+    assert_not customer.location_manually_confirmed?
+  end
+
+  test "external code is unique within company but reusable in another company" do
+    @company.customers.create!(name: "Local 1", street: "Maipú", locality: @banfield, external_code: "A-1")
+    duplicate = @company.customers.new(name: "Local 2", street: "Mitre", locality: @banfield, external_code: "A-1")
+    assert_not duplicate.valid?
+    other = Company.create!(name: "Otra", province_name: "Buenos Aires")
+    assert other.customers.create!(name: "Local 3", street: "Sarmiento", locality: @banfield, external_code: "A-1")
+  end
+
   test "supports weekly and biweekly recurrence schedules" do
     customer = @company.customers.create!(name: "Panadería", street: "Maipú", street_number: "100", locality: @banfield)
     anchor_monday = Date.new(2026, 12, 14) # Monday

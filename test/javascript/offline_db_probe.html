@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><title>Probe</title><pre id="status">Cargando módulo</pre>
+<script type="module">
+  import { OfflineDB } from "/app/javascript/lib/offline_db.js"
+  const query = new URLSearchParams(location.search)
+  try {
+    document.querySelector("#status").textContent = "Módulo cargado"
+    OfflineDB.setIdentity(Number(query.get("company")), Number(query.get("user")))
+    const action = query.get("action")
+    let result
+    if (action === "write") {
+      await OfflineDB.saveSnapshot("2026-12-20", { secret: "empresa 1" })
+      await OfflineDB.enqueueOperation({ operation_id: "operation-one", action_type: "close_stop", created_at: Date.now() })
+      result = { ok: true }
+    } else if (action === "clear") {
+      await OfflineDB.removeOperation("operation-one")
+      await OfflineDB.clearIdentity()
+      OfflineDB.setIdentity(1, 2)
+      result = { ok: (await OfflineDB.loadSnapshot("2026-12-20")) === null }
+    } else {
+      result = { snapshot: await OfflineDB.loadSnapshot("2026-12-20"), operations: (await OfflineDB.listOperations()).length }
+    }
+    parent.postMessage(result, location.origin)
+    document.querySelector("#status").textContent = JSON.stringify(result)
+  } catch (error) {
+    parent.postMessage({ error: error.message }, location.origin)
+    document.querySelector("#status").textContent = `ERROR: ${error.message}`
+  }
+</script></html>

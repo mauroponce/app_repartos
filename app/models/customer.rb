@@ -13,10 +13,13 @@ class Customer < ApplicationRecord
   belongs_to :usual_driver, class_name: "User", optional: true
   has_many :customer_schedules, dependent: :destroy
   has_many :stops, dependent: :restrict_with_error
+  has_many :deliveries, dependent: :restrict_with_error
 
   accepts_nested_attributes_for :customer_schedules, allow_destroy: true, reject_if: :all_blank
 
   validates :name, presence: true, length: { maximum: 120 }
+  normalizes :external_code, with: ->(code) { code.to_s.strip.presence }
+  validates :external_code, uniqueness: { scope: :company_id }, allow_nil: true
   validates :street, presence: true, length: { maximum: 140 }
   validates :location_status, inclusion: { in: LOCATION_STATUSES }
   validates :default_packages_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
@@ -26,6 +29,7 @@ class Customer < ApplicationRecord
   validate :validate_coordinates_and_confirmation
   validate :validate_locality_in_company_province
   validate :validate_usual_driver_tenant
+  before_validation :invalidate_changed_address
 
   scope :active, -> { where(active: true) }
   scope :located, -> { where.not(latitude: nil, longitude: nil) }
@@ -33,7 +37,7 @@ class Customer < ApplicationRecord
     return all if q.blank?
     term = "%#{sanitize_sql_like(q.to_s.strip)}%"
     left_joins(:locality).where(
-      "customers.name ILIKE :q OR customers.street ILIKE :q OR localities.name ILIKE :q",
+      "customers.name ILIKE :q OR customers.external_code ILIKE :q OR customers.street ILIKE :q OR localities.name ILIKE :q",
       q: term
     )
   }
@@ -79,6 +83,18 @@ class Customer < ApplicationRecord
   end
 
   private
+
+  def invalidate_changed_address
+    return if new_record? || !(will_save_change_to_street? || will_save_change_to_street_number? || will_save_change_to_locality_id?)
+    return if will_save_change_to_latitude? && will_save_change_to_longitude? && latitude.present? && longitude.present?
+    return unless latitude.present? || longitude.present?
+
+    self.latitude = nil
+    self.longitude = nil
+    self.location_status = "unlocated"
+    self.location_manually_confirmed = false
+    self.location_confirmed_at = nil
+  end
 
   def validate_coordinates_and_confirmation
     if latitude.present? ^ longitude.present?

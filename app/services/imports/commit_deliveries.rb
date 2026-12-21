@@ -1,0 +1,125 @@
+module Imports
+  class CommitDeliveries
+    class UnresolvedRows < StandardError; end
+
+    def initialize(batch:)
+      @batch = batch
+      @company = batch.company
+    end
+
+    def call
+      @company.with_lock do
+        @batch.reload
+        raise UnresolvedRows, "Este lote ya fue confirmado." unless @batch.status == "review"
+        reviewer = ReviewDeliveries.new(batch: @batch)
+        rows = reviewer.call
+        unresolved = rows.count { |row| %w[invalid conflict review].include?(row.status) }
+        raise UnresolvedRows, "Hay #{unresolved} fila(s) pendientes de resolver o excluir." if unresolved.positive?
+
+        created = 0
+        updated = 0
+        duplicates = 0
+        touched_routes = []
+        rows.each do |row|
+          case row.status
+          when "duplicate", "excluded"
+            duplicates += 1 if row.status == "duplicate"
+          when "ready", "update"
+            customer = row.customer
+            date = reviewer.date_for(row.data["scheduled_date"])
+            attrs = reviewer.attributes_for(row.data)
+            if row.status == "update"
+              delivery = @company.deliveries.find(row.delivery_id)
+              delivery.stop.lock!
+              raise UnresolvedRows, "La entrega de la fila #{row.row_number} ya está cerrada u omitida." if delivery.stop.closed? || delivery.stop.status == "skipped"
+              raise UnresolvedRows, "La ruta de la fila #{row.row_number} ya fue publicada." if delivery.stop.delivery_route && delivery.stop.delivery_route.status != "draft"
+              delivery.update!(attrs)
+              stop = delivery.stop
+              updated += 1
+              row.update!(status: "updated", message: "Actualizada.")
+            else
+              stop = find_or_create_visit(customer, date, attrs)
+              delivery = @company.deliveries.create!(attrs.merge(customer: customer, stop: stop, scheduled_date: date))
+              row.update!(delivery: delivery, status: "created", message: "Importada.")
+              created += 1
+            end
+            aggregate_visit!(stop)
+            touched_routes << stop.delivery_route if stop.delivery_route
+          end
+        end
+        touched_routes.uniq(&:id).each(&:recalculate_estimates!)
+        @batch.update!(status: "committed", committed_at: Time.current,
+          created_count: created, updated_count: updated, duplicate_count: duplicates)
+        { created: created, updated: updated, duplicates: duplicates }
+      end
+    end
+
+    private
+
+    def find_or_create_visit(customer, date, attrs)
+      candidates = @company.stops.where(customer: customer, scheduled_date: date, status: "pending")
+        .includes(:delivery_route, :deliveries).order(:id)
+      stop = candidates.find do |candidate|
+        (candidate.delivery_route.nil? || candidate.delivery_route.status == "draft") &&
+          (candidate.customer_schedule_id.present? || candidate.deliveries.any?) &&
+          compatible_window?(candidate, attrs)
+      end
+      if stop
+        stop.lock!
+        raise UnresolvedRows, "La visita del cliente #{customer.name} cambió; revisá el lote." if stop.status != "pending" || (stop.delivery_route && stop.delivery_route.status != "draft")
+        return stop
+      end
+
+      mode = attrs[:window_start].present? ? "window" : (customer.time_window_mode.presence || "any")
+      @company.stops.create!(customer: customer, scheduled_date: date, status: "pending",
+        time_window_mode: mode,
+        window_start: attrs[:window_start] || (mode == "window" ? customer.window_start : nil),
+        window_end: attrs[:window_end] || (mode == "window" ? customer.window_end : nil),
+        preferred_time: mode == "preferred" ? customer.preferred_time : nil,
+        notes: customer.notes)
+    end
+
+    def compatible_window?(stop, attrs)
+      return true if attrs[:window_start].blank?
+      return true if stop.time_window_mode != "window"
+      attrs[:window_start] < stop.window_end && attrs[:window_end] > stop.window_start
+    end
+
+    def aggregate_visit!(stop)
+      deliveries = stop.deliveries.order(:id).to_a
+      windows = deliveries.select { |d| d.window_start.present? }
+      if windows.any?
+        start_time = windows.map(&:window_start).max
+        end_time = windows.map(&:window_end).min
+        if stop.customer_schedule_id.present? && stop.time_window_mode == "window"
+          schedule_start = stop.customer_schedule.effective_window_start
+          schedule_end = stop.customer_schedule.effective_window_end
+          start_time = [ start_time, schedule_start ].max if schedule_start
+          end_time = [ end_time, schedule_end ].min if schedule_end
+        end
+        raise UnresolvedRows, "Los horarios del cliente #{stop.customer.name} no se superponen." unless start_time < end_time
+        stop.time_window_mode = "window"
+        stop.window_start = start_time
+        stop.window_end = end_time
+        stop.preferred_time = nil
+      else
+        source = stop.customer_schedule || stop.customer
+        mode = stop.customer_schedule ? source.effective_time_window_mode : source.time_window_mode
+        stop.time_window_mode = mode.presence || "any"
+        stop.window_start = stop.time_window_mode == "window" ? (stop.customer_schedule ? source.effective_window_start : source.window_start) : nil
+        stop.window_end = stop.time_window_mode == "window" ? (stop.customer_schedule ? source.effective_window_end : source.window_end) : nil
+        stop.preferred_time = stop.time_window_mode == "preferred" ? (stop.customer_schedule ? source.effective_preferred_time : source.preferred_time) : nil
+      end
+      stop.packages_count = deliveries.sum(&:packages_count)
+      stop.weight_kg = deliveries.sum { |d| d.weight_kg.to_d }
+      prior_collections = @company.stops.joins(:delivery_attempts)
+        .where(delivery_attempts: { delivery_id: deliveries.map(&:id) })
+        .where.not(stops: { id: stop.id })
+        .distinct.pluck("stops.id", "stops.collected_amount")
+        .sum { |_, amount| amount.to_d }
+      stop.amount_to_collect = [ deliveries.sum { |d| d.amount_to_collect.to_d } - prior_collections, 0.to_d ].max
+      stop.remito_number = deliveries.one? ? deliveries.first.remito_number : nil
+      stop.save!
+    end
+  end
+end

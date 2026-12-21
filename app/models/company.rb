@@ -1,4 +1,5 @@
 class Company < ApplicationRecord
+  belongs_to :support_authorized_by, class_name: "User", optional: true
   BUENOS_AIRES_TIME_ZONE = "America/Argentina/Buenos_Aires".freeze
 
   belongs_to :depot_locality, class_name: "Locality", optional: true
@@ -12,6 +13,8 @@ class Company < ApplicationRecord
   has_many :customer_schedules, dependent: :destroy
   has_many :delivery_routes, dependent: :destroy
   has_many :stops, dependent: :destroy
+  has_many :deliveries, dependent: :destroy
+  has_many :delivery_imports, dependent: :destroy
   has_many :stop_evidences, dependent: :destroy
   has_many :sync_operations, dependent: :destroy
   has_many :customer_imports, dependent: :destroy

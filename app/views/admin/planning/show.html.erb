@@ -27,6 +27,8 @@
   </div>
 
   <div class="flex items-center gap-2 flex-wrap">
+    <%= link_to "Importar entregas", new_admin_delivery_import_path, class: "btn-ghost" %>
+    <%= link_to "Bandeja (#{@total_deliveries_count})", admin_deliveries_path(date: @date), class: "btn-ghost" %>
     <%= link_to new_admin_stop_path(date: @date, delivery_route_id: (@panel_tab == "driver" ? @selected_route&.id : nil)),
           data: { turbo_frame: "drawer" },
           class: "btn-ghost" do %>
@@ -49,6 +51,7 @@
   <span>
     <strong><%= @total_stops_count %></strong> <%= @total_stops_count == 1 ? "parada" : "paradas" %>
     · <strong><%= @total_packages_count %></strong> bultos
+    <% if @total_deliveries_count.positive? %> · <strong><%= @total_deliveries_count %></strong> entregas importadas<% end %>
   </span>
   <span class="rh-stat-sep"></span>
   <span>
@@ -187,6 +190,9 @@
                       <% end %>
                       <% if stop.remito_number.present? %>
                         <span class="pill pill-blue">Rem. <%= stop.remito_number %></span>
+                      <% end %>
+                      <% if stop.deliveries.many? %>
+                        <span class="pill pill-blue"><%= stop.deliveries.size %> entregas</span>
                       <% end %>
                       <% if stop.customer.usual_driver %>
                         <span class="pill pill-grey">
@@ -342,6 +348,26 @@
               </div>
             <% end %>
 
+            <%= form_with model: @selected_route, url: admin_delivery_route_path(@selected_route), method: :patch,
+                  class: "grid grid-cols-2 gap-2 items-end" do |form| %>
+              <label class="rh-field m-0 text-[12px]">
+                Repartidor
+                <%= form.collection_select :driver_id, @drivers, :id, :name,
+                      { include_blank: "Sin repartidor" },
+                      { disabled: !@selected_route.editable?, class: "rh-select text-[12px]" } %>
+              </label>
+              <% if current_company.use_vehicles? %>
+                <label class="rh-field m-0 text-[12px]">
+                  Vehículo
+                  <%= form.collection_select :vehicle_id, @vehicles, :id, :display_name,
+                        { include_blank: "Sin vehículo" },
+                        { disabled: !@selected_route.editable?, class: "rh-select text-[12px]" } %>
+                </label>
+              <% end %>
+              <%= form.submit "Guardar asignación", disabled: !@selected_route.editable?,
+                    class: "btn-ghost text-[12px] min-h-[34px] col-span-2" %>
+            <% end %>
+
             <% if @selected_route.exceeds_capacity? %>
               <div class="px-3 py-2 rounded-lg text-[12px] font-semibold" style="background:var(--amberbg);color:var(--amber);">
                 Capacidad excedida: <%= @selected_route.total_packages %> bultos / <%= @selected_route.total_weight_kg %> kg
@@ -388,6 +414,9 @@
                           <% end %>
                           <% if stop.remito_number.present? %>
                             <span class="pill pill-blue">Rem. <%= stop.remito_number %></span>
+                          <% end %>
+                          <% if stop.deliveries.many? %>
+                            <span class="pill pill-blue"><%= stop.deliveries.size %> entregas</span>
                           <% end %>
                           <% if stop.amount_to_collect.present? %>
                             <span class="pill pill-grey">Cobrar <%= format_ars(stop.amount_to_collect) %></span>

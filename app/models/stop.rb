@@ -32,6 +32,9 @@ class Stop < ApplicationRecord
   belongs_to :customer_schedule, optional: true
   belongs_to :closed_by, class_name: "User", optional: true
   has_many :stop_evidences, dependent: :destroy
+  has_many :deliveries, dependent: :restrict_with_error
+  has_many :delivery_attempts, dependent: :restrict_with_error
+  has_many :attempted_deliveries, through: :delivery_attempts, source: :delivery
   has_many :sync_operations, dependent: :nullify
   has_many :incidents, -> { order(reported_at: :desc, id: :desc) }, dependent: :nullify
 
@@ -44,6 +47,7 @@ class Stop < ApplicationRecord
   validates :weight_kg, :amount_to_collect, :collected_amount, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
   validate :customer_belongs_to_same_company
   validate :delivery_route_belongs_to_same_company
+  validate :delivery_route_matches_scheduled_date
 
   scope :for_date, ->(date) { where(scheduled_date: date) }
   scope :unassigned, -> { where(delivery_route_id: nil).where.not(status: "skipped") }
@@ -88,5 +92,10 @@ class Stop < ApplicationRecord
     if delivery_route.company_id != company_id
       errors.add(:delivery_route, "debe pertenecer a la misma empresa")
     end
+  end
+
+  def delivery_route_matches_scheduled_date
+    return if delivery_route.blank? || scheduled_date.blank?
+    errors.add(:delivery_route, "debe tener la misma fecha que la parada") if delivery_route.scheduled_date != scheduled_date
   end
 end

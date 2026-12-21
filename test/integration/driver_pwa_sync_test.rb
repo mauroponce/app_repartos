@@ -57,17 +57,72 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
       payload: { stop_id: @stop.id, status: "rescheduled", rescheduled_to_date: "2026-12-16" }
     }, as: :json
     assert_response :unprocessable_entity
-    assert_equal "rejected", response.parsed_body["status"]
+    assert_equal "conflict", response.parsed_body["status"]
     assert response.parsed_body["error_message"].present?
   end
 
-  test "stop_evidences attaches direct-uploaded photos and PDFs, replaces signature and validates files" do
+  test "changing driver account returns only the new identity and never replays another driver operation" do
+    get driver_today_path(date: @route.scheduled_date), as: :json
+    assert_equal @driver.id, response.parsed_body["user_id"]
+    assert_includes response.headers["Cache-Control"], "no-store"
+    assert_equal @company.id, response.parsed_body["company_id"]
+    assert_equal [@route.id], response.parsed_body["routes"].map { |route| route["id"] }
+
+    op_id = SecureRandom.uuid
+    post driver_sync_operations_path, params: { operation_id: op_id, action_type: "start_route", payload: { delivery_route_id: @route.id } }, as: :json
+    assert_response :ok
+    delete session_path
+    post session_path, params: { email_address: @other_driver.email_address, password: "password123" }
+    get driver_today_path(date: @route.scheduled_date), as: :json
+    assert_equal @other_driver.id, response.parsed_body["user_id"]
+    assert_empty response.parsed_body["routes"]
+    post driver_sync_operations_path, params: { operation_id: op_id, action_type: "start_route", payload: { delivery_route_id: @route.id } }, as: :json
+    assert_response :bad_request
+
+    assert_no_difference "SyncOperation.count" do
+      post driver_sync_operations_path, params: {
+        client_company_id: @company.id, client_user_id: @driver.id,
+        operation_id: SecureRandom.uuid, action_type: "close_stop",
+        payload: { stop_id: @stop.id, status: "delivered" }
+      }, as: :json
+    end
+    assert_response :conflict
+    assert_equal "session_changed", response.parsed_body["code"]
+    assert_equal "pending", @stop.reload.status
+
+    post driver_stop_evidences_path(@stop), params: {
+      client_company_id: @company.id, client_user_id: @driver.id,
+      evidence_uuid: SecureRandom.uuid, operation_id: op_id, kind: "photo", signed_blob_id: "invalid"
+    }, as: :json
+    assert_response :conflict
+    assert_equal "session_changed", response.parsed_body["code"]
+  end
+
+  test "service worker does not cache authenticated driver responses" do
+    get pwa_service_worker_path
+    assert_response :success
+    assert_not_includes response.body, '"/repartidor/hoy"'
+    assert_not_includes response.body, 'cache.put(req, copy)\n        }\n        return res'
+  end
+
+  test "stop_evidences requires a confirmed close and never replaces signature" do
     photo = build_direct_upload_blob("foto.png", "image/png", "\x89PNG\r\n\x1a\nfake-png")
     ev_uuid = SecureRandom.uuid
+    close_id = SecureRandom.uuid
+
+    post driver_stop_evidences_path(@stop), params: {
+      evidence_uuid: SecureRandom.uuid, operation_id: close_id, kind: "photo", signed_blob_id: photo.signed_id
+    }, as: :json
+    assert_response :unprocessable_entity
+
+    post driver_sync_operations_path, params: {
+      operation_id: close_id, action_type: "close_stop", payload: { stop_id: @stop.id, status: "delivered" }
+    }, as: :json
+    assert_response :ok
 
     post driver_stop_evidences_path(@stop), params: {
       evidence_uuid: ev_uuid,
-      operation_id: SecureRandom.uuid,
+      operation_id: close_id,
       kind: "photo",
       signed_blob_id: photo.signed_id
     }, as: :json
@@ -78,7 +133,7 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     # Replay idempotente
     post driver_stop_evidences_path(@stop), params: {
       evidence_uuid: ev_uuid,
-      operation_id: SecureRandom.uuid,
+      operation_id: close_id,
       kind: "photo",
       signed_blob_id: photo.signed_id
     }, as: :json
@@ -89,7 +144,7 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     pdf_uuid = SecureRandom.uuid
     post driver_stop_evidences_path(@stop), params: {
       evidence_uuid: pdf_uuid,
-      operation_id: SecureRandom.uuid,
+      operation_id: close_id,
       kind: "attachment",
       signed_blob_id: pdf.signed_id
     }, as: :json
@@ -105,7 +160,7 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     )
     post driver_stop_evidences_path(@stop), params: {
       evidence_uuid: SecureRandom.uuid,
-      operation_id: SecureRandom.uuid,
+      operation_id: close_id,
       kind: "attachment",
       signed_blob_id: foreign_blob.signed_id
     }, as: :json
@@ -116,7 +171,7 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     invalid_blob = build_direct_upload_blob("nota.txt", "text/plain", "hola")
     post driver_stop_evidences_path(@stop), params: {
       evidence_uuid: bad_uuid,
-      operation_id: SecureRandom.uuid,
+      operation_id: close_id,
       kind: "attachment",
       signed_blob_id: invalid_blob.signed_id
     }, as: :json
@@ -129,7 +184,7 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     sig1 = build_direct_upload_blob("firma1.png", "image/png", "\x89PNG\r\n\x1a\nsig1")
     post driver_stop_evidences_path(@stop), params: {
       evidence_uuid: sig1_uuid,
-      operation_id: SecureRandom.uuid,
+      operation_id: close_id,
       kind: "signature",
       signed_blob_id: sig1.signed_id
     }, as: :json
@@ -138,13 +193,13 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     sig2 = build_direct_upload_blob("firma2.png", "image/png", "\x89PNG\r\n\x1a\nsig2")
     post driver_stop_evidences_path(@stop), params: {
       evidence_uuid: sig2_uuid,
-      operation_id: SecureRandom.uuid,
+      operation_id: close_id,
       kind: "signature",
       signed_blob_id: sig2.signed_id
     }, as: :json
-    assert_response :created
+    assert_response :conflict
     assert_equal 1, @stop.stop_evidences.where(kind: "signature").count
-    assert_equal sig2_uuid, @stop.stop_evidences.find_by!(kind: "signature").evidence_uuid
+    assert_equal sig1_uuid, @stop.stop_evidences.find_by!(kind: "signature").evidence_uuid
 
     # Parada de otro repartidor -> 404
     other_route = @company.delivery_routes.create!(scheduled_date: Date.new(2026, 12, 16), driver: @other_driver, status: "published")

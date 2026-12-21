@@ -23,9 +23,11 @@ module Rutahoy
     # Initialize configuration defaults for originally generated Rails version.
     config.load_defaults 8.1
 
-    # Si Docker Compose / Kamal define DB_HOST, ignorar un DATABASE_URL local heredado en .env
+    # Un nombre explícito de test tiene prioridad sobre la URL heredada de .env.
+    # Sin ese nombre, DATABASE_URL permite apuntar a una base de test aislada.
     config.before_initialize do
-      ENV.delete("DATABASE_URL") if ENV["DB_HOST"].present?
+      ENV.delete("DATABASE_URL") if Rails.env.test? && ENV["RUTAHOY_TEST_DATABASE"].present?
+      ENV.delete("DATABASE_URL") if ENV["DB_HOST"].present? && !Rails.env.test?
     end
 
     # Please, add to the `ignore` list any other `lib` subdirectories that do

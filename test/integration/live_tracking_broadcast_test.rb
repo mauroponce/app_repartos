@@ -134,12 +134,12 @@ class LiveTrackingBroadcastTest < ActionDispatch::IntegrationTest
     assert_equal 1, messages.size
     payload_html = messages.first.to_s
     assert_includes payload_html, "tracking-day-totals"
-    assert_includes payload_html, "tracking-route-#{@route.id}"
+    assert_includes payload_html, "tracking-stop-#{@stop1.id}"
     assert_includes payload_html, "planning_status_delivery_route_#{@route.id}"
     assert_includes payload_html, "status_badge_stop_#{@stop1.id}"
     assert_includes payload_html, "closure_summary_stop_#{@stop1.id}"
     assert_includes payload_html, "planning_map_sync"
-    assert_includes payload_html, "1/2 paradas cerradas (50%)"
+    assert_includes payload_html, "1/2 (50%)"
     assert_includes payload_html, "Entregado"
     assert_includes payload_html, "$15.000"
     assert_includes payload_html, "Recibió encargado"
@@ -165,13 +165,24 @@ class LiveTrackingBroadcastTest < ActionDispatch::IntegrationTest
       assert_response :unprocessable_entity
     end
 
-    # 5. finish_route emite 1 broadcast con estado "Finalizada"
-    messages = capture_broadcasts(@stream_name) do
+    # 5. No se puede finalizar con una parada pendiente.
+    assert_broadcasts(@stream_name, 0) do
       post driver_sync_operations_path, params: {
         operation_id: SecureRandom.uuid,
         action_type: "finish_route",
         client_recorded_at: Time.current.iso8601,
         payload: { delivery_route_id: @route.id }
+      }, as: :json
+      assert_response :unprocessable_entity
+    end
+    assert_equal "in_progress", @route.reload.status
+
+    # 6. El último cierre finaliza la ruta y actualiza el seguimiento.
+    messages = capture_broadcasts(@stream_name) do
+      post driver_sync_operations_path, params: {
+        operation_id: SecureRandom.uuid,
+        action_type: "close_stop",
+        payload: { stop_id: @stop2.id, status: "delivered" }
       }, as: :json
       assert_response :ok
     end
@@ -182,13 +193,21 @@ class LiveTrackingBroadcastTest < ActionDispatch::IntegrationTest
   test "uploading stop evidence broadcasts live update once and skips idempotent replay" do
     sign_in_as(@driver)
     evidence_uuid = SecureRandom.uuid
+    close_op_id = SecureRandom.uuid
+    post driver_sync_operations_path, params: {
+      operation_id: close_op_id,
+      action_type: "close_stop",
+      payload: { stop_id: @stop1.id, status: "delivered" }
+    }, as: :json
+    assert_response :ok
+    blob = build_png_blob("entrega.png")
 
     messages = capture_broadcasts(@stream_name) do
       post driver_stop_evidences_path(@stop1), params: {
         evidence_uuid: evidence_uuid,
-        operation_id: SecureRandom.uuid,
+        operation_id: close_op_id,
         kind: "photo",
-        file: build_png_upload("entrega.png")
+        signed_blob_id: blob.signed_id
       }
       assert_response :created
     end
@@ -201,9 +220,9 @@ class LiveTrackingBroadcastTest < ActionDispatch::IntegrationTest
     assert_broadcasts(@stream_name, 0) do
       post driver_stop_evidences_path(@stop1), params: {
         evidence_uuid: evidence_uuid,
-        operation_id: SecureRandom.uuid,
+        operation_id: close_op_id,
         kind: "photo",
-        file: build_png_upload("entrega.png")
+        signed_blob_id: blob.signed_id
       }
       assert_response :ok
       assert_equal true, response.parsed_body["idempotent_replay"]
@@ -217,11 +236,11 @@ class LiveTrackingBroadcastTest < ActionDispatch::IntegrationTest
     assert_response :redirect
   end
 
-  def build_png_upload(filename)
-    tmp = Tempfile.new([ "evidence", ".png" ])
-    tmp.binmode
-    tmp.write("\x89PNG\r\n\x1a\nfake-png")
-    tmp.rewind
-    Rack::Test::UploadedFile.new(tmp.path, "image/png", true, original_filename: filename)
+  def build_png_blob(filename)
+    ActiveStorage::Blob.create_and_upload!(
+      io: StringIO.new("\x89PNG\r\n\x1a\nfake-png"),
+      filename: filename, content_type: "image/png", identify: false,
+      metadata: { rutahoy_company_id: @company.id, rutahoy_uploaded_by_id: @driver.id }
+    )
   end
 end

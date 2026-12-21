@@ -40,6 +40,11 @@ module Admin
     end
 
     def update
+      if @route.stops.any?(&:closed?) && route_params[:driver_id].present? && route_params[:driver_id].to_i != @route.driver_id
+        redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
+          alert: "La ruta tiene entregas cerradas. Reasigná sólo las pendientes."
+        return
+      end
       old_driver_id = @route.driver_id
       old_driver_name = @route.driver&.name || "Sin repartidor"
       old_vehicle_id = @route.vehicle_id
@@ -85,30 +90,35 @@ module Admin
     end
 
     def publish
-      if @route.driver.blank?
-        redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
-          alert: "Asigná un repartidor antes de publicar la ruta."
+      problems = []
+      current_company.with_lock do
+        @route.reload
+        problems = @route.publication_errors
+        if problems.empty?
+          @route.recalculate_estimates!
+          @route.update!(status: "published", published_at: Time.current)
+          @route.record_event!(
+            kind: "published",
+            description: "Ruta publicada para #{@route.driver.name}#{@route.vehicle ? " · #{@route.vehicle.display_name}" : ''}",
+            actor: current_user
+          )
+        end
+      end
+      if problems.any?
+        redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id), alert: problems.join(". ")
         return
       end
-      if @route.stops.empty?
-        redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
-          alert: "Agregá al menos una parada antes de publicar."
-        return
-      end
-
-      @route.recalculate_estimates!
-      @route.update!(status: "published", published_at: Time.current)
-      @route.record_event!(
-        kind: "published",
-        description: "Ruta publicada para #{@route.driver.name}#{@route.vehicle ? " · #{@route.vehicle.display_name}" : ''}",
-        actor: current_user
-      )
       redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
         notice: "Ruta publicada. Ya está disponible en la app de #{@route.driver.name}."
     end
 
     def reassign
       new_driver = current_company.drivers.find_by(id: params[:driver_id])
+      if @route.stops.any?(&:closed?) && new_driver&.id != @route.driver_id
+        redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
+          alert: "La ruta tiene entregas cerradas. Reasigná sólo las pendientes."
+        return
+      end
       new_vehicle = params.key?(:vehicle_id) ? current_company.vehicles.find_by(id: params[:vehicle_id]) : :keep
       Planning::ReassignDriver.new(delivery_route: @route, new_driver: new_driver, new_vehicle: new_vehicle, actor: current_user).call
       redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),

@@ -20,7 +20,7 @@ Rails.application.routes.draw do
         patch :toggle_active, path: "alternar-estado"
         post :impersonate, path: "ingresar-como"
       end
-      resources :admins, path: "administradores", only: %i[create], controller: "company_admins"
+      resources :admins, path: "administradores", only: %i[create update], controller: "company_admins"
     end
   end
 
@@ -70,6 +70,8 @@ Rails.application.routes.draw do
       end
       member do
         patch :assign, path: "asignar"
+        get :correction, path: "corregir"
+        patch :correct, path: "corregir"
         patch :move, path: "mover"
         patch :skip, path: "omitir"
         patch :restore, path: "restaurar"
@@ -92,6 +94,20 @@ Rails.application.routes.draw do
       end
     end
 
+    resources :delivery_imports, path: "importaciones-entregas", only: %i[index new create show] do
+      collection { get :template, path: "plantilla" }
+      member do
+        patch :update_row, path: "fila"
+        post :commit, path: "confirmar"
+      end
+    end
+    resources :deliveries, path: "entregas", only: %i[index] do
+      collection do
+        patch :bulk_assign, path: "asignar-lote"
+        get :export, path: "exportar"
+      end
+    end
+
     resources :drivers, path: "repartidores", only: %i[index new create edit update] do
       member do
         patch :toggle_active, path: "alternar-estado"
@@ -110,6 +126,8 @@ Rails.application.routes.draw do
 
     resource :settings, path: "configuracion", only: %i[show update] do
       post :geocode_depot, path: "ubicar-deposito"
+      post :authorize_support, path: "autorizar-soporte"
+      delete :revoke_support, path: "revocar-soporte"
     end
   end
 

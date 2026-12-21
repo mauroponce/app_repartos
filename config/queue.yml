@@ -19,4 +19,10 @@ test:
   <<: *default
 
 production:
-  <<: *default
+  dispatchers:
+    - polling_interval: 2
+      batch_size: 100
+  workers:
+    - queues: "*"
+      threads: <%= ENV.fetch("JOB_THREADS", 1) %>
+      polling_interval: 1

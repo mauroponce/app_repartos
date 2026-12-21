@@ -45,6 +45,7 @@ class CustomerImportsFlowTest < ActionDispatch::IntegrationTest
     lomas = Locality.find_by!(name: "Lomas de Zamora")
     locked_customer = @company.customers.create!(
       name: "Panadería La Espiga de Oro",
+      external_code: "C-001",
       street: "Av. Hipólito Yrigoyen",
       street_number: "8420",
       locality: lomas,

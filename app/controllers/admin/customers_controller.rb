@@ -108,7 +108,7 @@ module Admin
 
     def customer_params
       params.require(:customer).permit(
-        :name, :phone, :street, :street_number, :address_details, :locality_id,
+        :name, :external_code, :phone, :street, :street_number, :address_details, :locality_id,
         :latitude, :longitude,
         :usual_driver_id,
         :time_window_mode, :preferred_time, :window_start, :window_end,

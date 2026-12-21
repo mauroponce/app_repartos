@@ -1,6 +1,7 @@
 module Imports
   class CommitImport
     class InvalidStatusError < StandardError; end
+    class AmbiguousIdentityError < StandardError; end
 
     Result = Struct.new(:created_count, :updated_count, :skipped_count, :protected_locations_count, keyword_init: true)
 
@@ -22,6 +23,7 @@ module Imports
 
         @import.update!(status: "committing")
         load_existing_customers!
+        ensure_unique_import_codes!
         load_active_drivers!
 
         @import.rows.included_rows.includes(:locality).ordered.each do |row|
@@ -42,12 +44,15 @@ module Imports
 
           if customer
             was_manually_confirmed = customer.location_manually_confirmed?
+            previous_identity_key = identity_key(customer.locality_id, customer.name, customer.street, customer.street_number)
+            previous_code = customer.external_code
 
             customer.assign_attributes(
               name: row.normalized_name,
+              external_code: row.normalized_external_code.presence || customer.external_code,
               phone: row.normalized_phone.presence || customer.phone,
               street: row.normalized_street,
-              street_number: row.normalized_street_number.presence || customer.street_number,
+              street_number: row.normalized_street_number.presence,
               address_details: row.normalized_address_details.presence || customer.address_details,
               locality: row.locality,
               notes: customer.notes.presence || row_notes,
@@ -56,13 +61,15 @@ module Imports
             )
 
             apply_customer_time_window_attributes(customer, weekdays: weekdays, tw: tw, has_parsed: parsed.present?)
-            address_changed = customer.street_changed? || customer.locality_id_changed?
+            address_changed = customer.street_changed? || customer.street_number_changed? || customer.locality_id_changed?
             customer.save!
+            @customers_by_identity[previous_identity_key].reject! { |item| item.id == customer.id }
+            @customers_by_external_code.delete(previous_code) if previous_code != customer.external_code
             index_customer(customer)
 
             # Regla crítica: NUNCA sobrescribir latitude, longitude ni location_status
             # si el cliente existente tenía location_manually_confirmed == true.
-            if was_manually_confirmed
+            if was_manually_confirmed && !address_changed
               protected_locations += 1
             elsif row.latitude.present? && row.longitude.present?
               customer.apply_location!(
@@ -85,6 +92,7 @@ module Imports
           else
             customer_attrs = {
               name: row.normalized_name,
+              external_code: row.normalized_external_code.presence,
               phone: row.normalized_phone.presence,
               street: row.normalized_street,
               street_number: row.normalized_street_number.presence,
@@ -131,7 +139,8 @@ module Imports
     private
 
     def load_existing_customers!
-      @customers_by_identity = {}
+      @customers_by_identity = Hash.new { |hash, key| hash[key] = [] }
+      @customers_by_external_code = {}
 
       @company.customers.includes(:customer_schedules).find_each do |customer|
         index_customer(customer)
@@ -145,15 +154,44 @@ module Imports
     def index_customer(customer)
       return if customer.locality_id.blank? || customer.name.blank? || customer.street.blank?
 
-      @customers_by_identity[identity_key(customer.locality_id, customer.name, customer.street)] ||= customer
+      key = identity_key(customer.locality_id, customer.name, customer.street, customer.street_number)
+      @customers_by_identity[key] << customer unless @customers_by_identity[key].any? { |item| item.id == customer.id }
+      @customers_by_external_code[customer.external_code] = customer if customer.external_code.present?
     end
 
-    def identity_key(locality_id, name, street)
-      [ locality_id, name.to_s.downcase.strip, street.to_s.downcase.strip ]
+    def identity_key(locality_id, name, street, street_number)
+      [ locality_id, name.to_s.downcase.strip, street.to_s.downcase.strip, street_number.to_s.downcase.strip ]
     end
 
     def find_existing_customer(row)
-      @customers_by_identity[identity_key(row.locality_id, row.normalized_name, row.normalized_street)]
+      code = row.normalized_external_code.to_s.strip.presence
+      if row.customer_id.present?
+        selected = @company.customers.find_by(id: row.customer_id)
+        raise AmbiguousIdentityError, "Fila #{row.row_number}: el cliente seleccionado no pertenece a la empresa" unless selected
+        if code && selected.external_code.present? && selected.external_code != code
+          raise AmbiguousIdentityError, "Fila #{row.row_number}: el código no coincide con el cliente seleccionado"
+        end
+        return selected
+      end
+      return @customers_by_external_code[code] if code && @customers_by_external_code.key?(code)
+
+      key = identity_key(row.locality_id, row.normalized_name, row.normalized_street, row.normalized_street_number)
+      matches = @customers_by_identity[key]
+      if matches.size > 1 || (code && matches.any?)
+        raise AmbiguousIdentityError, "Fila #{row.row_number}: identidad ambigua; elegí el cliente existente o excluí la fila"
+      end
+      matches.first
+    end
+
+    def ensure_unique_import_codes!
+      codes = @import.rows.included_rows.where.not(normalized_external_code: [ nil, "" ]).pluck(:normalized_external_code).map(&:strip)
+      duplicate = codes.tally.find { |_code, count| count > 1 }&.first
+      raise AmbiguousIdentityError, "El código externo #{duplicate} aparece más de una vez en la planilla" if duplicate
+
+      uncoded_keys = @import.rows.included_rows.where(normalized_external_code: [ nil, "" ], customer_id: nil)
+        .where.not(normalized_name: nil, normalized_street: nil, locality_id: nil)
+        .map { |row| identity_key(row.locality_id, row.normalized_name, row.normalized_street, row.normalized_street_number) }
+      raise AmbiguousIdentityError, "Hay filas sin código con identidad idéntica. Vinculá cada una o excluí duplicados." if uncoded_keys.uniq.size != uncoded_keys.size
     end
 
     def extract_parsed_metadata(row)

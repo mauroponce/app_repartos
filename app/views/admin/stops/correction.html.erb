@@ -1,0 +1,16 @@
+<% content_for :title, "Corregir entrega" %>
+<div class="rh-page">
+  <div class="rh-page-stack max-w-xl">
+    <h1>Corregir entrega de <%= @stop.customer.name %></h1>
+    <p class="text-[13px]">El cierre original queda registrado en el historial de la ruta. Usá esta opción sólo para corregir un dato confirmado.</p>
+    <%= form_with url: correct_admin_stop_path(@stop), method: :patch, class: "rh-card p-5 space-y-3" do |f| %>
+      <label class="rh-field"><span>Estado</span><%= f.select :status, %w[pending delivered partially_delivered not_delivered].map { |s| [Stop::STATUS_LABELS[s], s] }, { selected: @stop.status }, class: "rh-select" %></label>
+      <label class="rh-field"><span>Motivo de corrección</span><%= f.text_area :reason, required: true, minlength: 10, maxlength: 300, class: "rh-input" %></label>
+      <label class="rh-field"><span>Motivo de falla</span><%= f.select :failure_reason, Stop::FAILURE_REASONS.map { |k,v| [v,k] }, { include_blank: true, selected: @stop.failure_reason }, class: "rh-select" %></label>
+      <label class="rh-field"><span>Monto cobrado</span><%= f.number_field :collected_amount, value: @stop.collected_amount, min: 0, step: 0.01, class: "rh-input" %></label>
+      <label class="rh-field"><span>Medio de pago</span><%= f.select :payment_method, Stop::PAYMENT_METHODS.map { |k,v| [v,k] }, { include_blank: true, selected: @stop.payment_method }, class: "rh-select" %></label>
+      <label class="rh-field"><span>Observación</span><%= f.text_area :driver_notes, value: @stop.driver_notes, class: "rh-input" %></label>
+      <div class="flex gap-2"><%= f.submit "Guardar corrección", class: "btn-primary" %><%= link_to "Cancelar", admin_tracking_path(date: @stop.scheduled_date), class: "btn-ghost" %></div>
+    <% end %>
+  </div>
+</div>

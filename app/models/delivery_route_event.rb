@@ -1,7 +1,7 @@
 class DeliveryRouteEvent < ApplicationRecord
   include TenantScoped
 
-  KINDS = %w[created published driver_changed vehicle_changed started incident_reported completed].freeze
+  KINDS = %w[created published driver_changed vehicle_changed started incident_reported completed stop_corrected].freeze
   KIND_LABELS = {
     "created" => "Ruta creada",
     "published" => "Publicada",
@@ -9,7 +9,8 @@ class DeliveryRouteEvent < ApplicationRecord
     "vehicle_changed" => "Cambio de vehículo",
     "started" => "Inicio de recorrido",
     "incident_reported" => "Incidencia registrada",
-    "completed" => "Ruta finalizada"
+    "completed" => "Ruta finalizada",
+    "stop_corrected" => "Corrección de entrega"
   }.freeze
 
   belongs_to :delivery_route

@@ -31,7 +31,7 @@ class CustomerImportProcessJobTest < ActiveSupport::TestCase
 
     fake_client = Object.new
     fake_client.define_singleton_method(:configured?) { true }
-    fake_client.define_singleton_method(:forward_geocode) do |street:, street_number:, locality:, province_name:, limit: 1|
+    fake_client.define_singleton_method(:forward_geocode) do |street:, street_number:, locality:, province_name:, limit: 3|
       if street_number == "8420"
         [
           Geocoding::LocationiqClient::Candidate.new(

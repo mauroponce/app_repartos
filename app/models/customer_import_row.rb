@@ -5,6 +5,8 @@ class CustomerImportRow < ApplicationRecord
   belongs_to :customer, optional: true
   belongs_to :locality, optional: true
 
+  normalizes :normalized_external_code, with: ->(code) { code.to_s.strip.presence }
+
   before_validation :normalize_location_status
 
   validates :row_number, presence: true, uniqueness: { scope: :customer_import_id }
@@ -12,6 +14,7 @@ class CustomerImportRow < ApplicationRecord
   validates :latitude, numericality: { in: -90..90 }, allow_nil: true
   validates :longitude, numericality: { in: -180..180 }, allow_nil: true
   validate :validate_coordinates_pair
+  validate :validate_customer_tenant
 
   scope :included_rows, -> { where(excluded: false) }
   scope :ordered, -> { order(:row_number) }
@@ -36,6 +39,12 @@ class CustomerImportRow < ApplicationRecord
   def validate_coordinates_pair
     if latitude.present? ^ longitude.present?
       errors.add(:latitude, "y longitud deben completarse juntas")
+    end
+  end
+
+  def validate_customer_tenant
+    if customer && customer.company_id != company_id
+      errors.add(:customer, "debe pertenecer a la misma empresa")
     end
   end
 end
