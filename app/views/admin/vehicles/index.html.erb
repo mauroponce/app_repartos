@@ -17,6 +17,7 @@
             <tr>
               <th>Vehículo</th>
               <th>Patente</th>
+              <th>Repartidor habitual</th>
               <th>Capacidad opcional</th>
               <th>Estado</th>
               <th class="text-right">Acciones</th>
@@ -34,6 +35,7 @@
                     <span class="px-2 py-0.5 rounded font-mono text-[12px] font-semibold border" style="background:var(--secondary);border-color:var(--stroke);"><%= v.license_plate %></span>
                   <% else %>—<% end %>
                 </td>
+                <td class="text-[12.5px]"><%= v.usual_drivers.map(&:name).presence&.join(" · ") || "—" %></td>
                 <td class="text-[12.5px]">
                   <%= [ v.capacity_packages ? "#{v.capacity_packages} bultos" : nil, v.capacity_weight_kg ? "#{v.capacity_weight_kg} kg" : nil ].compact.join(" · ").presence || "Sin límite" %>
                 </td>

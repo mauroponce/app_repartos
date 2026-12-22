@@ -40,7 +40,7 @@ module NavigationHelper
         controllers: %w[customers customer_imports water_accounts drivers driver_absences vehicles settings],
         items: [
           { label: "Clientes", path: admin_customers_path, icon: "Store", controllers: %w[customers customer_imports] },
-          *(current_company&.water_delivery? ? [ { label: "Cuentas corrientes", path: admin_water_accounts_path, icon: "Wallet", controllers: %w[water_accounts] } ] : []),
+          *(current_company&.water_delivery? ? [ { label: "Cobranzas", path: admin_water_accounts_path, icon: "HandCoins", controllers: %w[water_accounts] } ] : []),
           { label: "Repartidores", path: admin_drivers_path, icon: "Users", controllers: %w[drivers driver_absences] },
           { label: "Vehículos", path: admin_vehicles_path, icon: "Truck", controllers: %w[vehicles] },
           { separator: true },

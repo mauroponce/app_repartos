@@ -96,6 +96,7 @@ module Driver
                   water_pending_12l: stop.water_pending_12l,
                   water_demand_confirmed: stop.water_demand_confirmed?,
                   water_visit_version: stop.water_visit_version,
+                  account_opening_known: stop.customer.water_account_opening_known?,
                   estimated_sale: (stop.water_planned_20l * stop.water_unit_price_20l.to_d +
                     stop.water_planned_12l * stop.water_unit_price_12l.to_d).to_s("F"),
                   account_balance: @account_balances.fetch(stop.customer_id, 0).to_d.to_s("F"),

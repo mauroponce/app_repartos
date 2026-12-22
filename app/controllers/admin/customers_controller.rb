@@ -5,12 +5,34 @@ module Admin
     def index
       @query = params[:q].to_s.strip
       @query = "" if @query.length < 3
+      @sort = %w[created_at name locality].include?(params[:sort].to_s) ? params[:sort].to_s : "created_at"
+      @direction = %w[asc desc].include?(params[:direction].to_s) ? params[:direction].to_s : (@sort == "created_at" ? "desc" : "asc")
       scope = current_company.customers.search(@query)
       @total = scope.count
       @page = [ params[:page].to_i, 1 ].max
       @page = [ @page, [ (@total.to_f / 20).ceil, 1 ].max ].min
+      sort_expression = case @sort
+      when "name"
+        customer_name = Customer.arel_table[:name]
+        fallback_name = Arel::Nodes::NamedFunction.new("COALESCE", [
+          Arel::Nodes::NamedFunction.new("NULLIF", [ customer_name, Arel::Nodes.build_quoted("") ]),
+          Customer.arel_table[:street]
+        ])
+        Arel::Nodes::NamedFunction.new("LOWER", [ fallback_name ])
+      when "locality"
+        scope = scope.left_joins(:locality)
+        Arel::Nodes::NamedFunction.new("LOWER", [ Locality.arel_table[:name] ])
+      else
+        Customer.arel_table[:created_at]
+      end
+      sort_orders = [ sort_expression.public_send(@direction) ]
+      if @sort == "locality"
+        street_order = Arel::Nodes::NamedFunction.new("LOWER", [ Customer.arel_table[:street] ])
+        sort_orders << street_order.public_send(@direction)
+      end
+      sort_orders << Customer.arel_table[:id].public_send(@sort == "created_at" ? @direction : "asc")
       @customers = scope.includes(:locality, :usual_driver, :customer_schedules)
-        .order(:name, :id).limit(20).offset((@page - 1) * 20)
+        .order(*sort_orders).limit(20).offset((@page - 1) * 20)
       if current_company.water_delivery?
         @account_balances = current_company.water_account_entries.where(customer_id: @customers.select(:id)).group(:customer_id).sum(:amount)
       end

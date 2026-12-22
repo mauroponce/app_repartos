@@ -3,7 +3,10 @@
 <div class="rh-page"><div class="rh-page-stack">
   <div class="rh-card p-5 space-y-2">
     <div><%= @customer.full_address %></div>
-    <div>Saldo confirmado: <strong><%= @customer.water_account_opening_known? ? number_to_currency(@customer.water_account_balance) : "Saldo previo pendiente de confirmar" %></strong></div>
+    <div>Ruta habitual: <strong><%= @customer.usual_driver&.name || "Sin ruta habitual" %></strong></div>
+    <div>Último pago confirmado: <strong><%= @last_payment_at ? l(@last_payment_at.to_date) : "Sin pagos" %></strong></div>
+    <div>Cuenta: <strong><% if @customer.water_account_opening_known? %><%= @customer.water_account_balance.positive? ? "Deuda pendiente: #{number_to_currency(@customer.water_account_balance, unit: '$', separator: ',', delimiter: '.')}" : @customer.water_account_balance.negative? ? "Saldo a favor: #{number_to_currency(-@customer.water_account_balance, unit: '$', separator: ',', delimiter: '.')}" : "Al día" %><% else %>Saldo previo pendiente de confirmar<% end %></strong></div>
+    <div>Envases prestados: <strong><%= @customer.water_balance_20l_known? ? @customer.water_balance_20l : "Pendiente" %> de 20 L · <%= @customer.water_balance_12l_known? ? @customer.water_balance_12l : "Pendiente" %> de 12 L</strong></div>
     <div>Transferencias a revisar: <strong><%= number_to_currency(@customer.water_pending_transfers) %></strong></div>
     <div>Saldo proyectado: <strong><%= @customer.water_account_opening_known? ? number_to_currency(@customer.water_projected_balance) : "Pendiente de confirmar" %></strong></div>
     <% unless @customer.water_account_opening_known? %><div style="color:var(--amber);">Apertura desconocida: confirmá el saldo previo antes de usar esta cuenta como histórico completo.</div><% end %>
@@ -19,7 +22,7 @@
       <% end %>
     </div>
   <% end %>
-  <div class="rh-card p-5">
+  <div id="registrar-pago" class="rh-card p-5">
     <h2 class="font-bold mb-3">Registrar pago o anticipo</h2>
     <%= form_with url: admin_water_account_payments_path(@customer), class: "flex flex-wrap items-end gap-3" do %>
       <%= hidden_field_tag :office_request_id, SecureRandom.uuid %>
@@ -27,7 +30,7 @@
       <label class="rh-field"><span>Fecha declarada</span><%= date_field_tag :received_on, Date.current, max: Date.current, required: true, class: "rh-input" %></label>
       <label class="rh-field"><span>Medio</span><%= select_tag :method, options_for_select([["Efectivo", "cash"], ["Transferencia a revisar", "transfer"]]), class: "rh-select" %></label>
       <label class="rh-field"><span>Visita (opcional)</span><%= select_tag :stop_id, options_for_select(@recent_stops.map { |stop| ["#{short_es_date(stop.scheduled_date)} · visita ##{stop.id}", stop.id] }), include_blank: "Crédito general del cliente", class: "rh-select" %></label>
-      <label class="rh-field"><span>Referencia (opcional)</span><%= text_field_tag :reference, nil, class: "rh-input" %></label>
+      <label class="rh-field"><span>Observaciones o referencia (opcional)</span><%= text_field_tag :reference, nil, class: "rh-input" %></label>
       <%= submit_tag "Registrar", class: "btn-primary" %>
     <% end %>
   </div>
@@ -44,8 +47,9 @@
   <div class="rh-card overflow-x-auto">
     <h2 class="font-bold p-5">Movimientos confirmados</h2>
     <table class="rh-table"><thead><tr><th>Fecha operación</th><th>Concepto / motivo</th><th>Visita</th><th>Actor</th><th class="text-right">Debe / Haber</th><th class="text-right">Saldo posterior</th></tr></thead>
-      <tbody><% @entries.each do |entry| %><tr><td><%= l(entry.occurred_at, format: :short) %><% if entry.payment || entry.kind == "sale" %><div class="text-xs" style="color:var(--muted);">Registrado: <%= l(entry.created_at, format: :short) %><% if entry.payment&.reviewed_at %> · Confirmado: <%= l(entry.payment.reviewed_at, format: :short) %><% end %></div><% end %></td><td><%= { "opening" => "Apertura", "sale" => "Venta", "payment" => "Pago", "adjustment" => "Ajuste", "reversal" => "Reversión" }.fetch(entry.kind) %><% if entry.reason.present? %><div class="text-xs" style="color:var(--muted);"><%= entry.reason %></div><% end %><% if entry.payment %><div class="text-xs" style="color:var(--muted);"><%= entry.payment.method == "cash" ? "Efectivo" : "Transferencia" %> · <%= entry.payment.source == "office" ? "Oficina" : "Repartidor" %><%= " · #{entry.payment.reference}" if entry.payment.reference.present? %></div><% end %></td><td><%= entry.stop_id %></td><td><%= entry.actor&.name %></td><td class="text-right"><%= number_to_currency(entry.amount) %></td><td class="text-right"><%= number_to_currency(@running_balances.fetch(entry.id)) %></td></tr><% end %></tbody>
+      <tbody><% @entries.each do |entry| %><tr><td><%= l(entry.occurred_at, format: :short) %><% if entry.payment || entry.kind == "sale" %><div class="text-xs" style="color:var(--muted);">Registrado: <%= l(entry.created_at, format: :short) %><% if entry.payment&.reviewed_at %> · Confirmado: <%= l(entry.payment.reviewed_at, format: :short) %><% end %></div><% end %></td><td><%= { "opening" => "Apertura", "sale" => "Venta", "payment" => "Pago", "adjustment" => "Ajuste", "reversal" => "Reversión" }.fetch(entry.kind) %><% if entry.reason.present? %><div class="text-xs" style="color:var(--muted);"><%= entry.reason %></div><% end %><% if entry.payment %><div class="text-xs" style="color:var(--muted);"><%= entry.payment.method == "cash" ? "Efectivo" : "Transferencia" %> · <%= entry.payment.source == "office" ? "Oficina" : "Repartidor" %><%= " · #{entry.payment.reference}" if entry.payment.reference.present? %></div><% end %></td><td><%= entry.stop_id %></td><td><%= entry.actor&.name %></td><td class="text-right"><%= number_to_currency(entry.amount) %></td><td class="text-right"><%= @customer.water_account_opening_known? ? number_to_currency(@running_balances.fetch(entry.id)) : "Saldo previo sin confirmar" %></td></tr><% end %></tbody>
     </table>
+    <% if @entries.empty? %><p class="p-5 text-sm" style="color:var(--muted);">Todavía no hay movimientos confirmados.</p><% end %>
   </div>
   <div class="rh-card overflow-x-auto">
     <h2 class="font-bold p-5">Pagos y transferencias</h2>

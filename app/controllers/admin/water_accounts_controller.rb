@@ -7,19 +7,37 @@ module Admin
     def index
       @query = params[:q].to_s.strip
       @filter = params[:filter].to_s
-      @customers = current_company.customers.search(@query).order(:name, :id).to_a
-      ids = @customers.map(&:id)
+      @sort = params[:sort] == "debt" ? "debt" : "name"
+      all_customers = current_company.customers.includes(:usual_driver).order(:name, :id).to_a
+      ids = all_customers.map(&:id)
       @balances = current_company.water_account_entries.where(customer_id: ids).group(:customer_id).sum(:amount)
       @pending = current_company.water_payments.where(customer_id: ids, method: "transfer", status: "pending").group(:customer_id).sum(:amount)
+      @last_payments = current_company.water_payments.where(customer_id: ids, status: "confirmed").group(:customer_id).maximum(:received_at)
+      known = all_customers.select(&:water_account_opening_known?)
+      @total_debt = known.sum { |customer| [@balances.fetch(customer.id, 0).to_d, 0.to_d].max }
+      @debt_count = known.count { |customer| @balances.fetch(customer.id, 0).to_d.positive? }
+      @total_credit = known.sum { |customer| [-@balances.fetch(customer.id, 0).to_d, 0.to_d].max }
+      @unconfirmed_count = all_customers.count { |customer| !customer.water_account_opening_known? || @pending.fetch(customer.id, 0).to_d.positive? }
+      @collected_this_month = current_company.water_payments.where(status: "confirmed", received_at: Time.current.beginning_of_month..Time.current.end_of_month).sum(:amount)
+      @drivers = current_company.drivers.order(:name).to_a
+      @usual_driver_id = params[:usual_driver_id].to_s
+      @customers = all_customers
+      if @query.present?
+        term = @query.downcase
+        @customers = @customers.select { |customer| [customer.name, customer.phone, customer.external_code].any? { |value| value.to_s.downcase.include?(term) } }
+      end
+      @customers.select! { |customer| customer.usual_driver_id.to_s == @usual_driver_id } if @usual_driver_id.present?
       @customers.select! do |customer|
         balance = @balances.fetch(customer.id, 0).to_d
         case @filter
-        when "debt" then balance.positive?
-        when "credit" then balance.negative?
-        when "pending" then @pending.fetch(customer.id, 0).to_d.positive?
+        when "debt" then customer.water_account_opening_known? && balance.positive?
+        when "credit" then customer.water_account_opening_known? && balance.negative?
+        when "current" then customer.water_account_opening_known? && balance.zero? && @pending.fetch(customer.id, 0).to_d.zero?
+        when "pending" then !customer.water_account_opening_known? || @pending.fetch(customer.id, 0).to_d.positive?
         else true
         end
       end
+      @customers.sort_by! { |customer| [-[@balances.fetch(customer.id, 0).to_d, 0.to_d].max, customer.name.downcase, customer.id] } if @sort == "debt"
     end
 
     def show
@@ -32,6 +50,7 @@ module Admin
         [ entry.id, balance_after ]
       end
       @payments = @customer.water_payments.includes(:stop, :actor, :reviewed_by).order(id: :desc).limit(100)
+      @last_payment_at = @customer.water_payments.where(status: "confirmed").maximum(:received_at)
       @recent_stops = current_company.stops.where(customer: @customer).order(scheduled_date: :desc, id: :desc).limit(25)
     end
 

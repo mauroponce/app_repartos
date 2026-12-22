@@ -25,18 +25,26 @@ class DemoWaterTest < ApplicationSystemTestCase
     click_button "Ingresar"
     assert_current_path admin_planning_path
     visit admin_planning_path(date: Date.current)
-    assert_text "20 paradas"
-    assert_equal 20, company.customers.count
+    assert_text "90 paradas"
+    assert_equal 90, company.customers.count
     today = company.delivery_routes.minimum(:scheduled_date)
-    assert_equal 20, company.stops.where(scheduled_date: today).count
+    assert_equal 90, company.stops.where(scheduled_date: today).count
     assert_equal 2, company.stops.where(scheduled_date: today + 1).count
-    assert_equal 20, company.customer_schedules.active.count
+    assert_equal 90, company.customer_schedules.active.count
     assert_equal 3, company.delivery_routes.count
     assert_selector ".rh-pin", minimum: 20, wait: 15
     save_screenshot(screenshots.join("planificacion.png"))
     visit admin_tracking_path(date: Date.current)
     assert_text "Seguimiento"
     save_screenshot(screenshots.join("seguimiento.png"))
+    visit admin_water_accounts_path
+    assert_text "Cobranzas"
+    save_screenshot(screenshots.join("cobranzas-desktop.png"))
+    page.driver.browser.manage.window.resize_to(390, 844)
+    save_screenshot(screenshots.join("cobranzas-mobile.png"))
+    visit admin_water_account_path(company.customers.first)
+    assert_text "Cuenta corriente"
+    save_screenshot(screenshots.join("cuenta-cliente-mobile.png"))
 
     using_session(:driver) do
       page.driver.browser.manage.window.resize_to(390, 844)
@@ -50,7 +58,8 @@ class DemoWaterTest < ApplicationSystemTestCase
       first(:button, "Cerrar parada").click
       within "dialog" do
         assert_text "20 L entregados"
-        assert_text "Saldo proyectado"
+        assert_text "Total pendiente"
+        save_screenshot(screenshots.join("cobro-repartidor-mobile.png"))
         find("[data-driver-pwa-target='waterCash']").set("7000")
         click_button "Guardar cierre"
       end

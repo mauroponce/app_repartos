@@ -1,27 +1,45 @@
-<% content_for :title, "Cuentas corrientes" %>
-<header class="rh-header"><h1>Cuentas corrientes</h1><div class="flex gap-2"><%= link_to "Exportar cartera", admin_export_water_accounts_path(format: :csv), class: "btn-ghost" %><%= link_to "Exportar movimientos", admin_export_water_movements_path(format: :csv), class: "btn-ghost" %><%= link_to "Exportar visitas", admin_export_water_visits_path(format: :csv), class: "btn-ghost" %></div></header>
+<% content_for :title, "Cobranzas" %>
+<header class="rh-header"><h1>Cobranzas</h1><div class="flex flex-wrap gap-2"><%= link_to "Exportar cartera", admin_export_water_accounts_path(format: :csv), class: "btn-ghost" %><%= link_to "Exportar movimientos", admin_export_water_movements_path(format: :csv), class: "btn-ghost" %><%= link_to "Exportar visitas", admin_export_water_visits_path(format: :csv), class: "btn-ghost" %></div></header>
 <div class="rh-page"><div class="rh-page-stack">
+  <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+    <% [["Pendiente de cobro", number_to_currency(@total_debt, unit: "$", separator: ",", delimiter: ".")], ["Clientes con deuda", @debt_count], ["Cobrado este mes", number_to_currency(@collected_this_month, unit: "$", separator: ",", delimiter: ".")], ["Saldos a favor", number_to_currency(@total_credit, unit: "$", separator: ",", delimiter: ".")], ["Saldos por confirmar", @unconfirmed_count]].each do |label, value| %>
+      <div class="rh-card p-4"><div class="text-xs" style="color:var(--muted);"><%= label %></div><div class="font-bold text-xl mt-1"><%= value %></div></div>
+    <% end %>
+  </div>
   <div class="rh-card p-5">
     <%= form_with url: admin_water_accounts_path, method: :get, class: "flex flex-wrap gap-3 items-end" do %>
-      <label class="rh-field flex-1 min-w-[220px]"><span>Buscar cliente</span><%= search_field_tag :q, @query, class: "rh-input", placeholder: "Nombre, código o domicilio" %></label>
-      <label class="rh-field"><span>Saldo</span><%= select_tag :filter, options_for_select([["Todos", ""], ["Deudores", "debt"], ["A favor", "credit"], ["Transferencias a revisar", "pending"]], @filter), class: "rh-select" %></label>
+      <label class="rh-field flex-1 min-w-[200px]"><span>Buscar cliente</span><%= search_field_tag :q, @query, class: "rh-input", placeholder: "Nombre, comercio o teléfono" %></label>
+      <label class="rh-field"><span>Estado</span><%= select_tag :filter, options_for_select([["Todos", ""], ["Con deuda", "debt"], ["Saldo a favor", "credit"], ["Al día", "current"], ["Pendiente de confirmar", "pending"]], @filter), class: "rh-select" %></label>
+      <label class="rh-field"><span>Ruta habitual</span><%= select_tag :usual_driver_id, options_for_select([["Todas", ""]] + @drivers.map { |driver| [driver.name, driver.id] }, @usual_driver_id), class: "rh-select" %></label>
+      <label class="rh-field"><span>Orden</span><%= select_tag :sort, options_for_select([["Nombre", "name"], ["Mayor deuda", "debt"]], @sort), class: "rh-select" %></label>
       <%= submit_tag "Filtrar", class: "btn-ghost" %>
     <% end %>
   </div>
   <div class="rh-card overflow-x-auto">
     <table class="rh-table">
-      <thead><tr><th>Cliente</th><th>Domicilio</th><th>Envases en poder</th><th class="text-right">Saldo confirmado</th><th class="text-right">Transferencias pendientes</th><th class="text-right">Saldo proyectado</th></tr></thead>
+      <thead><tr><th>Cliente</th><th>Ruta habitual</th><th class="text-right">Saldo actual</th><th>Último pago</th><th>Estado</th><th>Acciones</th></tr></thead>
       <tbody>
         <% @customers.each do |customer| %>
           <% balance = @balances.fetch(customer.id, 0).to_d %>
           <% pending = @pending.fetch(customer.id, 0).to_d %>
           <tr>
-            <td><%= link_to customer.display_name, admin_water_account_path(customer), class: "font-semibold" %></td>
-            <td><%= customer.full_address %></td>
-            <td><%= customer.water_balance_20l_known? ? customer.water_balance_20l : "Pendiente" %> × 20 L · <%= customer.water_balance_12l_known? ? customer.water_balance_12l : "Pendiente" %> × 12 L</td>
-            <td class="text-right"><%= customer.water_account_opening_known? ? number_to_currency(balance) : "Pendiente de confirmar" %></td>
-            <td class="text-right"><%= number_to_currency(pending) %></td>
-            <td class="text-right"><%= customer.water_account_opening_known? ? number_to_currency(balance - pending) : "Pendiente de confirmar" %></td>
+            <td class="font-semibold"><%= customer.display_name %></td>
+            <td><%= customer.usual_driver&.name || "Sin ruta habitual" %></td>
+            <td class="text-right"><%= customer.water_account_opening_known? ? number_to_currency(balance.abs, unit: "$", separator: ",", delimiter: ".") : "Por confirmar" %></td>
+            <td><%= @last_payments[customer.id] ? l(@last_payments[customer.id].to_date) : "Sin pagos" %></td>
+            <td>
+              <% if !customer.water_account_opening_known? || pending.positive? %>
+                <span class="pill pill-amber">Pendiente de confirmar</span>
+              <% elsif balance.positive? %>
+                <span class="pill pill-danger">Deuda pendiente</span>
+              <% elsif balance.negative? %>
+                <span class="pill pill-green">Saldo a favor</span>
+              <% else %>
+                <span class="pill pill-green">Al día</span>
+              <% end %>
+              <% if pending.positive? %><div class="text-xs mt-1">Transferencia a revisar: <%= number_to_currency(pending, unit: "$", separator: ",", delimiter: ".") %></div><% end %>
+            </td>
+            <td><%= link_to "Ver cuenta", admin_water_account_path(customer), class: "btn-link" %> · <%= link_to "Registrar cobranza", admin_water_account_path(customer, anchor: "registrar-pago"), class: "btn-link" %></td>
           </tr>
         <% end %>
       </tbody>

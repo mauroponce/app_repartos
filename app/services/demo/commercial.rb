@@ -40,7 +40,7 @@ module Demo
     ].freeze
     PROFILES = {
       "general" => { name: NAME, locality_ids: LOCALITY_IDS, routes: 5, customers: 150 },
-      "water" => { name: WATER_NAME, locality_ids: [ WATER_LOCALITY_ID ], routes: 3, customers: 20 }
+      "water" => { name: WATER_NAME, locality_ids: [ WATER_LOCALITY_ID ], routes: 3, customers: 90 }
     }.freeze
 
     def self.profile_for!(name)
@@ -93,9 +93,10 @@ module Demo
         scenario[:customers].times do |index|
           group = index % scenario[:routes]
           locality = water ? localities.first : localities[group]
-          water_address = WATER_CUSTOMER_ADDRESSES.fetch(index) if water
+          water_address = WATER_CUSTOMER_ADDRESSES.fetch(index % WATER_CUSTOMER_ADDRESSES.size) if water
+          water_block = index / WATER_CUSTOMER_ADDRESSES.size if water
           latitude, longitude = if water
-            water_address[2, 2]
+            [ water_address[2] + water_block * 0.00008, water_address[3] + water_block * 0.00008 ]
           else
             [ locality.latitude.to_f + (((index * 7) % 17) - 8) * 0.00045,
               locality.longitude.to_f + (((index * 11) % 17) - 8) * 0.00045 ]
@@ -107,7 +108,7 @@ module Demo
             external_code: water ? nil : "DEMO-C#{format('%03d', index + 1)}",
             phone: water ? "11-5550-#{format('%04d', index + 1)}" : "11#{format('%08d', 40_000_000 + index)}",
             street: water ? water_address[0] : STREETS[(index / 5) % STREETS.size],
-            street_number: water ? water_address[1] : (100 + index * 13).to_s,
+            street_number: water ? (water_address[1].to_i + water_block * 10).to_s : (100 + index * 13).to_s,
             locality: locality, latitude: latitude, longitude: longitude,
             location_status: "confirmed", usual_driver: drivers[group],
             default_packages_count: water ? nil : packages, default_weight_kg: water ? nil : weight,
@@ -237,7 +238,9 @@ module Demo
     end
 
     def self.water_customer_name(index)
-      WATER_CUSTOMER_NAMES.fetch(index)
+      name = WATER_CUSTOMER_NAMES.fetch(index % WATER_CUSTOMER_NAMES.size)
+      group = index / WATER_CUSTOMER_NAMES.size
+      group.zero? ? name : "#{name} · Sucursal #{group + 1}"
     end
 
     def self.water_quantities(index)

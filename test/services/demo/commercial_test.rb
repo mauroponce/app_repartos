@@ -9,6 +9,10 @@ class Demo::CommercialTest < ActiveSupport::TestCase
           latitude: -34.75 - index * 0.01, longitude: -58.4 + index * 0.01)
       end
     end
+    Locality.find_or_create_by!(georef_id: Demo::Commercial::WATER_LOCALITY_ID) do |locality|
+      locality.assign_attributes(province_code: "AR-B", province_name: "Buenos Aires",
+        department_name: "Morón", name: "Morón", latitude: -34.651058, longitude: -58.621854)
+    end
     @locality_count = Locality.count
   end
 

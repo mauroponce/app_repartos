@@ -42,6 +42,37 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_equal 1, customer.water_account_entries.count
   end
 
+  test "collections show company totals, filters, search and unknown opening" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    debtor = @company.customers.create!(name: "Almacén Sur", phone: "1122334455", street: "Mitre", locality: locality, water_account_opening_known: true)
+    creditor = @company.customers.create!(name: "Kiosco Norte", street: "Mitre", locality: locality, water_account_opening_known: true)
+    unknown = @company.customers.create!(name: "Saldo sin revisar", street: "Mitre", locality: locality)
+    debtor.water_account_entries.create!(company: @company, kind: "opening", amount: 1000, actor: @admin)
+    Water::RecordPayment.new(customer: creditor, actor: @admin, amount: 250, method: "cash", source: "office").call
+
+    get admin_water_accounts_path
+    assert_response :success
+    assert_select "h1", "Cobranzas"
+    assert_select "a", text: "Cobranzas"
+    assert_select "div", text: /Pendiente de cobro/
+    assert_select "div", text: /Clientes con deuda/
+    assert_select "div", text: /Saldos por confirmar/
+    assert_select "tr", text: /Almacén Sur/
+    assert_select "tr", text: /Kiosco Norte/
+    assert_select "tr", text: /Saldo sin revisar/
+
+    get admin_water_accounts_path(filter: "debt", q: "1122334455")
+    assert_select "tr", text: /Almacén Sur/
+    assert_select "tr", text: /Kiosco Norte/, count: 0
+    get admin_water_accounts_path(filter: "credit")
+    assert_select "tr", text: /Kiosco Norte/
+    get admin_water_accounts_path(filter: "pending")
+    assert_select "tr", text: /Saldo sin revisar/
+    get admin_water_account_path(unknown)
+    assert_select "td", text: "Saldo previo sin confirmar", count: 0
+    assert_select "strong", text: "Saldo previo pendiente de confirmar"
+  end
+
   test "movement export filters office payments by effective date and exposes registration and review" do
     locality = Locality.find_by!(name: "Acceso Agua")
     customer = @company.customers.create!(name: "Pago fechado", street: "Mitre", locality: locality)
@@ -161,8 +192,11 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
     @company.stops.create!(scheduled_date: Date.current, customer: customer, delivery_route: route,
       water_planned_20l: 2, water_unit_price_20l: 5000)
+    replacement = @company.users.create!(name: "Repartidor suplente", email_address: "replacement-water-driver@test.com",
+      password: "Password123!", role: "driver")
+    route.update!(driver: replacement)
     delete session_path
-    post session_path, params: { email_address: driver.email_address, password: "Password123!" }
+    post session_path, params: { email_address: replacement.email_address, password: "Password123!" }
 
     get driver_today_path(date: Date.current), as: :json
     assert_response :success
@@ -172,6 +206,7 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     stop_data = data["routes"].first["stops"].first
     assert_equal "10000.0", stop_data["estimated_sale"]
     assert_equal "0.0", stop_data["account_balance"]
+    assert_equal false, stop_data["account_opening_known"]
     assert_not stop_data.key?("remito_number")
     assert_not stop_data.key?("packages_count")
     assert_not stop_data.key?("payment_method")

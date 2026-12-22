@@ -289,7 +289,11 @@ export default class extends Controller {
     if (stop.water_planned_20l || stop.water_planned_12l) {
       metaParts.push(`Previsto: ${stop.water_planned_20l || 0} × 20 L · ${stop.water_planned_12l || 0} × 12 L`)
     }
-    if (waterProfile) metaParts.push(`Venta estimada $${Number(stop.estimated_sale || 0).toLocaleString("es-AR")} · Saldo confirmado $${Number(stop.account_balance || 0).toLocaleString("es-AR")}`)
+    if (waterProfile) {
+      const balance = Number(stop.account_balance || 0)
+      const balanceLabel = stop.account_opening_known !== true ? "Saldo previo pendiente de confirmar" : balance > 0 ? `Deuda anterior $${balance.toLocaleString("es-AR")}` : balance < 0 ? `Saldo a favor $${(-balance).toLocaleString("es-AR")}` : "Cuenta al día"
+      metaParts.push(`Venta estimada $${Number(stop.estimated_sale || 0).toLocaleString("es-AR")} · ${balanceLabel}`)
+    }
 
     return `
       <article class="rh-card p-4" style="${isClosed ? "opacity:0.86;" : ""}">
@@ -359,7 +363,6 @@ export default class extends Controller {
       this.waterOverpaymentConfirmTarget.checked = false
       this.waterPending20Target.value = 0
       this.waterPending12Target.value = 0
-      this.waterAccountSummaryTarget.textContent = `Saldo confirmado: $${Number(stop.account_balance || 0).toLocaleString("es-AR")} · Transferencias pendientes: $${Number(stop.pending_transfers || 0).toLocaleString("es-AR")} · Saldo proyectado: $${Number(stop.projected_balance || 0).toLocaleString("es-AR")} · Venta estimada: $${Number(stop.estimated_sale || 0).toLocaleString("es-AR")} · Actualizado ${this.snapshot.fetched_at || "sin fecha"}`
     }
     if (this.snapshot?.water_enabled) {
       const balance20 = stop.water_balance_20l_known === false ? "Pendiente" : (stop.water_balance_20l || 0)
@@ -420,6 +423,36 @@ export default class extends Controller {
     this.waterPendingTarget.textContent = this.isWaterDelivery()
       ? `Diferencia respecto de lo habitual: ${pending20} de 20 L · ${pending12} de 12 L. Sólo anotá pendientes si quedaron confirmados.`
       : `Pendientes: ${pending20} de 20 L · ${pending12} de 12 L`
+    if (this.isWaterDelivery()) this.updateWaterAccountSummary()
+  }
+
+  updateWaterAccountSummary() {
+    const stop = this.findStop(Number(this.stopIdTarget.value))
+    if (!stop || !this.isWaterDelivery()) return
+    try {
+      const previous = moneyToCents(stop.account_balance || 0)
+      const sale = BigInt(this.waterDelivered20Target.value || 0) * moneyToCents(stop.water_unit_price_20l || 0) +
+        BigInt(this.waterDelivered12Target.value || 0) * moneyToCents(stop.water_unit_price_12l || 0)
+      const cash = moneyToCents(this.waterCashTarget.value || 0)
+      const transfer = moneyToCents(this.waterTransferTarget.value || 0)
+      const due = previous + sale
+      const remaining = due - cash
+      const ars = (cents) => `$${Number(centsToMoney(cents)).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      const previousLabel = previous < 0n ? "Saldo a favor anterior" : "Deuda anterior"
+      const lines = [
+        `${previousLabel}: ${stop.account_opening_known !== true ? "pendiente de confirmar" : ars(previous < 0n ? -previous : previous)}`,
+        `Entrega actual: ${ars(sale)}`,
+        `Total pendiente: ${stop.account_opening_known !== true ? "provisorio " : ""}${ars(due > 0n ? due : 0n)}`,
+        `Pago recibido en efectivo: ${ars(cash)}`,
+        `Deuda restante: ${stop.account_opening_known !== true ? "provisoria " : ""}${ars(remaining > 0n ? remaining : 0n)}`
+      ]
+      if (transfer > 0n || moneyToCents(stop.pending_transfers || 0) > 0n) lines.push(`Transferencias a revisar: ${ars(transfer + moneyToCents(stop.pending_transfers || 0))}; no reducen la deuda confirmada.`)
+      if (remaining < 0n) lines.push(`Saldo a favor resultante: ${ars(-remaining)}`)
+      lines.push(`Datos actualizados: ${this.snapshot.fetched_at || "sin conexión"}`)
+      this.waterAccountSummaryTarget.textContent = lines.join("\n")
+    } catch (_error) {
+      this.waterAccountSummaryTarget.textContent = "Revisá los importes para calcular el saldo."
+    }
   }
 
   collectionAmountChanged() {

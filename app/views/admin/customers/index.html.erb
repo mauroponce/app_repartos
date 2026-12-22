@@ -1,5 +1,21 @@
 <% content_for :title, "Clientes" %>
 
+<%
+  sort_link = lambda do |label, key|
+    direction = if @sort == key
+      @direction == "asc" ? "desc" : "asc"
+    else
+      key == "created_at" ? "desc" : "asc"
+    end
+    indicator = @sort == key ? (@direction == "asc" ? "↑" : "↓") : "↕"
+    link_to safe_join([ label, tag.span(indicator, "aria-hidden": true) ], " "),
+      admin_customers_path(q: @query, sort: key, direction: direction),
+      data: { turbo_frame: "_top" },
+      class: "inline-flex items-center gap-1 text-inherit no-underline hover:underline"
+  end
+  sort_aria = ->(key) { @sort == key ? (@direction == "asc" ? "ascending" : "descending") : "none" }
+%>
+
 <header class="rh-header">
   <h1>Clientes</h1>
   <div class="flex items-center gap-2">
@@ -18,6 +34,8 @@
       <div class="px-5 py-4 border-b flex items-center justify-between gap-3 flex-wrap" style="border-color:var(--stroke);">
       <%= form_with url: admin_customers_path, method: :get, class: "flex items-center gap-2 flex-wrap flex-1",
             data: { controller: "customer-search", customer_search_url_value: suggestions_admin_customers_path, turbo_frame: "customers-results" } do %>
+        <%= hidden_field_tag :sort, @sort %>
+        <%= hidden_field_tag :direction, @direction %>
         <div class="relative flex-1 min-w-[220px] max-w-md">
           <%= search_field_tag :q, @query, placeholder: (current_company.water_delivery? ? "Buscar por nombre, calle o localidad…" : "Buscar por nombre, calle, localidad o código…"), class: "rh-input",
                 autocomplete: "off", role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": "customer-suggestions",
@@ -35,8 +53,9 @@
         <table class="rh-table">
           <thead>
             <tr>
-              <th>Cliente</th>
-              <th>Domicilio</th>
+              <th aria-sort="<%= sort_aria.call('name') %>" style="width:260px;min-width:260px;max-width:260px;"><%= sort_link.call("Cliente", "name") %></th>
+              <th aria-sort="<%= sort_aria.call('locality') %>"><%= sort_link.call("Domicilio", "locality") %></th>
+              <th aria-sort="<%= sort_aria.call('created_at') %>"><%= sort_link.call("Fecha Creación", "created_at") %></th>
               <th>Recurrencia / Horario</th>
               <th>Repartidor habitual</th>
               <th class="text-right">Acciones</th>
@@ -45,7 +64,7 @@
           <tbody>
             <% @customers.each do |c| %>
               <tr>
-                <td>
+                <td style="width:260px;min-width:260px;max-width:260px;">
                   <div class="font-semibold"><%= c.display_name %></div>
                   <% if !current_company.water_delivery? && c.external_code.present? %>
                     <div class="text-[11px]" style="color:var(--muted);">Código <%= c.external_code %></div>
@@ -66,6 +85,7 @@
                   <div><%= c.full_street %></div>
                   <div class="text-[12px]" style="color:var(--muted);"><%= c.locality.label %><%= " · #{c.address_details}" if c.address_details.present? %></div>
                 </td>
+                <td><%= es_date(c.created_at) %></td>
                 <td>
                   <div class="flex flex-wrap gap-1 mb-1">
                     <% active_scheds = c.customer_schedules.select(&:active?) %>
