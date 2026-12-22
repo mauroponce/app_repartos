@@ -4,7 +4,9 @@
       <% cash = stop.water_payments.select { |p| p.method == "cash" && p.source == "driver" }.sum(&:amount) %>
       <% confirmed = stop.water_payments.select { |p| p.method == "transfer" && p.status == "confirmed" }.sum(&:amount) %>
       <% pending = stop.water_payments.select { |p| p.method == "transfer" && p.status == "pending" }.sum(&:amount) %>
-      <div>Cobro en visita: <strong><%= format_ars(cash) %> efectivo</strong> · <%= format_ars(confirmed) %> transferencia confirmada · <%= format_ars(pending) %> a revisar</div>
+      <% if stop.closed? || cash.positive? || confirmed.positive? || pending.positive? %>
+        <div>Cobro en visita: <strong><%= format_ars(cash) %> efectivo</strong> · <%= format_ars(confirmed) %> transferencia confirmada · <%= format_ars(pending) %> a revisar</div>
+      <% end %>
     <% else %>
     <% if stop.amount_to_collect.present? || stop.collected_amount.present? %>
       <div>

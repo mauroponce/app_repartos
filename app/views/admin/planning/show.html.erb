@@ -166,10 +166,10 @@
                                 data-action="click->map#focusStop"
                                 data-map-lat-param="<%= stop.customer.latitude %>"
                                 data-map-lon-param="<%= stop.customer.longitude %>">
-                          <%= stop.customer.display_name %>
+                          <%= current_company.water_delivery? ? stop.customer.full_address : stop.customer.display_name %>
                         </button>
                       <% else %>
-                        <div class="font-bold text-[13.5px] truncate"><%= stop.customer.display_name %></div>
+                        <div class="font-bold text-[13.5px] truncate"><%= current_company.water_delivery? ? stop.customer.full_address : stop.customer.display_name %></div>
                       <% end %>
 
                       <div class="inline-flex items-center gap-1.5 shrink-0">
@@ -182,7 +182,7 @@
                       </div>
                     </div>
 
-                    <div class="text-[12px] truncate mt-0.5" style="color:var(--muted);"><%= stop.customer.full_address %></div>
+                    <div class="text-[12px] truncate mt-0.5" style="color:var(--muted);"><%= current_company.water_delivery? ? stop.customer.display_name : stop.customer.full_address %></div>
 
                     <div class="flex items-center flex-wrap gap-1.5 mt-1.5">
                       <span class="pill pill-grey"><%= stop.effective_time_window_label %></span>
@@ -196,7 +196,11 @@
                         <span class="pill pill-blue"><%= stop.deliveries.size %> entregas</span>
                       <% end %>
                       <% if stop.water_planned_20l.positive? || stop.water_planned_12l.positive? %>
-                        <span class="pill pill-blue">Agua: <%= stop.water_planned_20l %> × 20 L · <%= stop.water_planned_12l %> × 12 L</span>
+                        <% if current_company.water_delivery? %>
+                          <%= render "admin/shared/water_delivery_summary", stop: stop %>
+                        <% else %>
+                          <span class="pill pill-blue">Agua: <%= stop.water_planned_20l %> × 20 L · <%= stop.water_planned_12l %> × 12 L</span>
+                        <% end %>
                       <% end %>
                       <% if stop.customer.usual_driver %>
                         <span class="pill pill-grey">
@@ -400,11 +404,11 @@
                                   data-action="click->map#focusStop"
                                   data-map-lat-param="<%= stop.customer.latitude %>"
                                   data-map-lon-param="<%= stop.customer.longitude %>">
-                            <%= stop.customer.display_name %>
+                            <%= current_company.water_delivery? ? stop.customer.full_address : stop.customer.display_name %>
                           </button>
                           <%= render "admin/planning/stop_status_badge", stop: stop %>
                         </div>
-                        <div class="text-[12px] truncate mt-0.5" style="color:var(--muted);"><%= stop.customer.full_address %></div>
+                        <div class="text-[12px] truncate mt-0.5" style="color:var(--muted);"><%= current_company.water_delivery? ? stop.customer.display_name : stop.customer.full_address %></div>
 
                         <div class="flex items-center flex-wrap gap-1.5 mt-1.5">
                           <% if stop.estimated_arrival_time.present? %>
@@ -423,10 +427,14 @@
                             <span class="pill pill-blue"><%= stop.deliveries.size %> entregas</span>
                           <% end %>
                           <% if stop.water_planned_20l.positive? || stop.water_planned_12l.positive? %>
-                            <span class="pill pill-blue">Agua: <%= stop.water_planned_20l %> × 20 L · <%= stop.water_planned_12l %> × 12 L</span>
+                            <% if current_company.water_delivery? %>
+                              <%= render "admin/shared/water_delivery_summary", stop: stop %>
+                            <% else %>
+                              <span class="pill pill-blue">Agua: <%= stop.water_planned_20l %> × 20 L · <%= stop.water_planned_12l %> × 12 L</span>
+                            <% end %>
                           <% end %>
-                          <% if stop.amount_to_collect.present? %>
-                            <span class="pill pill-grey"><%= current_company.water_delivery? ? "Venta estimada" : "Cobrar" %> <%= format_ars(stop.amount_to_collect) %></span>
+                          <% if !current_company.water_delivery? && stop.amount_to_collect.present? %>
+                            <span class="pill pill-grey">Cobrar <%= format_ars(stop.amount_to_collect) %></span>
                           <% end %>
                           <% unless stop.customer.located? %>
                             <%= status_pill("Revisar pin", :amber) %>

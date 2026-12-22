@@ -1,0 +1,53 @@
+    <dialog class="wa-dialog" data-water-account-target="paymentDialog"
+            data-action="click->water-account#closeOnBackdrop cancel->water-account#preventCloseDuringUpload">
+      <div class="wa-dialog-head">
+        <h2>Registrar pago · <%= customer.display_name %></h2>
+        <button type="button" class="btn-icon" data-action="water-account#closePayment" aria-label="Cerrar">×</button>
+      </div>
+      <%= form_with url: admin_water_account_payments_path(customer), class: "wa-dialog-body",
+            data: { water_account_target: "paymentForm", action: "submit->water-account#submitPayment" } do %>
+        <% if listing %>
+          <%= hidden_field_tag :return_to_listing, "1" %>
+          <% %i[filter q usual_driver_id sort page].each do |key| %><%= hidden_field_tag key, params[key], id: nil if params[key].present? %><% end %>
+        <% end %>
+        <%= hidden_field_tag :office_request_id, SecureRandom.uuid, id: "payment-office-request-id-#{customer.id}" %>
+        <%= hidden_field_tag :receipt_signed_blob_id, nil, id: "payment-receipt-signed-blob-id-#{customer.id}", data: { water_account_target: "receiptBlobId" } %>
+        <div class="wa-current-balance">
+          <span><%= account_balance.positive? ? "Deuda actual" : "Saldo actual" %></span>
+          <strong><%= customer.water_account_opening_known? ? number_to_currency(account_balance.abs, unit: "$", separator: ",", delimiter: ".", precision: 2, strip_insignificant_zeros: true) : "Saldo previo por confirmar" %></strong>
+        </div>
+        <label class="rh-field">
+          <span>¿Cuánto pagó?</span>
+          <%= number_field_tag :amount, nil, id: "payment-amount-#{customer.id}", min: 0.01, step: 0.01, required: true, class: "rh-input", data: { water_account_target: "amount", action: "input->water-account#updatePreview" } %>
+        </label>
+        <fieldset class="wa-method-field">
+          <legend>Medio de pago</legend>
+          <label><%= radio_button_tag :method, "cash", true, required: true, data: { water_account_target: "method", action: "change->water-account#updatePreview" } %> Efectivo</label>
+          <label><%= radio_button_tag :method, "transfer", false, required: true, data: { water_account_target: "method", action: "change->water-account#updatePreview" } %> Transferencia</label>
+        </fieldset>
+        <details class="wa-more-options">
+          <summary>Más opciones</summary>
+          <div class="wa-more-fields">
+            <label class="rh-field"><span>Fecha del pago</span><%= date_field_tag :received_on, nil, max: Date.current, class: "rh-input" %></label>
+            <label class="rh-field"><span>Visita asociada (opcional)</span><%= select_tag :stop_id, options_for_select(recent_stops.map { |stop| ["#{short_es_date(stop.scheduled_date)} · visita ##{stop.id}", stop.id] }), include_blank: "Pago general del cliente", class: "rh-select" %></label>
+            <label class="rh-field wa-form-wide"><span>Observación o referencia (opcional)</span><%= text_field_tag :reference, nil, class: "rh-input" %></label>
+            <label class="rh-field wa-form-wide" for="payment-receipt-<%= customer.id %>">
+              <span>Comprobante opcional</span>
+              <input id="payment-receipt-<%= customer.id %>" class="rh-input wa-receipt-input" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf"
+                     data-water-account-target="receipt" data-action="change->water-account#receiptSelected">
+              <span class="wa-small">Imagen JPEG, PNG, WebP o PDF · hasta 10 MB</span>
+              <span class="wa-small" role="status" data-water-account-target="receiptStatus"></span>
+            </label>
+          </div>
+        </details>
+        <div class="wa-preview" role="status" data-water-account-target="preview">
+          <span data-water-account-target="previewLabel">Saldo después del pago</span>
+          <strong data-water-account-target="previewAmount">Ingresá el importe</strong>
+        </div>
+        <p class="wa-note">La vista previa no registra una operación. Las transferencias quedan pendientes de revisión.</p>
+        <div class="wa-dialog-actions">
+          <button type="button" class="btn-ghost" data-action="water-account#closePayment">Cancelar</button>
+          <%= submit_tag "Registrar pago", class: "btn-primary", data: { water_account_target: "submitButton" } %>
+        </div>
+      <% end %>
+    </dialog>

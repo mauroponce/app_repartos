@@ -36,9 +36,8 @@ class Locality < ApplicationRecord
     end
   end
 
-  # Nombre para selects: agrega el partido/departamento solo cuando hace falta desambiguar.
   def label
-    name_ambiguous? && department_name.present? ? "#{name} (#{department_name})" : name
+    name
   end
 
   def coordinates

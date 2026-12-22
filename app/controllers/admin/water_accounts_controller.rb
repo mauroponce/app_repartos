@@ -8,38 +8,54 @@ module Admin
 
     def index
       @query = params[:q].to_s.strip
-      @query = "" if @query.length < 3
-      @filter = params[:filter].to_s
-      @sort = params[:sort] == "debt" ? "debt" : "name"
-      all_customers = current_company.customers.includes(:usual_driver, :locality).order(:name, :id).to_a
-      ids = all_customers.map(&:id)
-      @balances = current_company.water_account_entries.where(customer_id: ids).group(:customer_id).sum(:amount)
-      @pending = current_company.water_payments.where(customer_id: ids, method: "transfer", status: "pending").group(:customer_id).sum(:amount)
-      @last_payments = current_company.water_payments.where(customer_id: ids, status: "confirmed").group(:customer_id).maximum(:received_at)
-      known = all_customers.select(&:water_account_opening_known?)
-      @total_debt = known.sum { |customer| [@balances.fetch(customer.id, 0).to_d, 0.to_d].max }
-      @debt_count = known.count { |customer| @balances.fetch(customer.id, 0).to_d.positive? }
-      @total_credit = known.sum { |customer| [-@balances.fetch(customer.id, 0).to_d, 0.to_d].max }
-      @unconfirmed_count = all_customers.count { |customer| !customer.water_account_opening_known? || @pending.fetch(customer.id, 0).to_d.positive? }
-      @collected_this_month = current_company.water_payments.where(status: "confirmed", received_at: Time.current.beginning_of_month..Time.current.end_of_month).sum(:amount)
+      @filter = params[:filter].presence_in(%w[debt all current credit pending transfers]) || "debt"
+      @sort = params[:sort].presence_in(%w[debt name balance last_payment]) || "debt"
       @usual_driver_id = params[:usual_driver_id].to_s
-      @customers = all_customers
+      company_id = current_company.id.to_i
+      entries = WaterAccountEntry.where(company_id: company_id).select("customer_id, SUM(amount) AS balance").group(:customer_id).to_sql
+      payments = WaterPayment.where(company_id: company_id).select("customer_id, MAX(received_at) FILTER (WHERE status = 'confirmed') AS last_payment, SUM(amount) FILTER (WHERE status = 'pending' AND method = 'transfer') AS pending").group(:customer_id).to_sql
+      scope = current_company.customers.joins("LEFT JOIN (#{entries}) account_totals ON account_totals.customer_id = customers.id")
+        .joins("LEFT JOIN (#{payments}) payment_totals ON payment_totals.customer_id = customers.id")
+      balance = "COALESCE(account_totals.balance, 0)"
+      pending = "COALESCE(payment_totals.pending, 0)"
+      totals = scope.pick(Arel.sql("COALESCE(SUM(CASE WHEN customers.water_account_opening_known AND #{balance} > 0 THEN #{balance} ELSE 0 END), 0)"),
+        Arel.sql("COUNT(*) FILTER (WHERE customers.water_account_opening_known AND #{balance} > 0)"),
+        Arel.sql("COALESCE(SUM(CASE WHEN customers.water_account_opening_known AND #{balance} < 0 THEN -#{balance} ELSE 0 END), 0)"),
+        Arel.sql("COUNT(*) FILTER (WHERE NOT customers.water_account_opening_known)"))
+      @total_debt, @debt_count, @total_credit, @unconfirmed_count = totals
+      transfers = current_company.water_payments.where(method: "transfer", status: "pending")
+      @pending_transfer_count = transfers.count
+      @pending_transfer_total = transfers.sum(:amount)
+      @collected_this_month = current_company.water_payments.where(status: "confirmed", received_at: Time.current.beginning_of_month..Time.current.end_of_month).sum(:amount)
       if @query.present?
-        matching_ids = current_company.customers.search(@query).pluck(:id).to_set
-        @customers = @customers.select { |customer| matching_ids.include?(customer.id) }
+        term = "%#{ActiveRecord::Base.sanitize_sql_like(@query)}%"
+        scope = scope.left_joins(:locality).where("customers.name ILIKE :q OR customers.external_code ILIKE :q OR customers.street ILIKE :q OR customers.street_number ILIKE :q OR customers.phone ILIKE :q OR customers.address_details ILIKE :q OR localities.name ILIKE :q", q: term)
       end
-      @customers.select! { |customer| customer.usual_driver_id.to_s == @usual_driver_id } if @usual_driver_id.present?
-      @customers.select! do |customer|
-        balance = @balances.fetch(customer.id, 0).to_d
-        case @filter
-        when "debt" then customer.water_account_opening_known? && balance.positive?
-        when "credit" then customer.water_account_opening_known? && balance.negative?
-        when "current" then customer.water_account_opening_known? && balance.zero? && @pending.fetch(customer.id, 0).to_d.zero?
-        when "pending" then !customer.water_account_opening_known? || @pending.fetch(customer.id, 0).to_d.positive?
-        else true
-        end
+      scope = scope.where(usual_driver_id: nil) if @usual_driver_id == "none"
+      scope = scope.where(usual_driver_id: @usual_driver_id) if @usual_driver_id.match?(/\A\d+\z/)
+      scope = case @filter
+      when "debt" then scope.where("customers.water_account_opening_known AND #{balance} > 0")
+      when "credit" then scope.where("customers.water_account_opening_known AND #{balance} < 0")
+      when "current" then scope.where("customers.water_account_opening_known AND #{balance} = 0")
+      when "pending" then scope.where("NOT customers.water_account_opening_known")
+      when "transfers" then scope.where("#{pending} > 0")
+      else scope
       end
-      @customers.sort_by! { |customer| [-[@balances.fetch(customer.id, 0).to_d, 0.to_d].max, customer.name.downcase, customer.id] } if @sort == "debt"
+      @total = scope.count
+      @page = [ [ params[:page].to_i, 1 ].max, [ (@total.to_f / 20).ceil, 1 ].max ].min
+      order = case @sort
+      when "name" then "LOWER(COALESCE(NULLIF(customers.name, ''), customers.street)) ASC"
+      when "balance" then "CASE WHEN customers.water_account_opening_known THEN #{balance} END ASC NULLS LAST"
+      when "last_payment" then "payment_totals.last_payment DESC NULLS LAST"
+      else "#{balance} DESC"
+      end
+      @customers = scope.select("customers.*, #{balance} AS account_balance, #{pending} AS pending_amount, payment_totals.last_payment AS last_payment")
+        .includes(:locality, :usual_driver, :customer_schedules).order(Arel.sql("#{order}, customers.id ASC")).limit(20).offset((@page - 1) * 20).to_a
+      @drivers = current_company.users.where(id: current_company.customers.where.not(usual_driver_id: nil).select(:usual_driver_id)).order(:name)
+      ranked_stops = current_company.stops.where(customer_id: @customers.map(&:id))
+        .select("stops.*, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY scheduled_date DESC, id DESC) AS row_number")
+      @recent_stops_by_customer = Stop.from("(#{ranked_stops.to_sql}) stops").where("row_number <= 25").order(scheduled_date: :desc, id: :desc).group_by(&:customer_id)
+
     end
 
     def show
@@ -105,9 +121,9 @@ module Admin
         amount: params[:amount], method: params[:method], source: "office",
         reference: params[:reference], receipt_blob: receipt_blob, office_request_id: params[:office_request_id],
         received_on: params[:received_on]).call
-      redirect_to admin_water_account_path(customer), notice: "Pago registrado."
+      redirect_to payment_return_path(customer), notice: "Pago registrado."
     rescue Water::RecordPayment::InvalidPayment, ActiveRecord::RecordInvalid => e
-      redirect_to admin_water_account_path(params[:customer_id]), alert: e.message
+      redirect_to payment_return_path(params[:customer_id]), alert: e.message
     end
 
     def direct_upload_receipt
@@ -248,6 +264,12 @@ module Admin
     end
 
     private
+
+    def payment_return_path(customer)
+      return admin_water_account_path(customer) unless params[:return_to_listing] == "1"
+
+      admin_water_accounts_path(params.permit(:filter, :q, :usual_driver_id, :sort, :page).to_h)
+    end
 
     def receipt_blob_for
       signed_id = params[:receipt_signed_blob_id].to_s.strip

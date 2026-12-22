@@ -20,8 +20,8 @@
     <% end %>
   </td>
   <td>
-    <div class="font-semibold"><%= stop.customer.display_name %></div>
-    <div class="text-[11.5px]" style="color:var(--muted);"><%= stop.customer.full_address %></div>
+    <div class="font-semibold"><%= current_company.water_delivery? ? stop.customer.full_address : stop.customer.display_name %></div>
+    <div class="text-[11.5px]" style="color:var(--muted);"><%= current_company.water_delivery? ? stop.customer.display_name : stop.customer.full_address %></div>
   </td>
   <td class="whitespace-nowrap">
     <span class="inline-flex items-center gap-1.5">

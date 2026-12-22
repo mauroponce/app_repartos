@@ -37,15 +37,21 @@ module NavigationHelper
         label: "Flota y Clientes",
         icon: "Truck",
         path: admin_customers_path,
-        controllers: %w[customers customer_imports water_accounts drivers driver_absences vehicles settings],
+        controllers: %w[customers customer_imports water_accounts drivers driver_absences vehicles],
         items: [
           { label: "Clientes", path: admin_customers_path, icon: "Store", controllers: %w[customers customer_imports] },
           *(current_company&.water_delivery? ? [ { label: "Cobranzas", path: admin_water_accounts_path, icon: "HandCoins", controllers: %w[water_accounts] } ] : []),
           { label: "Repartidores", path: admin_drivers_path, icon: "Users", controllers: %w[drivers driver_absences] },
-          { label: "Vehículos", path: admin_vehicles_path, icon: "Truck", controllers: %w[vehicles] },
-          { separator: true },
-          { label: "Configuración", path: admin_settings_path, icon: "Settings", controllers: %w[settings] }
+          { label: "Vehículos", path: admin_vehicles_path, icon: "Truck", controllers: %w[vehicles] }
         ]
+      },
+      {
+        key: :settings,
+        label: "Configuración",
+        icon: "Settings",
+        path: admin_settings_path,
+        controllers: %w[settings],
+        items: []
       },
       {
         key: :analyze,

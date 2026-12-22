@@ -54,16 +54,23 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "h1", "Cobranzas"
     assert_select "a", text: "Cobranzas"
-    assert_select "div", text: /Pendiente de cobro/
-    assert_select "div", text: /Clientes con deuda/
-    assert_select "div", text: /Saldos por confirmar/
+    assert_select "div", text: /Total por cobrar/
+    assert_select "div", text: /cliente con deuda/
+    assert_select "div", text: /Clientes con saldo pendiente de confirmar/
     assert_select "tr", text: /Almacén Sur/
-    assert_select "tr", text: /Kiosco Norte/
-    assert_select "tr", text: /Saldo sin revisar/
+    assert_select "tr", text: /Kiosco Norte/, count: 0
+    assert_select "tr", text: /Saldo sin revisar/, count: 0
 
     get admin_water_accounts_path(filter: "debt", q: "1122334455")
     assert_select "tr", text: /Almacén Sur/
     assert_select "tr", text: /Kiosco Norte/, count: 0
+    get admin_water_accounts_path(filter: "all")
+    assert_select "tbody tr", count: 3
+    assert_select "div", text: /Total por cobrar/
+    assert_includes response.body, "$1.000"
+    assert_includes response.body, "$250"
+    get admin_water_accounts_path(filter: "current")
+    assert_select "tbody tr", count: 0
     get admin_water_accounts_path(filter: "credit")
     assert_select "tr", text: /Kiosco Norte/
     get admin_water_accounts_path(filter: "pending")
@@ -71,6 +78,46 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     get admin_water_account_path(unknown)
     assert_select "td", text: "Saldo previo sin confirmar", count: 0
     assert_select "strong", text: "Saldo previo pendiente de confirmar"
+  end
+
+  test "collections combine route and search filters, paginate and register quick payments" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    driver = @company.users.create!(name: "Ruta Norte", email_address: "collections-driver@test.com", password: "Password123!", role: "driver")
+    customers = 22.times.map do |i|
+      customer = @company.customers.create!(name: "Cliente #{i.to_s.rjust(2, '0')}", street: "Mitre", phone: "1122334455", locality: locality, usual_driver: driver, water_account_opening_known: true)
+      customer.water_account_entries.create!(company: @company, kind: "opening", amount: i + 1, actor: @admin)
+      customer
+    end
+    get admin_water_accounts_path(filter: "debt", usual_driver_id: driver.id, q: "112233", sort: "debt")
+    assert_response :success
+    assert_select "tbody tr", count: 20
+    assert_match(/Cliente 21.*Cliente 20/m, response.body)
+    assert_select "a", text: "Siguiente"
+    get admin_water_accounts_path(filter: "debt", usual_driver_id: driver.id, q: "112233", sort: "debt", page: 2)
+    assert_select "tbody tr", count: 2
+    customer = customers.last
+    request_id = SecureRandom.uuid
+    2.times do
+      post admin_water_account_payments_path(customer), params: { amount: "22", method: "cash", office_request_id: request_id, return_to_listing: "1", filter: "debt", usual_driver_id: driver.id }
+    end
+    assert_redirected_to admin_water_accounts_path(filter: "debt", usual_driver_id: driver.id.to_s)
+    assert_equal 1, customer.water_payments.count
+    follow_redirect!
+    assert_select "tbody tr", text: /Cliente 21/, count: 0
+  end
+
+  test "pending transfers have a separate notice and do not reduce confirmed debt" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    customer = @company.customers.create!(name: "Con transferencia", street: "Mitre", locality: locality, water_account_opening_known: true)
+    customer.water_account_entries.create!(company: @company, kind: "opening", amount: 1000, actor: @admin)
+    Water::RecordPayment.new(customer: customer, actor: @admin, amount: 300, method: "transfer", source: "office").call
+    get admin_water_accounts_path
+    assert_response :success
+    assert_select "section", text: /transferencia pendiente.*300/m
+    assert_select "tbody tr", text: /Con transferencia.*1.000/m
+    assert_select "a", text: "Revisar transferencias"
+    get admin_water_accounts_path(filter: "transfers")
+    assert_select "tbody tr", text: /Con transferencia/
   end
 
   test "movement export filters office payments by effective date and exposes registration and review" do
@@ -163,6 +210,9 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     foreign = other.customers.create!(name: "CLIENTE AJENO", street: "Mitre", locality: locality)
     foreign.water_account_entries.create!(company: other, kind: "opening", amount: 9999)
 
+    get admin_water_accounts_path(filter: "all")
+    assert_response :success
+    assert_not_includes response.body, "CLIENTE AJENO"
     get admin_water_account_path(foreign)
     assert_response :not_found
     post admin_water_account_payments_path(foreign), params: {
