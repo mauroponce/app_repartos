@@ -130,13 +130,19 @@ module Admin
       to = Date.iso8601(params[:to].presence || Date.current.iso8601)
       raise ArgumentError, "Elegí un período de hasta 93 días." if to < from || (to - from).to_i > 92
 
-      entries = current_company.water_account_entries.where(created_at: from.beginning_of_day..to.end_of_day)
-        .includes(:customer, :stop, :payment, :actor).order(:created_at, :id)
+      operation_time = "CASE WHEN water_account_entries.kind = 'sale' THEN COALESCE(stops.completed_at, water_account_entries.created_at) ELSE COALESCE(water_payments.received_at, water_account_entries.created_at) END"
+      entries = current_company.water_account_entries
+        .left_joins(:payment, :stop)
+        .where("#{operation_time} BETWEEN ? AND ?", from.beginning_of_day, to.end_of_day)
+        .includes(:customer, :stop, :payment, :actor)
+        .order(Arel.sql("#{operation_time}, water_account_entries.id"))
       csv = CSV.generate(col_sep: ";", encoding: "UTF-8") do |out|
-        out << [ "Fecha movimiento", "Código cliente", "Cliente", "Tipo", "Visita", "Medio pago", "Origen pago", "Estado pago", "Referencia", "Motivo", "Actor", "Debe ARS", "Haber ARS" ]
+        out << [ "Fecha operación", "Fecha sincronización o carga", "Fecha confirmación", "Fecha asiento", "Código cliente", "Cliente", "Tipo", "Visita", "Medio pago", "Origen pago", "Estado pago", "Referencia", "Motivo", "Actor", "Debe ARS", "Haber ARS" ]
         entries.each do |entry|
           amount = entry.amount.to_d
-          out << [ entry.created_at.iso8601, entry.customer.external_code, entry.customer.name,
+          out << [ entry.occurred_at.iso8601, (entry.payment&.created_at || entry.created_at).iso8601,
+            entry.payment&.reviewed_at&.iso8601, entry.created_at.iso8601,
+            entry.customer.external_code, entry.customer.name,
             entry.kind, entry.stop_id, entry.payment&.method, entry.payment&.source,
             entry.payment&.status, entry.payment&.reference, entry.reason, entry.actor&.name,
             (amount.positive? ? decimal_csv(amount) : "0.00"), (amount.negative? ? decimal_csv(-amount) : "0.00") ].map { |value| safe_csv(value) }

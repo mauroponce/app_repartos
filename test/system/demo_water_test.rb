@@ -29,6 +29,7 @@ class DemoWaterTest < ApplicationSystemTestCase
     save_screenshot(screenshots.join("seguimiento.png"))
 
     using_session(:driver) do
+      page.driver.browser.manage.window.resize_to(390, 844)
       visit login_path
       fill_in "email_address", with: "chofer1@demo.rutahoy.test"
       fill_in "password", with: "driverpassword123"
@@ -39,11 +40,20 @@ class DemoWaterTest < ApplicationSystemTestCase
       first(:button, "Cerrar parada").click
       within "dialog" do
         assert_text "20 L entregados"
+        assert_text "Saldo proyectado"
         find("[data-driver-pwa-target='waterCash']").set("7000")
         click_button "Guardar cierre"
       end
       assert_text "Cierre registrado"
       assert_equal "confirmed", company.water_payments.order(:id).last.status
     end
+
+    transfer = company.water_payments.find_by!(method: "transfer", status: "pending")
+    visit admin_water_account_path(transfer.customer)
+    assert_text "Transferencias a revisar"
+    within("tr", text: transfer.reference) { click_button "Confirmar" }
+    assert_text "Confirmado:"
+    assert_equal "confirmed", transfer.reload.status
+    assert transfer.reviewed_at.present?
   end
 end

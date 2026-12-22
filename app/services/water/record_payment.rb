@@ -31,7 +31,9 @@ module Water
 
       amount = BigDecimal(@amount.to_s)
       raise InvalidPayment, "Ingresá un importe positivo con hasta dos decimales." unless amount.positive? && amount.round(2) == amount
-      received_at = if @received_on && @source == "office"
+      received_at = if @sync_operation && @source == "driver"
+        @sync_operation.client_recorded_at || @sync_operation.processed_at || Time.current
+      elsif @received_on && @source == "office"
         date = Date.iso8601(@received_on.to_s)
         raise InvalidPayment, "La fecha del pago no puede ser futura." if date > Date.current
         date.in_time_zone.change(hour: 12)

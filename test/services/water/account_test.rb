@@ -125,10 +125,19 @@ class Water::AccountTest < ActiveSupport::TestCase
     assert_not generic.customer_account_enabled?
   end
 
+  test "new water company uses vehicles by default and accepts explicit opt out" do
+    assert @company.use_vehicles?
+    without_vehicles = Company.create!(name: "Agua sin vehículos", province_name: "Buenos Aires",
+      business_type: "water_delivery", water_price_20l: 5000, water_price_12l: 3000,
+      use_vehicles: false)
+    assert_not without_vehicles.use_vehicles?
+    assert_not without_vehicles.reload.use_vehicles?
+  end
+
   test "water profile cannot disable water or a size with pending visits" do
     assert @company.water_enabled?
     assert_equal 5, @company.default_service_minutes
-    assert_not @company.use_vehicles?
+    assert @company.use_vehicles?
     assert_equal [ 20, 12 ], @company.water_sizes
 
     @company.water_enabled = false
@@ -181,6 +190,56 @@ class Water::AccountTest < ActiveSupport::TestCase
     assert_nil @stop.collected_amount
   end
 
+  test "offline payment keeps operation time and synchronization time separately" do
+    @stop.update!(status: "pending", water_delivered_20l: 0)
+    recorded_at = 1.day.ago.change(hour: 12)
+    params = { operation_id: SecureRandom.uuid, action: "close_stop",
+      client_recorded_at: recorded_at.iso8601, payload: {
+        stop_id: @stop.id, payload_version: 2, water_visit_version: @stop.water_visit_version,
+        status: "delivered", water_delivered_20l: 2, payments: { cash: "3000", transfer: "7000" }
+      } }
+
+    result = DriverSync::ProcessOperation.new(user: @driver, params: params).call
+    assert_equal "applied", result.operation.status, result.operation.error_message
+    payments = @stop.water_payments.order(:method).to_a
+    assert_equal 2, payments.size
+    payments.each do |payment|
+      assert_equal recorded_at.to_i, payment.received_at.to_i
+      assert_operator payment.created_at, :>, recorded_at
+    end
+    transfer = payments.find { |payment| payment.method == "transfer" }
+    Water::ReviewTransfer.new(payment: transfer, reviewer: @admin, decision: "confirmed").call
+    assert transfer.reload.reviewed_at.present?
+    assert_equal recorded_at.to_i, transfer.received_at.to_i
+    assert_equal 0, @customer.water_account_balance
+    assert_equal 1, @customer.water_account_entries.where(payment: transfer).count
+  end
+
+  test "pending transfer requires explicit confirmation before another possible duplicate collection" do
+    @stop.update!(status: "pending", water_delivered_20l: 0)
+    Water::RecordPayment.new(customer: @customer, actor: @admin,
+      amount: 7000, method: "transfer", source: "office").call
+    payload = { stop_id: @stop.id, payload_version: 2, water_visit_version: @stop.water_visit_version,
+      status: "delivered", water_delivered_20l: 2, payments: { cash: "10000" } }
+
+    rejected = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop", payload: payload
+    }).call
+    assert_equal "rejected", rejected.operation.status
+    assert_match(/posible cobro duplicado/, rejected.operation.error_message)
+    assert_equal "pending", @stop.reload.status
+    assert_equal 0, @stop.water_payments.count
+
+    accepted = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop",
+      payload: payload.merge(overpayment_confirmed: true, overpayment_reason: "Cliente confirma segundo pago")
+    }).call
+    assert_equal "applied", accepted.operation.status, accepted.operation.error_message
+    assert_equal 1, @stop.water_payments.count
+    assert_equal 0, @customer.water_account_balance
+    assert_equal(-7000, @customer.water_projected_balance)
+  end
+
   test "old offline payload is rejected without altering visit" do
     @stop.update!(status: "pending", water_delivered_20l: 0)
     result = DriverSync::ProcessOperation.new(user: @driver, params: {
@@ -204,6 +263,22 @@ class Water::AccountTest < ActiveSupport::TestCase
     }).call
     assert_equal "conflict", result.operation.status
     assert_equal "pending", @stop.reload.status
+    assert_equal 0, @customer.water_account_entries.count
+  end
+
+  test "offline visit conflicts when administration changes customer details" do
+    @stop.update!(status: "pending", water_delivered_20l: 0)
+    previous_version = @stop.water_visit_version
+    @customer.update!(street: "Belgrano")
+    result = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop", payload: {
+        stop_id: @stop.id, payload_version: 2, water_visit_version: previous_version,
+        status: "delivered", water_delivered_20l: 2, payments: { cash: "10000" }
+      }
+    }).call
+    assert_equal "conflict", result.operation.status
+    assert_equal "pending", @stop.reload.status
+    assert_equal 0, @stop.water_payments.count
     assert_equal 0, @customer.water_account_entries.count
   end
 

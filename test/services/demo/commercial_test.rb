@@ -98,6 +98,9 @@ class Demo::CommercialTest < ActiveSupport::TestCase
     assert company.water_account_entries.where(kind: "sale").exists?
     assert company.water_payments.where(method: "cash", status: "confirmed").exists?
     assert company.water_payments.where(method: "transfer", status: "pending").exists?
+    assert company.customers.any? { |customer| customer.water_account_balance.negative? }
+    assert company.customers.any? { |customer| customer.water_account_balance.positive? }
+    assert company.customers.any? { |customer| customer.water_account_balance.zero? }
     assert company.water_container_movements.where(kind: "closure").exists?
     assert_equal 2, company.incidents.where.not(rescheduled_stop_id: nil).count
     partial = company.stops.find_by!(status: "partially_delivered")

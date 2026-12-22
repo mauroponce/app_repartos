@@ -152,7 +152,6 @@ class Company < ApplicationRecord
 
     self.water_enabled = true
     self.default_service_minutes = 5 if default_service_minutes == 10
-    self.use_vehicles = false
   end
 
   def at_least_one_water_size

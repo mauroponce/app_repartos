@@ -14,6 +14,10 @@ class WaterAccountEntry < ApplicationRecord
   before_update :prevent_changes
   before_destroy :prevent_changes
 
+  def occurred_at
+    payment&.received_at || (stop&.completed_at if kind == "sale") || created_at
+  end
+
   private
 
   def kind_matches_amount

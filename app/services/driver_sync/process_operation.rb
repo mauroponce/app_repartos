@@ -334,11 +334,14 @@ module DriverSync
       sale_value = Water::ApplyClosure::SIZES.sum do |_size, suffix|
         Integer(payload["water_delivered_#{suffix}"].presence || 0) * stop.public_send("water_unit_price_#{suffix}").to_d
       end
-      due = [ stop.customer.water_account_balance + sale_value, 0.to_d ].max
-      if payment_amounts.sum(&:last) > due &&
+      confirmed_due = [ stop.customer.water_account_balance + sale_value, 0.to_d ].max
+      projected_due = [ confirmed_due - stop.customer.water_pending_transfers, 0.to_d ].max
+      if payment_amounts.sum(&:last) > projected_due &&
           (payload["overpayment_confirmed"] != true || payload["overpayment_reason"].to_s.strip.blank?)
         sync_op.status = "rejected"
-        sync_op.error_message = "Confirmá el saldo a favor y explicá el cobro excedente."
+        sync_op.error_message = payment_amounts.sum(&:last) > confirmed_due ?
+          "Confirmá el saldo a favor y explicá el cobro excedente." :
+          "Hay transferencias pendientes que podrían cubrir este saldo. Confirmá el posible cobro duplicado e indicá un motivo."
         return
       end
 

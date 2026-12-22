@@ -42,6 +42,35 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_equal 1, customer.water_account_entries.count
   end
 
+  test "movement export filters office payments by effective date and exposes registration and review" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    customer = @company.customers.create!(name: "Pago fechado", street: "Mitre", locality: locality)
+    yesterday = Date.current - 1.day
+    payment = Water::RecordPayment.new(customer: customer, actor: @admin, amount: 250,
+      method: "transfer", source: "office", received_on: yesterday.iso8601).call
+    Water::ReviewTransfer.new(payment: payment, reviewer: @admin, decision: "confirmed").call
+    driver = @company.users.create!(name: "Chofer", email_address: "dated-water-driver@test.com",
+      password: "Password123!", role: "driver")
+    route = @company.delivery_routes.create!(scheduled_date: yesterday, driver: driver, status: "published")
+    stop = @company.stops.create!(customer: customer, delivery_route: route, scheduled_date: yesterday,
+      status: "delivered", water_planned_20l: 1, water_delivered_20l: 1,
+      water_unit_price_20l: 5000, completed_at: yesterday.in_time_zone.change(hour: 13))
+    Water::RecordSale.new(stop: stop, actor: driver).call
+
+    get admin_export_water_movements_path(format: :csv, from: yesterday, to: yesterday)
+    assert_response :success
+    assert_includes response.body, "Pago fechado"
+    assert_includes response.body, "Fecha operación;Fecha sincronización o carga;Fecha confirmación;Fecha asiento"
+    assert_includes response.body, payment.received_at.iso8601
+    assert_includes response.body, payment.created_at.iso8601
+    assert_includes response.body, payment.reviewed_at.iso8601
+    assert_includes response.body, ";sale;#{stop.id};"
+
+    get admin_export_water_movements_path(format: :csv, from: Date.current, to: Date.current)
+    assert_response :success
+    assert_not_includes response.body, "Pago fechado"
+  end
+
   test "generic profile cannot open water accounts" do
     generic = Company.create!(name: "General", province_name: "Buenos Aires")
     admin = generic.users.create!(name: "General", email_address: "general-access-admin@test.com",

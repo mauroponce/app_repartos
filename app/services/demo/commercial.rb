@@ -37,7 +37,6 @@ module Demo
           depot_longitude: depot.longitude, depot_location_confirmed: false,
           default_departure_time: "08:00", default_service_minutes: water ? 12 : 10, return_to_depot: true
         )
-        company.update!(use_vehicles: true) if water
         admin = company.users.create!(name: "Administración demo", email_address: admin_email,
           password: admin_password, password_confirmation: admin_password, role: "admin")
         vehicles = scenario[:routes].times.map do |index|
@@ -145,7 +144,14 @@ module Demo
           route.update!(attrs)
         end
 
-        prepare_water_closures!(routes, today) if water
+        if water
+          prepare_water_closures!(routes, today)
+          Water::RecordPayment.new(customer: routes[1].stops.find_by!(position: 1).customer,
+            actor: admin, amount: 3000, method: "cash", source: "office").call
+          Water::AdjustAccount.new(customer: routes[1].stops.find_by!(position: 2).customer,
+            actor: admin, amount: 4500, direction: "debit",
+            reason: "Deuda ficticia anterior a la visita", office_request_id: SecureRandom.uuid).call
+        end
 
         create_import_preview!(company, admin, localities) unless water
         company

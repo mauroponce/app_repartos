@@ -359,7 +359,7 @@ export default class extends Controller {
       this.waterOverpaymentConfirmTarget.checked = false
       this.waterPending20Target.value = 0
       this.waterPending12Target.value = 0
-      this.waterAccountSummaryTarget.textContent = `Saldo confirmado: $${Number(stop.account_balance || 0).toLocaleString("es-AR")} · Transferencias pendientes: $${Number(stop.pending_transfers || 0).toLocaleString("es-AR")} · Venta estimada: $${Number(stop.estimated_sale || 0).toLocaleString("es-AR")} · Actualizado ${this.snapshot.fetched_at || "sin fecha"}`
+      this.waterAccountSummaryTarget.textContent = `Saldo confirmado: $${Number(stop.account_balance || 0).toLocaleString("es-AR")} · Transferencias pendientes: $${Number(stop.pending_transfers || 0).toLocaleString("es-AR")} · Saldo proyectado: $${Number(stop.projected_balance || 0).toLocaleString("es-AR")} · Venta estimada: $${Number(stop.estimated_sale || 0).toLocaleString("es-AR")} · Actualizado ${this.snapshot.fetched_at || "sin fecha"}`
     }
     if (this.snapshot?.water_enabled) {
       this.waterBalancesTarget.textContent = `En poder del cliente: ${stop.water_balance_20l || 0} de 20 L · ${stop.water_balance_12l || 0} de 12 L`
@@ -523,7 +523,7 @@ export default class extends Controller {
         const stop = this.findStop(stopId)
         sale = BigInt(this.waterDelivered20Target.value || 0) * moneyToCents(stop.water_unit_price_20l || 0) +
           BigInt(this.waterDelivered12Target.value || 0) * moneyToCents(stop.water_unit_price_12l || 0)
-        due = moneyToCents(stop.account_balance || 0) + sale
+        due = moneyToCents(stop.projected_balance || 0) + sale
       } catch (_error) {
         this.showError("Revisá los importes cobrados.")
         return
@@ -534,7 +534,7 @@ export default class extends Controller {
       }
       if (due < 0n) due = 0n
       if (cash + transfer > due && (!this.waterOverpaymentConfirmTarget.checked || !this.waterOverpaymentReasonTarget.value.trim())) {
-        this.showError("Confirmá el saldo a favor y explicá el cobro excedente.")
+        this.showError("Revisá las transferencias pendientes o el saldo a favor. Confirmá el cobro e indicá un motivo.")
         return
       }
     }
