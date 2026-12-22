@@ -123,8 +123,12 @@ export default class extends Controller {
           const fresh = await res.json()
           if (!this.identityMatches(fresh)) return this.lockForAccountChange()
           this.snapshot = await this.mergePendingIntoSnapshot(fresh)
-          await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
           this.renderRoutes()
+          try {
+            await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
+          } catch (_error) {
+            this.showError("No se pudo guardar la hoja de ruta para usarla sin conexión. Recargá la página y revisá el almacenamiento del navegador.")
+          }
         }
       } catch (_err) {
         // Mantenemos el snapshot offline sin romper la UX

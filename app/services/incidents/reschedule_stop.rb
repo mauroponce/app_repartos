@@ -54,7 +54,7 @@ module Incidents
 
         packages, summary, amount = if @company.water_delivery?
           planned = water_retry_quantities(original_stop)
-          [nil, nil, planned.fetch(20) * original_stop.water_unit_price_20l.to_d + planned.fetch(12) * original_stop.water_unit_price_12l.to_d]
+          [ nil, nil, planned.fetch(20) * original_stop.water_unit_price_20l.to_d + planned.fetch(12) * original_stop.water_unit_price_12l.to_d ]
         else
           pending_payload_for(original_stop)
         end
@@ -150,9 +150,9 @@ module Incidents
     private
 
     def water_retry_quantities(stop)
-      [20, 12].to_h do |size|
+      [ 20, 12 ].to_h do |size|
         value = @incident.outcome == "partial" ? stop.public_send("water_pending_#{size}l") : stop.public_send("water_planned_#{size}l")
-        [size, value]
+        [ size, value ]
       end
     end
 

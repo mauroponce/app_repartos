@@ -74,20 +74,13 @@ class LocalitiesAndOnboardingTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
   end
 
-  test "perfil agua sólo se puede dar de alta al habilitarlo y conserva el tipo" do
+  test "perfil agua se puede dar de alta y conserva el tipo" do
     sign_in_as(@super_admin)
     attrs = { name: "Agua Sur", province_name: "Buenos Aires", depot_street: "Mitre",
       depot_locality_id: @lomas.id, business_type: "water_delivery",
       water_20l_enabled: "1", water_12l_enabled: "0", water_price_20l: "5000" }
     admin = { name: "Owner", email_address: "agua-owner@test.test", password: "password123" }
 
-    assert_no_difference -> { Company.count } do
-      post super_admin_companies_path, params: { company: attrs, admin: admin }
-    end
-    assert_response :not_found
-
-    previous = ENV["WATER_DELIVERY_PROFILE_ENABLED"]
-    ENV["WATER_DELIVERY_PROFILE_ENABLED"] = "1"
     get new_super_admin_company_path
     assert_response :success
     assert_select "select#company_business_type"
@@ -96,13 +89,11 @@ class LocalitiesAndOnboardingTest < ActionDispatch::IntegrationTest
     end
     company = Company.find_by!(name: "Agua Sur")
     assert company.water_delivery?
-    assert_equal [20], company.water_sizes
+    assert_equal [ 20 ], company.water_sizes
     assert_equal 0, company.customers.count
     patch super_admin_company_path(company), params: { company: { business_type: "general_delivery" } }
     assert_response :unprocessable_entity
     assert company.reload.water_delivery?
-  ensure
-    ENV["WATER_DELIVERY_PROFILE_ENABLED"] = previous
   end
 
   test "empresa AMBA acepta clientes de CABA y Buenos Aires, pero no de otras provincias" do

@@ -20,9 +20,9 @@ class RouteReconciliation < ApplicationRecord
         "stops" => stops.each_with_object({}) do |stop, snapshot|
           snapshot[stop.id.to_s] = {
             "status" => stop.status,
-            "entries" => stop.water_account_entries.order(:id).pluck(:id, :kind, :amount).map { |id, kind, amount| [id, kind, amount.to_s("F")] },
+            "entries" => stop.water_account_entries.order(:id).pluck(:id, :kind, :amount).map { |id, kind, amount| [ id, kind, amount.to_s("F") ] },
             "payments" => stop.water_payments.order(:id).pluck(:id, :amount, :method, :status, :source).map do |id, amount, method, status, source|
-              [id, amount.to_s("F"), method, status, source]
+              [ id, amount.to_s("F"), method, status, source ]
             end
           }
         end

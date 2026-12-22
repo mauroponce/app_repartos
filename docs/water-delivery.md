@@ -1,6 +1,6 @@
 # Reparto de agua: configuración y operación
 
-**Estado:** implementación en curso. El alta del perfil permanece oculta por defecto (`WATER_DELIVERY_PROFILE_ENABLED` desactivado). No habilitarla en producción hasta completar validación integral de UI, PWA offline, importaciones, correcciones y rendiciones.
+El perfil está disponible en el alta de Super Admin. Las empresas reales comienzan vacías; el escenario ficticio se crea sólo mediante la tarea `demo:prepare PROFILE=water` y conserva las restricciones de seguridad de producción de `lib/tasks/demo.rake`.
 
 ## Alta y configuración
 

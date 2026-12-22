@@ -15,7 +15,7 @@ module Water
       raise InvalidSale, "La visita todavía no está cerrada." unless @stop.closed?
       raise InvalidSale, "La venta ya fue registrada." if @stop.water_account_entries.where(kind: "sale").exists?
 
-      [20, 12].each do |size|
+      [ 20, 12 ].each do |size|
         delivered = @stop.public_send("water_delivered_#{size}l")
         price = @stop.public_send("water_unit_price_#{size}l")
         raise InvalidSale, "Falta el precio de #{size} L de esta visita." if delivered.positive? && price.nil?

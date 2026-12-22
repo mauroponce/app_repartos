@@ -53,7 +53,7 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
   end
 
   test "water customer import accepts CSV preview and preserves leading zeroes" do
-    Tempfile.create(["water-customers", ".csv"]) do |file|
+    Tempfile.create([ "water-customers", ".csv" ]) do |file|
       file.write("Codigo Cliente;Nombre;Direccion;Localidad;Consumo 20 L;Saldo inicial 20l;Deuda inicial\n0007;Casa Pérez;Mitre 123;Acceso Agua;2;1;1.234,50\n")
       file.flush
       upload = Rack::Test::UploadedFile.new(file.path, "text/csv")
@@ -131,7 +131,7 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
       password: "Password123!", role: "driver")
     route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
     @company.stops.create!(scheduled_date: Date.current, customer: customer, delivery_route: route,
-      water_planned_20l: 2, water_unit_price_20l: 5000, amount_to_collect: 10_000)
+      water_planned_20l: 2, water_unit_price_20l: 5000)
     delete session_path
     post session_path, params: { email_address: driver.email_address, password: "Password123!" }
 

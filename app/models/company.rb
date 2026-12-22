@@ -76,7 +76,7 @@ class Company < ApplicationRecord
   def water_sizes
     return [] unless water_enabled?
 
-    water_delivery? ? [ (20 if water_20l_enabled?), (12 if water_12l_enabled?) ].compact : [20, 12]
+    water_delivery? ? [ (20 if water_20l_enabled?), (12 if water_12l_enabled?) ].compact : [ 20, 12 ]
   end
 
   def drivers
@@ -164,7 +164,7 @@ class Company < ApplicationRecord
   def pending_water_size_stays_enabled
     return unless water_delivery?
 
-    [20, 12].each do |size|
+    [ 20, 12 ].each do |size|
       next unless public_send("will_save_change_to_water_#{size}l_enabled?") && !public_send("water_#{size}l_enabled?")
       next unless stops.where(status: "pending").where("water_planned_#{size}l > 0").exists?
 

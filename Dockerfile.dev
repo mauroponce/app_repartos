@@ -10,6 +10,7 @@ RUN apt-get update -qq && \
       build-essential \
       curl \
       git \
+      libdbus-1-3 \
       libpq-dev \
       libvips \
       libyaml-dev \

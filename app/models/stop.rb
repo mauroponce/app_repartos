@@ -103,7 +103,7 @@ class Stop < ApplicationRecord
   def legacy_water_delivery_within_plan
     return if company&.water_delivery?
 
-    [20, 12].each do |size|
+    [ 20, 12 ].each do |size|
       if public_send("water_delivered_#{size}l").to_i > public_send("water_planned_#{size}l").to_i
         errors.add("water_delivered_#{size}l", "no puede superar la cantidad prevista")
       end
@@ -159,7 +159,7 @@ class Stop < ApplicationRecord
   def water_plan_uses_enabled_sizes
     return unless company&.water_delivery? && status == "pending"
 
-    [20, 12].each do |size|
+    [ 20, 12 ].each do |size|
       next if company.water_sizes.include?(size) || public_send("water_planned_#{size}l").to_i.zero?
 
       errors.add("water_planned_#{size}l", "usa un formato no habilitado")

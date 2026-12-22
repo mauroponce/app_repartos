@@ -140,7 +140,7 @@ class Customer < ApplicationRecord
   def validate_water_usual_sizes
     return unless company&.water_delivery?
 
-    [20, 12].each do |size|
+    [ 20, 12 ].each do |size|
       column = "water_usual_#{size}l"
       if !company.water_sizes.include?(size) && will_save_change_to_attribute?(column) && public_send(column).to_i.positive?
         errors.add(column, "requiere habilitar el formato en Configuración")

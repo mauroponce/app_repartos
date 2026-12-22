@@ -22,7 +22,7 @@ module Water
         if @stop.incidents.where.not(rescheduled_stop_id: nil).exists?
           raise InvalidCorrection, "La visita ya tiene un reintento vinculado; concilialo antes de corregir."
         end
-        delivered = [@values[:delivered_20l], @values[:delivered_12l]].map { |raw| Integer(raw.to_s, 10) }
+        delivered = [ @values[:delivered_20l], @values[:delivered_12l] ].map { |raw| Integer(raw.to_s, 10) }
         if delivered.any?(&:negative?) || @status == "delivered" && delivered.sum.zero? || @status == "no_purchase" && delivered.sum.positive?
           raise InvalidCorrection, "El resultado no coincide con los bidones entregados."
         end

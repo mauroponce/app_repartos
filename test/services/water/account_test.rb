@@ -129,7 +129,7 @@ class Water::AccountTest < ActiveSupport::TestCase
     assert @company.water_enabled?
     assert_equal 5, @company.default_service_minutes
     assert_not @company.use_vehicles?
-    assert_equal [20, 12], @company.water_sizes
+    assert_equal [ 20, 12 ], @company.water_sizes
 
     @company.water_enabled = false
     assert_not @company.valid?

@@ -30,11 +30,14 @@ module Demo
         depot = water ? localities.first : localities[1]
         company = Company.create!(
           name: scenario[:name], demo: true, province_name: "Buenos Aires",
+          business_type: water ? "water_delivery" : "general_delivery",
+          water_price_20l: water ? 7000 : nil, water_price_12l: water ? 5000 : nil,
           depot_street: water ? "Avenida Espora" : "Av. Hipólito Yrigoyen", depot_street_number: water ? "1300" : "8500",
           depot_locality: depot, depot_latitude: depot.latitude,
           depot_longitude: depot.longitude, depot_location_confirmed: false,
           default_departure_time: "08:00", default_service_minutes: water ? 12 : 10, return_to_depot: true
         )
+        company.update!(use_vehicles: true) if water
         admin = company.users.create!(name: "Administración demo", email_address: admin_email,
           password: admin_password, password_confirmation: admin_password, role: "admin")
         vehicles = scenario[:routes].times.map do |index|
@@ -63,7 +66,8 @@ module Demo
             [ locality.latitude.to_f + (((index * 7) % 17) - 8) * 0.00045,
               locality.longitude.to_f + (((index * 11) % 17) - 8) * 0.00045 ]
           end
-          goods, packages, weight, amount = water ? water_delivery(index) : [ GOODS[index % GOODS.size], 2 + index % 5, nil, 3500 + index * 90 ]
+          goods, packages, weight, amount = water ? [ nil, nil, nil, nil ] : [ GOODS[index % GOODS.size], 2 + index % 5, nil, 3500 + index * 90 ]
+          quantities = water ? water_quantities(index) : [ 0, 0 ]
           customer = company.customers.create!(
             name: water ? water_customer_name(index) : "Comercio ficticio #{format('%03d', index + 1)}",
             external_code: "DEMO-C#{format('%03d', index + 1)}",
@@ -72,62 +76,62 @@ module Demo
             street_number: water ? (900 + (index / 3) * 20).to_s : (100 + index * 13).to_s,
             locality: locality, latitude: latitude, longitude: longitude,
             location_status: "confirmed", usual_driver: drivers[group],
-            default_packages_count: packages, default_weight_kg: weight,
+            default_packages_count: water ? nil : packages, default_weight_kg: water ? nil : weight,
+            water_usual_20l: quantities[0], water_usual_12l: quantities[1],
             time_window_mode: water && index % 4 == 0 ? "morning" : "any",
-            notes: water ? "Retirar envases vacíos si están disponibles" : (index % 11 == 0 ? "Coordinar descarga con el encargado" : nil)
+            notes: water ? nil : (index % 11 == 0 ? "Coordinar descarga con el encargado" : nil)
           )
+          if water
+            Water::AdjustBalance.new(customer: customer, size_liters: 20, new_balance: 2,
+              actor: admin, reason: "Saldo inicial ficticio de envases", kind: "initial").call
+            Water::AdjustBalance.new(customer: customer, size_liters: 12, new_balance: 1,
+              actor: admin, reason: "Saldo inicial ficticio de envases", kind: "initial").call
+            customer.update!(water_account_opening_known: true)
+          end
           schedule = if index < (water ? 72 : 100)
             company.customer_schedules.create!(customer: customer, weekday: today.cwday,
               interval_weeks: index % 7 == 0 ? 2 : 1, starts_on: today)
           end
           position = index / scenario[:routes] + 1
-          status = water ? water_stop_status(group, position) : stop_status(group, position)
-          collected = water ? water_collected_amount(status, amount) : (status == "delivered" ? amount : nil)
+          status = water ? "pending" : stop_status(group, position)
+          collected = !water && status == "delivered" ? amount : nil
           stop = company.stops.create!(
             scheduled_date: today, delivery_route: routes[group], customer: customer,
             customer_schedule: schedule, position: position, status: status,
-            remito_number: "DEMO-#{today.strftime('%Y%m%d')}-#{format('%03d', index + 1)}",
-            merchandise_summary: goods, packages_count: packages, weight_kg: weight,
-            amount_to_collect: amount,
-            notes: water ? "Retirar envases vacíos; verificar cantidad al entregar" : nil,
+            remito_number: water ? nil : "DEMO-#{today.strftime('%Y%m%d')}-#{format('%03d', index + 1)}",
+            merchandise_summary: water ? nil : goods, packages_count: water ? nil : packages, weight_kg: water ? nil : weight,
+            amount_to_collect: water ? nil : amount,
+            water_planned_20l: quantities[0], water_planned_12l: quantities[1],
+            water_unit_price_20l: water ? company.water_price_20l : nil,
+            water_unit_price_12l: water ? company.water_price_12l : nil,
+            water_demand_confirmed: water,
             collected_amount: collected,
             payment_method: collected.to_i.positive? ? (index.even? ? "cash" : "transfer") : nil,
             failure_reason: status == "not_delivered" ? failure_reason(position) : nil,
-            driver_notes: water && status == "partially_delivered" ? "Se entregó una parte; retirar envases en la próxima visita" : (status == "not_delivered" ? "Avisar a administración" : nil),
+            driver_notes: status == "not_delivered" ? "Avisar a administración" : nil,
             rescheduled_to_date: status == "rescheduled" ? today + 1 : nil,
             completed_at: status == "pending" ? nil : Time.current,
             closed_by: status == "pending" ? nil : drivers[group]
           )
-          create_incident!(company, admin, routes[group], stop, position) if (water ? group == 2 : group.zero?) && status == "not_delivered"
+          create_incident!(company, admin, routes[group], stop, position) if !water && group.zero? && status == "not_delivered"
         end
 
-        multi_stop = routes[water ? 1 : 3].stops.order(:position).first
-        multi_stop.update!(remito_number: nil)
-        first_packages = water ? 1 : 2
-        [ [ "R-DEMO-A", first_packages, 1800 ], [ "R-DEMO-B", multi_stop.packages_count - first_packages, multi_stop.amount_to_collect - 1800 ] ].each_with_index do |(remito, packages, amount), index|
-          company.deliveries.create!(customer: multi_stop.customer, stop: multi_stop,
-            scheduled_date: today, external_code: "DEMO-#{today.strftime('%Y%m%d')}-MULTI-#{index + 1}",
-            remito_number: remito, packages_count: packages, amount_to_collect: amount)
-        end
-
-        if water
-          partial = routes[2].stops.find_by!(status: "partially_delivered")
-          partial.update!(remito_number: nil)
-          2.times do |index|
-            company.deliveries.create!(customer: partial.customer, stop: partial, scheduled_date: today,
-              external_code: "DEMO-#{today.strftime('%Y%m%d')}-PARTIAL-#{index + 1}",
-              remito_number: "R-AGUA-PARCIAL-#{index + 1}", packages_count: index.zero? ? 1 : partial.packages_count - 1,
-              amount_to_collect: partial.amount_to_collect / 2)
+        unless water
+          multi_stop = routes[3].stops.order(:position).first
+          multi_stop.update!(remito_number: nil)
+          first_packages = 2
+          [ [ "R-DEMO-A", first_packages, 1800 ], [ "R-DEMO-B", multi_stop.packages_count - first_packages, multi_stop.amount_to_collect - 1800 ] ].each_with_index do |(remito, packages, amount), index|
+            company.deliveries.create!(customer: multi_stop.customer, stop: multi_stop,
+              scheduled_date: today, external_code: "DEMO-#{today.strftime('%Y%m%d')}-MULTI-#{index + 1}",
+              remito_number: remito, packages_count: packages, amount_to_collect: amount)
           end
-          create_water_retry!(company, routes[2], today)
         end
 
         routes.each_with_index do |route, index|
           route.recalculate_estimates!
           attrs = if water
             case index
-            when 0 then { status: "in_progress", published_at: Time.current, started_at: Time.current }
-            when 2 then { status: "completed", published_at: Time.current, started_at: Time.current, completed_at: Time.current }
+            when 0, 2 then { status: "published", published_at: Time.current }
             else { status: "draft" }
             end
           else
@@ -140,6 +144,8 @@ module Demo
           end
           route.update!(attrs)
         end
+
+        prepare_water_closures!(routes, today) if water
 
         create_import_preview!(company, admin, localities) unless water
         company
@@ -160,6 +166,9 @@ module Demo
         company.incidents.destroy_all
         company.customer_imports.destroy_all
         company.delivery_imports.destroy_all
+        WaterAccountEntry.where(company_id: company.id).delete_all
+        WaterPayment.where(company_id: company.id).delete_all
+        WaterContainerMovement.where(company_id: company.id).delete_all
         company.deliveries.destroy_all
         company.sync_operations.destroy_all
         company.stop_evidences.destroy_all
@@ -203,12 +212,45 @@ module Demo
       "#{kind} ficticio #{format('%03d', index + 1)}"
     end
 
-    def self.water_delivery(index)
-      case index % 4
-      when 0 then [ "2 bidones de agua de 20 L", 2, 40, 14_000 ]
-      when 1 then [ "1 bidón de agua de 12 L y 2 sifones de soda", 3, 16, 9_500 ]
-      when 2 then [ "3 bidones de agua de 20 L", 3, 60, 21_000 ]
-      else [ "4 sifones de soda y 1 bidón de agua de 12 L", 5, 20, 11_000 ]
+    def self.water_quantities(index)
+      [ [ 2, 0 ], [ 0, 1 ], [ 3, 0 ], [ 1, 1 ] ][index % 4]
+    end
+
+    def self.prepare_water_closures!(routes, today)
+      [ 0, 2 ].each do |group|
+        routes[group].stops.order(:position).each do |stop|
+          position = stop.position
+          next if group.zero? && position > 9
+
+          status = water_stop_status(group, position)
+          delivered_20l = status == "partially_delivered" ? [ stop.water_planned_20l - 1, 0 ].max : (status == "delivered" ? stop.water_planned_20l : 0)
+          delivered_12l = status == "partially_delivered" ? stop.water_planned_12l : (status == "delivered" ? stop.water_planned_12l : 0)
+          pending_20l = status == "partially_delivered" ? stop.water_planned_20l - delivered_20l : 0
+          pending_12l = status == "partially_delivered" ? stop.water_planned_12l - delivered_12l : 0
+          sale = delivered_20l * stop.water_unit_price_20l + delivered_12l * stop.water_unit_price_12l
+          payment = status == "delivered" ? (position % 4 == 0 ? sale / 2 : sale) : (status == "partially_delivered" ? sale / 2 : 0)
+          method = position.even? ? "cash" : "transfer"
+          payload = {
+            payload_version: 2, stop_id: stop.id, status: status,
+            water_visit_version: stop.water_visit_version,
+            water_delivered_20l: delivered_20l, water_delivered_12l: delivered_12l,
+            water_returned_20l: status == "delivered" && position.even? ? 1 : 0,
+            water_returned_12l: status == "delivered" && position % 3 == 0 ? 1 : 0,
+            water_pending_20l: pending_20l, water_pending_12l: pending_12l,
+            payments: { method => payment },
+            transfer_reference: method == "transfer" && payment.positive? ? "DEMO-TR-#{stop.id}" : nil,
+            failure_reason: status == "not_delivered" ? "absent" : nil,
+            driver_notes: case status
+                          when "partially_delivered" then "Faltó un bidón; reprogramado"
+                          when "not_delivered" then "Cliente ausente; volver a coordinar"
+                          when "rescheduled" then "Cliente pidió reagendar la visita"
+                          end,
+            rescheduled_to_date: %w[partially_delivered rescheduled].include?(status) ? today + 1 : nil
+          }
+          result = DriverSync::ProcessOperation.new(user: routes[group].driver,
+            params: { operation_id: SecureRandom.uuid, action: "close_stop", payload: payload }).call
+          raise "No se pudo preparar la visita demo ##{stop.id}: #{result.operation.error_message}" unless result.operation.status == "applied"
+        end
       end
     end
 
@@ -221,28 +263,6 @@ module Demo
       return "rescheduled" if position == 16
 
       "delivered"
-    end
-
-    def self.water_collected_amount(status, amount)
-      return amount if status == "delivered"
-      return amount / 2 if status == "partially_delivered"
-      return 2_000 if status == "rescheduled"
-
-      nil
-    end
-
-    def self.create_water_retry!(company, completed_route, today)
-      source = completed_route.stops.find_by!(status: "rescheduled")
-      delivery = company.deliveries.create!(customer: source.customer, stop: source, scheduled_date: today,
-        external_code: "DEMO-#{today.strftime('%Y%m%d')}-RETRY", remito_number: source.remito_number,
-        packages_count: source.packages_count, weight_kg: source.weight_kg, amount_to_collect: source.amount_to_collect)
-      target = company.stops.create!(scheduled_date: today + 1, customer: source.customer,
-        remito_number: source.remito_number, merchandise_summary: source.merchandise_summary,
-        packages_count: source.packages_count, weight_kg: source.weight_kg,
-        amount_to_collect: source.amount_to_collect - source.collected_amount,
-        notes: "Reprogramada del #{today.strftime('%d/%m')}; retirar envases vacíos")
-      Deliveries::CarryToVisit.new(source_stop: source, target_stop: target).call
-      delivery
     end
 
     def self.create_incident!(company, admin, route, stop, position)

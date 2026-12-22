@@ -73,10 +73,16 @@ class Demo::CommercialTest < ActiveSupport::TestCase
       admin_password: "clave-admin-separada", driver_password: "clave-chofer-separada")
 
     assert_equal Demo::Commercial::WATER_NAME, company.name
+    assert company.water_delivery?
+    assert company.water_enabled?
+    assert_equal [ 7000, 5000 ], [ company.water_price_20l, company.water_price_12l ]
     assert_equal [ 3, 3, 90 ], [ company.vehicles.count, company.drivers.count, company.customers.count ]
     assert_equal %w[completed draft in_progress], company.delivery_routes.pluck(:status).sort
     assert_equal 90, company.stops.for_date(Date.current).count
-    assert_equal 1, company.stops.for_date(Date.current + 1).count
+    assert_equal 2, company.stops.for_date(Date.current + 1).count
+    assert_equal 180, company.water_container_movements.where(kind: "initial").count
+    assert company.customers.all?(&:water_account_opening_known?)
+    assert company.customers.all? { |customer| customer.water_usual_20l + customer.water_usual_12l > 0 }
     assert company.customers.where.not(usual_driver_id: nil).count == 90
     assert company.customer_schedules.where(interval_weeks: 2).exists?
     assert company.stops.where(status: "partially_delivered").exists?
@@ -85,29 +91,25 @@ class Demo::CommercialTest < ActiveSupport::TestCase
     assert company.delivery_routes.find_by!(status: "in_progress").stops.where(status: "pending").exists?
     assert company.vehicles.all? { |vehicle| vehicle.capacity_weight_kg >= company.delivery_routes.find_by(vehicle: vehicle).total_weight_kg }
 
-    retry_delivery = company.deliveries.find_by!(external_code: "DEMO-#{Date.current.strftime('%Y%m%d')}-RETRY")
-    assert_equal 2, retry_delivery.delivery_attempts.count
-    assert_equal Date.current + 1, retry_delivery.stop.scheduled_date
-    assert_equal retry_delivery.attempted_stops.where(status: "rescheduled").first.amount_to_collect - 2_000,
-      retry_delivery.stop.amount_to_collect
-
-    Tempfile.create([ "agua_entregas", ".csv" ]) do |tempfile|
-      Demo::DailyDeliveriesSample.generate!(company: company, date: Date.current + 1, path: tempfile.path)
-      entries = File.open(tempfile.path, "rb") { |io| Imports::ParseDeliveries.new(io: io, filename: "agua.csv").call }
-      assert_equal 90, entries.size
-      assert entries.any? { |entry| entry[:data]["notes"].to_s.include?("envases") }
-      assert entries.all? { |entry| entry[:data]["weight_kg"].to_i.positive? }
-      batch = company.delivery_imports.create!(uploaded_by: company.admins.first, filename: "agua.csv", total_rows: entries.size)
-      entries.each { |entry| batch.rows.create!(company: company, **entry) }
-      Imports::ReviewDeliveries.new(batch: batch).call
-      assert_equal [ 88, 1, 1 ], [ batch.rows.where(status: "ready").count,
-        batch.rows.where(status: "invalid").count, batch.rows.where(status: "conflict").count ]
-      batch.rows.find_by!(row_number: 90).update!(data: batch.rows.find_by!(row_number: 90).data.merge("customer_code" => "DEMO-C089"))
-      batch.rows.find_by!(row_number: 91).update!(data: batch.rows.find_by!(row_number: 91).data.merge("external_code" => "DEMO-#{(Date.current + 1).strftime('%Y%m%d')}-E090"))
-      Imports::ReviewDeliveries.new(batch: batch).call
-      assert_equal 90, Imports::CommitDeliveries.new(batch: batch).call[:created]
-      assert_equal 3, Routing::ClusterPlanner.new(company: company, scheduled_date: Date.current + 1).call.size
-    end
+    assert company.stops.where(status: "delivered").exists?
+    assert company.stops.where(status: "not_delivered").exists?
+    assert company.stops.where(status: "rescheduled").exists?
+    assert company.stops.where(status: "partially_delivered").exists?
+    assert company.water_account_entries.where(kind: "sale").exists?
+    assert company.water_payments.where(method: "cash", status: "confirmed").exists?
+    assert company.water_payments.where(method: "transfer", status: "pending").exists?
+    assert company.water_container_movements.where(kind: "closure").exists?
+    assert_equal 2, company.incidents.where.not(rescheduled_stop_id: nil).count
+    partial = company.stops.find_by!(status: "partially_delivered")
+    retry_stop = company.incidents.find_by!(stop: partial).rescheduled_stop
+    assert_equal [ partial.water_pending_20l, partial.water_pending_12l ],
+      [ retry_stop.water_planned_20l, retry_stop.water_planned_12l ]
+    assert_equal partial.water_delivered_value, partial.water_account_entries.find_by!(kind: "sale").amount
+    company.update!(water_price_20l: 9000)
+    assert_equal 7000, partial.reload.water_unit_price_20l
+    assert_equal 7000, retry_stop.reload.water_unit_price_20l
+    assert_equal 0, real.customers.count
+    assert_not real.water_enabled?
 
     assert_raises(ArgumentError) { Demo::Commercial.prepare!(profile: "unknown", admin_email: "a@b.test", admin_password: "x", driver_password: "y") }
     assert_raises(ArgumentError) { Demo::Commercial.reset!(company_id: real.id, confirmation: "REINICIAR DEMO #{real.id}") }
@@ -116,5 +118,8 @@ class Demo::CommercialTest < ActiveSupport::TestCase
     Demo::Commercial.reset!(company_id: company.id, confirmation: "REINICIAR DEMO #{company.id}")
     assert Company.exists?(real.id)
     assert_not Company.exists?(company.id)
+    assert_not WaterPayment.where(company_id: company.id).exists?
+    assert_not WaterAccountEntry.where(company_id: company.id).exists?
+    assert_not WaterContainerMovement.where(company_id: company.id).exists?
   end
 end

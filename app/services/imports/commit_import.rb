@@ -31,7 +31,7 @@ module Imports
 
         @import.rows.included_rows.includes(:locality).ordered.each do |row|
           if @company.water_delivery?
-            [20, 12].each do |size|
+            [ 20, 12 ].each do |size|
               if !@company.water_sizes.include?(size) && row.public_send("water_usual_#{size}l").to_i.positive?
                 raise ArgumentError, "Fila #{row.row_number}: el formato de #{size} L no está habilitado; corregí el consumo habitual o excluí la fila."
               end

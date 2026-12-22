@@ -12,7 +12,7 @@ class DemoWaterTest < ApplicationSystemTestCase
     end
     company = Demo::Commercial.prepare!(profile: "water", admin_email: "admin-agua@demo.rutahoy.test",
       admin_password: "password123", driver_password: "driverpassword123")
-    screenshots = Rails.root.join("marketing", "presentacion-comercial", "capturas", "agua")
+    screenshots = Rails.root.join("tmp", "screenshots", "demo-water")
     FileUtils.mkdir_p(screenshots)
 
     visit login_path
@@ -21,7 +21,7 @@ class DemoWaterTest < ApplicationSystemTestCase
     click_button "Ingresar"
     assert_current_path admin_planning_path
     visit admin_planning_path(date: Date.current)
-    assert_text company.name
+    assert_text "90 paradas"
     assert_selector ".rh-pin", minimum: 90, wait: 15
     save_screenshot(screenshots.join("planificacion.png"))
     visit admin_tracking_path(date: Date.current)
@@ -34,16 +34,16 @@ class DemoWaterTest < ApplicationSystemTestCase
       fill_in "password", with: "driverpassword123"
       click_button "Ingresar"
       assert_current_path driver_today_path
-      assert_text "bidones", wait: 30
+      assert_text "Venta estimada $12.000", wait: 30
       save_screenshot(screenshots.join("repartidor.png"))
       first(:button, "Cerrar parada").click
       within "dialog" do
-        click_button "Cobré todo"
-        payment = find("[data-driver-pwa-target='paymentMethod']", visible: :all)
-        page.execute_script("arguments[0].value = 'cash'; arguments[0].dispatchEvent(new Event('change', { bubbles: true }))", payment)
+        assert_text "20 L entregados"
+        find("[data-driver-pwa-target='waterCash']").set("7000")
         click_button "Guardar cierre"
       end
       assert_text "Cierre registrado"
+      assert_equal "confirmed", company.water_payments.order(:id).last.status
     end
   end
 end

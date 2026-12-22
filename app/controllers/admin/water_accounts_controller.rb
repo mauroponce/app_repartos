@@ -29,7 +29,7 @@ module Admin
       @running_balances = @entries.to_h do |entry|
         balance_after = running
         running -= entry.amount
-        [entry.id, balance_after]
+        [ entry.id, balance_after ]
       end
       @payments = @customer.water_payments.includes(:stop, :actor, :reviewed_by).order(id: :desc).limit(100)
       @recent_stops = current_company.stops.where(customer: @customer).order(scheduled_date: :desc, id: :desc).limit(25)
@@ -77,14 +77,14 @@ module Admin
       balances = current_company.water_account_entries.where(customer_id: ids).group(:customer_id).sum(:amount)
       pending = current_company.water_payments.where(customer_id: ids, method: "transfer", status: "pending").group(:customer_id).sum(:amount)
       csv = CSV.generate(col_sep: ";", encoding: "UTF-8") do |out|
-        out << ["Código cliente", "Cliente", "Domicilio", "Localidad", "Envases 20 L", "Envases 12 L", "Apertura conocida", "Saldo confirmado ARS", "Transferencias a revisar ARS", "Saldo proyectado ARS"]
+        out << [ "Código cliente", "Cliente", "Domicilio", "Localidad", "Envases 20 L", "Envases 12 L", "Apertura conocida", "Saldo confirmado ARS", "Transferencias a revisar ARS", "Saldo proyectado ARS" ]
         customers.each do |customer|
           balance = balances.fetch(customer.id, 0).to_d
           pending_amount = pending.fetch(customer.id, 0).to_d
-          out << [customer.external_code, customer.name, customer.full_street, customer.locality.name,
+          out << [ customer.external_code, customer.name, customer.full_street, customer.locality.name,
             customer.water_balance_20l, customer.water_balance_12l,
             customer.water_account_opening_known? ? "Sí" : "No", decimal_csv(balance),
-            decimal_csv(pending_amount), decimal_csv(balance - pending_amount)].map { |value| safe_csv(value) }
+            decimal_csv(pending_amount), decimal_csv(balance - pending_amount) ].map { |value| safe_csv(value) }
         end
       end
       send_data "\uFEFF#{csv}", filename: "cartera_agua_#{Date.current}.csv", type: "text/csv; charset=utf-8"
@@ -102,22 +102,22 @@ module Admin
       end
       stops = stops.includes(:customer, :water_payments, delivery_route: :driver).order(:scheduled_date, :id)
       csv = CSV.generate(col_sep: ";", encoding: "UTF-8") do |out|
-        out << ["Fecha visita", "ID visita", "Código cliente", "Cliente", "Ruta", "Repartidor", "Resultado",
+        out << [ "Fecha visita", "ID visita", "Código cliente", "Cliente", "Ruta", "Repartidor", "Resultado",
           "Previstos 20 L", "Previstos 12 L", "Entregados 20 L", "Entregados 12 L",
           "Vacíos retirados 20 L", "Vacíos retirados 12 L", "Pendientes confirmados 20 L", "Pendientes confirmados 12 L",
           "Venta real ARS", "Efectivo repartidor ARS", "Transferencia confirmada repartidor ARS",
-          "Transferencia a revisar repartidor ARS", "Pagos oficina vinculados ARS"]
+          "Transferencia a revisar repartidor ARS", "Pagos oficina vinculados ARS" ]
         stops.each do |stop|
           payments = stop.water_payments.to_a
           amount = ->(method, status, source) { decimal_csv(payments.select { |p| p.method == method && p.status == status && p.source == source }.sum(&:amount).to_d) }
           office = decimal_csv(payments.select { |p| p.source == "office" && p.status == "confirmed" }.sum(&:amount).to_d)
-          out << [stop.scheduled_date.iso8601, stop.id, stop.customer.external_code, stop.customer.name,
+          out << [ stop.scheduled_date.iso8601, stop.id, stop.customer.external_code, stop.customer.name,
             stop.delivery_route&.display_name, stop.delivery_route&.driver&.name,
             Stop::STATUS_LABELS.fetch(stop.status), stop.water_planned_20l, stop.water_planned_12l,
             stop.water_delivered_20l, stop.water_delivered_12l, stop.water_returned_20l, stop.water_returned_12l,
             stop.water_pending_20l, stop.water_pending_12l, decimal_csv(stop.water_delivered_value),
             amount.call("cash", "confirmed", "driver"), amount.call("transfer", "confirmed", "driver"),
-            amount.call("transfer", "pending", "driver"), office].map { |value| safe_csv(value) }
+            amount.call("transfer", "pending", "driver"), office ].map { |value| safe_csv(value) }
         end
       end
       send_data "\uFEFF#{csv}", filename: "visitas_agua_#{from}_#{to}.csv", type: "text/csv; charset=utf-8"
@@ -133,13 +133,13 @@ module Admin
       entries = current_company.water_account_entries.where(created_at: from.beginning_of_day..to.end_of_day)
         .includes(:customer, :stop, :payment, :actor).order(:created_at, :id)
       csv = CSV.generate(col_sep: ";", encoding: "UTF-8") do |out|
-        out << ["Fecha movimiento", "Código cliente", "Cliente", "Tipo", "Visita", "Medio pago", "Origen pago", "Estado pago", "Referencia", "Motivo", "Actor", "Debe ARS", "Haber ARS"]
+        out << [ "Fecha movimiento", "Código cliente", "Cliente", "Tipo", "Visita", "Medio pago", "Origen pago", "Estado pago", "Referencia", "Motivo", "Actor", "Debe ARS", "Haber ARS" ]
         entries.each do |entry|
           amount = entry.amount.to_d
-          out << [entry.created_at.iso8601, entry.customer.external_code, entry.customer.name,
+          out << [ entry.created_at.iso8601, entry.customer.external_code, entry.customer.name,
             entry.kind, entry.stop_id, entry.payment&.method, entry.payment&.source,
             entry.payment&.status, entry.payment&.reference, entry.reason, entry.actor&.name,
-            (amount.positive? ? decimal_csv(amount) : "0.00"), (amount.negative? ? decimal_csv(-amount) : "0.00")].map { |value| safe_csv(value) }
+            (amount.positive? ? decimal_csv(amount) : "0.00"), (amount.negative? ? decimal_csv(-amount) : "0.00") ].map { |value| safe_csv(value) }
         end
       end
       send_data "\uFEFF#{csv}", filename: "movimientos_agua_#{from}_#{to}.csv", type: "text/csv; charset=utf-8"

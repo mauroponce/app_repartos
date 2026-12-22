@@ -49,13 +49,13 @@ module Admin
           water_values, water_error = Imports::WaterQuantities.parse(ext, enabled: current_company.water_enabled?)
           opening_values, opening_error = Imports::WaterOpeningAmounts.parse(ext, enabled: current_company.water_delivery?)
           if current_company.water_delivery?
-            disabled = [20, 12].select { |size| !current_company.water_sizes.include?(size) && water_values["water_usual_#{size}l".to_sym].to_i.positive? }
-            water_error = [water_error, "El consumo habitual usa formatos deshabilitados: #{disabled.join(', ')} L."].compact.join(" ").presence if disabled.any?
+            disabled = [ 20, 12 ].select { |size| !current_company.water_sizes.include?(size) && water_values["water_usual_#{size}l".to_sym].to_i.positive? }
+            water_error = [ water_error, "El consumo habitual usa formatos deshabilitados: #{disabled.join(', ')} L." ].compact.join(" ").presence if disabled.any?
           end
           @import.rows.create!(
             company: current_company,
             row_number: entry[:row_number],
-            raw_data: entry[:raw_data].merge("_water_import_error" => [water_error, opening_error].compact.join(" ").presence).compact,
+            raw_data: entry[:raw_data].merge("_water_import_error" => [ water_error, opening_error ].compact.join(" ").presence).compact,
             normalized_name: ext[:name],
             normalized_external_code: ext[:external_code],
             normalized_phone: ext[:phone],

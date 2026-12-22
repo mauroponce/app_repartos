@@ -13,9 +13,6 @@ module SuperAdmin
     end
 
     def create
-      if params.fetch(:company, {}).key?(:business_type) && ENV["WATER_DELIVERY_PROFILE_ENABLED"] != "1"
-        return head :not_found
-      end
       @company = Company.new(company_params)
       @provinces = Locality.provinces_list
       admin_attrs = params.fetch(:admin, {}).permit(:name, :email_address, :password)
@@ -116,7 +113,7 @@ module SuperAdmin
     def company_params
       # Los parámetros de ruteo (salida, min. por parada, retorno) se editan en Configuración.
       base = [ :name, :province_name, :depot_street, :depot_street_number, :depot_locality_id ]
-      if action_name == "create" && ENV["WATER_DELIVERY_PROFILE_ENABLED"] == "1"
+      if action_name == "create"
         base.concat([ :business_type, :water_20l_enabled, :water_12l_enabled, :water_price_20l, :water_price_12l ])
       end
       params.require(:company).permit(*base)

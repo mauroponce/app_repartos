@@ -7,7 +7,7 @@ class Imports::ParseSpreadsheetTest < ActiveSupport::TestCase
     rows = Imports::ParseSpreadsheet.new(io: StringIO.new(csv), filename: "clientes.csv").call
     assert_equal "3", rows.first[:extracted][:water_initial_20l]
     assert_equal "2", rows.first[:extracted][:water_initial_12l]
-    assert_equal [ { water_initial_20l: 3, water_initial_12l: 2 }, nil ],
+    assert_equal [ { water_initial_20l: 3, water_initial_12l: 2, water_usual_20l: nil, water_usual_12l: nil }, nil ],
       Imports::WaterQuantities.parse(rows.first[:extracted], enabled: true)
     assert Imports::WaterQuantities.parse({ water_initial_20l: "-1" }, enabled: true).last.present?
   end

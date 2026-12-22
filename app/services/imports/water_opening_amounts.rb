@@ -5,7 +5,7 @@ module Imports
     def self.parse(extracted, enabled:)
       return [ {}, nil ] unless enabled
 
-      values = FIELDS.to_h { |field| [field, parse_amount(extracted[field])] }
+      values = FIELDS.to_h { |field| [ field, parse_amount(extracted[field]) ] }
       if values.values.compact.count(&:positive?) > 1
         return [ {}, "La fila no puede tener deuda y saldo a favor iniciales al mismo tiempo." ]
       end

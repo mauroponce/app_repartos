@@ -75,7 +75,7 @@ module Water
 
     def validate_water_delivery!
       status = @payload["status"]
-      @pending = SIZES.to_h { |size, suffix| [size, integer!("water_pending_#{suffix}")] }
+      @pending = SIZES.to_h { |size, suffix| [ size, integer!("water_pending_#{suffix}") ] }
       delivered_total = @quantities.values.sum(&:first)
       pending_total = @pending.values.sum
       if status == "no_purchase" && delivered_total.positive?

@@ -99,7 +99,7 @@ class CustomerImportProcessJob < ApplicationJob
         import.rows.create!(
           company: company,
           row_number: entry[:row_number],
-          raw_data: entry[:raw_data].merge("_water_import_error" => [water_error, opening_error].compact.join(" ").presence).compact,
+          raw_data: entry[:raw_data].merge("_water_import_error" => [ water_error, opening_error ].compact.join(" ").presence).compact,
           normalized_name: ext[:name],
           normalized_external_code: ext[:external_code],
           normalized_phone: ext[:phone],
