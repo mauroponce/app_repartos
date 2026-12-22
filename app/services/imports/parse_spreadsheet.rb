@@ -21,7 +21,11 @@ module Imports
       time_window: %w[franja_horaria horario ventana_horaria franja hora_entrega],
       packages_count: %w[bultos bultos_habituales cantidad_bultos paquetes],
       water_initial_20l: %w[saldo_inicial_20l envases_iniciales_20l saldo_bidones_20l],
-      water_initial_12l: %w[saldo_inicial_12l envases_iniciales_12l saldo_bidones_12l]
+      water_initial_12l: %w[saldo_inicial_12l envases_iniciales_12l saldo_bidones_12l],
+      water_usual_20l: %w[bidones_habituales_20l bidones_habituales_20_l consumo_20 consumo_20l consumo_20_l cantidad_20 cantidad_20l cantidad_20_l habituales_20l],
+      water_usual_12l: %w[bidones_habituales_12l bidones_habituales_12_l consumo_12 consumo_12l consumo_12_l cantidad_12 cantidad_12l cantidad_12_l habituales_12l],
+      water_opening_debt: %w[deuda_inicial deuda saldo_deudor saldo_inicial_deuda],
+      water_opening_credit: %w[credito_inicial saldo_a_favor saldo_favor saldo_inicial_a_favor]
     }.freeze
 
     def initialize(io:, filename:)

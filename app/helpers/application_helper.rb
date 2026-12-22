@@ -31,6 +31,7 @@ module ApplicationHelper
   def stop_status_badge(status)
     case status
     when "delivered" then status_pill("Entregado", :green)
+    when "no_purchase" then status_pill("Sin compra", :green)
     when "partially_delivered" then status_pill("Entrega parcial", :amber)
     when "not_delivered" then status_pill("No entregado", :amber)
     when "rescheduled" then status_pill("Reprogramado", :amber)

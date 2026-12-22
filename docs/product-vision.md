@@ -44,3 +44,9 @@ Distribuidoras locales y regionales pymes (panificados, alimentos, bebidas, insu
 - **No** obliga a crear un catálogo de productos o SKUs para despachar una parada.
 - **No** incluye recorridos guiados, datos de demostración preinstalados ni flujos de onboarding artificiales.
 - **No** agrega complejidad de ruteo o mapas que no aporte valor directo al reparto local diario.
+
+## 5. Perfil de reparto domiciliario de agua
+- Una empresa `water_delivery` planifica visitas por consumo habitual estimado o cantidad confirmada, sin remitos, bultos ni catálogo de productos. La venta se calcula sólo con bidones entregados y precio congelado en la visita.
+- Los envases retornables y la cuenta corriente operativa del cliente se registran por separado. Efectivo confirmado, transferencia pendiente y saldo de cliente son conceptos distintos. Un anticipo queda a favor hasta una venta o ajuste posterior.
+- Una visita sin compra puede incluir devolución de envases o pago de deuda; no genera venta ni reintento automático. Una entrega parcial requiere cantidades pendientes expresamente confirmadas.
+- Las empresas existentes conservan el perfil general, incluso si usaban el módulo de agua legado. La conversión de una empresa existente exige revisión administrativa separada.

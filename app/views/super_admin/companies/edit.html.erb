@@ -11,6 +11,7 @@
   <div class="rh-page-stack">
     <%= form_with model: [ :super_admin, @company ], class: "rh-card p-6 sm:p-8 space-y-5" do |f| %>
     <h2 class="text-[16px] font-bold">Configuración de la empresa</h2>
+    <p class="text-[13px]" style="color:var(--muted);">Tipo de empresa: <%= @company.water_delivery? ? "Reparto de agua" : "Reparto general" %></p>
     <% if @company.errors.any? %>
       <div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
         <%= @company.errors.full_messages.to_sentence %>

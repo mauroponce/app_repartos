@@ -9,12 +9,26 @@ module Admin
 
     def show
       @stops = @route.stops.where.not(status: "skipped").includes(:customer).ordered
-      @totals = Stop::PAYMENT_METHODS.keys.index_with do |method|
-        @stops.select { |stop| stop.payment_method == method }.sum { |stop| stop.collected_amount.to_d }
+      if current_company.water_delivery?
+        stop_ids = @stops.map(&:id)
+        @route_payments = current_company.water_payments.where(stop_id: stop_ids).order(:id).to_a
+        @sales_total = current_company.water_account_entries.where(stop_id: stop_ids, kind: %w[sale adjustment]).sum(:amount)
+        @totals = {
+          "cash" => @route_payments.select { |p| p.method == "cash" && p.source == "driver" }.sum(&:amount),
+          "transfer_confirmed" => @route_payments.select { |p| p.method == "transfer" && p.source == "driver" && p.status == "confirmed" }.sum(&:amount),
+          "transfer_pending" => @route_payments.select { |p| p.method == "transfer" && p.source == "driver" && p.status == "pending" }.sum(&:amount),
+          "office" => @route_payments.select { |p| p.source == "office" && p.status == "confirmed" }.sum(&:amount)
+        }
+        @collected_total = @totals.fetch("cash") + @totals.fetch("transfer_confirmed")
+        @expected_cash = @totals.fetch("cash")
+      else
+        @totals = Stop::PAYMENT_METHODS.keys.index_with do |method|
+          @stops.select { |stop| stop.payment_method == method }.sum { |stop| stop.collected_amount.to_d }
+        end
+        @collected_total = @stops.sum { |stop| stop.collected_amount.to_d }
+        @expected_cash = @totals.fetch("cash")
+        @delivered_balance = @stops.sum { |stop| stop.water_delivered_balance }
       end
-      @collected_total = @stops.sum { |stop| stop.collected_amount.to_d }
-      @expected_cash = @totals.fetch("cash")
-      @delivered_balance = @stops.sum { |stop| stop.water_delivered_balance }
       @can_confirm = @stops.any? && @stops.all?(&:closed?)
       @reconciliation = @route.route_reconciliation
     end
@@ -27,14 +41,20 @@ module Admin
 
         counted = BigDecimal(params[:counted_cash].to_s)
         raise ArgumentError, "Indicá el efectivo contado." if counted.negative?
-        expected = stops.select { |stop| stop.payment_method == "cash" }.sum { |stop| stop.collected_amount.to_d }
+        expected = if current_company.water_delivery?
+          current_company.water_payments.where(stop_id: stops.map(&:id), method: "cash", source: "driver", status: "confirmed").sum(:amount)
+        else
+          stops.select { |stop| stop.payment_method == "cash" }.sum { |stop| stop.collected_amount.to_d }
+        end
         difference = counted - expected
         reason = params[:reason].to_s.strip
         raise ArgumentError, "Indicá un motivo para la diferencia de efectivo." if difference != 0 && reason.blank?
 
         @route.create_route_reconciliation!(company: current_company, confirmed_by: current_user,
           expected_cash: expected, counted_cash: counted, difference: difference,
-          collected_total: stops.sum { |stop| stop.collected_amount.to_d },
+          collected_total: current_company.water_delivery? ?
+            current_company.water_payments.where(stop_id: stops.map(&:id), source: "driver", status: "confirmed").sum(:amount) :
+            stops.sum { |stop| stop.collected_amount.to_d },
           collections_snapshot: RouteReconciliation.snapshot_for(stops),
           reason: reason.presence, confirmed_at: Time.current)
       end

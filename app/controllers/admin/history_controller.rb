@@ -1,6 +1,6 @@
 module Admin
   class HistoryController < BaseController
-    PAYMENT_METHOD_LABELS = Stop::PAYMENT_METHODS.merge("unspecified" => "Sin especificar").freeze
+    PAYMENT_METHOD_LABELS = Stop::PAYMENT_METHODS.merge("unspecified" => "Sin especificar", "transfer_pending" => "Transferencias a revisar").freeze
 
     helper_method :format_company_time, :payment_method_label
 
@@ -34,6 +34,7 @@ module Admin
               { customer: :locality },
               :closed_by,
               :attempted_deliveries,
+              :water_payments,
               { stop_evidences: { file_attachment: :blob } }
             ]
           )
@@ -57,6 +58,7 @@ module Admin
           :vehicle,
           stops: [
             { customer: :locality },
+            :water_payments,
             { stop_evidences: { file_attachment: :blob } }
           ]
         )
@@ -82,6 +84,27 @@ module Admin
 
     def summarize_stops(stops)
       operational = stops.reject { |s| s.status == "skipped" }
+      if current_company.water_delivery?
+        payments = operational.flat_map(&:water_payments).select { |p| p.source == "driver" }
+        by_method = {
+          "cash" => payments.select { |p| p.method == "cash" && p.status == "confirmed" }.sum(&:amount),
+          "transfer" => payments.select { |p| p.method == "transfer" && p.status == "confirmed" }.sum(&:amount),
+          "transfer_pending" => payments.select { |p| p.method == "transfer" && p.status == "pending" }.sum(&:amount)
+        }
+        return {
+          total_stops: operational.size,
+          delivered: operational.count { |s| s.status == "delivered" },
+          no_purchase: operational.count { |s| s.status == "no_purchase" },
+          partially_delivered: operational.count { |s| s.status == "partially_delivered" },
+          not_delivered: operational.count { |s| s.status == "not_delivered" },
+          rescheduled: operational.count { |s| s.status == "rescheduled" },
+          pending: operational.count { |s| s.status == "pending" },
+          amount_to_collect: operational.sum { |s| s.amount_to_collect.to_d },
+          sales_total: operational.sum(&:water_delivered_value),
+          collected_total: by_method["cash"] + by_method["transfer"],
+          collected_by_method: by_method.select { |_, total| total.positive? }
+        }
+      end
       by_method = PAYMENT_METHOD_LABELS.keys.index_with { 0.to_d }
 
       operational.each do |stop|

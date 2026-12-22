@@ -6,17 +6,32 @@ import { compressImageFile } from "lib/image_compressor"
 const MAX_EVIDENCE_FILE_SIZE = 10 * 1024 * 1024
 const ALLOWED_EVIDENCE_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"]
 
+function moneyToCents(value) {
+  const match = String(value ?? "0").match(/^(-?)(\d+)(?:\.(\d{1,2}))?$/)
+  if (!match) throw new Error("Importe inválido")
+  const cents = BigInt(match[2]) * 100n + BigInt((match[3] || "").padEnd(2, "0") || "0")
+  return match[1] ? -cents : cents
+}
+
+function centsToMoney(cents) {
+  const sign = cents < 0n ? "-" : ""
+  const positive = cents < 0n ? -cents : cents
+  return `${sign}${positive / 100n}.${String(positive % 100n).padStart(2, "0")}`
+}
+
 export default class extends Controller {
   static targets = [
     "statusBanner", "errorBanner", "errorMessage", "pendingBadge", "routesContainer",
     "closeDialog", "closeTitle", "stopId", "statusInput",
     "failureBox", "failureReason", "partialBox", "pendingPackages", "pendingMerchandise", "rescheduleBox", "rescheduleDate",
     "collectedAmount", "paymentMethod", "collectionException", "collectionExceptionConfirm", "collectionExceptionReason", "receiverName", "driverNotes", "attachmentsInput",
-    "waterBox", "waterBalances", "waterPending", "waterDelivered20", "waterDelivered12", "waterReturned20", "waterReturned12"
+    "waterBox", "waterBalances", "waterPending", "waterDelivered20", "waterDelivered12", "waterReturned20", "waterReturned12",
+    "waterPartialBox", "waterPending20", "waterPending12", "genericCollectionBox", "waterAccountSummary", "waterCash", "waterTransfer", "waterTransferReference", "waterOverpaymentReason", "waterOverpaymentConfirm"
   ]
   static values = {
     companyId: Number,
     userId: Number,
+    businessType: String,
     date: String,
     todayUrl: String,
     syncUrl: String,
@@ -90,9 +105,14 @@ export default class extends Controller {
     if (this.accountChanged) return
     // 1. Cargar snapshot offline primero para respuesta instantánea
     const cached = await OfflineDB.loadSnapshot(this.dateValue)
-    if (cached) {
+    const compatibleCache = cached && (cached.business_type === this.businessTypeValue ||
+      (this.businessTypeValue === "general_delivery" && !cached.business_type)) &&
+      (this.businessTypeValue !== "water_delivery" || cached.snapshot_version === 2)
+    if (compatibleCache) {
       this.snapshot = cached
       this.renderRoutes()
+    } else if (cached) {
+      this.showError("La ruta guardada usa una versión anterior. Conectate para actualizarla; tus cierres pendientes siguen guardados.")
     }
 
     // 2. Si hay conexión, refrescar desde el servidor (aplicando operaciones pendientes encima)
@@ -124,6 +144,7 @@ export default class extends Controller {
   async mergePendingIntoSnapshot(snapshot) {
     const pendingOps = await OfflineDB.listOperations()
     pendingOps.forEach((op) => {
+      if (op.sync_state === "superseded") return
       if (op.sync_state === "rejected") {
         if (op.action_type === "close_stop") {
           snapshot.routes.forEach((route) => {
@@ -135,6 +156,7 @@ export default class extends Controller {
       }
       if (op.action_type === "close_stop") {
         const p = op.payload
+        if (snapshot.business_type === "water_delivery") this.applyLocalWaterOperation(snapshot, p)
         snapshot.routes.forEach((r) => {
           const stop = r.stops.find((s) => s.id === p.stop_id)
           if (stop) {
@@ -149,6 +171,8 @@ export default class extends Controller {
             stop.water_delivered_12l = p.water_delivered_12l
             stop.water_returned_20l = p.water_returned_20l
             stop.water_returned_12l = p.water_returned_12l
+            stop.water_pending_20l = p.water_pending_20l || 0
+            stop.water_pending_12l = p.water_pending_12l || 0
             stop.pending_sync = true
           }
         })
@@ -169,6 +193,23 @@ export default class extends Controller {
     return snapshot
   }
 
+  applyLocalWaterOperation(snapshot, payload) {
+    const allStops = (snapshot.routes || []).flatMap((route) => route.stops || [])
+    const target = allStops.find((stop) => stop.id === Number(payload.stop_id))
+    if (!target || target.status !== "pending") return
+    const sale = BigInt(payload.water_delivered_20l || 0) * moneyToCents(target.water_unit_price_20l || 0) +
+      BigInt(payload.water_delivered_12l || 0) * moneyToCents(target.water_unit_price_12l || 0)
+    const cash = moneyToCents(payload.payments?.cash || 0)
+    const transfer = moneyToCents(payload.payments?.transfer || 0)
+    allStops.filter((stop) => stop.customer_id === target.customer_id).forEach((stop) => {
+      stop.account_balance = centsToMoney(moneyToCents(stop.account_balance || 0) + sale - cash)
+      stop.pending_transfers = centsToMoney(moneyToCents(stop.pending_transfers || 0) + transfer)
+      stop.projected_balance = centsToMoney(moneyToCents(stop.account_balance) - moneyToCents(stop.pending_transfers))
+      stop.water_balance_20l = Number(stop.water_balance_20l || 0) + Number(payload.water_delivered_20l || 0) - Number(payload.water_returned_20l || 0)
+      stop.water_balance_12l = Number(stop.water_balance_12l || 0) + Number(payload.water_delivered_12l || 0) - Number(payload.water_returned_12l || 0)
+    })
+  }
+
   renderRoutes() {
     if (!this.snapshot) return
     const routes = this.snapshot.routes || []
@@ -184,7 +225,7 @@ export default class extends Controller {
     }
 
     this.routesContainerTarget.innerHTML = routes.map((route) => {
-      const done = route.stops.filter((s) => ["delivered", "not_delivered", "rescheduled"].includes(s.status)).length
+      const done = route.stops.filter((s) => ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"].includes(s.status)).length
       const stopsHtml = route.stops.map((stop, idx) => this.renderStopCard(stop, idx)).join("")
       const routeActionBtn = route.status === "published"
         ? `<button type="button" class="btn-primary text-[12.5px] min-h-[36px] px-3 mt-3 w-full"
@@ -216,10 +257,12 @@ export default class extends Controller {
   }
 
   renderStopCard(stop, idx) {
-    const isClosed = ["delivered", "partially_delivered", "not_delivered", "rescheduled"].includes(stop.status)
+    const waterProfile = this.isWaterDelivery()
+    const isClosed = ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"].includes(stop.status)
     const statusMap = {
       pending: ["Pendiente", "pill-blue"],
       delivered: ["Entregado", "pill-green"],
+      no_purchase: ["Sin compra", "pill-green"],
       partially_delivered: ["Entrega parcial", "pill-amber"],
       not_delivered: ["No entregado", "pill-amber"],
       rescheduled: ["Reprogramado", "pill-amber"]
@@ -234,14 +277,15 @@ export default class extends Controller {
       : ""
 
     const metaParts = []
-    if (stop.remito_number && !stop.deliveries?.length) metaParts.push(`Remito ${this.esc(stop.remito_number)}`)
-    if (stop.deliveries?.length > 1) metaParts.push(`${stop.deliveries.length} entregas`)
-    if (stop.packages_count) metaParts.push(`${stop.packages_count} bultos`)
-    if (stop.weight_kg) metaParts.push(`${stop.weight_kg} kg`)
-    if (stop.amount_to_collect) metaParts.push(`Cobrar $${Number(stop.amount_to_collect).toLocaleString("es-AR")}`)
+    if (!waterProfile && stop.remito_number && !stop.deliveries?.length) metaParts.push(`Remito ${this.esc(stop.remito_number)}`)
+    if (!waterProfile && stop.deliveries?.length > 1) metaParts.push(`${stop.deliveries.length} entregas`)
+    if (!waterProfile && stop.packages_count) metaParts.push(`${stop.packages_count} bultos`)
+    if (!waterProfile && stop.weight_kg) metaParts.push(`${stop.weight_kg} kg`)
+    if (!waterProfile && stop.amount_to_collect) metaParts.push(`Cobrar $${Number(stop.amount_to_collect).toLocaleString("es-AR")}`)
     if (stop.water_planned_20l || stop.water_planned_12l) {
       metaParts.push(`Previsto: ${stop.water_planned_20l || 0} × 20 L · ${stop.water_planned_12l || 0} × 12 L`)
     }
+    if (waterProfile) metaParts.push(`Venta estimada $${Number(stop.estimated_sale || 0).toLocaleString("es-AR")} · Saldo confirmado $${Number(stop.account_balance || 0).toLocaleString("es-AR")}`)
 
     return `
       <article class="rh-card p-4" style="${isClosed ? "opacity:0.86;" : ""}">
@@ -263,8 +307,9 @@ export default class extends Controller {
         <div class="mt-2 text-[12.5px] space-y-1" style="color:var(--muted);">
           <div>Horario: <strong>${this.esc(stop.time_window)}</strong>${stop.estimated_arrival_time ? ` · ETA ${this.esc(stop.estimated_arrival_time)}` : ""}</div>
           ${metaParts.length ? `<div>${metaParts.join(" · ")}</div>` : ""}
-          ${stop.deliveries?.length ? `<div>${stop.deliveries.map(delivery => `Remito ${this.esc(delivery.remito_number || "s/n")}${delivery.external_code ? ` · ${this.esc(delivery.external_code)}` : ""} · ${delivery.packages_count} bultos${delivery.notes ? ` · ${this.esc(delivery.notes)}` : ""}`).join("<br>")}</div>` : ""}
-          ${stop.merchandise_summary ? `<div style="color:var(--text);">${this.esc(stop.merchandise_summary)}</div>` : ""}
+          ${!waterProfile && stop.deliveries?.length ? `<div>${stop.deliveries.map(delivery => `Remito ${this.esc(delivery.remito_number || "s/n")}${delivery.external_code ? ` · ${this.esc(delivery.external_code)}` : ""} · ${delivery.packages_count} bultos${delivery.notes ? ` · ${this.esc(delivery.notes)}` : ""}`).join("<br>")}</div>` : ""}
+          ${!waterProfile && stop.merchandise_summary ? `<div style="color:var(--text);">${this.esc(stop.merchandise_summary)}</div>` : ""}
+          ${waterProfile && Number(stop.pending_transfers || 0) > 0 ? `<div>Transferencias declaradas a revisar: $${Number(stop.pending_transfers).toLocaleString("es-AR")}</div>` : ""}
           ${stop.notes ? `<div>Nota: ${this.esc(stop.notes)}</div>` : ""}
           ${(stop.water_planned_20l || stop.water_planned_12l || stop.water_returned_20l || stop.water_returned_12l) && isClosed ? `<div>Entregados: ${stop.water_delivered_20l || 0} × 20 L · ${stop.water_delivered_12l || 0} × 12 L · Vacíos: ${stop.water_returned_20l || 0} / ${stop.water_returned_12l || 0}</div>` : ""}
           ${stop.customer_phone ? `<div>Tel: <a href="tel:${this.esc(stop.customer_phone)}" class="underline">${this.esc(stop.customer_phone)}</a></div>` : ""}
@@ -279,7 +324,7 @@ export default class extends Controller {
                   data-default-status="delivered">
             ${isClosed ? "Cierre registrado" : stop.sync_error ? "Requiere atención" : "Cerrar parada"}
           </button>
-          ${stop.sync_error ? `<button type="button" class="btn-ghost min-h-[42px]" data-action="click->driver-pwa#retryRejectedClosure" data-stop-id="${stop.id}">Reintentar cierre</button>` : ""}
+          ${stop.sync_error ? `<button type="button" class="btn-ghost min-h-[42px]" data-action="click->driver-pwa#reviewRejectedClosure" data-stop-id="${stop.id}">${waterProfile ? "Revisar cierre" : "Reintentar cierre"}</button>` : ""}
         </div>
       </article>
     `
@@ -292,7 +337,7 @@ export default class extends Controller {
 
     this.stopIdTarget.value = stop.id
     this.closeTitleTarget.textContent = stop.customer_name
-    this.statusInputTarget.value = ["delivered", "partially_delivered", "not_delivered", "rescheduled"].includes(stop.status) ? stop.status : "delivered"
+    this.statusInputTarget.value = ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"].includes(stop.status) ? stop.status : "delivered"
     this.collectedAmountTarget.value = stop.collected_amount ?? ""
     this.paymentMethodTarget.value = stop.payment_method || ""
     this.failureReasonTarget.value = stop.failure_reason || "absent"
@@ -300,6 +345,18 @@ export default class extends Controller {
     this.pendingPackagesTarget.value = ""
     this.pendingMerchandiseTarget.value = ""
     this.waterBoxTarget.hidden = !this.snapshot?.water_enabled
+    if (this.isWaterDelivery()) {
+      this.waterExtraConfirmed = false
+      this.genericCollectionBoxTarget.hidden = true
+      this.waterCashTarget.value = ""
+      this.waterTransferTarget.value = ""
+      this.waterTransferReferenceTarget.value = ""
+      this.waterOverpaymentReasonTarget.value = ""
+      this.waterOverpaymentConfirmTarget.checked = false
+      this.waterPending20Target.value = 0
+      this.waterPending12Target.value = 0
+      this.waterAccountSummaryTarget.textContent = `Saldo confirmado: $${Number(stop.account_balance || 0).toLocaleString("es-AR")} · Transferencias pendientes: $${Number(stop.pending_transfers || 0).toLocaleString("es-AR")} · Venta estimada: $${Number(stop.estimated_sale || 0).toLocaleString("es-AR")} · Actualizado ${this.snapshot.fetched_at || "sin fecha"}`
+    }
     if (this.snapshot?.water_enabled) {
       this.waterBalancesTarget.textContent = `En poder del cliente: ${stop.water_balance_20l || 0} de 20 L · ${stop.water_balance_12l || 0} de 12 L`
       this.waterDelivered20Target.value = stop.water_delivered_20l || stop.water_planned_20l || 0
@@ -328,16 +385,19 @@ export default class extends Controller {
 
   closeModal() {
     this.closeDialogTarget.close()
+    this.revisingOperationId = null
   }
 
   toggleClosureFields() {
     const st = this.statusInputTarget.value
+    const waterProfile = this.isWaterDelivery()
     const isDelivered = st === "delivered"
-    this.failureBoxTarget.hidden = isDelivered || st === "partially_delivered"
-    this.partialBoxTarget.hidden = st !== "partially_delivered"
-    this.rescheduleBoxTarget.hidden = st !== "rescheduled"
-    this.rescheduleDateTarget.required = st === "rescheduled"
-    if (this.snapshot?.water_enabled && ["not_delivered", "rescheduled"].includes(st)) {
+    this.failureBoxTarget.hidden = isDelivered || st === "partially_delivered" || st === "no_purchase"
+    this.partialBoxTarget.hidden = waterProfile || st !== "partially_delivered"
+    if (waterProfile) this.waterPartialBoxTarget.hidden = st !== "partially_delivered"
+    this.rescheduleBoxTarget.hidden = st !== "rescheduled" && !(waterProfile && st === "partially_delivered")
+    this.rescheduleDateTarget.required = st === "rescheduled" || (waterProfile && st === "partially_delivered")
+    if (this.snapshot?.water_enabled && ["not_delivered", "rescheduled", "no_purchase"].includes(st)) {
       this.waterDelivered20Target.value = 0
       this.waterDelivered12Target.value = 0
     }
@@ -351,7 +411,9 @@ export default class extends Controller {
     if (!stop) return
     const pending20 = Math.max(0, Number(stop.water_planned_20l || 0) - Number(this.waterDelivered20Target.value || 0))
     const pending12 = Math.max(0, Number(stop.water_planned_12l || 0) - Number(this.waterDelivered12Target.value || 0))
-    this.waterPendingTarget.textContent = `Pendientes: ${pending20} de 20 L · ${pending12} de 12 L`
+    this.waterPendingTarget.textContent = this.isWaterDelivery()
+      ? `Diferencia respecto de lo habitual: ${pending20} de 20 L · ${pending12} de 12 L. Sólo anotá pendientes si quedaron confirmados.`
+      : `Pendientes: ${pending20} de 20 L · ${pending12} de 12 L`
   }
 
   collectionAmountChanged() {
@@ -401,6 +463,17 @@ export default class extends Controller {
       created_at: Date.now()
     })
 
+    if (this.revisingOperationId) {
+      const old = (await OfflineDB.listOperations()).find((op) => op.operation_id === this.revisingOperationId)
+      if (old) {
+        const oldEvidences = await OfflineDB.listEvidences()
+        for (const evidence of oldEvidences.filter((item) => item.operation_id === old.operation_id)) {
+          await OfflineDB.enqueueEvidence({ ...evidence, operation_id: operationId, sync_state: undefined, error_message: undefined })
+        }
+        await OfflineDB.enqueueOperation({ ...old, sync_state: "superseded", superseded_by: operationId })
+      }
+    }
+
     const route = (this.snapshot?.routes || []).find((r) => r.id === routeId)
     if (route) {
       route.status = nextStatus
@@ -418,18 +491,19 @@ export default class extends Controller {
 
     const stopId = parseInt(this.stopIdTarget.value, 10)
     const status = this.statusInputTarget.value
+    const waterProfile = this.isWaterDelivery()
     this.updateCollectionWarning()
-    if (!this.collectionIsValid()) return
-    if (!this.collectionExceptionTarget.hidden &&
+    if (!waterProfile && !this.collectionIsValid()) return
+    if (!waterProfile && !this.collectionExceptionTarget.hidden &&
         (!this.collectionExceptionConfirmTarget.checked || !this.collectionExceptionReasonTarget.value.trim())) {
       this.showError("Confirmá el cobro superior o no previsto e indicá un motivo breve.")
       return
     }
-    if (status === "rescheduled" && !this.rescheduleDateTarget.value) {
+    if ((status === "rescheduled" || (waterProfile && status === "partially_delivered")) && !this.rescheduleDateTarget.value) {
       this.rescheduleDateTarget.reportValidity()
       return
     }
-    if (status === "partially_delivered" &&
+    if (!waterProfile && status === "partially_delivered" &&
         !this.pendingPackagesTarget.value && !this.pendingMerchandiseTarget.value.trim() &&
         (!this.snapshot?.water_enabled || !this.waterHasPending())) {
       this.showError("Indicá los bultos pendientes o qué mercadería faltó entregar.")
@@ -437,6 +511,29 @@ export default class extends Controller {
       return
     }
     if (this.snapshot?.water_enabled && !this.waterClosureIsValid(status)) return
+    if (waterProfile) {
+      let cash, transfer, sale, due
+      try {
+        cash = moneyToCents(this.waterCashTarget.value || 0)
+        transfer = moneyToCents(this.waterTransferTarget.value || 0)
+        const stop = this.findStop(stopId)
+        sale = BigInt(this.waterDelivered20Target.value || 0) * moneyToCents(stop.water_unit_price_20l || 0) +
+          BigInt(this.waterDelivered12Target.value || 0) * moneyToCents(stop.water_unit_price_12l || 0)
+        due = moneyToCents(stop.account_balance || 0) + sale
+      } catch (_error) {
+        this.showError("Revisá los importes cobrados.")
+        return
+      }
+      if (cash < 0n || transfer < 0n) {
+        this.showError("Revisá los importes cobrados.")
+        return
+      }
+      if (due < 0n) due = 0n
+      if (cash + transfer > due && (!this.waterOverpaymentConfirmTarget.checked || !this.waterOverpaymentReasonTarget.value.trim())) {
+        this.showError("Confirmá el saldo a favor y explicá el cobro excedente.")
+        return
+      }
+    }
 
     const selectedFiles = Array.from(this.attachmentsInputTarget.files || [])
     const invalidFile = selectedFiles.find((file) =>
@@ -489,19 +586,33 @@ export default class extends Controller {
 
     const payload = {
       stop_id: stopId,
+      ...(waterProfile ? { payload_version: 2, water_visit_version: this.findStop(stopId)?.water_visit_version } : {}),
       status,
-      failure_reason: ["delivered", "partially_delivered"].includes(status) ? null : this.failureReasonTarget.value,
-      pending_packages_count: status === "partially_delivered" ? (this.pendingPackagesTarget.value || null) : null,
-      pending_merchandise_summary: status === "partially_delivered" ? (this.pendingMerchandiseTarget.value.trim() || this.waterPendingSummary() || null) : null,
+      failure_reason: ["delivered", "no_purchase", "partially_delivered"].includes(status) ? null : this.failureReasonTarget.value,
+      ...(!waterProfile ? {
+        pending_packages_count: status === "partially_delivered" ? (this.pendingPackagesTarget.value || null) : null,
+        pending_merchandise_summary: status === "partially_delivered" ? (this.pendingMerchandiseTarget.value.trim() || this.waterPendingSummary() || null) : null
+      } : {
+        water_pending_20l: status === "partially_delivered" ? Number(this.waterPending20Target.value || 0) : 0,
+        water_pending_12l: status === "partially_delivered" ? Number(this.waterPending12Target.value || 0) : 0,
+        water_extra_confirmed: this.waterExtraConfirmed || false
+      }),
       water_delivered_20l: this.snapshot?.water_enabled ? Number(this.waterDelivered20Target.value || 0) : 0,
       water_delivered_12l: this.snapshot?.water_enabled ? Number(this.waterDelivered12Target.value || 0) : 0,
       water_returned_20l: this.snapshot?.water_enabled ? Number(this.waterReturned20Target.value || 0) : 0,
       water_returned_12l: this.snapshot?.water_enabled ? Number(this.waterReturned12Target.value || 0) : 0,
-      rescheduled_to_date: status === "rescheduled" ? this.rescheduleDateTarget.value : null,
-      collected_amount: this.collectedAmountTarget.value || null,
-      collection_exception_confirmed: !this.collectionExceptionTarget.hidden && this.collectionExceptionConfirmTarget.checked,
-      collection_exception_reason: this.collectionExceptionTarget.hidden ? null : this.collectionExceptionReasonTarget.value.trim(),
-      payment_method: this.paymentMethodTarget.value || null,
+      rescheduled_to_date: status === "rescheduled" || (waterProfile && status === "partially_delivered") ? this.rescheduleDateTarget.value : null,
+      ...(!waterProfile ? {
+        collected_amount: this.collectedAmountTarget.value || null,
+        collection_exception_confirmed: !this.collectionExceptionTarget.hidden && this.collectionExceptionConfirmTarget.checked,
+        collection_exception_reason: this.collectionExceptionTarget.hidden ? null : this.collectionExceptionReasonTarget.value.trim(),
+        payment_method: this.paymentMethodTarget.value || null
+      } : {
+        payments: { cash: this.waterCashTarget.value || "0", transfer: this.waterTransferTarget.value || "0" },
+        transfer_reference: this.waterTransferReferenceTarget.value.trim() || null,
+        overpayment_confirmed: this.waterOverpaymentConfirmTarget.checked,
+        overpayment_reason: this.waterOverpaymentReasonTarget.value.trim() || null
+      }),
       receiver_name: this.receiverNameTarget.value.trim() || null,
       driver_notes: this.driverNotesTarget.value.trim() || null,
       recorded_latitude: coords?.lat ?? null,
@@ -523,6 +634,7 @@ export default class extends Controller {
     // Actualización optimista inmediata en memoria + IndexedDB
     const stop = this.findStop(stopId)
     if (stop) {
+      if (waterProfile) this.applyLocalWaterOperation(this.snapshot, payload)
       stop.status = status
       stop.collected_amount = payload.collected_amount
       stop.payment_method = payload.payment_method
@@ -534,6 +646,8 @@ export default class extends Controller {
       stop.water_delivered_12l = payload.water_delivered_12l
       stop.water_returned_20l = payload.water_returned_20l
       stop.water_returned_12l = payload.water_returned_12l
+      stop.water_pending_20l = payload.water_pending_20l || 0
+      stop.water_pending_12l = payload.water_pending_12l || 0
       stop.pending_sync = true
       await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
       this.renderRoutes()
@@ -560,6 +674,9 @@ export default class extends Controller {
   waterClosureIsValid(status) {
     const stop = this.findStop(Number(this.stopIdTarget.value))
     if (!stop) return false
+    const waterProfile = this.isWaterDelivery()
+    let deliveredTotal = 0
+    let extra = false
     for (const [size, deliveredTarget, returnedTarget] of [
       [20, this.waterDelivered20Target, this.waterReturned20Target],
       [12, this.waterDelivered12Target, this.waterReturned12Target]
@@ -568,11 +685,17 @@ export default class extends Controller {
       const returned = Number(returnedTarget.value || 0)
       const planned = Number(stop[`water_planned_${size}l`] || 0)
       const balance = Number(stop[`water_balance_${size}l`] || 0)
-      if (![delivered, returned].every(Number.isInteger) || delivered < 0 || returned < 0 || delivered > planned) {
-        this.showError(`Revisá las cantidades de ${size} L; los entregados no pueden superar lo previsto.`)
+      deliveredTotal += delivered
+      if (![delivered, returned].every(Number.isInteger) || delivered < 0 || returned < 0 || (!waterProfile && delivered > planned)) {
+        this.showError(`Revisá las cantidades de ${size} L.`)
         deliveredTarget.focus()
         return false
       }
+      if (waterProfile && delivered > 0 && !this.snapshot.water_sizes.includes(size)) {
+        this.showError(`El formato de ${size} L no está habilitado para venta.`)
+        return false
+      }
+      if (waterProfile && delivered > planned) extra = true
       if (returned > balance + delivered) {
         this.showError(`Revisá los vacíos de ${size} L: el cliente tiene ${balance} y recibe ${delivered}.`)
         returnedTarget.focus()
@@ -582,10 +705,29 @@ export default class extends Controller {
         this.showError(`Si dejaste bidones de ${size} L, elegí Entregado o Entrega parcial.`)
         return false
       }
-      if (status === "delivered" && delivered !== planned) {
+      if (!waterProfile && status === "delivered" && delivered !== planned) {
         this.showError(`Quedan bidones de ${size} L pendientes. Elegí Entrega parcial.`)
         return false
       }
+    }
+    if (waterProfile) {
+      if (status === "delivered" && deliveredTotal === 0) {
+        this.showError("Si no hubo compra, elegí No necesitaba agua.")
+        return false
+      }
+      if (status === "no_purchase" && deliveredTotal > 0) {
+        this.showError("Si entregaste bidones, elegí Entregado.")
+        return false
+      }
+      const pending20 = Number(this.waterPending20Target.value || 0)
+      const pending12 = Number(this.waterPending12Target.value || 0)
+      if (status === "partially_delivered" && (!Number.isInteger(pending20) || !Number.isInteger(pending12) || pending20 + pending12 <= 0 || deliveredTotal <= 0)) {
+        this.showError("Indicá bidones entregados y pendientes confirmados.")
+        return false
+      }
+      if (extra && !window.confirm("La entrega supera lo habitual. ¿Confirmás las cantidades reales?")) return false
+      this.waterExtraConfirmed = extra
+      return true
     }
     if (status === "partially_delivered" && !this.waterHasPending() &&
         !this.pendingPackagesTarget.value && !this.pendingMerchandiseTarget.value.trim()) {
@@ -596,6 +738,10 @@ export default class extends Controller {
   }
 
   updateCollectionWarning() {
+    if (this.isWaterDelivery()) {
+      this.collectionExceptionTarget.hidden = true
+      return
+    }
     const stop = this.findStop(Number(this.stopIdTarget.value))
     const amount = this.collectedAmountTarget.value
     const expected = stop?.amount_to_collect
@@ -617,7 +763,7 @@ export default class extends Controller {
       const ops = await OfflineDB.listOperations()
       for (const op of ops) {
         if (this.accountChanged) break
-        if (op.sync_state === "rejected") continue
+        if (["rejected", "superseded"].includes(op.sync_state)) continue
         try {
           const res = await fetch(this.syncUrlValue, {
             method: "POST",
@@ -637,6 +783,9 @@ export default class extends Controller {
           })
           if (res.ok) {
             await OfflineDB.removeOperation(op.operation_id)
+            for (const old of ops.filter((item) => item.sync_state === "superseded" && item.superseded_by === op.operation_id)) {
+              await OfflineDB.removeOperation(old.operation_id)
+            }
             if (op.action_type === "close_stop") {
               const stop = this.findStop(Number(op.payload.stop_id))
               if (stop) {
@@ -758,14 +907,19 @@ export default class extends Controller {
     const ops = await OfflineDB.listOperations()
     const evs = await OfflineDB.listEvidences()
     const rejected = ops.filter((item) => item.sync_state === "rejected").length + evs.filter((item) => item.sync_state === "rejected").length
-    const pending = ops.length + evs.length - rejected
+    const pending = ops.filter((item) => !["rejected", "superseded"].includes(item.sync_state)).length + evs.filter((item) => item.sync_state !== "rejected").length
     if (this.hasPendingBadgeTarget) {
       this.pendingBadgeTarget.textContent = rejected > 0 ? `Atención (${rejected})` : pending > 0 ? `Sin confirmar (${pending})` : "Al día"
     }
   }
 
   identityMatches(payload) {
-    return Number(payload.company_id) === this.companyIdValue && Number(payload.user_id) === this.userIdValue
+    return Number(payload.company_id) === this.companyIdValue && Number(payload.user_id) === this.userIdValue &&
+      payload.business_type === this.businessTypeValue
+  }
+
+  isWaterDelivery() {
+    return this.snapshot?.business_type === "water_delivery"
   }
 
   async verifyIdentity() {
@@ -798,28 +952,66 @@ export default class extends Controller {
     this.renderRoutes()
   }
 
-  async retryRejectedClosure(event) {
+  async reviewRejectedClosure(event) {
+    if (!this.isWaterDelivery()) {
+      const stopId = Number(event.currentTarget.dataset.stopId)
+      const rejected = (await OfflineDB.listOperations()).find((op) =>
+        op.action_type === "close_stop" && op.sync_state === "rejected" && Number(op.payload.stop_id) === stopId
+      )
+      if (!rejected) return
+      const newId = generateUuid()
+      await OfflineDB.enqueueOperation({ ...rejected, operation_id: newId, sync_state: undefined, error_message: undefined, created_at: Date.now() })
+      const evidences = await OfflineDB.listEvidences()
+      for (const evidence of evidences.filter((item) => item.operation_id === rejected.operation_id)) {
+        await OfflineDB.enqueueEvidence({ ...evidence, operation_id: newId, sync_state: undefined, error_message: undefined })
+      }
+      await OfflineDB.enqueueOperation({ ...rejected, sync_state: "superseded", superseded_by: newId })
+      const stop = this.findStop(stopId)
+      if (stop) {
+        stop.sync_error = null
+        stop.pending_sync = true
+        await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
+        this.renderRoutes()
+      }
+      await this.updatePendingBadge()
+      if (navigator.onLine) this.syncNow()
+      return
+    }
+    if (!navigator.onLine) {
+      this.showError("Conectate para revisar el cierre rechazado con los datos actuales de la visita.")
+      return
+    }
     const stopId = Number(event.currentTarget.dataset.stopId)
     const rejected = (await OfflineDB.listOperations()).find((op) =>
       op.action_type === "close_stop" && op.sync_state === "rejected" && Number(op.payload.stop_id) === stopId
     )
     if (!rejected) return
-    const newId = generateUuid()
-    await OfflineDB.enqueueOperation({ ...rejected, operation_id: newId, sync_state: undefined, error_message: undefined, created_at: Date.now() })
-    const evidences = await OfflineDB.listEvidences()
-    for (const evidence of evidences.filter((item) => item.operation_id === rejected.operation_id)) {
-      await OfflineDB.enqueueEvidence({ ...evidence, operation_id: newId, sync_state: undefined, error_message: undefined })
-    }
-    await OfflineDB.removeOperation(rejected.operation_id)
+    await this.loadRoutes()
     const stop = this.findStop(stopId)
-    if (stop) {
-      stop.sync_error = null
-      stop.pending_sync = true
-      await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
-      this.renderRoutes()
+    if (!stop || stop.status !== "pending") {
+      this.showError("La visita ya cambió de estado. Pedí a administración que concilie este cierre.")
+      return
     }
-    await this.updatePendingBadge()
-    if (navigator.onLine) this.syncNow()
+    this.openCloseModal(event)
+    const payload = rejected.payload
+    this.revisingOperationId = rejected.operation_id
+    this.statusInputTarget.value = payload.status
+    this.failureReasonTarget.value = payload.failure_reason || "absent"
+    this.rescheduleDateTarget.value = payload.rescheduled_to_date || ""
+    this.waterDelivered20Target.value = payload.water_delivered_20l || 0
+    this.waterDelivered12Target.value = payload.water_delivered_12l || 0
+    this.waterReturned20Target.value = payload.water_returned_20l || 0
+    this.waterReturned12Target.value = payload.water_returned_12l || 0
+    this.waterPending20Target.value = payload.water_pending_20l || 0
+    this.waterPending12Target.value = payload.water_pending_12l || 0
+    this.waterCashTarget.value = payload.payments?.cash || ""
+    this.waterTransferTarget.value = payload.payments?.transfer || ""
+    this.waterTransferReferenceTarget.value = payload.transfer_reference || ""
+    this.waterOverpaymentConfirmTarget.checked = payload.overpayment_confirmed === true
+    this.waterOverpaymentReasonTarget.value = payload.overpayment_reason || ""
+    this.driverNotesTarget.value = payload.driver_notes || ""
+    this.receiverNameTarget.value = payload.receiver_name || ""
+    this.toggleClosureFields()
   }
 
   async beforeLogout(event) {

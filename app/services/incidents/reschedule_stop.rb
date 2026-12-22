@@ -19,6 +19,9 @@ module Incidents
     end
 
     def call
+      if @company.water_delivery? && (@pending_amount_to_collect.present? || @delivery_ids.any?)
+        return Result.new(error: "El reintento de agua se define por bidones pendientes, sin remitos ni saldo manual.")
+      end
       unless @incident.can_reschedule?
         return Result.new(error: "Esta incidencia no admite reprogramación o ya tiene un reintento asociado.")
       end
@@ -49,7 +52,12 @@ module Incidents
         target_route = resolve_or_create_target_route(target_driver)
         next_pos = target_route ? (target_route.stops.maximum(:position) || 0) + 1 : 0
 
-        packages, summary, amount = pending_payload_for(original_stop)
+        packages, summary, amount = if @company.water_delivery?
+          planned = water_retry_quantities(original_stop)
+          [nil, nil, planned.fetch(20) * original_stop.water_unit_price_20l.to_d + planned.fetch(12) * original_stop.water_unit_price_12l.to_d]
+        else
+          pending_payload_for(original_stop)
+        end
         if @incident.outcome == "partial" && original_stop.deliveries.exists?
           @delivery_ids = original_stop.deliveries.pluck(:id) if original_stop.deliveries.count == 1 && @delivery_ids.empty?
           if @delivery_ids.empty?
@@ -81,15 +89,17 @@ module Incidents
           customer_schedule: nil,
           position: next_pos,
           status: "pending",
-          remito_number: original_stop.remito_number,
+          remito_number: @company.water_delivery? ? nil : original_stop.remito_number,
           merchandise_summary: summary,
           packages_count: packages,
-          weight_kg: @incident.outcome == "partial" ? nil : original_stop.weight_kg,
+          weight_kg: @company.water_delivery? || @incident.outcome == "partial" ? nil : original_stop.weight_kg,
           amount_to_collect: amount,
-          water_planned_20l: original_stop.company.water_enabled? ? original_stop.water_pending_20l : 0,
-          water_planned_12l: original_stop.company.water_enabled? ? original_stop.water_pending_12l : 0,
+          water_planned_20l: @company.water_delivery? ? water_retry_quantities(original_stop).fetch(20) : (original_stop.company.water_enabled? ? original_stop.water_pending_20l : 0),
+          water_planned_12l: @company.water_delivery? ? water_retry_quantities(original_stop).fetch(12) : (original_stop.company.water_enabled? ? original_stop.water_pending_12l : 0),
           water_unit_price_20l: original_stop.water_unit_price_20l,
           water_unit_price_12l: original_stop.water_unit_price_12l,
+          water_demand_confirmed: @company.water_delivery? && (@incident.outcome == "partial" || original_stop.water_demand_confirmed?),
+          water_plan_source: @company.water_delivery? ? "manual" : original_stop.water_plan_source,
           notes: composed_notes,
           time_window_mode: original_stop.time_window_mode,
           preferred_time: original_stop.preferred_time,
@@ -97,8 +107,10 @@ module Incidents
           window_end: original_stop.window_end
         )
 
-        Deliveries::CarryToVisit.new(source_stop: original_stop, target_stop: new_stop,
-          delivery_ids: @incident.outcome == "partial" && original_stop.deliveries.exists? ? @delivery_ids : nil).call
+        unless @company.water_delivery?
+          Deliveries::CarryToVisit.new(source_stop: original_stop, target_stop: new_stop,
+            delivery_ids: @incident.outcome == "partial" && original_stop.deliveries.exists? ? @delivery_ids : nil).call
+        end
 
         target_route&.recalculate_estimates!
 
@@ -119,7 +131,9 @@ module Incidents
           actor: @actor,
           actor_name: @actor.name,
           kind: "rescheduled",
-          description: "Programó reintento para el #{@target_date.strftime('%d/%m/%Y')} (#{assignment_desc}). " \
+          description: @company.water_delivery? ?
+            "Programó reintento de agua para el #{@target_date.strftime('%d/%m/%Y')} (#{assignment_desc}). Bidones previstos: #{new_stop.water_planned_20l} de 20 L y #{new_stop.water_planned_12l} de 12 L. Observación: #{@notes.presence || 'sin observación'}." :
+            "Programó reintento para el #{@target_date.strftime('%d/%m/%Y')} (#{assignment_desc}). " \
             "Remitos pendientes: #{@delivery_ids.join(', ').presence || 'visita sin remitos'}; " \
             "saldo revisado: #{amount || 'sin importe'}; ajuste: #{@amount_adjustment_reason.presence || 'sin ajuste'}; observación: #{@notes.presence || 'sin observación'}.",
           occurred_at: Time.current
@@ -134,6 +148,13 @@ module Incidents
     end
 
     private
+
+    def water_retry_quantities(stop)
+      [20, 12].to_h do |size|
+        value = @incident.outcome == "partial" ? stop.public_send("water_pending_#{size}l") : stop.public_send("water_planned_#{size}l")
+        [size, value]
+      end
+    end
 
     def resolve_or_create_target_route(driver)
       return nil unless driver

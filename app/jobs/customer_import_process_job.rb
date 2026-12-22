@@ -95,10 +95,11 @@ class CustomerImportProcessJob < ApplicationJob
       parsed_rows.each do |entry|
         ext = entry[:extracted] || {}
         water_values, water_error = Imports::WaterQuantities.parse(ext, enabled: company.water_enabled?)
+        opening_values, opening_error = Imports::WaterOpeningAmounts.parse(ext, enabled: company.water_delivery?)
         import.rows.create!(
           company: company,
           row_number: entry[:row_number],
-          raw_data: entry[:raw_data].merge("_water_import_error" => water_error).compact,
+          raw_data: entry[:raw_data].merge("_water_import_error" => [water_error, opening_error].compact.join(" ").presence).compact,
           normalized_name: ext[:name],
           normalized_external_code: ext[:external_code],
           normalized_phone: ext[:phone],
@@ -106,6 +107,7 @@ class CustomerImportProcessJob < ApplicationJob
           normalized_street_number: ext[:street_number],
           normalized_address_details: ext[:address_details],
           **water_values,
+          **opening_values,
           location_status: "unlocated"
         )
       end

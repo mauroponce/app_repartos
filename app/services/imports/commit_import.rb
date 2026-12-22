@@ -30,7 +30,17 @@ module Imports
         load_active_drivers!
 
         @import.rows.included_rows.includes(:locality).ordered.each do |row|
+          if @company.water_delivery?
+            [20, 12].each do |size|
+              if !@company.water_sizes.include?(size) && row.public_send("water_usual_#{size}l").to_i.positive?
+                raise ArgumentError, "Fila #{row.row_number}: el formato de #{size} L no está habilitado; corregí el consumo habitual o excluí la fila."
+              end
+            end
+          end
           if row.normalized_name.blank? || row.normalized_street.blank? || row.locality.blank?
+            if @company.water_delivery?
+              raise ArgumentError, "Fila #{row.row_number}: completá nombre, calle y localidad o excluí la fila."
+            end
             skipped += 1
             next
           end
@@ -62,6 +72,10 @@ module Imports
               usual_driver_id: driver_id || customer.usual_driver_id,
               default_packages_count: packages_count || customer.default_packages_count
             )
+            if @company.water_delivery?
+              customer.water_usual_20l = row.water_usual_20l unless row.water_usual_20l.nil?
+              customer.water_usual_12l = row.water_usual_12l unless row.water_usual_12l.nil?
+            end
 
             apply_customer_time_window_attributes(customer, weekdays: weekdays, tw: tw, has_parsed: parsed.present?)
             address_changed = customer.street_changed? || customer.street_number_changed? || customer.locality_id_changed?
@@ -104,6 +118,8 @@ module Imports
               notes: row_notes,
               usual_driver_id: driver_id,
               default_packages_count: packages_count,
+              water_usual_20l: row.water_usual_20l || 0,
+              water_usual_12l: row.water_usual_12l || 0,
               latitude: row.latitude,
               longitude: row.longitude,
               location_status: row.latitude.present? ? row.location_status : "unlocated",
@@ -121,6 +137,7 @@ module Imports
           end
 
           row.update!(customer: customer)
+          apply_water_opening!(customer, row) if @company.water_delivery?
           if @company.water_enabled? && !customer.water_container_movements.where.not(kind: "initial").exists?
             { 20 => row.water_initial_20l, 12 => row.water_initial_12l }.each do |size, balance|
               next if balance.nil?
@@ -148,6 +165,31 @@ module Imports
     end
 
     private
+
+    def apply_water_opening!(customer, row)
+      return if row.water_opening_debt.nil? && row.water_opening_credit.nil?
+
+      amount = row.water_opening_debt.to_d - row.water_opening_credit.to_d
+      existing_opening = customer.water_account_entries.find_by(kind: "opening")
+      if customer.water_account_opening_known?
+        if (existing_opening&.amount || 0).to_d != amount
+          raise ArgumentError, "Fila #{row.row_number}: la apertura difiere de la ya confirmada; registrá un ajuste justificado."
+        end
+        return
+      end
+      if customer.water_account_entries.exists?
+        raise ArgumentError, "Fila #{row.row_number}: el cliente ya tiene movimientos; revisá la apertura manualmente."
+      end
+
+      customer.with_lock do
+        if amount != 0
+          customer.water_account_entries.create!(company: @company, actor: @import.uploaded_by,
+            kind: "opening", amount: amount,
+            reason: "Apertura importación ##{@import.id}, fila #{row.row_number}")
+        end
+        customer.update!(water_account_opening_known: true)
+      end
+    end
 
     def load_existing_customers!
       @customers_by_identity = Hash.new { |hash, key| hash[key] = [] }

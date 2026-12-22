@@ -1,0 +1,236 @@
+require "test_helper"
+
+class WaterProfileAccessTest < ActionDispatch::IntegrationTest
+  setup do
+    Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Acceso Agua")
+    @company = Company.create!(name: "Acceso Agua", province_name: "Buenos Aires",
+      business_type: "water_delivery", water_price_20l: 5000, water_price_12l: 3000)
+    @admin = @company.users.create!(name: "Admin", email_address: "water-access-admin@test.com",
+      password: "Password123!", role: "admin")
+    post session_path, params: { email_address: @admin.email_address, password: "Password123!" }
+  end
+
+  test "water profile cannot access generic deliveries or imports through guessed URLs" do
+    get admin_deliveries_path
+    assert_response :not_found
+    get export_admin_deliveries_path(format: :csv)
+    assert_response :not_found
+    get admin_delivery_imports_path
+    assert_response :not_found
+    post admin_delivery_imports_path
+    assert_response :not_found
+  end
+
+  test "admin registers advance and confirms transfer once" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    customer = @company.customers.create!(name: "Cliente", street: "Mitre", locality: locality)
+    get admin_water_accounts_path
+    assert_response :success
+    get admin_water_account_path(customer)
+    assert_response :success
+    request_id = SecureRandom.uuid
+    payment_params = { amount: "10000", method: "transfer", reference: "Banco", office_request_id: request_id }
+    post admin_water_account_payments_path(customer), params: payment_params
+    post admin_water_account_payments_path(customer), params: payment_params
+    assert_response :redirect
+    transfer = customer.water_payments.sole
+    assert_equal "pending", transfer.status
+    assert_equal 0, customer.water_account_balance
+    patch admin_review_water_transfer_path(transfer), params: { decision: "confirmed" }
+    patch admin_review_water_transfer_path(transfer), params: { decision: "confirmed" }
+    assert_equal(-10_000, customer.water_account_balance)
+    assert_equal 1, customer.water_account_entries.count
+  end
+
+  test "generic profile cannot open water accounts" do
+    generic = Company.create!(name: "General", province_name: "Buenos Aires")
+    admin = generic.users.create!(name: "General", email_address: "general-access-admin@test.com",
+      password: "Password123!", role: "admin")
+    delete session_path
+    post session_path, params: { email_address: admin.email_address, password: "Password123!" }
+    get admin_water_accounts_path
+    assert_response :not_found
+  end
+
+  test "water customer import accepts CSV preview and preserves leading zeroes" do
+    Tempfile.create(["water-customers", ".csv"]) do |file|
+      file.write("Codigo Cliente;Nombre;Direccion;Localidad;Consumo 20 L;Saldo inicial 20l;Deuda inicial\n0007;Casa Pérez;Mitre 123;Acceso Agua;2;1;1.234,50\n")
+      file.flush
+      upload = Rack::Test::UploadedFile.new(file.path, "text/csv")
+      post admin_customer_imports_path, params: { customer_import: { source_file: upload } }
+    end
+    assert_response :redirect
+    import = @company.customer_imports.order(:id).last
+    assert_equal "0007", import.rows.sole.normalized_external_code
+    assert_equal 2, import.rows.sole.water_usual_20l
+    assert_equal 1, import.rows.sole.water_initial_20l
+    assert_equal BigDecimal("1234.50"), import.rows.sole.water_opening_debt
+    assert_equal 0, @company.customers.count
+    get admin_customer_import_path(import)
+    assert_response :success
+  end
+
+  test "manual customer opening is atomic and exports stay tenant scoped" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    post admin_customers_path, params: { customer: {
+      name: "Casa", street: "Mitre", locality_id: locality.id, water_usual_20l: 2
+    }, work_mode: "one_off", water_opening_known: "1", water_opening_debt: "1.234,50",
+       water_initial_20l: "2" }
+    assert_response :redirect
+    customer = @company.customers.find_by!(name: "Casa")
+    assert_equal BigDecimal("1234.50"), customer.water_account_balance
+    assert_equal 2, customer.reload.water_balance_20l
+    assert customer.water_account_opening_known?
+
+    get admin_export_water_accounts_path(format: :csv)
+    assert_response :success
+    assert_includes response.body, "Casa"
+    get admin_export_water_movements_path(format: :csv)
+    assert_response :success
+    assert_includes response.body, "1234.50"
+
+    post admin_customers_path, params: { customer: {
+      name: "Otra", street: "Mitre", locality_id: locality.id
+    }, work_mode: "one_off", water_opening_known: "1", water_opening_debt: "1.234" }
+    assert_response :unprocessable_entity
+    assert_not @company.customers.exists?(name: "Otra")
+  end
+
+  test "water account endpoints and exports exclude another company" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    other = Company.create!(name: "Otra Agua", province_name: "Buenos Aires",
+      business_type: "water_delivery", water_price_20l: 7000, water_price_12l: 4000)
+    foreign = other.customers.create!(name: "CLIENTE AJENO", street: "Mitre", locality: locality)
+    foreign.water_account_entries.create!(company: other, kind: "opening", amount: 9999)
+
+    get admin_water_account_path(foreign)
+    assert_response :not_found
+    post admin_water_account_payments_path(foreign), params: {
+      amount: "100", method: "cash", office_request_id: SecureRandom.uuid
+    }
+    assert_response :not_found
+    get admin_export_water_accounts_path(format: :csv)
+    assert_response :success
+    assert_not_includes response.body, "CLIENTE AJENO"
+    get admin_export_water_movements_path(format: :csv)
+    assert_response :success
+    assert_not_includes response.body, "CLIENTE AJENO"
+  end
+
+  test "water admin cannot disable profile through forged settings" do
+    patch admin_settings_path, params: { company: { water_enabled: "0" } }
+    assert_response :unprocessable_entity
+    assert @company.reload.water_enabled?
+  end
+
+  test "driver snapshot exposes water account without generic delivery fields" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    customer = @company.customers.create!(name: "Cliente", street: "Mitre", locality: locality,
+      water_usual_20l: 2)
+    driver = @company.users.create!(name: "Repartidor", email_address: "water-access-driver@test.com",
+      password: "Password123!", role: "driver")
+    route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
+    @company.stops.create!(scheduled_date: Date.current, customer: customer, delivery_route: route,
+      water_planned_20l: 2, water_unit_price_20l: 5000, amount_to_collect: 10_000)
+    delete session_path
+    post session_path, params: { email_address: driver.email_address, password: "Password123!" }
+
+    get driver_today_path(date: Date.current), as: :json
+    assert_response :success
+    data = response.parsed_body
+    assert_equal "water_delivery", data["business_type"]
+    assert_equal %w[cash transfer], data["allowed_payment_methods"]
+    stop_data = data["routes"].first["stops"].first
+    assert_equal "10000.0", stop_data["estimated_sale"]
+    assert_equal "0.0", stop_data["account_balance"]
+    assert_not stop_data.key?("remito_number")
+    assert_not stop_data.key?("packages_count")
+    assert_not stop_data.key?("payment_method")
+  end
+
+  test "water visit form and endpoint omit and reject generic fields" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    customer = @company.customers.create!(name: "Cliente", street: "Mitre", locality: locality)
+    get new_admin_stop_path(date: Date.current)
+    assert_response :success
+    assert_no_match(/N° Remito|Resumen de mercadería|Bultos|Peso \(kg\)/, response.body)
+
+    post admin_stops_path, params: { stop: {
+      scheduled_date: Date.current, customer_id: customer.id, water_planned_20l: 2,
+      water_demand_confirmed: "0"
+    } }
+    assert_response :redirect
+    assert_equal 1, @company.stops.count
+    assert_equal 10_000, @company.stops.sole.amount_to_collect
+
+    post admin_stops_path, params: { stop: {
+      scheduled_date: Date.current, customer_id: customer.id, remito_number: "FALSO"
+    } }
+    assert_response :unprocessable_entity
+    assert_equal 1, @company.stops.count
+  end
+
+  test "manual water incident is an operational alert without closing or charging" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    customer = @company.customers.create!(name: "Cliente", street: "Mitre", locality: locality)
+    driver = @company.users.create!(name: "Repartidor", email_address: "water-incident-driver@test.com",
+      password: "Password123!", role: "driver")
+    route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
+    stop = @company.stops.create!(scheduled_date: Date.current, customer: customer, delivery_route: route)
+    cause = @company.incident_causes.find_by!(code: "absent")
+
+    get new_admin_incident_path(date: Date.current)
+    assert_response :success
+    assert_no_match(/Bultos pendientes|Medio de pago|Remitos con mercadería/, response.body)
+    post admin_incidents_path, params: { incident: {
+      delivery_route_id: route.id, stop_id: stop.id, incident_cause_id: cause.id, notes: "No atiende"
+    } }
+    assert_response :redirect
+    assert_equal "pending", stop.reload.status
+    assert_equal 0, customer.water_account_entries.count
+    assert_equal 0, customer.water_payments.count
+    assert_equal "pending_visit", @company.incidents.find_by!(stop: stop).outcome
+
+    post admin_incidents_path, params: { incident: {
+      delivery_route_id: route.id, stop_id: stop.id, incident_cause_id: cause.id,
+      collected_amount: "100", payment_method: "check"
+    } }
+    assert_response :unprocessable_entity
+  end
+
+  test "water reconciliation counts route cash and flags later transfer confirmation" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    customer = @company.customers.create!(name: "Cliente", street: "Mitre", locality: locality)
+    driver = @company.users.create!(name: "Repartidor", email_address: "water-recon-driver@test.com",
+      password: "Password123!", role: "driver")
+    route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
+    stop = @company.stops.create!(scheduled_date: Date.current, customer: customer, delivery_route: route,
+      water_planned_20l: 2, water_unit_price_20l: 5000)
+    Water::RecordPayment.new(customer: customer, stop: stop, actor: @admin,
+      amount: 2000, method: "cash", source: "office").call
+    result = DriverSync::ProcessOperation.new(user: driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop", payload: {
+        stop_id: stop.id, payload_version: 2, water_visit_version: stop.water_visit_version, status: "delivered", water_delivered_20l: 2,
+        payments: { cash: "3000", transfer: "5000" }
+      }
+    }).call
+    assert_equal "applied", result.operation.status, result.operation.error_message
+    get admin_tracking_path(date: Date.current, view: "table")
+    assert_response :success
+    assert_match(/Venta real/, response.body)
+    assert_no_match(/Saldo entregado/, response.body)
+    get admin_history_path(route_id: route.id)
+    assert_response :success
+    assert_match(/Venta real/, response.body)
+    assert_no_match(/Remito:/, response.body)
+    get reconciliation_admin_delivery_route_path(route)
+    assert_response :success
+    assert_match(/Efectivo esperado:.*3\.000/m, response.body)
+    post confirm_reconciliation_admin_delivery_route_path(route), params: { counted_cash: 3000 }
+    assert_equal 3000, route.reload.route_reconciliation.expected_cash
+    assert_equal 3000, route.route_reconciliation.collected_total
+    transfer = stop.water_payments.find_by!(method: "transfer")
+    Water::ReviewTransfer.new(payment: transfer, reviewer: @admin, decision: "confirmed").call
+    assert route.route_reconciliation.reload.needs_review?
+  end
+end

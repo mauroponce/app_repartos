@@ -35,7 +35,7 @@ class DeliveryRoute < ApplicationRecord
     total_stops = operational_stops.size
     closed_stops = operational_stops.count(&:closed?)
 
-    {
+    totals = {
       water_enabled: routes.first&.company&.water_enabled? || operational_stops.any? { |stop| stop.water_planned_20l.positive? || stop.water_planned_12l.positive? || stop.water_returned_20l.positive? || stop.water_returned_12l.positive? },
       routes_count: routes.size,
       draft_routes: routes.count { |r| r.status == "draft" },
@@ -57,6 +57,19 @@ class DeliveryRoute < ApplicationRecord
       water_returned_20l: operational_stops.sum(&:water_returned_20l),
       water_returned_12l: operational_stops.sum(&:water_returned_12l)
     }
+    if routes.first&.company&.water_delivery?
+      payments = routes.first.company.water_payments.where(stop_id: operational_stops.map(&:id), source: "driver")
+      cash = payments.where(method: "cash", status: "confirmed").sum(:amount)
+      transfer_confirmed = payments.where(method: "transfer", status: "confirmed").sum(:amount)
+      transfer_pending = payments.where(method: "transfer", status: "pending").sum(:amount)
+      totals.merge!(water_delivery: true,
+        no_purchase_stops: operational_stops.count { |s| s.status == "no_purchase" },
+        water_sales: operational_stops.sum(&:water_delivered_value),
+        water_cash: cash, water_transfer_confirmed: transfer_confirmed,
+        water_transfer_pending: transfer_pending,
+        collected_amount: cash + transfer_confirmed)
+    end
+    totals
   end
 
   def display_name

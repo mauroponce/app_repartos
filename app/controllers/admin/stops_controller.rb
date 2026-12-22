@@ -1,6 +1,7 @@
 module Admin
   class StopsController < BaseController
     before_action :set_stop, only: %i[edit update destroy assign move skip restore correction correct]
+    before_action :reject_generic_stop_fields!, only: %i[create update]
 
     def new
       @date = parse_scheduled_date(params[:date])
@@ -10,8 +11,8 @@ module Admin
         customer_id: params[:customer_id]
       )
       if current_company.water_enabled? && (customer = current_company.customers.find_by(id: @stop.customer_id))
-        @stop.water_planned_20l = customer.water_usual_20l
-        @stop.water_planned_12l = customer.water_usual_12l
+        @stop.water_planned_20l = customer.water_usual_20l if current_company.water_sizes.include?(20)
+        @stop.water_planned_12l = customer.water_usual_12l if current_company.water_sizes.include?(12)
       end
       @customers = current_company.customers.active.includes(:locality).order(:name)
       @routes = current_company.delivery_routes.for_date(@date).active.includes(:driver)
@@ -43,7 +44,7 @@ module Admin
       if save_with_scoped_associations(@stop, customer:, route:)
         route&.recalculate_estimates!
         redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: @stop.delivery_route_id),
-          notice: "Parada agregada."
+          notice: current_company.water_delivery? ? "Visita agregada." : "Parada agregada."
       else
         @date = @stop.scheduled_date || Date.current
         @customers = current_company.customers.active.includes(:locality).order(:name)
@@ -243,6 +244,16 @@ module Admin
     end
 
     def correction
+      if current_company.water_delivery?
+        if later_attempt?(@stop)
+          redirect_to admin_tracking_path(date: @stop.scheduled_date), alert: "La visita tiene un reintento vinculado; concilialo antes de corregir."
+        elsif !@stop.closed?
+          redirect_to admin_tracking_path(date: @stop.scheduled_date), alert: "La visita todavía no tiene un cierre."
+        else
+          render :water_correction
+        end
+        return
+      end
       if later_attempt?(@stop)
         redirect_to admin_tracking_path(date: @stop.scheduled_date), alert: "Esta visita tiene un reintento vinculado. Conciliá el reintento antes de corregir el cierre anterior."
       elsif @stop.status == "rescheduled"
@@ -253,6 +264,15 @@ module Admin
     end
 
     def correct
+      if current_company.water_delivery?
+        Water::CorrectProfileClosure.new(stop: @stop, actor: current_user, reason: params[:reason],
+          status: params[:status], delivered_20l: params[:water_delivered_20l],
+          delivered_12l: params[:water_delivered_12l], returned_20l: params[:water_returned_20l],
+          returned_12l: params[:water_returned_12l]).call
+        DriverSync::BroadcastTrackingUpdate.new(delivery_route: @stop.delivery_route, stop: @stop).call
+        redirect_to admin_tracking_path(date: @stop.scheduled_date), notice: "Corrección registrada con movimientos de envases y cuenta."
+        return
+      end
       if later_attempt?(@stop)
         redirect_to admin_tracking_path(date: @stop.scheduled_date), alert: "Esta visita tiene un reintento vinculado. Conciliá el reintento antes de corregir el cierre anterior."
         return
@@ -317,9 +337,18 @@ module Admin
       redirect_to correction_admin_stop_path(@stop), alert: e.record.errors.full_messages.to_sentence
     rescue Water::CorrectClosure::InvalidCorrection => e
       redirect_to correction_admin_stop_path(@stop), alert: e.message
+    rescue Water::CorrectProfileClosure::InvalidCorrection => e
+      redirect_to correction_admin_stop_path(@stop), alert: e.message
     end
 
     private
+
+    def reject_generic_stop_fields!
+      return unless current_company.water_delivery?
+
+      forbidden = %w[remito_number merchandise_summary packages_count weight_kg amount_to_collect]
+      head :unprocessable_entity if forbidden.any? { |field| params.dig(:stop, field).present? }
+    end
 
     def later_attempt?(stop)
       moved_delivery = stop.delivery_attempts.includes(delivery: :stop).any? do |attempt|
@@ -399,12 +428,14 @@ module Admin
     end
 
     def stop_params
-      params.require(:stop).permit(
-        :scheduled_date, :delivery_route_id, :customer_id,
-        :remito_number, :merchandise_summary, :packages_count, :weight_kg, :amount_to_collect, :notes,
-        :time_window_mode, :preferred_time, :window_start, :window_end,
-        *(current_company.water_enabled? ? [ :water_planned_20l, :water_planned_12l ] : [])
-      )
+      fields = %i[scheduled_date delivery_route_id customer_id notes time_window_mode preferred_time window_start window_end]
+      if current_company.water_delivery?
+        fields += %i[water_planned_20l water_planned_12l water_demand_confirmed]
+      else
+        fields += %i[remito_number merchandise_summary packages_count weight_kg amount_to_collect]
+        fields += %i[water_planned_20l water_planned_12l] if current_company.water_enabled?
+      end
+      params.require(:stop).permit(*fields)
     end
 
     def apply_water_prices(stop)
@@ -415,6 +446,8 @@ module Admin
       if stop.water_planned_20l.positive? || stop.water_planned_12l.positive?
         stop.amount_to_collect = stop.water_planned_20l * stop.water_unit_price_20l.to_d +
           stop.water_planned_12l * stop.water_unit_price_12l.to_d
+      elsif current_company.water_delivery?
+        stop.amount_to_collect = 0
       end
     end
   end

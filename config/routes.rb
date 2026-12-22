@@ -35,6 +35,14 @@ Rails.application.routes.draw do
     get "seguimiento", to: "tracking#show", as: :tracking
     get "rendiciones", to: "route_reconciliations#index", as: :route_reconciliations
     get "historial", to: "history#index", as: :history
+    get "cuentas-corrientes", to: "water_accounts#index", as: :water_accounts
+    get "cuentas-corrientes/exportar", to: "water_accounts#export_customers", as: :export_water_accounts
+    get "cuentas-corrientes/movimientos/exportar", to: "water_accounts#export_movements", as: :export_water_movements
+    get "visitas-agua/exportar", to: "water_accounts#export_visits", as: :export_water_visits
+    get "cuentas-corrientes/:customer_id", to: "water_accounts#show", as: :water_account
+    post "cuentas-corrientes/:customer_id/pagos", to: "water_accounts#create_payment", as: :water_account_payments
+    post "cuentas-corrientes/:customer_id/ajustes", to: "water_accounts#create_adjustment", as: :water_account_adjustments
+    patch "transferencias/:id/revisar", to: "water_accounts#review_transfer", as: :review_water_transfer
 
     resources :incidents, path: "incidencias", only: %i[index new create show] do
       member do

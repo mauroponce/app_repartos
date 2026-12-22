@@ -11,7 +11,7 @@ module DriverSync
       return if @delivery_route_id.blank?
 
       route = DeliveryRoute
-        .includes(:company, :driver, :vehicle, stops: [ { customer: :locality }, :closed_by, { stop_evidences: { file_attachment: :blob } } ])
+        .includes(:company, :driver, :vehicle, stops: [ { customer: :locality }, :closed_by, :water_payments, { stop_evidences: { file_attachment: :blob } } ])
         .find_by(id: @delivery_route_id)
       return unless route
 

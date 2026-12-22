@@ -1,0 +1,30 @@
+<%= turbo_frame_tag "drawer", class: "flex flex-col h-full min-h-0" do %>
+  <div class="flex items-center justify-between px-5 py-4 border-b" style="border-color:var(--stroke);">
+    <h2 class="text-[17px] font-bold">Reportar incidencia de agua</h2>
+    <button type="button" class="btn-icon" data-action="drawer#close" aria-label="Cerrar"><%= lucide_icon("X") %></button>
+  </div>
+  <% if @routes.empty? %>
+    <div class="p-5 text-[13px]">No hay rutas publicadas para esta fecha. Elegí otra jornada desde Seguimiento o publicá una ruta.</div>
+  <% else %>
+    <%= form_with url: admin_incidents_path, scope: :incident, multipart: true,
+          class: "flex flex-col flex-1 min-h-0", data: { controller: "water-incident" } do |f| %>
+      <div class="flex-1 overflow-y-auto p-5 space-y-4">
+        <% if @error_message.present? %><div class="p-3 rounded-lg text-[13px]" style="background:var(--amberbg);color:var(--amber);"><%= @error_message %></div><% end %>
+        <p class="text-[12px]" style="color:var(--muted);">Este aviso no cierra la visita ni registra cobros. El repartidor informa el resultado real al cerrar desde su app.</p>
+        <label class="rh-field"><span>Ruta</span><%= f.select :delivery_route_id,
+          options_for_select(@routes.map { |route| [route.display_name, route.id] }, params.dig(:incident, :delivery_route_id) || @routes.first.id), {},
+          class: "rh-select", data: { water_incident_target: "route", action: "change->water-incident#filterStops" } %></label>
+        <label class="rh-field"><span>Visita</span><%= f.select :stop_id,
+          options_for_select(@routes.flat_map { |route| route.stops.select { |stop| stop.status == "pending" }.map { |stop| ["#{stop.customer.name} · ##{stop.id}", stop.id, { "data-route-id" => route.id }] } }, params.dig(:incident, :stop_id)),
+          { include_blank: "En la ruta (sin visita)" }, class: "rh-select", data: { water_incident_target: "stop", action: "change->water-incident#filterStops" } %></label>
+        <label class="rh-field"><span>Causa</span><%= f.select :incident_cause_id,
+          options_for_select(@causes.map { |cause| ["#{cause.name} (#{cause.category == 'route' ? 'ruta' : 'visita'})", cause.id, { "data-category" => cause.category }] }, params.dig(:incident, :incident_cause_id)),
+          { include_blank: "Elegí una causa" }, required: true, class: "rh-select", data: { water_incident_target: "cause" } %></label>
+        <label class="rh-field"><span>Observación</span><%= f.text_area :notes, rows: 3, maxlength: 600, class: "rh-textarea" %></label>
+        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :urgent %> Requiere atención urgente</label>
+        <label class="rh-field"><span>Foto (opcional)</span><%= f.file_field :photo, accept: "image/*", class: "rh-input" %></label>
+      </div>
+      <div class="p-4 border-t" style="border-color:var(--stroke);"><%= f.submit "Registrar aviso", class: "btn-primary w-full" %></div>
+    <% end %>
+  <% end %>
+<% end %>

@@ -3,7 +3,7 @@
 <header class="rh-header">
   <div class="flex items-center gap-3">
     <%= link_to admin_customers_path, class: "btn-icon", title: "Volver a Clientes" do %><%= lucide_icon("ChevronLeft") %><% end %>
-    <h1>Importar clientes desde Excel (.xlsx)</h1>
+    <h1>Importar clientes desde <%= current_company.water_delivery? ? "XLSX o CSV" : "Excel (.xlsx)" %></h1>
   </div>
   <div class="flex items-center gap-2">
     <%= link_to "Ver importaciones anteriores", admin_customer_imports_path, class: "btn-ghost text-[12.5px]" %>
@@ -14,13 +14,13 @@
   <div class="rh-page-stack">
     <%= form_with model: [ :admin, @import ], url: admin_customer_imports_path, class: "rh-card p-6 sm:p-8 space-y-5" do |f| %>
       <div>
-        <h2 class="text-[16px] font-bold mb-1">Subir planilla de clientes (.xlsx)</h2>
+        <h2 class="text-[16px] font-bold mb-1">Subir planilla de clientes (<%= current_company.water_delivery? ? "XLSX o CSV" : "XLSX" %>)</h2>
         <p class="text-[13px]" style="color:var(--muted);">
-          Se procesa la primera hoja del archivo Excel. Reconoce encabezados como
+          <%= current_company.water_delivery? ? "Se procesa la primera hoja del Excel o el archivo CSV." : "Se procesa la primera hoja del archivo Excel." %> Reconoce encabezados como
           <code>Nombre / Razon Social</code>, <code>Telefono</code>, <code>Direccion</code>,
           <code>Localidad</code>, <code>Entre calles / Piso / Depto</code>, <code>Observaciones</code>,
           <code>Repartidor Habitual</code>, <code>Dias de Entrega</code>, <code>Frecuencia</code>,
-          <code>Franja Horaria</code> y <code>Bultos Habituales</code>.
+          <code>Franja Horaria</code><%= current_company.water_delivery? ? "." : ", y Bultos Habituales." %>
         </p>
       </div>
 
@@ -30,9 +30,9 @@
       </div>
 
       <label class="rh-field">
-        <span>Archivo Excel (.xlsx)</span>
+        <span>Archivo <%= current_company.water_delivery? ? "XLSX o CSV" : "Excel (.xlsx)" %></span>
         <%= f.file_field :source_file,
-              accept: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              accept: current_company.water_delivery? ? ".xlsx,.csv" : ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
               required: true,
               class: "rh-input py-2" %>
       </label>

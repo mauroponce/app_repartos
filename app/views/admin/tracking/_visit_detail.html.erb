@@ -1,5 +1,11 @@
-    <% if stop.remito_number.present? %><div><span style="color:var(--muted);">Remito:</span> <strong><%= stop.remito_number %></strong></div><% end %>
+    <% if stop.company.uses_remitos? && stop.remito_number.present? %><div><span style="color:var(--muted);">Remito:</span> <strong><%= stop.remito_number %></strong></div><% end %>
     <%= render "admin/tracking/water_detail", stop: stop %>
+    <% if stop.company.water_delivery? %>
+      <% cash = stop.water_payments.select { |p| p.method == "cash" && p.source == "driver" }.sum(&:amount) %>
+      <% confirmed = stop.water_payments.select { |p| p.method == "transfer" && p.status == "confirmed" }.sum(&:amount) %>
+      <% pending = stop.water_payments.select { |p| p.method == "transfer" && p.status == "pending" }.sum(&:amount) %>
+      <div>Cobro en visita: <strong><%= format_ars(cash) %> efectivo</strong> · <%= format_ars(confirmed) %> transferencia confirmada · <%= format_ars(pending) %> a revisar</div>
+    <% else %>
     <% if stop.amount_to_collect.present? || stop.collected_amount.present? %>
       <div>
         <span style="color:var(--muted);">Cobrado:</span>
@@ -7,6 +13,7 @@
         <% if stop.amount_to_collect.present? %><span style="color:var(--muted);">/ <%= format_ars(stop.amount_to_collect) %></span><% end %>
         <% if stop.payment_method.present? %> · <%= Stop::PAYMENT_METHODS[stop.payment_method] || stop.payment_method %><% end %>
       </div>
+    <% end %>
     <% end %>
     <% if stop.failure_reason.present? %><div style="color:var(--amber);"><strong>Motivo:</strong> <%= Stop::FAILURE_REASONS[stop.failure_reason] || stop.failure_reason %></div><% end %>
     <% if stop.rescheduled_to_date.present? %><div style="color:var(--amber);"><strong>Reprogramado para:</strong> <%= short_es_date(stop.rescheduled_to_date) %></div><% end %>

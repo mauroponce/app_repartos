@@ -15,6 +15,8 @@ class Customer < ApplicationRecord
   has_many :stops, dependent: :restrict_with_error
   has_many :deliveries, dependent: :restrict_with_error
   has_many :water_container_movements, dependent: :restrict_with_error
+  has_many :water_account_entries, dependent: :restrict_with_error
+  has_many :water_payments, dependent: :restrict_with_error
 
   accepts_nested_attributes_for :customer_schedules, allow_destroy: true, reject_if: :all_blank
 
@@ -32,6 +34,7 @@ class Customer < ApplicationRecord
   validate :validate_coordinates_and_confirmation
   validate :validate_locality_in_company_province
   validate :validate_usual_driver_tenant
+  validate :validate_water_usual_sizes
   before_validation :invalidate_changed_address
 
   scope :active, -> { where(active: true) }
@@ -60,6 +63,18 @@ class Customer < ApplicationRecord
 
   def located?
     latitude.present? && longitude.present?
+  end
+
+  def water_account_balance
+    water_account_entries.sum(:amount)
+  end
+
+  def water_pending_transfers
+    water_payments.where(method: "transfer", status: "pending").sum(:amount)
+  end
+
+  def water_projected_balance
+    water_account_balance - water_pending_transfers
   end
 
   # Protege coordenadas confirmadas manualmente contra sobrescritura automática.
@@ -119,6 +134,17 @@ class Customer < ApplicationRecord
     return if usual_driver.blank? || company_id.blank?
     if usual_driver.company_id != company_id
       errors.add(:usual_driver, "debe pertenecer a la misma empresa")
+    end
+  end
+
+  def validate_water_usual_sizes
+    return unless company&.water_delivery?
+
+    [20, 12].each do |size|
+      column = "water_usual_#{size}l"
+      if !company.water_sizes.include?(size) && will_save_change_to_attribute?(column) && public_send(column).to_i.positive?
+        errors.add(column, "requiere habilitar el formato en Configuración")
+      end
     end
   end
 end

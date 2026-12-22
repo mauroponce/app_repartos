@@ -51,8 +51,8 @@
 <div class="rh-summaryline">
   <span>
     <strong><%= @total_stops_count %></strong> <%= @total_stops_count == 1 ? "parada" : "paradas" %>
-    · <strong><%= @total_packages_count %></strong> bultos
-    <% if @total_deliveries_count.positive? %> · <strong><%= @total_deliveries_count %></strong> entregas importadas<% end %>
+    <% if current_company.water_delivery? %>· <strong><%= @total_water_planned %></strong> bidones previstos<% else %>· <strong><%= @total_packages_count %></strong> bultos<% end %>
+    <% if current_company.uses_remitos? && @total_deliveries_count.positive? %> · <strong><%= @total_deliveries_count %></strong> entregas importadas<% end %>
   </span>
   <span class="rh-stat-sep"></span>
   <span>
@@ -186,13 +186,13 @@
 
                     <div class="flex items-center flex-wrap gap-1.5 mt-1.5">
                       <span class="pill pill-grey"><%= stop.effective_time_window_label %></span>
-                      <% if stop.packages_count.present? %>
+                      <% if current_company.uses_remitos? && stop.packages_count.present? %>
                         <span class="pill pill-grey"><%= stop.packages_count %> bultos</span>
                       <% end %>
-                      <% if stop.remito_number.present? %>
+                      <% if current_company.uses_remitos? && stop.remito_number.present? %>
                         <span class="pill pill-blue">Rem. <%= stop.remito_number %></span>
                       <% end %>
-                      <% if stop.deliveries.many? %>
+                      <% if current_company.uses_remitos? && stop.deliveries.many? %>
                         <span class="pill pill-blue"><%= stop.deliveries.size %> entregas</span>
                       <% end %>
                       <% if stop.water_planned_20l.positive? || stop.water_planned_12l.positive? %>
@@ -281,11 +281,11 @@
                 </div>
 
                 <div class="flex items-center justify-between text-[11.5px] mt-1.5" style="color:var(--muted);">
-                  <span><%= pkgs_count %><%= "/#{cap_pkgs}" if cap_pkgs.present? %> bultos · <%= km_label %></span>
+                  <span><% unless current_company.water_delivery? %><%= pkgs_count %><%= "/#{cap_pkgs}" if cap_pkgs.present? %> bultos · <% end %><%= km_label %></span>
                   <span>Fin ~<%= finish_label %></span>
                 </div>
 
-                <% if cap_pkgs.present? && cap_pkgs.positive? %>
+                <% if !current_company.water_delivery? && cap_pkgs.present? && cap_pkgs.positive? %>
                   <% pct = [ ((pkgs_count.to_f / cap_pkgs) * 100).round, 100 ].min %>
                   <div class="rh-meter">
                     <div style="width:<%= pct %>%;background:<%= over_cap ? 'var(--amber)' : color %>;"></div>
@@ -374,7 +374,7 @@
 
             <% if @selected_route.exceeds_capacity? %>
               <div class="px-3 py-2 rounded-lg text-[12px] font-semibold" style="background:var(--amberbg);color:var(--amber);">
-                Capacidad excedida: <%= @selected_route.total_packages %> bultos / <%= @selected_route.total_weight_kg %> kg
+                <% if current_company.water_delivery? %>Capacidad de la ruta excedida. Revisá el vehículo asignado.<% else %>Capacidad excedida: <%= @selected_route.total_packages %> bultos / <%= @selected_route.total_weight_kg %> kg<% end %>
               </div>
             <% end %>
 
@@ -413,20 +413,20 @@
                             </span>
                           <% end %>
                           <span class="pill pill-grey"><%= stop.effective_time_window_label %></span>
-                          <% if stop.packages_count.present? %>
+                          <% if current_company.uses_remitos? && stop.packages_count.present? %>
                             <span class="pill pill-grey"><%= stop.packages_count %> bultos</span>
                           <% end %>
-                          <% if stop.remito_number.present? %>
+                          <% if current_company.uses_remitos? && stop.remito_number.present? %>
                             <span class="pill pill-blue">Rem. <%= stop.remito_number %></span>
                           <% end %>
-                          <% if stop.deliveries.many? %>
+                          <% if current_company.uses_remitos? && stop.deliveries.many? %>
                             <span class="pill pill-blue"><%= stop.deliveries.size %> entregas</span>
                           <% end %>
                           <% if stop.water_planned_20l.positive? || stop.water_planned_12l.positive? %>
                             <span class="pill pill-blue">Agua: <%= stop.water_planned_20l %> × 20 L · <%= stop.water_planned_12l %> × 12 L</span>
                           <% end %>
                           <% if stop.amount_to_collect.present? %>
-                            <span class="pill pill-grey">Cobrar <%= format_ars(stop.amount_to_collect) %></span>
+                            <span class="pill pill-grey"><%= current_company.water_delivery? ? "Venta estimada" : "Cobrar" %> <%= format_ars(stop.amount_to_collect) %></span>
                           <% end %>
                           <% unless stop.customer.located? %>
                             <%= status_pill("Revisar pin", :amber) %>
@@ -490,7 +490,7 @@
             <div class="p-3 rounded-xl flex items-center justify-between text-[12.5px]" style="background:var(--secondary);">
               <span class="inline-flex items-center gap-1.5">
                 <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:<%= @selected_driver.color %>"></span>
-                <strong>0</strong> paradas · <strong>0</strong> bultos
+                <strong>0</strong> paradas<% unless current_company.water_delivery? %> · <strong>0</strong> bultos<% end %>
               </span>
               <span><strong>0 km</strong> · Fin ~<%= default_start %></span>
             </div>

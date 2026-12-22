@@ -1,0 +1,7 @@
+.driver-layout{display:grid;grid-template-columns:72mm 1fr;gap:10mm;align-items:center;margin-top:10mm}
+.water-phone{width:66mm;height:123mm}.water-phone img{position:absolute;left:-72mm;top:0;width:212mm;max-width:none;height:111.5mm;object-fit:fill}
+.driver-points{display:flex;flex-direction:column;gap:4mm}
+.driver-points div{background:var(--pale);border:1px solid var(--line);border-radius:3mm;padding:5mm;display:flex;flex-direction:column;gap:2mm}
+.driver-points b{font-size:8pt;color:var(--blue)}.driver-points strong{font-size:12pt;line-height:1.2}.driver-points span{font-size:10pt;color:var(--muted);line-height:1.35}
+.setup-list{display:grid;gap:5mm;margin-top:17mm}.setup-list div{display:grid;grid-template-columns:13mm 1fr;column-gap:5mm;align-items:start;border-bottom:1px solid var(--line);padding-bottom:5mm}.setup-list b{grid-row:1/3;color:var(--blue);font-size:11pt}.setup-list strong{font-size:15pt;letter-spacing:-.025em}.setup-list span{font-size:11pt;color:var(--muted);margin-top:1mm}.setup-statement{margin-top:16mm;font-size:16pt}
+@media screen and (max-width:800px){.driver-layout{grid-template-columns:40% 1fr;gap:3vw}.driver-points div{padding:2vw}}

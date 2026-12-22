@@ -2,6 +2,8 @@
 
 `index.html` y `styles.css` son la fuente editable. El PDF A4 de seis páginas se genera con Playwright y Chromium, sin recursos externos. Las capturas JPEG son pantallas reales de la aplicación con datos ficticios de una base de prueba aislada.
 
+La versión para distribuidoras de agua y soda está en `agua-soda/`. Se genera con `node agua-soda/generar-pdf.mjs` desde este directorio y produce `agua-soda/RutaHoy_Agua_y_Soda.pdf`.
+
 ## Editar y generar
 
 1. Modificá textos en `index.html` y estilos/variables en `styles.css`. El contacto está en la última sección del HTML.

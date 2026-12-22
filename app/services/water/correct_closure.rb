@@ -11,7 +11,7 @@ module Water
     end
 
     def call
-      return unless @stop.water_planned_20l.positive? || @stop.water_planned_12l.positive? ||
+      return unless @stop.company.water_delivery? || @stop.water_planned_20l.positive? || @stop.water_planned_12l.positive? ||
         @stop.water_delivered_20l.positive? || @stop.water_delivered_12l.positive? ||
         @stop.water_returned_20l.positive? || @stop.water_returned_12l.positive?
 
@@ -20,9 +20,17 @@ module Water
         suffix = "#{size}l"
         delivered, returned = @status == "pending" ? [ 0, 0 ] : raw_values.map { |raw| Integer(raw.to_s, 10) }
         planned = @stop.public_send("water_planned_#{suffix}")
-        raise InvalidCorrection, "Revisá las cantidades de #{size} L." if delivered.negative? || returned.negative? || delivered > planned
+        if delivered.negative? || returned.negative? || (!@stop.company.water_delivery? && delivered > planned)
+          raise InvalidCorrection, "Revisá las cantidades de #{size} L."
+        end
         old_delivered = @stop.public_send("water_delivered_#{suffix}")
         old_returned = @stop.public_send("water_returned_#{suffix}")
+        if @stop.company.water_delivery? && delivered > old_delivered && !@stop.company.water_sizes.include?(size)
+          raise InvalidCorrection, "El formato de #{size} L no está habilitado para nuevas entregas."
+        end
+        if @stop.company.water_delivery? && delivered.positive? && @stop.public_send("water_unit_price_#{suffix}").nil?
+          raise InvalidCorrection, "Falta el precio de #{size} L de esta visita."
+        end
         old_delta = old_delivered - old_returned
         new_delta = delivered - returned
         difference = new_delta - old_delta

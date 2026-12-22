@@ -2,6 +2,7 @@ require "csv"
 
 module Admin
   class DeliveryImportsController < BaseController
+    before_action :require_remitos!
     MAX_BYTES = 5.megabytes
     EDITABLE_FIELDS = %w[external_code customer_code customer_name remito_number scheduled_date packages_count weight_kg amount_to_collect notes window_start window_end].freeze
 

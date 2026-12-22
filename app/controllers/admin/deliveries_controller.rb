@@ -2,6 +2,7 @@ require "csv"
 
 module Admin
   class DeliveriesController < BaseController
+    before_action :require_remitos!
     def index
       @date = parse_scheduled_date(params[:date])
       @deliveries = filtered_scope.for_visit_date(@date).order(:id)

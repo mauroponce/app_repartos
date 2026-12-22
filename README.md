@@ -40,6 +40,8 @@ docker compose exec web bin/rails localities:load
 
 `db:seed` carga el catálogo y crea el superadministrador inicial sólo en development. No crea empresas de ejemplo.
 
+El perfil `water_delivery` está en implementación y su alta permanece oculta por defecto. Ver [configuración y operación de reparto de agua](docs/water-delivery.md) antes de habilitar `WATER_DELIVERY_PROFILE_ENABLED=1` en un entorno de validación.
+
 ### Recrear contenedor luego de cambios (por ej. en `.env`)
 
 ```bash

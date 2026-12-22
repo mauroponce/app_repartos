@@ -5,7 +5,7 @@ export default class extends Controller {
 
   customerChanged() {
     const selected = this.customerTarget.selectedOptions[0]
-    this.planned20Target.value = selected?.dataset.water20l || 0
-    this.planned12Target.value = selected?.dataset.water12l || 0
+    if (this.hasPlanned20Target) this.planned20Target.value = selected?.dataset.water20l || 0
+    if (this.hasPlanned12Target) this.planned12Target.value = selected?.dataset.water12l || 0
   }
 }

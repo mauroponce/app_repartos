@@ -111,6 +111,9 @@ class Incident < ApplicationRecord
     if stop.present? && delivery_route.present? && stop.delivery_route_id != delivery_route_id
       errors.add(:stop, "debe pertenecer a la ruta seleccionada")
     end
+    if rescheduled_stop.present? && (rescheduled_stop.company_id != company_id || (stop && rescheduled_stop.customer_id != stop.customer_id))
+      errors.add(:rescheduled_stop, "debe pertenecer a la empresa y al cliente de la visita")
+    end
     if incident_cause.present? && incident_cause.company_id != company_id
       errors.add(:incident_cause, "debe pertenecer a la misma empresa")
     end

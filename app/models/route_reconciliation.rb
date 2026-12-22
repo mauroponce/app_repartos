@@ -13,6 +13,22 @@ class RouteReconciliation < ApplicationRecord
   end
 
   def self.snapshot_for(stops)
+    stops = stops.to_a
+    if stops.first&.company&.water_delivery?
+      return {
+        "version" => 2,
+        "stops" => stops.each_with_object({}) do |stop, snapshot|
+          snapshot[stop.id.to_s] = {
+            "status" => stop.status,
+            "entries" => stop.water_account_entries.order(:id).pluck(:id, :kind, :amount).map { |id, kind, amount| [id, kind, amount.to_s("F")] },
+            "payments" => stop.water_payments.order(:id).pluck(:id, :amount, :method, :status, :source).map do |id, amount, method, status, source|
+              [id, amount.to_s("F"), method, status, source]
+            end
+          }
+        end
+      }
+    end
+
     stops.each_with_object({}) do |stop, snapshot|
       snapshot[stop.id.to_s] = {
         "amount" => stop.collected_amount.to_d.to_s("F"),

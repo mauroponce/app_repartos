@@ -23,6 +23,7 @@ module Planning
           affected_draft_routes << stop.delivery_route if stop.delivery_route&.status == "draft"
           stop.destroy!
         else
+          sync_water_automatic_stop!(stop) if schedule_valid && @customer.company.water_delivery? && untouched_draft_or_unassigned?(stop)
           remaining_stops << stop
         end
       end
@@ -30,6 +31,8 @@ module Planning
       stops_to_reroute = []
       if @customer.usual_driver_id != @previous_usual_driver_id
         remaining_stops.each do |stop|
+          next if @customer.company.water_delivery? && !untouched_draft_or_unassigned?(stop)
+
           if stop.delivery_route_id.nil?
             stops_to_reroute << stop if @customer.usual_driver_id.present?
           elsif stop.delivery_route&.status == "draft" && @previous_usual_driver_id.present? && stop.delivery_route.driver_id == @previous_usual_driver_id
@@ -59,7 +62,30 @@ module Planning
     def untouched_draft_or_unassigned?(stop)
       return false unless stop.delivery_route_id.nil? || stop.delivery_route&.status == "draft"
 
+      if @customer.company.water_delivery?
+        return stop.water_plan_source == "automatic" && stop.remito_number.blank? && stop.deliveries.none?
+      end
+
       stop.remito_number.blank? && stop.merchandise_summary.blank? && stop.amount_to_collect.nil?
+    end
+
+    def sync_water_automatic_stop!(stop)
+      company = @customer.company
+      schedule = stop.customer_schedule
+      planned_20l = company.water_sizes.include?(20) ? @customer.water_usual_20l : 0
+      planned_12l = company.water_sizes.include?(12) ? @customer.water_usual_12l : 0
+      stop.sync_automatic_water_plan!(
+        water_planned_20l: planned_20l,
+        water_planned_12l: planned_12l,
+        water_unit_price_20l: company.water_price_20l,
+        water_unit_price_12l: company.water_price_12l,
+        amount_to_collect: planned_20l * company.water_price_20l.to_d + planned_12l * company.water_price_12l.to_d,
+        notes: @customer.notes,
+        time_window_mode: schedule.effective_time_window_mode,
+        preferred_time: schedule.effective_preferred_time,
+        window_start: schedule.effective_window_start,
+        window_end: schedule.effective_window_end
+      )
     end
 
     def cleanup_draft_routes!(routes)

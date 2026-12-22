@@ -4,7 +4,7 @@
   <div class="flex items-center gap-3 flex-wrap">
     <h1>Historial de jornadas</h1>
     <span class="text-[13px]" style="color:var(--muted);">
-      Rutas cerradas y jornadas anteriores, rendición de cobranzas y detalle de remitos
+      <%= current_company.water_delivery? ? "Rutas y visitas anteriores, ventas reales y cobros" : "Rutas cerradas y jornadas anteriores, rendición de cobranzas y detalle de remitos" %>
     </span>
   </div>
   <div class="flex items-center gap-2">
@@ -78,7 +78,7 @@
           <% if @filters_active %>
             Probá ampliando el rango de fechas o seleccionando otro repartidor.
           <% else %>
-            A medida que se completen días de reparto, las rutas cerradas, remitos, motivos de no entrega y rendiciones quedarán disponibles acá.
+            <%= current_company.water_delivery? ? "A medida que se completen jornadas, las visitas, cobros y rendiciones quedarán disponibles acá." : "A medida que se completen días de reparto, las rutas cerradas, remitos, motivos de no entrega y rendiciones quedarán disponibles acá." %>
           <% end %>
         </p>
         <% if @filters_active %>
@@ -114,7 +114,7 @@
         </div>
 
         <div class="rh-card p-4 col-span-2 md:col-span-1">
-          <div class="text-[12px] font-medium" style="color:var(--muted);">Cobranza total rendida</div>
+          <div class="text-[12px] font-medium" style="color:var(--muted);"><%= current_company.water_delivery? ? "Cobros confirmados en ruta" : "Cobranza total rendida" %></div>
           <div class="text-[20px] font-bold mt-0.5" style="color:var(--ok);">
             <%= format_ars(@period_summary[:collected_total]) %>
           </div>

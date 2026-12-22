@@ -1,0 +1,50 @@
+<% content_for :title, "Cuenta corriente de #{@customer.name}" %>
+<header class="rh-header"><h1>Cuenta corriente · <%= @customer.name %></h1><%= link_to "Volver", admin_water_accounts_path, class: "btn-ghost" %></header>
+<div class="rh-page"><div class="rh-page-stack">
+  <div class="rh-card p-5 space-y-2">
+    <div><%= @customer.full_address %></div>
+    <div>Saldo confirmado: <strong><%= number_to_currency(@customer.water_account_balance) %></strong></div>
+    <div>Transferencias a revisar: <strong><%= number_to_currency(@customer.water_pending_transfers) %></strong></div>
+    <div>Saldo proyectado: <strong><%= number_to_currency(@customer.water_projected_balance) %></strong></div>
+    <% unless @customer.water_account_opening_known? %><div style="color:var(--amber);">Apertura desconocida: confirmá el saldo previo antes de usar esta cuenta como histórico completo.</div><% end %>
+  </div>
+  <div class="rh-card p-5">
+    <h2 class="font-bold mb-3">Registrar pago o anticipo</h2>
+    <%= form_with url: admin_water_account_payments_path(@customer), class: "flex flex-wrap items-end gap-3" do %>
+      <%= hidden_field_tag :office_request_id, SecureRandom.uuid %>
+      <label class="rh-field"><span>Importe en ARS</span><%= number_field_tag :amount, nil, min: 0.01, step: 0.01, required: true, class: "rh-input" %></label>
+      <label class="rh-field"><span>Fecha declarada</span><%= date_field_tag :received_on, Date.current, max: Date.current, required: true, class: "rh-input" %></label>
+      <label class="rh-field"><span>Medio</span><%= select_tag :method, options_for_select([["Efectivo", "cash"], ["Transferencia a revisar", "transfer"]]), class: "rh-select" %></label>
+      <label class="rh-field"><span>Visita (opcional)</span><%= select_tag :stop_id, options_for_select(@recent_stops.map { |stop| ["#{short_es_date(stop.scheduled_date)} · visita ##{stop.id}", stop.id] }), include_blank: "Crédito general del cliente", class: "rh-select" %></label>
+      <label class="rh-field"><span>Referencia (opcional)</span><%= text_field_tag :reference, nil, class: "rh-input" %></label>
+      <%= submit_tag "Registrar", class: "btn-primary" %>
+    <% end %>
+  </div>
+  <div class="rh-card p-5">
+    <h2 class="font-bold mb-3">Ajustar saldo con motivo</h2>
+    <%= form_with url: admin_water_account_adjustments_path(@customer), class: "flex flex-wrap items-end gap-3" do %>
+      <%= hidden_field_tag :office_request_id, SecureRandom.uuid %>
+      <label class="rh-field"><span>Tipo</span><%= select_tag :direction, options_for_select([["Aumentar deuda", "debit"], ["Reducir deuda / saldo a favor", "credit"]]), class: "rh-select" %></label>
+      <label class="rh-field"><span>Importe ARS</span><%= number_field_tag :amount, nil, min: 0.01, step: 0.01, required: true, class: "rh-input" %></label>
+      <label class="rh-field flex-1"><span>Motivo (mín. 10 caracteres)</span><%= text_field_tag :reason, nil, minlength: 10, required: true, class: "rh-input" %></label>
+      <%= submit_tag "Registrar ajuste", class: "btn-ghost" %>
+    <% end %>
+  </div>
+  <div class="rh-card overflow-x-auto">
+    <h2 class="font-bold p-5">Movimientos confirmados</h2>
+    <table class="rh-table"><thead><tr><th>Fecha</th><th>Concepto / motivo</th><th>Visita</th><th>Actor</th><th class="text-right">Debe / Haber</th><th class="text-right">Saldo posterior</th></tr></thead>
+      <tbody><% @entries.each do |entry| %><tr><td><%= l(entry.created_at, format: :short) %></td><td><%= { "opening" => "Apertura", "sale" => "Venta", "payment" => "Pago", "adjustment" => "Ajuste", "reversal" => "Reversión" }.fetch(entry.kind) %><% if entry.reason.present? %><div class="text-xs" style="color:var(--muted);"><%= entry.reason %></div><% end %><% if entry.payment %><div class="text-xs" style="color:var(--muted);"><%= entry.payment.method == "cash" ? "Efectivo" : "Transferencia" %> · <%= entry.payment.source == "office" ? "Oficina" : "Repartidor" %><%= " · #{entry.payment.reference}" if entry.payment.reference.present? %></div><% end %></td><td><%= entry.stop_id %></td><td><%= entry.actor&.name %></td><td class="text-right"><%= number_to_currency(entry.amount) %></td><td class="text-right"><%= number_to_currency(@running_balances.fetch(entry.id)) %></td></tr><% end %></tbody>
+    </table>
+  </div>
+  <div class="rh-card overflow-x-auto">
+    <h2 class="font-bold p-5">Pagos y transferencias</h2>
+    <table class="rh-table"><thead><tr><th>Fecha</th><th>Medio / origen</th><th>Estado</th><th>Referencia</th><th class="text-right">Importe</th><th>Revisión</th></tr></thead>
+      <tbody><% @payments.each do |payment| %><tr><td><%= l(payment.received_at, format: :short) %></td><td><%= payment.method == "cash" ? "Efectivo" : "Transferencia" %> · <%= payment.source == "office" ? "Oficina" : "Repartidor" %></td><td><%= { "pending" => "Pendiente", "confirmed" => "Confirmada", "rejected" => "Rechazada" }.fetch(payment.status) %></td><td><%= payment.reference %></td><td class="text-right"><%= number_to_currency(payment.amount) %></td><td>
+        <% if payment.method == "transfer" && payment.status == "pending" %>
+          <%= button_to "Confirmar", admin_review_water_transfer_path(payment), method: :patch, params: { decision: "confirmed" }, class: "btn-ghost" %>
+          <%= form_with url: admin_review_water_transfer_path(payment), method: :patch, class: "flex gap-2" do %><%= hidden_field_tag :decision, "rejected" %><%= text_field_tag :reason, nil, required: true, placeholder: "Motivo del rechazo", class: "rh-input" %><%= submit_tag "Rechazar", class: "btn-ghost" %><% end %>
+        <% else %><%= payment.review_reason %><% end %>
+      </td></tr><% end %></tbody>
+    </table>
+  </div>
+</div></div>

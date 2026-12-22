@@ -1,3 +1,12 @@
+<% if day_totals[:water_delivery] %>
+<div id="<%= container_id %>" class="grid grid-cols-2 md:grid-cols-5 gap-3">
+  <div class="rh-card p-4"><div class="text-xs" style="color:var(--muted);">Visitas atendidas</div><div class="text-xl font-bold"><%= day_totals[:closed_stops] %>/<%= day_totals[:total_stops] %></div><div class="text-xs"><%= day_totals[:no_purchase_stops] %> sin compra · <%= day_totals[:partially_delivered_stops] %> parciales</div></div>
+  <div class="rh-card p-4"><div class="text-xs" style="color:var(--muted);">Bidones entregados</div><div class="text-xl font-bold"><%= day_totals[:water_delivered_20l] + day_totals[:water_delivered_12l] %></div><div class="text-xs"><%= day_totals[:water_returned_20l] + day_totals[:water_returned_12l] %> vacíos retirados</div></div>
+  <div class="rh-card p-4"><div class="text-xs" style="color:var(--muted);">Venta real</div><div class="text-xl font-bold"><%= format_ars(day_totals[:water_sales]) %></div><div class="text-xs">Previsión <%= format_ars(day_totals[:amount_to_collect]) %></div></div>
+  <div class="rh-card p-4"><div class="text-xs" style="color:var(--muted);">Efectivo en ruta</div><div class="text-xl font-bold"><%= format_ars(day_totals[:water_cash]) %></div><div class="text-xs">Cobros del repartidor</div></div>
+  <div class="rh-card p-4"><div class="text-xs" style="color:var(--muted);">Transferencias</div><div class="text-xl font-bold"><%= format_ars(day_totals[:water_transfer_confirmed]) %></div><div class="text-xs"><%= format_ars(day_totals[:water_transfer_pending]) %> a revisar</div></div>
+</div>
+<% else %>
 <div id="<%= container_id %>" class="grid grid-cols-2 md:grid-cols-5 gap-3">
   <div class="rh-card p-4">
     <div class="text-[12px] font-medium" style="color:var(--muted);">Avance del día</div>
@@ -38,3 +47,4 @@
     <div class="col-span-2 md:col-span-5 text-[12px]" style="color:var(--muted);">Agua: <strong><%= day_totals[:water_delivered_20l] %></strong> llenos de 20 L · <strong><%= day_totals[:water_delivered_12l] %></strong> llenos de 12 L · <%= day_totals[:water_returned_20l] %> y <%= day_totals[:water_returned_12l] %> vacíos retirados</div>
   <% end %>
 </div>
+<% end %>

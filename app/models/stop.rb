@@ -2,10 +2,11 @@ class Stop < ApplicationRecord
   include TenantScoped
   include TimeWindowable
 
-  STATUSES = %w[pending delivered partially_delivered not_delivered rescheduled skipped].freeze
+  STATUSES = %w[pending delivered no_purchase partially_delivered not_delivered rescheduled skipped].freeze
   STATUS_LABELS = {
     "pending" => "Pendiente",
     "delivered" => "Entregado",
+    "no_purchase" => "Visitado sin compra",
     "partially_delivered" => "Entrega parcial",
     "not_delivered" => "No entregado",
     "rescheduled" => "Reprogramado",
@@ -38,6 +39,8 @@ class Stop < ApplicationRecord
   has_many :sync_operations, dependent: :nullify
   has_many :incidents, -> { order(reported_at: :desc, id: :desc) }, dependent: :nullify
   has_many :water_container_movements, dependent: :restrict_with_error
+  has_many :water_account_entries, dependent: :restrict_with_error
+  has_many :water_payments, dependent: :restrict_with_error
 
   validates :scheduled_date, presence: true
   validates :status, inclusion: { in: STATUSES }
@@ -47,12 +50,18 @@ class Stop < ApplicationRecord
   validates :packages_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
   validates :weight_kg, :amount_to_collect, :collected_amount, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
   validates :water_planned_20l, :water_planned_12l, :water_delivered_20l, :water_delivered_12l,
-    :water_returned_20l, :water_returned_12l, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+    :water_returned_20l, :water_returned_12l, :water_pending_20l_count, :water_pending_12l_count,
+    numericality: { only_integer: true, greater_than_or_equal_to: 0 }
   validates :water_unit_price_20l, :water_unit_price_12l, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
   validate :customer_belongs_to_same_company
   validate :delivery_route_belongs_to_same_company
   validate :delivery_route_matches_scheduled_date
   validate :collection_has_consistent_payment_method
+  validate :no_purchase_requires_water_profile
+  validate :water_plan_uses_enabled_sizes
+  validate :legacy_water_delivery_within_plan
+  validates :water_plan_source, inclusion: { in: %w[manual automatic] }
+  before_update :mark_manually_changed_water_plan
 
   scope :for_date, ->(date) { where(scheduled_date: date) }
   scope :unassigned, -> { where(delivery_route_id: nil).where.not(status: "skipped") }
@@ -60,7 +69,7 @@ class Stop < ApplicationRecord
   scope :ordered, -> { order(:position, :id) }
 
   def closed?
-    %w[delivered partially_delivered not_delivered rescheduled].include?(status)
+    %w[delivered no_purchase partially_delivered not_delivered rescheduled].include?(status)
   end
 
   def one_off?
@@ -72,15 +81,33 @@ class Stop < ApplicationRecord
   end
 
   def water_pending_20l
+    return water_pending_20l_count if company&.water_delivery?
+
     [ water_planned_20l - water_delivered_20l, 0 ].max
   end
 
   def water_pending_12l
+    return water_pending_12l_count if company&.water_delivery?
+
     [ water_planned_12l - water_delivered_12l, 0 ].max
   end
 
   def water_delivered_value
     water_delivered_20l * water_unit_price_20l.to_d + water_delivered_12l * water_unit_price_12l.to_d
+  end
+
+  def water_visit_version
+    "#{updated_at&.iso8601(6)}:#{customer.updated_at&.iso8601(6)}"
+  end
+
+  def legacy_water_delivery_within_plan
+    return if company&.water_delivery?
+
+    [20, 12].each do |size|
+      if public_send("water_delivered_#{size}l").to_i > public_send("water_planned_#{size}l").to_i
+        errors.add("water_delivered_#{size}l", "no puede superar la cantidad prevista")
+      end
+    end
   end
 
   def water_pending_value
@@ -96,6 +123,13 @@ class Stop < ApplicationRecord
     [ water_pending_value - prepaid_for_pending, 0.to_d ].max
   end
 
+  def sync_automatic_water_plan!(attributes)
+    @syncing_automatic_water_plan = true
+    update!(attributes)
+  ensure
+    @syncing_automatic_water_plan = false
+  end
+
   def google_maps_url
     return nil unless customer.located?
     "https://www.google.com/maps/dir/?api=1&destination=#{customer.latitude},#{customer.longitude}"
@@ -107,6 +141,30 @@ class Stop < ApplicationRecord
   end
 
   private
+
+  def mark_manually_changed_water_plan
+    return unless company&.water_delivery? && water_plan_source == "automatic" && !@syncing_automatic_water_plan
+
+    tracked = %w[water_planned_20l water_planned_12l water_unit_price_20l water_unit_price_12l
+      amount_to_collect notes time_window_mode preferred_time window_start window_end]
+    self.water_plan_source = "manual" if tracked.any? { |field| will_save_change_to_attribute?(field) }
+  end
+
+  def no_purchase_requires_water_profile
+    return unless status == "no_purchase" && !company&.water_delivery?
+
+    errors.add(:status, "sin compra sólo corresponde a reparto de agua")
+  end
+
+  def water_plan_uses_enabled_sizes
+    return unless company&.water_delivery? && status == "pending"
+
+    [20, 12].each do |size|
+      next if company.water_sizes.include?(size) || public_send("water_planned_#{size}l").to_i.zero?
+
+      errors.add("water_planned_#{size}l", "usa un formato no habilitado")
+    end
+  end
 
   def collection_has_consistent_payment_method
     if collected_amount.to_d.positive? && payment_method.blank?

@@ -54,6 +54,10 @@
                   <% if current_company.water_enabled? || c.water_balance_20l.positive? || c.water_balance_12l.positive? %>
                     <div class="text-[11.5px]" style="color:var(--link);"><%= link_to "Envases: #{c.water_balance_20l} × 20 L · #{c.water_balance_12l} × 12 L", water_balance_admin_customer_path(c) %></div>
                   <% end %>
+                  <% if current_company.water_delivery? %>
+                    <% balance = @account_balances.fetch(c.id, 0).to_d %>
+                    <div class="text-[11.5px]"><%= link_to "Cuenta: #{balance.positive? ? 'Debe' : balance.negative? ? 'A favor' : 'Al día'} #{format_ars(balance.abs)}#{c.water_account_opening_known? ? '' : ' · apertura desconocida'}", admin_water_account_path(c), class: "btn-link" %></div>
+                  <% end %>
                 </td>
                 <td>
                   <div><%= c.full_street %></div>

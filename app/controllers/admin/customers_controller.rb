@@ -10,6 +10,9 @@ module Admin
         .search(@query)
         .order(:name)
       @customers = @customers.where(location_status: @location_filter) if Customer::LOCATION_STATUSES.include?(@location_filter)
+      if current_company.water_delivery?
+        @account_balances = current_company.water_account_entries.where(customer_id: @customers.select(:id)).group(:customer_id).sum(:amount)
+      end
     end
 
     def new
@@ -21,6 +24,7 @@ module Admin
     def create
       @customer = current_company.customers.new(customer_params)
       initial_balances = water_initial_balances
+      opening = water_opening_amounts
       apply_location_flags(@customer)
       normalize_customer_time_window(@customer)
 
@@ -31,6 +35,12 @@ module Admin
           initial_balances.each do |size, balance|
             Water::AdjustBalance.new(customer: @customer, size_liters: size, new_balance: balance,
               actor: current_user, reason: "Saldo inicial al crear el cliente", kind: "initial").call if balance.positive?
+          end
+          if opening
+            amount = (opening[:water_opening_debt] || 0).to_d - (opening[:water_opening_credit] || 0).to_d
+            @customer.water_account_entries.create!(company: current_company, actor: current_user,
+              kind: "opening", amount: amount, reason: "Saldo inicial al crear el cliente") unless amount.zero?
+            @customer.update!(water_account_opening_known: true)
           end
         else
           raise ActiveRecord::Rollback
@@ -43,7 +53,7 @@ module Admin
         load_form_collections
         render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
       end
-    rescue Water::AdjustBalance::InvalidAdjustment => e
+    rescue Water::AdjustBalance::InvalidAdjustment, ArgumentError => e
       @customer.errors.add(:base, e.message)
       load_form_collections
       render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
@@ -144,7 +154,7 @@ module Admin
         :latitude, :longitude,
         :usual_driver_id,
         :time_window_mode, :preferred_time, :window_start, :window_end,
-        :default_packages_count, :default_weight_kg, :notes, :active,
+        *(current_company.water_delivery? ? [] : [ :default_packages_count, :default_weight_kg ]), :notes, :active,
         *(current_company.water_enabled? ? [ :water_usual_20l, :water_usual_12l ] : [])
       )
     end
@@ -159,6 +169,18 @@ module Admin
       end
     rescue ArgumentError
       raise Water::AdjustBalance::InvalidAdjustment, "El saldo inicial debe ser un entero no negativo."
+    end
+
+    def water_opening_amounts
+      return nil unless current_company.water_delivery? && params[:water_opening_known] == "1"
+
+      values, error = Imports::WaterOpeningAmounts.parse({
+        water_opening_debt: params[:water_opening_debt],
+        water_opening_credit: params[:water_opening_credit]
+      }, enabled: true)
+      raise ArgumentError, error if error
+
+      values
     end
 
     def water_history_available?

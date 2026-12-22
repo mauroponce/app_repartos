@@ -71,8 +71,9 @@ module Admin
       assigned_stops = @routes.flat_map { |r| r.stops.reject { |s| s.status == "skipped" } }
       all_day_stops = assigned_stops + @unassigned_stops
       @total_stops_count = all_day_stops.size
-      @total_deliveries_count = current_company.deliveries.for_visit_date(@date).count
+      @total_deliveries_count = current_company.uses_remitos? ? current_company.deliveries.for_visit_date(@date).count : 0
       @total_packages_count = all_day_stops.sum { |s| s.packages_count.to_i }
+      @total_water_planned = all_day_stops.sum { |s| s.water_planned_20l + s.water_planned_12l } if current_company.water_delivery?
       @located_stops_count = all_day_stops.count { |s| s.customer.located? }
       @review_stops_count = all_day_stops.count { |s| s.customer.location_status != "confirmed" }
       @publishable_routes_count = @routes.count { |r| r.status == "draft" && r.driver_id.present? && r.stops.any? { |s| s.status != "skipped" } }

@@ -19,6 +19,7 @@ module Admin
             { customer: :locality },
             :closed_by,
             :incidents,
+            :water_payments,
             { stop_evidences: { file_attachment: :blob } }
           ]
         )

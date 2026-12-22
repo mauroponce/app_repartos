@@ -13,20 +13,21 @@ module Admin
     def create
       file = params.dig(:customer_import, :source_file)
       if file.blank?
-        redirect_to new_admin_customer_import_path, alert: "Seleccioná un archivo .xlsx para importar."
+        redirect_to new_admin_customer_import_path, alert: "Seleccioná un archivo para importar."
         return
       end
 
       original_filename = file.respond_to?(:original_filename) ? file.original_filename.to_s : ""
-      unless original_filename.downcase.end_with?(".xlsx")
-        redirect_to new_admin_customer_import_path, alert: "Formato no soportado. Subí un archivo Excel (.xlsx)."
+      allowed_extensions = current_company.water_delivery? ? %w[.xlsx .csv] : %w[.xlsx]
+      unless allowed_extensions.any? { |ext| original_filename.downcase.end_with?(ext) } && file.size <= 5.megabytes
+        redirect_to new_admin_customer_import_path, alert: "Formato o tamaño no válido. Subí un XLSX#{' o CSV' if current_company.water_delivery?} de hasta 5 MB."
         return
       end
 
       source_io = file.respond_to?(:tempfile) ? file.tempfile : file
       parsed_rows = Imports::ParseSpreadsheet.new(io: source_io, filename: original_filename).call
       if parsed_rows.empty?
-        redirect_to new_admin_customer_import_path, alert: "El archivo no contiene filas válidas en la primera hoja."
+        redirect_to new_admin_customer_import_path, alert: "El archivo no contiene filas válidas."
         return
       end
 
@@ -46,10 +47,15 @@ module Admin
         parsed_rows.each do |entry|
           ext = entry[:extracted] || {}
           water_values, water_error = Imports::WaterQuantities.parse(ext, enabled: current_company.water_enabled?)
+          opening_values, opening_error = Imports::WaterOpeningAmounts.parse(ext, enabled: current_company.water_delivery?)
+          if current_company.water_delivery?
+            disabled = [20, 12].select { |size| !current_company.water_sizes.include?(size) && water_values["water_usual_#{size}l".to_sym].to_i.positive? }
+            water_error = [water_error, "El consumo habitual usa formatos deshabilitados: #{disabled.join(', ')} L."].compact.join(" ").presence if disabled.any?
+          end
           @import.rows.create!(
             company: current_company,
             row_number: entry[:row_number],
-            raw_data: entry[:raw_data].merge("_water_import_error" => water_error).compact,
+            raw_data: entry[:raw_data].merge("_water_import_error" => [water_error, opening_error].compact.join(" ").presence).compact,
             normalized_name: ext[:name],
             normalized_external_code: ext[:external_code],
             normalized_phone: ext[:phone],
@@ -57,6 +63,7 @@ module Admin
             normalized_street_number: ext[:street_number],
             normalized_address_details: ext[:address_details],
             **water_values,
+            **opening_values,
             location_status: "unlocated"
           )
         end
@@ -80,11 +87,16 @@ module Admin
     end
 
     def update_row
+      if current_company.water_delivery? && @import.status != "ready_for_review"
+        redirect_to admin_customer_import_path(@import), alert: "Esperá a que termine el análisis o creá una nueva importación para corregir datos ya confirmados."
+        return
+      end
       row = @import.rows.find(params[:row_id])
       attrs = params.require(:customer_import_row).permit(
         :normalized_name, :normalized_external_code, :customer_id, :normalized_street, :normalized_street_number, :normalized_address_details,
         :locality_id, :latitude, :longitude, :excluded,
-        *(current_company.water_enabled? ? [ :water_initial_20l, :water_initial_12l ] : [])
+        *(current_company.water_enabled? ? [ :water_initial_20l, :water_initial_12l, :water_usual_20l, :water_usual_12l ] : []),
+        *(current_company.water_delivery? ? [ :water_opening_debt, :water_opening_credit ] : [])
       )
 
       if attrs.key?(:locality_id) && attrs[:locality_id].present? && !current_company.service_localities.exists?(id: attrs[:locality_id])
@@ -102,7 +114,7 @@ module Admin
                        (attrs.key?(:longitude) && attrs[:longitude].to_s != row.longitude.to_s)
 
       row.assign_attributes(attrs)
-      if attrs.key?(:water_initial_20l) || attrs.key?(:water_initial_12l)
+      if row.raw_data["_water_import_error"].present? && params[:confirm_water_opening_correction] == "1"
         row.raw_data = row.raw_data.except("_water_import_error")
       end
       if address_changed && !coords_changed

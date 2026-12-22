@@ -23,6 +23,11 @@ module Water
         return
       end
 
+      if @stop.company.water_delivery?
+        validate_water_delivery!
+        return
+      end
+
       if @payload["status"] == "partially_delivered" && SIZES.all? { |size, suffix| @quantities.fetch(size).first == @stop.public_send("water_planned_#{suffix}") } &&
           @payload["pending_packages_count"].blank? && @payload["pending_merchandise_summary"].blank?
         raise Conflict, "No quedan bidones pendientes; elegí Entregado."
@@ -61,9 +66,52 @@ module Water
           reason: "Entregados: #{delivered}; retirados: #{returned}"
         )
       end
+      if @stop.company.water_delivery?
+        @stop.update!(water_pending_20l_count: @pending.fetch(20), water_pending_12l_count: @pending.fetch(12))
+      end
     end
 
     private
+
+    def validate_water_delivery!
+      status = @payload["status"]
+      @pending = SIZES.to_h { |size, suffix| [size, integer!("water_pending_#{suffix}")] }
+      delivered_total = @quantities.values.sum(&:first)
+      pending_total = @pending.values.sum
+      if status == "no_purchase" && delivered_total.positive?
+        raise Conflict, "Una visita sin compra no puede tener bidones entregados."
+      end
+      if %w[not_delivered rescheduled].include?(status) && delivered_total.positive?
+        raise Conflict, "Si entregaste bidones, elegí Entregado o Entrega parcial."
+      end
+      if status == "delivered" && delivered_total.zero?
+        raise Conflict, "Si no hubo compra, elegí Visitado sin compra."
+      end
+      if status == "partially_delivered" && (delivered_total.zero? || pending_total.zero?)
+        raise Conflict, "Indicá bidones entregados y pendientes confirmados para una entrega parcial."
+      end
+      if status != "partially_delivered" && pending_total.positive?
+        raise Conflict, "Los bidones pendientes sólo corresponden a una entrega parcial."
+      end
+
+      SIZES.each do |size, suffix|
+        delivered, returned = @quantities.fetch(size)
+        planned = @stop.public_send("water_planned_#{suffix}")
+        if delivered.positive? && !@stop.company.water_sizes.include?(size)
+          raise Conflict, "El formato de #{size} L no está habilitado para venta."
+        end
+        if delivered.positive? && @stop.public_send("water_unit_price_#{suffix}").nil?
+          raise Conflict, "Falta el precio de #{size} L de esta visita."
+        end
+        if delivered > planned && @payload["water_extra_confirmed"] != true
+          raise Conflict, "Confirmá los bidones extra de #{size} L."
+        end
+        available = @stop.customer.public_send("water_balance_#{suffix}") + delivered
+        if returned > available
+          raise Conflict, "Revisá los envases de #{size} L: el retiro supera el saldo disponible (#{available})."
+        end
+      end
+    end
 
     def integer!(field)
       raw = @payload[field]

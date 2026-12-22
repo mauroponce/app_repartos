@@ -13,8 +13,11 @@ class CustomerImportRow < ApplicationRecord
   validates :location_status, inclusion: { in: Customer::LOCATION_STATUSES }
   validates :latitude, numericality: { in: -90..90 }, allow_nil: true
   validates :longitude, numericality: { in: -180..180 }, allow_nil: true
-  validates :water_initial_20l, :water_initial_12l,
+  validates :water_initial_20l, :water_initial_12l, :water_usual_20l, :water_usual_12l,
     numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
+  validates :water_opening_debt, :water_opening_credit,
+    numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
+  validate :single_water_opening_side
   validate :validate_coordinates_pair
   validate :validate_customer_tenant
 
@@ -31,6 +34,12 @@ class CustomerImportRow < ApplicationRecord
   end
 
   private
+
+  def single_water_opening_side
+    return unless water_opening_debt.to_d.positive? && water_opening_credit.to_d.positive?
+
+    errors.add(:base, "La apertura no puede tener deuda y saldo a favor a la vez")
+  end
 
   def normalize_location_status
     if latitude.blank? && longitude.blank? && location_status != "unlocated"

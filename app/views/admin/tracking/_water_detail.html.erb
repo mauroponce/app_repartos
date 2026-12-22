@@ -5,7 +5,11 @@
       · Llenos <%= stop.water_delivered_20l %> / <%= stop.water_delivered_12l %>
       · Vacíos <%= stop.water_returned_20l %> / <%= stop.water_returned_12l %>
       · Por entregar <%= stop.water_pending_20l %> / <%= stop.water_pending_12l %>
-      · Saldo entregado <%= format_ars(stop.water_delivered_balance) %>
+      <% if stop.company.water_delivery? %>
+        · Venta real <%= format_ars(stop.water_delivered_value) %>
+      <% else %>
+        · Saldo entregado <%= format_ars(stop.water_delivered_balance) %>
+      <% end %>
     <% end %>
   </div>
 <% end %>

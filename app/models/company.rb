@@ -1,10 +1,12 @@
 class Company < ApplicationRecord
   belongs_to :support_authorized_by, class_name: "User", optional: true
   BUENOS_AIRES_TIME_ZONE = "America/Argentina/Buenos_Aires".freeze
+  BUSINESS_TYPES = %w[general_delivery water_delivery].freeze
 
   belongs_to :depot_locality, class_name: "Locality", optional: true
 
   before_validation :ensure_buenos_aires_time_zone
+  before_validation :activate_water_delivery, if: :new_record?
 
   has_many :users, dependent: :destroy
   has_many :vehicles, dependent: :destroy
@@ -23,15 +25,23 @@ class Company < ApplicationRecord
   has_many :incident_events, dependent: :destroy
   has_many :delivery_route_events, dependent: :destroy
   has_many :water_container_movements, dependent: :destroy
+  has_many :water_account_entries, dependent: :restrict_with_error
+  has_many :water_payments, dependent: :restrict_with_error
   has_many :route_reconciliations, dependent: :destroy
 
   after_create :seed_default_incident_causes!
 
   validates :name, :province_name, :time_zone, presence: true
+  validates :business_type, inclusion: { in: BUSINESS_TYPES }
+  validate :business_type_immutable, on: :update
   validates :default_departure_time, format: { with: /\A([01]\d|2[0-3]):[0-5]\d\z/, message: "debe tener formato HH:MM" }
   validates :default_service_minutes, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 240 }
   validates :water_price_20l, :water_price_12l, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
-  validates :water_price_20l, :water_price_12l, presence: true, if: :water_enabled?
+  validates :water_price_20l, :water_price_12l, presence: true, if: -> { water_enabled? && !water_delivery? }
+  validates :water_price_20l, presence: true, if: -> { water_delivery? && water_20l_enabled? }
+  validates :water_price_12l, presence: true, if: -> { water_delivery? && water_12l_enabled? }
+  validate :at_least_one_water_size
+  validate :pending_water_size_stays_enabled, on: :update
   validates :province_name, inclusion: { in: ->(_) { Locality.provinces_list }, message: "no es una provincia válida" }
   # Alta desde super admin: la empresa nace con su depósito ubicado
   validates :depot_street, :depot_locality, presence: true, on: :onboarding
@@ -45,6 +55,28 @@ class Company < ApplicationRecord
 
   def admins
     users.where(role: "admin")
+  end
+
+  def water_delivery?
+    business_type == "water_delivery"
+  end
+
+  def uses_remitos?
+    !water_delivery?
+  end
+
+  def customer_account_enabled?
+    water_delivery?
+  end
+
+  def allowed_payment_methods
+    water_delivery? ? %w[cash transfer] : Stop::PAYMENT_METHODS.keys
+  end
+
+  def water_sizes
+    return [] unless water_enabled?
+
+    water_delivery? ? [ (20 if water_20l_enabled?), (12 if water_12l_enabled?) ].compact : [20, 12]
   end
 
   def drivers
@@ -96,12 +128,47 @@ class Company < ApplicationRecord
   private
 
   def validate_water_deactivation
+    if water_delivery? && !water_enabled?
+      errors.add(:water_enabled, "debe estar activo para reparto de agua")
+      return
+    end
     return unless persisted? && will_save_change_to_water_enabled? && !water_enabled?
     if stops.where(status: "pending").where("water_planned_20l > 0 OR water_planned_12l > 0").exists?
       errors.add(:water_enabled, "no se puede desactivar mientras haya visitas de agua pendientes")
     end
     if incidents.active_cases.joins(:stop).where("stops.water_planned_20l > stops.water_delivered_20l OR stops.water_planned_12l > stops.water_delivered_12l").exists?
       errors.add(:water_enabled, "no se puede desactivar mientras haya reintentos de agua pendientes")
+    end
+  end
+
+  def business_type_immutable
+    return unless will_save_change_to_business_type?
+
+    errors.add(:business_type, "no se puede cambiar desde la edición de empresa")
+  end
+
+  def activate_water_delivery
+    return unless water_delivery?
+
+    self.water_enabled = true
+    self.default_service_minutes = 5 if default_service_minutes == 10
+    self.use_vehicles = false
+  end
+
+  def at_least_one_water_size
+    return unless water_delivery? && !water_20l_enabled? && !water_12l_enabled?
+
+    errors.add(:base, "Habilitá al menos un formato de bidón")
+  end
+
+  def pending_water_size_stays_enabled
+    return unless water_delivery?
+
+    [20, 12].each do |size|
+      next unless public_send("will_save_change_to_water_#{size}l_enabled?") && !public_send("water_#{size}l_enabled?")
+      next unless stops.where(status: "pending").where("water_planned_#{size}l > 0").exists?
+
+      errors.add("water_#{size}l_enabled", "no se puede deshabilitar con visitas pendientes")
     end
   end
 

@@ -32,6 +32,20 @@ class IncidentCause < ApplicationRecord
     [ "security", "Problema de seguridad", "route", true, false ],
     [ "other_route", "Otro problema en ruta", "route", false, true ]
   ].freeze
+  WATER_DEFAULT_CAUSES = [
+    [ "absent", "Cliente ausente", "visit", false, false ],
+    [ "address", "Domicilio incorrecto", "visit", false, true ],
+    [ "access", "No se puede ingresar", "visit", false, false ],
+    [ "reject", "Rechaza la compra", "visit", false, false ],
+    [ "pay", "Problema de cobro", "visit", false, true ],
+    [ "other", "Otro motivo de visita", "visit", false, true ],
+    [ "short", "Faltaron bidones", "goods", false, false ],
+    [ "damage", "Bidón dañado", "goods", false, false ],
+    [ "vehicle", "Avería del vehículo", "route", true, false ],
+    [ "delay", "Demora en el recorrido", "route", false, false ],
+    [ "traffic", "Calle cortada", "route", false, false ],
+    [ "other_route", "Otro problema en ruta", "route", false, true ]
+  ].freeze
 
   has_many :incidents, dependent: :nullify
 
@@ -51,7 +65,8 @@ class IncidentCause < ApplicationRecord
 
     positions = Hash.new(0)
     now = Time.current
-    rows = DEFAULT_CAUSES.map do |code, name, category, urgent, requires_notes|
+    defaults = company.water_delivery? ? WATER_DEFAULT_CAUSES : DEFAULT_CAUSES
+    rows = defaults.map do |code, name, category, urgent, requires_notes|
       pos = positions[category]
       positions[category] += 1
       {

@@ -1,0 +1,31 @@
+<% content_for :title, "Cuentas corrientes" %>
+<header class="rh-header"><h1>Cuentas corrientes</h1><div class="flex gap-2"><%= link_to "Exportar cartera", admin_export_water_accounts_path(format: :csv), class: "btn-ghost" %><%= link_to "Exportar movimientos", admin_export_water_movements_path(format: :csv), class: "btn-ghost" %><%= link_to "Exportar visitas", admin_export_water_visits_path(format: :csv), class: "btn-ghost" %></div></header>
+<div class="rh-page"><div class="rh-page-stack">
+  <div class="rh-card p-5">
+    <%= form_with url: admin_water_accounts_path, method: :get, class: "flex flex-wrap gap-3 items-end" do %>
+      <label class="rh-field flex-1 min-w-[220px]"><span>Buscar cliente</span><%= search_field_tag :q, @query, class: "rh-input", placeholder: "Nombre, código o domicilio" %></label>
+      <label class="rh-field"><span>Saldo</span><%= select_tag :filter, options_for_select([["Todos", ""], ["Deudores", "debt"], ["A favor", "credit"], ["Transferencias a revisar", "pending"]], @filter), class: "rh-select" %></label>
+      <%= submit_tag "Filtrar", class: "btn-ghost" %>
+    <% end %>
+  </div>
+  <div class="rh-card overflow-x-auto">
+    <table class="rh-table">
+      <thead><tr><th>Cliente</th><th>Domicilio</th><th>Envases en poder</th><th class="text-right">Saldo confirmado</th><th class="text-right">Transferencias pendientes</th><th class="text-right">Saldo proyectado</th></tr></thead>
+      <tbody>
+        <% @customers.each do |customer| %>
+          <% balance = @balances.fetch(customer.id, 0).to_d %>
+          <% pending = @pending.fetch(customer.id, 0).to_d %>
+          <tr>
+            <td><%= link_to customer.name, admin_water_account_path(customer), class: "font-semibold" %><div class="text-xs" style="color:var(--muted);"><%= customer.external_code %></div></td>
+            <td><%= customer.full_address %></td>
+            <td><%= customer.water_balance_20l %> × 20 L · <%= customer.water_balance_12l %> × 12 L</td>
+            <td class="text-right"><%= number_to_currency(balance) %></td>
+            <td class="text-right"><%= number_to_currency(pending) %></td>
+            <td class="text-right"><%= number_to_currency(balance - pending) %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+    <% if @customers.empty? %><p class="p-5 text-sm" style="color:var(--muted);">No hay clientes para este filtro.</p><% end %>
+  </div>
+</div></div>

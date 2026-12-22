@@ -15,6 +15,7 @@
   when "ready_for_review" then :green
   else :blue
   end
+  opening_rows = company.water_delivery? ? import.rows.included_rows.to_a : []
 %>
 
 <div id="<%= dom_id(import, :workspace) %>">
@@ -43,6 +44,16 @@
   <div class="rh-page">
     <div class="rh-page-stack">
       <%= render "admin/customer_imports/progress", import: import, status_filter: status_filter %>
+      <% if company.water_delivery? && opening_rows.any? %>
+        <div class="rh-card p-4 text-[12.5px] flex flex-wrap gap-x-5 gap-y-2">
+          <span>Filas activas: <strong><%= opening_rows.size %></strong></span>
+          <span>Deuda de apertura: <strong><%= number_to_currency(opening_rows.sum { |r| r.water_opening_debt.to_d }) %></strong></span>
+          <span>A favor de apertura: <strong><%= number_to_currency(opening_rows.sum { |r| r.water_opening_credit.to_d }) %></strong></span>
+          <span>Saldo desconocido: <strong><%= opening_rows.count { |r| r.water_opening_debt.nil? && r.water_opening_credit.nil? } %></strong></span>
+          <span>Filas objetadas: <strong><%= opening_rows.count { |r| r.raw_data["_water_import_error"].present? } %></strong></span>
+          <span>Envases iniciales: <strong><%= opening_rows.sum { |r| r.water_initial_20l.to_i } %> × 20 L · <%= opening_rows.sum { |r| r.water_initial_12l.to_i } %> × 12 L</strong></span>
+        </div>
+      <% end %>
 
       <div class="rh-card overflow-hidden">
         <div class="px-4 py-3 border-b flex items-center justify-between gap-2 flex-wrap" style="border-color:var(--stroke);">
@@ -95,7 +106,16 @@
                   end
                   driver_name = parsed["usual_driver_id"].present? ? drivers_by_id[parsed["usual_driver_id"].to_i]&.name : nil
                   pkg_label = parsed["default_packages_count"].present? ? "#{parsed['default_packages_count']} bultos" : nil
-                  water_label = company.water_enabled? ? [ ("20 L: #{row.water_initial_20l}" if row.water_initial_20l), ("12 L: #{row.water_initial_12l}" if row.water_initial_12l) ].compact.join(" · ").presence : nil
+                  water_label = if company.water_delivery?
+                    [ ("Habitual: #{row.water_usual_20l} × 20 L" unless row.water_usual_20l.nil?),
+                      ("#{row.water_usual_12l} × 12 L" unless row.water_usual_12l.nil?),
+                      ("Envases: #{row.water_initial_20l} × 20 L" unless row.water_initial_20l.nil?),
+                      ("#{row.water_initial_12l} × 12 L" unless row.water_initial_12l.nil?),
+                      ("Debe #{number_to_currency(row.water_opening_debt)}" unless row.water_opening_debt.nil?),
+                      ("A favor #{number_to_currency(row.water_opening_credit)}" unless row.water_opening_credit.nil?) ].compact.join(" · ").presence
+                  elsif company.water_enabled?
+                    [ ("20 L: #{row.water_initial_20l}" if row.water_initial_20l), ("12 L: #{row.water_initial_12l}" if row.water_initial_12l) ].compact.join(" · ").presence
+                  end
                   row_center = row.coordinates || row.locality&.coordinates || map_center
                 %>
                 <tr id="<%= dom_id(row) %>" style="<%= 'opacity:0.45;' if row.excluded? %>">
@@ -149,6 +169,13 @@
                           <% if company.water_enabled? %>
                             <%= f.number_field :water_initial_20l, min: 0, step: 1, placeholder: "Saldo 20 L", title: "Saldo inicial de bidones de 20 L; vacío conserva el valor actual", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[95px]" %>
                             <%= f.number_field :water_initial_12l, min: 0, step: 1, placeholder: "Saldo 12 L", title: "Saldo inicial de bidones de 12 L; vacío conserva el valor actual", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[95px]" %>
+                            <% if company.water_delivery? %>
+                              <%= f.number_field :water_usual_20l, min: 0, step: 1, placeholder: "Habitual 20 L", title: "Consumo habitual estimado de 20 L; usá 0 si el formato está deshabilitado", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[105px]" %>
+                              <%= f.number_field :water_usual_12l, min: 0, step: 1, placeholder: "Habitual 12 L", title: "Consumo habitual estimado de 12 L; usá 0 si el formato está deshabilitado", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[105px]" %>
+                              <%= f.number_field :water_opening_debt, min: 0, step: 0.01, placeholder: "Deuda inicial $", title: "Deuda de apertura; vacío significa desconocido", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[110px]" %>
+                              <%= f.number_field :water_opening_credit, min: 0, step: 0.01, placeholder: "A favor inicial $", title: "Saldo a favor de apertura; vacío significa desconocido", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[110px]" %>
+                              <% if row.raw_data["_water_import_error"].present? %><label class="text-[11px]"><%= check_box_tag :confirm_water_opening_correction, "1", false %> Revisé los datos objetados</label><% end %>
+                            <% end %>
                           <% end %>
                           <%= f.number_field :customer_id, placeholder: "ID cliente existente", min: 1, title: "Para vincular una fila ambigua, buscá el ID en Clientes", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[110px]" %>
                           <%= f.text_field :normalized_street, placeholder: "Calle", data: { location_picker_target: "street" }, class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[145px]" %>

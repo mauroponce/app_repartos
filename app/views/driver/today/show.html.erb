@@ -2,6 +2,7 @@
      data-controller="driver-pwa"
      data-driver-pwa-company-id-value="<%= current_company.id %>"
      data-driver-pwa-user-id-value="<%= current_user.id %>"
+     data-driver-pwa-business-type-value="<%= current_company.business_type %>"
      data-driver-pwa-date-value="<%= @date.iso8601 %>"
      data-driver-pwa-today-url-value="<%= driver_today_path(date: @date.iso8601, format: :json) %>"
      data-driver-pwa-sync-url-value="<%= driver_sync_operations_path %>"
@@ -60,6 +61,7 @@
           <span>Resultado</span>
           <select class="rh-select" data-driver-pwa-target="statusInput" data-action="change->driver-pwa#toggleClosureFields">
             <option value="delivered">Entregado</option>
+            <% if current_company.water_delivery? %><option value="no_purchase">No necesitaba agua</option><% end %>
             <option value="partially_delivered">Entrega parcial</option>
             <option value="not_delivered">No entregado</option>
             <option value="rescheduled">Reprogramar</option>
@@ -71,6 +73,7 @@
             <span>Motivo</span>
             <select class="rh-select" data-driver-pwa-target="failureReason">
               <% Stop::FAILURE_REASONS.each do |k, label| %>
+                <% next if current_company.water_delivery? && k == "closed" %>
                 <option value="<%= k %>"><%= label %></option>
               <% end %>
             </select>
@@ -78,6 +81,7 @@
         </div>
 
         <div data-driver-pwa-target="partialBox" hidden class="rh-card p-3 space-y-2">
+          <% unless current_company.water_delivery? %>
           <p class="text-[12px] m-0">Indicá los bultos pendientes o describí qué mercadería faltó. Administración revisará los remitos.</p>
           <label class="rh-field">
             <span>Bultos pendientes</span>
@@ -87,15 +91,28 @@
             <span>Mercadería pendiente</span>
             <textarea rows="2" class="rh-textarea" data-driver-pwa-target="pendingMerchandise"></textarea>
           </label>
+          <% else %>
+            <input type="hidden" data-driver-pwa-target="pendingPackages">
+            <input type="hidden" data-driver-pwa-target="pendingMerchandise">
+          <% end %>
         </div>
+        <% if current_company.water_delivery? %>
+          <div data-driver-pwa-target="waterPartialBox" hidden class="rh-card p-3 space-y-2">
+            <p class="text-[12px] m-0">Indicá sólo los bidones que el cliente confirmó y quedaron pendientes.</p>
+            <div class="grid grid-cols-2 gap-2">
+              <% if current_company.water_sizes.include?(20) %><label class="rh-field"><span>Pendientes 20 L</span><input type="number" min="0" step="1" value="0" class="rh-input" data-driver-pwa-target="waterPending20"></label><% else %><input type="hidden" value="0" data-driver-pwa-target="waterPending20"><% end %>
+              <% if current_company.water_sizes.include?(12) %><label class="rh-field"><span>Pendientes 12 L</span><input type="number" min="0" step="1" value="0" class="rh-input" data-driver-pwa-target="waterPending12"></label><% else %><input type="hidden" value="0" data-driver-pwa-target="waterPending12"><% end %>
+            </div>
+          </div>
+        <% end %>
 
         <div data-driver-pwa-target="waterBox" hidden class="rh-card p-3 space-y-3">
           <div class="font-bold text-[13px]">Bidones y envases</div>
           <p class="text-[12px] m-0" data-driver-pwa-target="waterBalances"></p>
           <div class="grid grid-cols-2 gap-3">
-            <label class="rh-field"><span>20 L entregados</span><input type="number" min="0" step="1" inputmode="numeric" class="rh-input" data-driver-pwa-target="waterDelivered20" data-action="input->driver-pwa#updateWaterPending"></label>
+            <% if current_company.water_sizes.include?(20) %><label class="rh-field"><span>20 L entregados</span><input type="number" min="0" step="1" inputmode="numeric" class="rh-input" data-driver-pwa-target="waterDelivered20" data-action="input->driver-pwa#updateWaterPending"></label><% else %><input type="hidden" value="0" data-driver-pwa-target="waterDelivered20"><% end %>
             <label class="rh-field"><span>20 L vacíos retirados</span><input type="number" min="0" step="1" inputmode="numeric" class="rh-input" data-driver-pwa-target="waterReturned20" data-action="input->driver-pwa#updateWaterPending"></label>
-            <label class="rh-field"><span>12 L entregados</span><input type="number" min="0" step="1" inputmode="numeric" class="rh-input" data-driver-pwa-target="waterDelivered12" data-action="input->driver-pwa#updateWaterPending"></label>
+            <% if current_company.water_sizes.include?(12) %><label class="rh-field"><span>12 L entregados</span><input type="number" min="0" step="1" inputmode="numeric" class="rh-input" data-driver-pwa-target="waterDelivered12" data-action="input->driver-pwa#updateWaterPending"></label><% else %><input type="hidden" value="0" data-driver-pwa-target="waterDelivered12"><% end %>
             <label class="rh-field"><span>12 L vacíos retirados</span><input type="number" min="0" step="1" inputmode="numeric" class="rh-input" data-driver-pwa-target="waterReturned12" data-action="input->driver-pwa#updateWaterPending"></label>
           </div>
           <p class="text-[12px] m-0" data-driver-pwa-target="waterPending" style="color:var(--muted);"></p>
@@ -108,7 +125,8 @@
           </label>
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
+        <div data-driver-pwa-target="genericCollectionBox" class="grid grid-cols-2 gap-3" <%= "hidden" if current_company.water_delivery? %>>
+          <% unless current_company.water_delivery? %>
           <div class="col-span-2 flex gap-2 text-[12px]">
             <button type="button" class="btn-ghost" data-action="driver-pwa#collectFullAmount">Cobré todo</button>
             <span class="self-center" style="color:var(--muted);">Para cobro parcial, escribí el importe. Dejalo vacío si no cobraste.</span>
@@ -126,12 +144,34 @@
               <% end %>
             </select>
           </label>
+          <% else %>
+            <input type="hidden" data-driver-pwa-target="collectedAmount">
+            <input type="hidden" data-driver-pwa-target="paymentMethod">
+          <% end %>
         </div>
 
+        <% if current_company.water_delivery? %>
+          <div class="rh-card p-3 space-y-3">
+            <p class="text-[12px] m-0" data-driver-pwa-target="waterAccountSummary"></p>
+            <div class="grid grid-cols-2 gap-3">
+              <label class="rh-field"><span>Efectivo cobrado ($)</span><input type="number" min="0" step="0.01" inputmode="decimal" class="rh-input" data-driver-pwa-target="waterCash"></label>
+              <label class="rh-field"><span>Transferencia declarada ($)</span><input type="number" min="0" step="0.01" inputmode="decimal" class="rh-input" data-driver-pwa-target="waterTransfer"></label>
+            </div>
+            <label class="rh-field"><span>Referencia de transferencia (opcional)</span><input type="text" class="rh-input" data-driver-pwa-target="waterTransferReference"></label>
+            <label class="rh-field"><span>Motivo si queda saldo a favor</span><input type="text" class="rh-input" data-driver-pwa-target="waterOverpaymentReason"></label>
+            <label class="text-[12px]"><input type="checkbox" data-driver-pwa-target="waterOverpaymentConfirm"> Confirmo el cobro excedente como saldo a favor</label>
+          </div>
+        <% end %>
+
         <div data-driver-pwa-target="collectionException" hidden class="rh-card p-3" style="background:var(--amberbg);">
+          <% unless current_company.water_delivery? %>
           <p class="text-[13px]">El cobro supera el importe previsto o la visita no tiene importe previsto. Podés registrar una deuda anterior.</p>
           <label class="rh-field"><span>Motivo breve</span><input type="text" maxlength="120" class="rh-input" data-driver-pwa-target="collectionExceptionReason"></label>
           <label class="text-[13px]"><input type="checkbox" data-driver-pwa-target="collectionExceptionConfirm"> Confirmo el importe realmente cobrado</label>
+          <% else %>
+            <input type="hidden" data-driver-pwa-target="collectionExceptionReason">
+            <input type="checkbox" hidden data-driver-pwa-target="collectionExceptionConfirm">
+          <% end %>
         </div>
 
         <label class="rh-field">

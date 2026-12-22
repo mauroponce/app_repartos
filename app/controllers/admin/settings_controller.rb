@@ -8,6 +8,9 @@ module Admin
 
     def update
       @company = current_company
+      if @company.water_delivery? && params.fetch(:company, {}).key?(:water_enabled)
+        return head :unprocessable_entity
+      end
       if @company.update(settings_params)
         redirect_to admin_settings_path, notice: "Configuración guardada."
       else
@@ -68,7 +71,8 @@ module Admin
         :depot_latitude, :depot_longitude, :depot_location_confirmed,
         :default_departure_time, :default_service_minutes, :return_to_depot,
         :use_vehicles, :enforce_capacity,
-        :water_enabled, :water_price_20l, :water_price_12l
+        *(current_company.water_delivery? ? [ :water_20l_enabled, :water_12l_enabled, :water_price_20l, :water_price_12l ] :
+          [ :water_enabled, :water_price_20l, :water_price_12l ])
       )
     end
   end

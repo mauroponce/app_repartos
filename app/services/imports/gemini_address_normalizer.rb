@@ -113,13 +113,19 @@ module Imports
 
     private
 
+    def normalization_input(row)
+      extract_all_raw_fields(row).slice(
+        :name, :street, :street_number, :address_details, :locality,
+        :usual_driver, :weekdays, :frequency, :time_window
+      )
+    end
+
     def call_gemini_batch(slice)
       payload_rows = slice.map do |row|
         {
           row_number: row.row_number,
-          raw_data: row.raw_data.except("_parsed"),
+          raw_data: normalization_input(row),
           pre_name: row.normalized_name,
-          pre_phone: row.normalized_phone,
           pre_street: row.normalized_street,
           pre_number: row.normalized_street_number,
           pre_details: row.normalized_address_details,
@@ -208,7 +214,7 @@ module Imports
         merged_parsed = sanitize_parsed(item["parsed"], fallback_parsed)
 
         name_val = (item["normalized_name"] || item["name"]).to_s.strip.presence || row.normalized_name
-        phone_val = item.key?("normalized_phone") ? (item["normalized_phone"].to_s.strip.presence || row.normalized_phone) : row.normalized_phone
+        phone_val = row.normalized_phone
         street_val = (item["normalized_street"] || item["street"]).to_s.strip.presence || row.normalized_street
         number_val = if item.key?("normalized_street_number") || item.key?("street_number")
           (item["normalized_street_number"] || item["street_number"]).to_s.strip.presence

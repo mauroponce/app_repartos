@@ -61,7 +61,7 @@ module DriverSync
       existing = @company.sync_operations.find_by!(operation_id: op_id)
       raise ArgumentError, "La operación pertenece a otro repartidor" if existing.user_id != @user.id
       Result.new(operation: existing, idempotent_replay: true)
-    rescue ActiveRecord::RecordInvalid => e
+    rescue ActiveRecord::RecordInvalid, Water::RecordPayment::InvalidPayment, Water::RecordSale::InvalidSale => e
       rejected_op = @company.sync_operations.new(
         user: @user,
         operation_id: op_id,
@@ -70,7 +70,7 @@ module DriverSync
         client_recorded_at: client_time,
         processed_at: Time.current,
         status: "rejected",
-        error_message: e.record.errors.full_messages.to_sentence.presence || e.message
+        error_message: (e.respond_to?(:record) ? e.record.errors.full_messages.to_sentence.presence : nil) || e.message
       )
       rejected_op.save
       Result.new(operation: rejected_op, idempotent_replay: false)
@@ -172,7 +172,8 @@ module DriverSync
       end
 
       new_status = payload["status"].to_s
-      unless %w[delivered partially_delivered not_delivered rescheduled].include?(new_status)
+      allowed_statuses = @company.water_delivery? ? %w[delivered no_purchase partially_delivered not_delivered rescheduled] : %w[delivered partially_delivered not_delivered rescheduled]
+      unless allowed_statuses.include?(new_status)
         sync_op.status = "rejected"
         sync_op.error_message = "Estado de cierre inválido: #{new_status}"
         return
@@ -182,6 +183,11 @@ module DriverSync
       if new_status == "rescheduled" && (rescheduled_date.blank? || rescheduled_date <= stop.scheduled_date)
         sync_op.status = "rejected"
         sync_op.error_message = "La fecha de reprogramación debe ser posterior a la fecha de la parada."
+        return
+      end
+
+      if @company.water_delivery?
+        apply_water_visit(sync_op, stop, route, payload, client_time, new_status, rescheduled_date)
         return
       end
 
@@ -204,7 +210,6 @@ module DriverSync
         sync_op.error_message = e.message
         return
       end
-
       if new_status == "partially_delivered"
         report_partial_delivery(sync_op, stop, route, payload)
         water_closure.apply! if sync_op.status == "applied"
@@ -278,6 +283,156 @@ module DriverSync
       end
 
       sync_op.status = "applied"
+    end
+
+    def apply_water_visit(sync_op, stop, route, payload, client_time, new_status, rescheduled_date)
+      unless payload["payload_version"].to_i == 2
+        sync_op.status = "rejected"
+        sync_op.error_message = "Actualizá la aplicación para cerrar visitas de agua. La operación queda disponible para revisión."
+        return
+      end
+      if new_status == "partially_delivered" && (!rescheduled_date || rescheduled_date <= stop.scheduled_date)
+        sync_op.status = "rejected"
+        sync_op.error_message = "Elegí una fecha posterior para completar los bidones pendientes."
+        return
+      end
+
+      payments = payload["payments"]
+      unless payments.is_a?(Hash) && (payments.keys - %w[cash transfer]).empty?
+        sync_op.status = "rejected"
+        sync_op.error_message = "Indicá los cobros en efectivo y transferencia por separado."
+        return
+      end
+      if payload["collected_amount"].present? || payload["payment_method"].present?
+        sync_op.status = "rejected"
+        sync_op.error_message = "El cierre de agua no admite el campo de cobro único."
+        return
+      end
+      payment_amounts = payments.filter_map do |method, raw|
+        amount = BigDecimal(raw.to_s)
+        raise Water::RecordPayment::InvalidPayment, "Importe de #{method} inválido." unless amount >= 0 && amount.round(2) == amount
+        [ method, amount ] if amount.positive?
+      rescue ArgumentError
+        raise Water::RecordPayment::InvalidPayment, "Importe de #{method} inválido."
+      end
+
+      stop.customer.lock!
+      if payload["water_visit_version"] != stop.water_visit_version
+        sync_op.status = "conflict"
+        sync_op.error_message = "La visita o los datos del cliente cambiaron desde la última descarga. Pedí revisión a administración."
+        return
+      end
+      water_closure = Water::ApplyClosure.new(stop: stop, payload: payload, actor: @user, sync_operation: sync_op)
+      begin
+        water_closure.validate!
+      rescue Water::ApplyClosure::Conflict => e
+        sync_op.status = "conflict"
+        sync_op.error_message = e.message
+        return
+      end
+
+      sale_value = Water::ApplyClosure::SIZES.sum do |_size, suffix|
+        Integer(payload["water_delivered_#{suffix}"].presence || 0) * stop.public_send("water_unit_price_#{suffix}").to_d
+      end
+      due = [ stop.customer.water_account_balance + sale_value, 0.to_d ].max
+      if payment_amounts.sum(&:last) > due &&
+          (payload["overpayment_confirmed"] != true || payload["overpayment_reason"].to_s.strip.blank?)
+        sync_op.status = "rejected"
+        sync_op.error_message = "Confirmá el saldo a favor y explicá el cobro excedente."
+        return
+      end
+
+      stop.update!(
+        status: new_status,
+        failure_reason: %w[delivered no_purchase partially_delivered].include?(new_status) ? nil : payload["failure_reason"].presence,
+        rescheduled_to_date: rescheduled_date,
+        collected_amount: nil,
+        payment_method: nil,
+        receiver_name: payload["receiver_name"].presence,
+        driver_notes: payload["driver_notes"].presence,
+        completed_at: client_time || Time.current,
+        closed_by: @user
+      )
+      water_closure.apply!
+      Water::RecordSale.new(stop: stop, actor: @user).call
+      payment_amounts.each do |method, amount|
+        Water::RecordPayment.new(customer: stop.customer, stop: stop, actor: @user,
+          sync_operation: sync_op, amount: amount, method: method, source: "driver",
+          reference: (method == "transfer" ? payload["transfer_reference"] : nil)).call
+      end
+
+      retry_stop = if new_status == "rescheduled"
+        create_water_retry!(stop, date: rescheduled_date,
+          pending_20l: stop.water_planned_20l, pending_12l: stop.water_planned_12l)
+      elsif new_status == "partially_delivered" && rescheduled_date.present?
+        create_water_retry!(stop, date: rescheduled_date,
+          pending_20l: stop.water_pending_20l, pending_12l: stop.water_pending_12l)
+      end
+      if %w[partially_delivered not_delivered rescheduled].include?(new_status)
+        create_water_incident!(sync_op, stop, route, retry_stop, payload, new_status)
+      end
+
+      resolve_linked_incidents_on_delivery!(stop, client_time || Time.current) if %w[delivered no_purchase].include?(new_status)
+      event_time = client_time || Time.current
+      if route.status == "published"
+        route.update!(status: "in_progress", started_at: event_time)
+        route.record_event!(kind: "started", description: "Recorrido iniciado por #{@user.name}", actor: @user, occurred_at: event_time)
+      end
+      if route.stops.where(status: "pending").none? && route.status == "in_progress"
+        route.update!(status: "completed", completed_at: event_time)
+        route.record_event!(kind: "completed", description: "Todas las visitas cerradas por #{@user.name}", actor: @user, occurred_at: event_time)
+      end
+      sync_op.status = "applied"
+    end
+
+    def create_water_retry!(stop, date:, pending_20l:, pending_12l:)
+      raise Water::RecordSale::InvalidSale, "El reintento debe tener una fecha posterior." unless date && date > stop.scheduled_date
+
+      @company.stops.create!(
+        scheduled_date: date, customer: stop.customer, status: "pending",
+        water_demand_confirmed: true,
+        water_planned_20l: pending_20l, water_planned_12l: pending_12l,
+        water_unit_price_20l: stop.water_unit_price_20l,
+        water_unit_price_12l: stop.water_unit_price_12l,
+        notes: "Reintento de visita ##{stop.id}",
+        time_window_mode: stop.time_window_mode,
+        preferred_time: stop.preferred_time,
+        window_start: stop.window_start, window_end: stop.window_end
+      )
+    end
+
+    def create_water_incident!(sync_op, stop, route, retry_stop, payload, status)
+      code = if status == "partially_delivered"
+        "short"
+      else
+        { "absent" => "absent", "address_not_found" => "address", "rejected" => "reject" }.fetch(payload["failure_reason"], "other")
+      end
+      cause = @company.incident_causes.active.find_by(code: code)
+      raise Water::RecordSale::InvalidSale, "No hay una causa de incidencia activa para esta visita." unless cause
+      notes = payload["driver_notes"].to_s.strip
+      if cause.requires_notes? && notes.blank?
+        raise Water::RecordSale::InvalidSale, "Indicá una observación para esta incidencia."
+      end
+      summary = if status == "partially_delivered"
+        [ ("#{stop.water_pending_20l} bidones de 20 L" if stop.water_pending_20l.positive?),
+          ("#{stop.water_pending_12l} bidones de 12 L" if stop.water_pending_12l.positive?) ].compact.join(" y ")
+      end
+      timestamp = Time.current
+      incident = @company.incidents.create!(
+        delivery_route: route, stop: stop, rescheduled_stop: retry_stop,
+        incident_cause: cause, reported_by: @user, reported_by_name: @user.name,
+        reported_by_role: @user.role, driver: @user, driver_name: @user.name,
+        driver_color: route.driver_color, vehicle: route.vehicle, vehicle_label: route.vehicle&.display_name,
+        scheduled_date: route.scheduled_date, category: cause.category, cause_name: cause.name,
+        outcome: status == "partially_delivered" ? "partial" : "not_delivered",
+        status: "open", urgent: cause.default_urgent?, notes: notes.presence,
+        pending_merchandise_summary: summary, operation_id: sync_op.operation_id,
+        reported_at: timestamp
+      )
+      incident.incident_events.create!(company: @company, actor: @user, actor_name: @user.name,
+        kind: "reported", description: "#{cause.name} informado por #{@user.name}.", occurred_at: timestamp)
+      route.record_event!(kind: "incident_reported", description: "Incidencia ##{incident.id} en #{stop.customer.name}",
+        actor: @user, occurred_at: timestamp, metadata: { incident_id: incident.id })
     end
 
     def report_partial_delivery(sync_op, stop, route, payload)

@@ -51,7 +51,15 @@
 
     <div class="space-y-3">
       <h2 class="text-[16px] font-bold">Reparto de agua en bidones</h2>
-      <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :water_enabled %> Habilitar reparto de agua para esta empresa</label>
+      <% if @company.water_delivery? %>
+        <p class="text-[12px]" style="color:var(--muted);">Perfil de empresa: Reparto de agua</p>
+        <div class="flex gap-4 text-[13px]">
+          <label class="flex items-center gap-2"><%= f.check_box :water_20l_enabled %> Bidón 20 L</label>
+          <label class="flex items-center gap-2"><%= f.check_box :water_12l_enabled %> Bidón 12 L</label>
+        </div>
+      <% else %>
+        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :water_enabled %> Habilitar reparto de agua para esta empresa</label>
+      <% end %>
       <p class="text-[12px]" style="color:var(--muted);">Los precios se aplican a las próximas visitas; las visitas ya preparadas conservan su valor.</p>
       <div class="grid grid-cols-2 gap-3">
         <label class="rh-field"><span>Precio bidón 20 L (ARS)</span><%= f.number_field :water_price_20l, min: 0, step: 0.01, class: "rh-input" %></label>

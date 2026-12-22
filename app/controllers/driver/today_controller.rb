@@ -11,8 +11,15 @@ module Driver
         .for_date(@date)
         .where(driver_id: current_user.id)
         .visible_to_driver
-        .includes(:vehicle, stops: [ { customer: :locality }, :stop_evidences, :attempted_deliveries ])
+        .includes(:vehicle, stops: [ { customer: :locality }, :stop_evidences, :attempted_deliveries, :water_payments ])
         .order(:departure_time, :id)
+
+      if current_company.water_delivery?
+        customer_ids = @routes.flat_map(&:stops).map(&:customer_id).uniq
+        @account_balances = current_company.water_account_entries.where(customer_id: customer_ids).group(:customer_id).sum(:amount)
+        @pending_transfers = current_company.water_payments.where(customer_id: customer_ids,
+          method: "transfer", status: "pending").group(:customer_id).sum(:amount)
+      end
 
       respond_to do |format|
         format.html
@@ -26,6 +33,10 @@ module Driver
       {
         date: @date.iso8601,
         company_name: current_company.name,
+        snapshot_version: 2,
+        business_type: current_company.business_type,
+        allowed_payment_methods: current_company.allowed_payment_methods,
+        water_sizes: current_company.water_sizes,
         water_enabled: current_company.water_enabled?,
         company_id: current_company.id,
         user_id: current_user.id,
@@ -42,6 +53,7 @@ module Driver
             stops: route.stops.map do |stop|
               {
                 id: stop.id,
+                customer_id: stop.customer_id,
                 position: stop.position,
                 status: stop.status,
                 customer_name: stop.customer.name,
@@ -54,17 +66,19 @@ module Driver
                 waze_url: stop.waze_url,
                 time_window: stop.effective_time_window_label,
                 estimated_arrival_time: stop.estimated_arrival_time,
-                remito_number: stop.remito_number,
-                deliveries: stop.attempted_deliveries.map { |delivery| {
-                  external_code: delivery.external_code,
-                  remito_number: delivery.remito_number,
-                  packages_count: delivery.packages_count,
-                  notes: delivery.notes
-                } },
-                merchandise_summary: stop.merchandise_summary,
-                packages_count: stop.packages_count,
-                weight_kg: stop.weight_kg&.to_f,
-                amount_to_collect: stop.amount_to_collect&.to_f,
+                **(current_company.uses_remitos? ? {
+                  remito_number: stop.remito_number,
+                  deliveries: stop.attempted_deliveries.map { |delivery| {
+                    external_code: delivery.external_code,
+                    remito_number: delivery.remito_number,
+                    packages_count: delivery.packages_count,
+                    notes: delivery.notes
+                  } },
+                  merchandise_summary: stop.merchandise_summary,
+                  packages_count: stop.packages_count,
+                  weight_kg: stop.weight_kg&.to_f,
+                  amount_to_collect: stop.amount_to_collect&.to_f
+                } : {}),
                 water_planned_20l: stop.water_planned_20l,
                 water_planned_12l: stop.water_planned_12l,
                 water_delivered_20l: stop.water_delivered_20l,
@@ -73,9 +87,26 @@ module Driver
                 water_returned_12l: stop.water_returned_12l,
                 water_balance_20l: stop.customer.water_balance_20l,
                 water_balance_12l: stop.customer.water_balance_12l,
+                **(current_company.water_delivery? ? {
+                  water_unit_price_20l: stop.water_unit_price_20l&.to_s("F"),
+                  water_unit_price_12l: stop.water_unit_price_12l&.to_s("F"),
+                  water_pending_20l: stop.water_pending_20l,
+                  water_pending_12l: stop.water_pending_12l,
+                  water_demand_confirmed: stop.water_demand_confirmed?,
+                  water_visit_version: stop.water_visit_version,
+                  estimated_sale: stop.amount_to_collect&.to_s("F"),
+                  account_balance: @account_balances.fetch(stop.customer_id, 0).to_d.to_s("F"),
+                  pending_transfers: @pending_transfers.fetch(stop.customer_id, 0).to_d.to_s("F"),
+                  projected_balance: (@account_balances.fetch(stop.customer_id, 0).to_d - @pending_transfers.fetch(stop.customer_id, 0).to_d).to_s("F"),
+                  payments: stop.water_payments.map { |payment| {
+                    method: payment.method, amount: payment.amount.to_s("F"), status: payment.status, source: payment.source
+                  } }
+                } : {}),
                 notes: stop.notes,
-                collected_amount: stop.collected_amount&.to_f,
-                payment_method: stop.payment_method,
+                **(current_company.uses_remitos? ? {
+                  collected_amount: stop.collected_amount&.to_f,
+                  payment_method: stop.payment_method
+                } : {}),
                 failure_reason: stop.failure_reason,
                 rescheduled_to_date: stop.rescheduled_to_date&.iso8601,
                 receiver_name: stop.receiver_name,

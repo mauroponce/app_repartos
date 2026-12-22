@@ -60,15 +60,20 @@ module Admin
     def new
       IncidentCause.seed_defaults_for!(current_company)
       prepare_new_form
+      return render :water_new, layout: !turbo_frame_request? if current_company.water_delivery?
       render layout: !turbo_frame_request?
     end
 
     def create
       IncidentCause.seed_defaults_for!(current_company)
-      result = Incidents::ReportIncident.new(
+      if current_company.water_delivery? && params.fetch(:incident, {}).keys.any? { |key| %w[outcome vehicle_blocked collected_amount payment_method delivered_packages_count pending_packages_count pending_merchandise_summary].include?(key) }
+        return head :unprocessable_entity
+      end
+      service = current_company.water_delivery? ? Incidents::ReportWaterIncident : Incidents::ReportIncident
+      result = service.new(
         company: current_company,
         actor: current_user,
-        params: incident_params
+        params: current_company.water_delivery? ? water_incident_params : incident_params
       ).call
 
       if result.success?
@@ -80,8 +85,8 @@ module Admin
         redirect_to target, notice: "Incidencia ##{result.incident.id} registrada."
       else
         @error_message = result.error
-        prepare_new_form(from_params: incident_params)
-        render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
+        prepare_new_form(from_params: current_company.water_delivery? ? water_incident_params : incident_params)
+        render(current_company.water_delivery? ? :water_new : :new, status: :unprocessable_entity, layout: !turbo_frame_request?)
       end
     end
 
@@ -300,6 +305,10 @@ module Admin
         :collection_exception_reason,
         :photo
       )
+    end
+
+    def water_incident_params
+      params.require(:incident).permit(:delivery_route_id, :stop_id, :incident_cause_id, :notes, :urgent, :photo)
     end
 
     def parse_optional_date(raw)
