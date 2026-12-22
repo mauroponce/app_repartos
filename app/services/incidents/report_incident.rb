@@ -152,7 +152,7 @@ module Incidents
 
         route.record_event!(
           kind: "incident_reported",
-          description: "Incidencia ##{incident.id} (#{incident.cause_name})#{stop ? " en #{stop.customer.name}" : ' en ruta'}",
+          description: "Incidencia ##{incident.id} (#{incident.cause_name})#{stop ? " en #{stop.customer.display_name}" : ' en ruta'}",
           actor: @actor,
           occurred_at: reported_at,
           metadata: { incident_id: incident.id, outcome: incident.outcome }

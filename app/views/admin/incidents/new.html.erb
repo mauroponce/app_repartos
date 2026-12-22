@@ -9,7 +9,7 @@
           {
             id: s.id,
             position: idx + 1,
-            customer_name: s.customer.name,
+            customer_name: s.customer.display_name,
             packages_count: s.packages_count,
             amount_to_collect: s.amount_to_collect,
             closed: s.closed?,
@@ -22,7 +22,7 @@
     causes_json = @causes.map do |c|
       {
         id: c.id,
-        name: c.name,
+        name: c.display_name,
         category: c.category,
         default_urgent: c.default_urgent?,
         requires_notes: c.requires_notes?

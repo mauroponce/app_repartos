@@ -1,5 +1,5 @@
-<% content_for :title, "Corregir visita de #{@stop.customer.name}" %>
-<header class="rh-header"><h1>Corregir visita · <%= @stop.customer.name %></h1><%= link_to "Volver", admin_tracking_path(date: @stop.scheduled_date), class: "btn-ghost" %></header>
+<% content_for :title, "Corregir visita de #{@stop.customer.display_name}" %>
+<header class="rh-header"><h1>Corregir visita · <%= @stop.customer.display_name %></h1><%= link_to "Volver", admin_tracking_path(date: @stop.scheduled_date), class: "btn-ghost" %></header>
 <div class="rh-page"><div class="rh-page-stack max-w-2xl">
   <div class="rh-card p-5 text-[13px] space-y-1">
     <div>Visita #<%= @stop.id %> · <%= short_es_date(@stop.scheduled_date) %></div>

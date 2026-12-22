@@ -10,7 +10,7 @@
       <label class="rh-field">
         <span>Cliente</span>
         <%= f.select :customer_id,
-              options_for_select(@customers.map { |c| [ "#{c.name} — #{c.full_address}", c.id, { data: { water_20l: c.water_usual_20l, water_12l: c.water_usual_12l } } ] }, stop.customer_id),
+              options_for_select(@customers.map { |c| [ "#{c.display_name} — #{c.full_address}", c.id, { data: { water_20l: c.water_usual_20l, water_12l: c.water_usual_12l } } ] }, stop.customer_id),
               { include_blank: "Seleccionar cliente…" }, required: true, class: "rh-select",
               data: { action: "change->water-stop#customerChanged", water_stop_target: "customer" } %>
       </label>

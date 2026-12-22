@@ -20,7 +20,8 @@ class Customer < ApplicationRecord
 
   accepts_nested_attributes_for :customer_schedules, allow_destroy: true, reject_if: :all_blank
 
-  validates :name, presence: true, length: { maximum: 120 }
+  validates :name, length: { maximum: 120 }
+  validates :name, presence: true, unless: -> { company&.water_delivery? }
   normalizes :external_code, with: ->(code) { code.to_s.strip.presence }
   validates :external_code, uniqueness: { scope: :company_id }, allow_nil: true
   validates :street, presence: true, length: { maximum: 140 }
@@ -36,6 +37,7 @@ class Customer < ApplicationRecord
   validate :validate_usual_driver_tenant
   validate :validate_water_usual_sizes
   before_validation :invalidate_changed_address
+  before_validation :normalize_blank_water_name
 
   scope :active, -> { where(active: true) }
   scope :located, -> { where.not(latitude: nil, longitude: nil) }
@@ -50,6 +52,10 @@ class Customer < ApplicationRecord
 
   def full_street
     [ street, street_number ].compact_blank.join(" ")
+  end
+
+  def display_name
+    name.presence || full_address
   end
 
   def full_address
@@ -101,6 +107,10 @@ class Customer < ApplicationRecord
   end
 
   private
+
+  def normalize_blank_water_name
+    self.name = "" if company&.water_delivery? && name.nil?
+  end
 
   def invalidate_changed_address
     return if new_record? || !(will_save_change_to_street? || will_save_change_to_street_number? || will_save_change_to_locality_id?)

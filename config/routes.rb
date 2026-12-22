@@ -42,6 +42,7 @@ Rails.application.routes.draw do
     get "cuentas-corrientes/:customer_id", to: "water_accounts#show", as: :water_account
     post "cuentas-corrientes/:customer_id/pagos", to: "water_accounts#create_payment", as: :water_account_payments
     post "cuentas-corrientes/:customer_id/ajustes", to: "water_accounts#create_adjustment", as: :water_account_adjustments
+    post "cuentas-corrientes/:customer_id/confirmar-apertura", to: "water_accounts#confirm_opening", as: :confirm_water_account_opening
     patch "transferencias/:id/revisar", to: "water_accounts#review_transfer", as: :review_water_transfer
 
     resources :incidents, path: "incidencias", only: %i[index new create show] do
@@ -91,6 +92,7 @@ Rails.application.routes.draw do
 
     resources :customers, path: "clientes", only: %i[index new create edit update] do
       collection do
+        get :suggestions, path: "sugerencias"
         post :geocode_lookup, path: "buscar-ubicacion"
       end
       member do

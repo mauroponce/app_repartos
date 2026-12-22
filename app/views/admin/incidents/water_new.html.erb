@@ -15,7 +15,7 @@
           options_for_select(@routes.map { |route| [route.display_name, route.id] }, params.dig(:incident, :delivery_route_id) || @routes.first.id), {},
           class: "rh-select", data: { water_incident_target: "route", action: "change->water-incident#filterStops" } %></label>
         <label class="rh-field"><span>Visita</span><%= f.select :stop_id,
-          options_for_select(@routes.flat_map { |route| route.stops.select { |stop| stop.status == "pending" }.map { |stop| ["#{stop.customer.name} · ##{stop.id}", stop.id, { "data-route-id" => route.id }] } }, params.dig(:incident, :stop_id)),
+          options_for_select(@routes.flat_map { |route| route.stops.select { |stop| stop.status == "pending" }.map { |stop| ["#{stop.customer.display_name} · ##{stop.id}", stop.id, { "data-route-id" => route.id }] } }, params.dig(:incident, :stop_id)),
           { include_blank: "En la ruta (sin visita)" }, class: "rh-select", data: { water_incident_target: "stop", action: "change->water-incident#filterStops" } %></label>
         <label class="rh-field"><span>Causa</span><%= f.select :incident_cause_id,
           options_for_select(@causes.map { |cause| ["#{cause.name} (#{cause.category == 'route' ? 'ruta' : 'visita'})", cause.id, { "data-category" => cause.category }] }, params.dig(:incident, :incident_cause_id)),

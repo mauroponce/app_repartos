@@ -1,0 +1,26 @@
+    <details class="pt-3 border-t" style="border-color:var(--stroke);">
+      <summary class="text-[12.5px] font-semibold cursor-pointer" style="color:var(--link);"><%= current_company.water_delivery? ? "Indicaciones y estado" : "Teléfono, código, carga habitual y estado" %></summary>
+      <div class="mt-3 space-y-3">
+        <% unless current_company.water_delivery? %><label class="rh-field">
+          <span>Teléfono</span>
+          <%= f.telephone_field :phone, class: "rh-input" %>
+        </label><% end %>
+        <% unless current_company.water_delivery? %><div class="grid grid-cols-2 gap-2.5">
+          <label class="rh-field">
+            <span>Bultos habituales</span>
+            <%= f.number_field :default_packages_count, min: 0, class: "rh-input" %>
+          </label>
+          <label class="rh-field">
+            <span>Peso habitual (kg)</span>
+            <%= f.number_field :default_weight_kg, min: 0, step: "0.1", class: "rh-input" %>
+          </label>
+        </div><% end %>
+        <label class="rh-field">
+          <span><%= current_company.water_delivery? ? "Indicaciones para el repartidor" : "Notas" %></span>
+          <%= f.text_area :notes, rows: 2, class: "rh-textarea" %>
+        </label>
+        <label class="flex items-center gap-2 text-[13px] font-semibold cursor-pointer">
+          <%= f.check_box :active, class: "w-4 h-4" %> Cliente activo
+        </label>
+      </div>
+    </details>

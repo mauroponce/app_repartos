@@ -120,6 +120,8 @@ module Imports
               default_packages_count: packages_count,
               water_usual_20l: row.water_usual_20l || 0,
               water_usual_12l: row.water_usual_12l || 0,
+              water_balance_20l_known: !@company.water_delivery? || !row.water_initial_20l.nil?,
+              water_balance_12l_known: !@company.water_delivery? || !row.water_initial_12l.nil?,
               latitude: row.latitude,
               longitude: row.longitude,
               location_status: row.latitude.present? ? row.location_status : "unlocated",

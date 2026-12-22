@@ -71,6 +71,16 @@ module Admin
       redirect_to admin_water_account_path(params[:customer_id]), alert: e.message
     end
 
+    def confirm_opening
+      customer = current_company.customers.find(params[:customer_id])
+      Water::ConfirmAccountOpening.new(customer: customer, actor: current_user,
+        amount: params[:amount], direction: params[:direction],
+        office_request_id: params[:office_request_id]).call
+      redirect_to admin_water_account_path(customer), notice: "Saldo de cuenta confirmado."
+    rescue Water::ConfirmAccountOpening::InvalidOpening, Water::AdjustAccount::InvalidAdjustment => e
+      redirect_to admin_water_account_path(params[:customer_id]), alert: e.message
+    end
+
     def export_customers
       customers = current_company.customers.includes(:locality).order(:name, :id).to_a
       ids = customers.map(&:id)
@@ -81,10 +91,13 @@ module Admin
         customers.each do |customer|
           balance = balances.fetch(customer.id, 0).to_d
           pending_amount = pending.fetch(customer.id, 0).to_d
-          out << [ customer.external_code, customer.name, customer.full_street, customer.locality.name,
-            customer.water_balance_20l, customer.water_balance_12l,
-            customer.water_account_opening_known? ? "Sí" : "No", decimal_csv(balance),
-            decimal_csv(pending_amount), decimal_csv(balance - pending_amount) ].map { |value| safe_csv(value) }
+          out << [ customer.external_code, customer.display_name, customer.full_street, customer.locality.name,
+            (customer.water_balance_20l if customer.water_balance_20l_known?),
+            (customer.water_balance_12l if customer.water_balance_12l_known?),
+            customer.water_account_opening_known? ? "Sí" : "No",
+            (decimal_csv(balance) if customer.water_account_opening_known?),
+            decimal_csv(pending_amount),
+            (decimal_csv(balance - pending_amount) if customer.water_account_opening_known?) ].map { |value| safe_csv(value) }
         end
       end
       send_data "\uFEFF#{csv}", filename: "cartera_agua_#{Date.current}.csv", type: "text/csv; charset=utf-8"
@@ -111,7 +124,7 @@ module Admin
           payments = stop.water_payments.to_a
           amount = ->(method, status, source) { decimal_csv(payments.select { |p| p.method == method && p.status == status && p.source == source }.sum(&:amount).to_d) }
           office = decimal_csv(payments.select { |p| p.source == "office" && p.status == "confirmed" }.sum(&:amount).to_d)
-          out << [ stop.scheduled_date.iso8601, stop.id, stop.customer.external_code, stop.customer.name,
+          out << [ stop.scheduled_date.iso8601, stop.id, stop.customer.external_code, stop.customer.display_name,
             stop.delivery_route&.display_name, stop.delivery_route&.driver&.name,
             Stop::STATUS_LABELS.fetch(stop.status), stop.water_planned_20l, stop.water_planned_12l,
             stop.water_delivered_20l, stop.water_delivered_12l, stop.water_returned_20l, stop.water_returned_12l,
@@ -142,7 +155,7 @@ module Admin
           amount = entry.amount.to_d
           out << [ entry.occurred_at.iso8601, (entry.payment&.created_at || entry.created_at).iso8601,
             entry.payment&.reviewed_at&.iso8601, entry.created_at.iso8601,
-            entry.customer.external_code, entry.customer.name,
+            entry.customer.external_code, entry.customer.display_name,
             entry.kind, entry.stop_id, entry.payment&.method, entry.payment&.source,
             entry.payment&.status, entry.payment&.reference, entry.reason, entry.actor&.name,
             (amount.positive? ? decimal_csv(amount) : "0.00"), (amount.negative? ? decimal_csv(-amount) : "0.00") ].map { |value| safe_csv(value) }

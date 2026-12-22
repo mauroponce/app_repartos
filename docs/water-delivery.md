@@ -1,6 +1,6 @@
 # Reparto de agua: configuración y operación
 
-El perfil está disponible en el alta de Super Admin. Las empresas reales comienzan vacías; el escenario ficticio se crea sólo mediante la tarea `demo:prepare PROFILE=water` y conserva las restricciones de seguridad de producción de `lib/tasks/demo.rake`.
+El perfil está disponible en el alta de Super Admin. Las empresas reales comienzan vacías; el escenario ficticio se crea sólo mediante una ejecución de `demo:prepare PROFILE=water`, con credenciales demo en variables de entorno. Esa tarea crea la empresa West Water de demostración, sus usuarios, 20 clientes recurrentes y las visitas del día, y conserva las restricciones de seguridad de producción de `lib/tasks/demo.rake`.
 
 ## Alta y configuración
 

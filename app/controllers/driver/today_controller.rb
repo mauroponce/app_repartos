@@ -56,7 +56,7 @@ module Driver
                 customer_id: stop.customer_id,
                 position: stop.position,
                 status: stop.status,
-                customer_name: stop.customer.name,
+                customer_name: stop.customer.display_name,
                 customer_phone: stop.customer.phone,
                 address: stop.customer.full_address,
                 address_details: stop.customer.address_details,
@@ -87,6 +87,8 @@ module Driver
                 water_returned_12l: stop.water_returned_12l,
                 water_balance_20l: stop.customer.water_balance_20l,
                 water_balance_12l: stop.customer.water_balance_12l,
+                water_balance_20l_known: stop.customer.water_balance_20l_known?,
+                water_balance_12l_known: stop.customer.water_balance_12l_known?,
                 **(current_company.water_delivery? ? {
                   water_unit_price_20l: stop.water_unit_price_20l&.to_s("F"),
                   water_unit_price_12l: stop.water_unit_price_12l&.to_s("F"),

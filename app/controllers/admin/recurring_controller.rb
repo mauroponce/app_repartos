@@ -34,7 +34,7 @@ module Admin
 
       schedules = schedules.where(interval_weeks: params[:interval]) if %w[1 2].include?(params[:interval])
 
-      @schedules = schedules.to_a.sort_by { |s| [ time_sort_key(s), s.customer.name.downcase ] }
+      @schedules = schedules.to_a.sort_by { |s| [ time_sort_key(s), s.customer.display_name.downcase ] }
       @packages_total = @schedules.sum { |s| s.customer.default_packages_count.to_i }
     end
 

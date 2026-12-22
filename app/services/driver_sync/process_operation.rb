@@ -434,7 +434,7 @@ module DriverSync
       )
       incident.incident_events.create!(company: @company, actor: @user, actor_name: @user.name,
         kind: "reported", description: "#{cause.name} informado por #{@user.name}.", occurred_at: timestamp)
-      route.record_event!(kind: "incident_reported", description: "Incidencia ##{incident.id} en #{stop.customer.name}",
+      route.record_event!(kind: "incident_reported", description: "Incidencia ##{incident.id} en #{stop.customer.display_name}",
         actor: @user, occurred_at: timestamp, metadata: { incident_id: incident.id })
     end
 

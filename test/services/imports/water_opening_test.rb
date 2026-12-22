@@ -27,6 +27,8 @@ class Imports::WaterOpeningTest < ActiveSupport::TestCase
     assert_equal 6000, customer.water_account_balance
     assert customer.water_account_opening_known?
     assert_equal 2, customer.water_usual_20l
+    assert_not customer.water_balance_20l_known?
+    assert_not customer.water_balance_12l_known?
 
     second = make_import(debt: 6000)
     Imports::CommitImport.new(second).call
@@ -40,6 +42,17 @@ class Imports::WaterOpeningTest < ActiveSupport::TestCase
     assert_raises(ArgumentError) { Imports::CommitImport.new(changed).call }
     assert_equal "ready_for_review", changed.reload.status
     assert_equal 6000, @company.customers.find_by!(external_code: "0007").water_account_balance
+  end
+
+  test "imported zero containers are known without a fictitious movement" do
+    batch = make_import(debt: nil)
+    batch.rows.sole.update!(water_initial_20l: 0)
+    Imports::CommitImport.new(batch).call
+    customer = @company.customers.find_by!(external_code: "0007")
+    assert customer.water_balance_20l_known?
+    assert_not customer.water_balance_12l_known?
+    assert_empty customer.water_container_movements
+    assert_not customer.water_account_opening_known?
   end
 
   test "incomplete included row rolls back the whole water import" do

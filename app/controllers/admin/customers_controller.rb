@@ -4,27 +4,41 @@ module Admin
 
     def index
       @query = params[:q].to_s.strip
-      @location_filter = params[:location_status].to_s.strip
-      @customers = current_company.customers
-        .includes(:locality, :usual_driver, :customer_schedules)
-        .search(@query)
-        .order(:name)
-      @customers = @customers.where(location_status: @location_filter) if Customer::LOCATION_STATUSES.include?(@location_filter)
+      @query = "" if @query.length < 3
+      scope = current_company.customers.search(@query)
+      @total = scope.count
+      @page = [ params[:page].to_i, 1 ].max
+      @page = [ @page, [ (@total.to_f / 20).ceil, 1 ].max ].min
+      @customers = scope.includes(:locality, :usual_driver, :customer_schedules)
+        .order(:name, :id).limit(20).offset((@page - 1) * 20)
       if current_company.water_delivery?
         @account_balances = current_company.water_account_entries.where(customer_id: @customers.select(:id)).group(:customer_id).sum(:amount)
       end
     end
 
+    def suggestions
+      query = params[:q].to_s.strip
+      customers = if query.length >= 3
+        current_company.customers.search(query).includes(:locality).order(:name, :id).limit(8)
+      else
+        []
+      end
+      render json: customers.map { |customer| { name: customer.display_name, address: customer.full_address } }
+    end
+
     def new
-      @customer = current_company.customers.new(active: true, time_window_mode: "any")
+      @customer = current_company.customers.new(
+        active: true,
+        time_window_mode: "any",
+        locality: current_company.depot_locality
+      )
       load_form_collections
       render layout: false if turbo_frame_request?
     end
 
     def create
       @customer = current_company.customers.new(customer_params)
-      initial_balances = water_initial_balances
-      opening = water_opening_amounts
+      initial_balances, opening = water_opening_selection
       apply_location_flags(@customer)
       normalize_customer_time_window(@customer)
 
@@ -34,7 +48,7 @@ module Admin
         if saved
           initial_balances.each do |size, balance|
             Water::AdjustBalance.new(customer: @customer, size_liters: size, new_balance: balance,
-              actor: current_user, reason: "Saldo inicial al crear el cliente", kind: "initial").call if balance.positive?
+              actor: current_user, reason: "Envases declarados al incorporar el cliente", kind: "initial").call
           end
           if opening
             amount = (opening[:water_opening_debt] || 0).to_d - (opening[:water_opening_credit] || 0).to_d
@@ -164,11 +178,51 @@ module Admin
 
       { 20 => params[:water_initial_20l], 12 => params[:water_initial_12l] }.transform_values do |raw|
         value = raw.blank? ? 0 : Integer(raw.to_s, 10)
-        raise Water::AdjustBalance::InvalidAdjustment, "El saldo inicial debe ser un entero no negativo." if value.negative?
+        raise Water::AdjustBalance::InvalidAdjustment, "La cantidad de envases debe ser un entero entre 0 y 2.147.483.647." unless value.between?(0, 2_147_483_647)
         value
       end
     rescue ArgumentError
-      raise Water::AdjustBalance::InvalidAdjustment, "El saldo inicial debe ser un entero no negativo."
+      raise Water::AdjustBalance::InvalidAdjustment, "La cantidad de envases debe ser un entero entre 0 y 2.147.483.647."
+    end
+
+    def water_opening_selection
+      return [ water_initial_balances, water_opening_amounts ] unless current_company.water_delivery?
+
+      incorporation = params[:water_incorporation].presence ||
+        ((params.key?(:water_opening_known) || params.key?(:water_initial_20l) || params.key?(:water_initial_12l)) ? "existing" : "new")
+      raise ArgumentError, "Elegí cómo incorporás al cliente." unless %w[new existing].include?(incorporation)
+
+      if incorporation == "new"
+        @customer.water_balance_20l_known = true
+        @customer.water_balance_12l_known = true
+        @customer.water_account_opening_known = true
+        return [ {}, nil ]
+      end
+
+      containers = params[:water_containers_status].presence || "known"
+      account = params[:water_account_status].presence || (params[:water_opening_known] == "1" ? "legacy" : "pending")
+      raise ArgumentError, "Elegí el estado de los envases." unless %w[none known pending].include?(containers)
+      raise ArgumentError, "Elegí el estado de la cuenta corriente." unless %w[none debt credit pending legacy].include?(account)
+
+      if containers == "pending"
+        @customer.water_balance_20l_known = false
+        @customer.water_balance_12l_known = false
+        balances = {}
+      else
+        balances = containers == "known" ? water_initial_balances : {}
+      end
+
+      opening = case account
+      when "none" then { water_opening_debt: nil, water_opening_credit: nil }
+      when "debt", "credit"
+        amount = params[:water_opening_amount]
+        values, error = Imports::WaterOpeningAmounts.parse({ "water_opening_#{account}".to_sym => amount }, enabled: true)
+        raise ArgumentError, error if error
+        raise ArgumentError, "Ingresá un importe mayor a cero y menor a 10.000.000.000." unless values["water_opening_#{account}".to_sym]&.between?(0.01, 9_999_999_999.99)
+        values
+      when "legacy" then water_opening_amounts
+      end
+      [ balances, opening ]
     end
 
     def water_opening_amounts

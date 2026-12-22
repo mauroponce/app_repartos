@@ -1,7 +1,7 @@
 <% content_for :title, "Corregir entrega" %>
 <div class="rh-page">
   <div class="rh-page-stack max-w-xl">
-    <h1>Corregir entrega de <%= @stop.customer.name %></h1>
+    <h1>Corregir entrega de <%= @stop.customer.display_name %></h1>
     <p class="text-[13px]">El cierre original queda registrado en el historial de la ruta. Usá esta opción sólo para corregir un dato confirmado.</p>
     <%= form_with url: correct_admin_stop_path(@stop), method: :patch, class: "rh-card p-5 space-y-3", data: { controller: "payment-method" } do |f| %>
       <label class="rh-field"><span>Estado</span><%= f.select :status, %w[pending delivered partially_delivered not_delivered].map { |s| [Stop::STATUS_LABELS[s], s] }, { selected: @stop.status }, class: "rh-select" %></label>

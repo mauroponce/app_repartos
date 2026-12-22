@@ -16,19 +16,20 @@
   <div class="rh-page-stack">
     <div class="rh-card">
       <div class="px-5 py-4 border-b flex items-center justify-between gap-3 flex-wrap" style="border-color:var(--stroke);">
-      <%= form_with url: admin_customers_path, method: :get, class: "flex items-center gap-2 flex-wrap flex-1" do %>
+      <%= form_with url: admin_customers_path, method: :get, class: "flex items-center gap-2 flex-wrap flex-1",
+            data: { controller: "customer-search", customer_search_url_value: suggestions_admin_customers_path, turbo_frame: "customers-results" } do %>
         <div class="relative flex-1 min-w-[220px] max-w-md">
-          <%= search_field_tag :q, @query, placeholder: "Buscar por nombre, calle, localidad o código…", class: "rh-input" %>
+          <%= search_field_tag :q, @query, placeholder: (current_company.water_delivery? ? "Buscar por nombre, calle o localidad…" : "Buscar por nombre, calle, localidad o código…"), class: "rh-input",
+                autocomplete: "off", role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": "customer-suggestions",
+                data: { customer_search_target: "input", action: "input->customer-search#search keydown->customer-search#keydown" } %>
+          <div id="customer-suggestions" role="listbox" class="hidden absolute z-20 top-full mt-1 w-full rounded-lg border shadow-lg max-h-64 overflow-y-auto"
+               style="background:var(--surface);border-color:var(--stroke);" data-customer-search-target="suggestions"></div>
         </div>
-        <%= select_tag :location_status,
-              options_for_select([ [ "Todas las ubicaciones", "" ], [ "Confirmadas", "confirmed" ], [ "Revisar pin", "needs_review" ], [ "Sin ubicar", "unlocated" ] ], @location_filter),
-              onchange: "this.form.requestSubmit()",
-              class: "rh-select w-auto min-w-[180px]" %>
-        <%= submit_tag "Buscar", class: "btn-ghost" %>
       <% end %>
-      <span class="text-[12.5px]" style="color:var(--muted);"><%= @customers.size %> clientes</span>
     </div>
 
+    <%= turbo_frame_tag "customers-results", data: { turbo_action: "advance" } do %>
+    <div class="px-5 py-2 text-[12.5px]" style="color:var(--muted);"><%= @total %> clientes</div>
     <% if @customers.any? %>
       <div class="overflow-x-auto overflow-y-visible">
         <table class="rh-table">
@@ -45,18 +46,20 @@
             <% @customers.each do |c| %>
               <tr>
                 <td>
-                  <div class="font-semibold"><%= c.name %></div>
-                  <div class="text-[11px]" style="color:var(--muted);">ID <%= c.id %><%= " · Código #{c.external_code}" if c.external_code.present? %></div>
-                  <div class="text-[12px]" style="color:var(--muted);">
-                    <%= c.phone %>
+                  <div class="font-semibold"><%= c.display_name %></div>
+                  <% if !current_company.water_delivery? && c.external_code.present? %>
+                    <div class="text-[11px]" style="color:var(--muted);">Código <%= c.external_code %></div>
+                  <% end %>
+                  <div class="text-[12px] flex items-center gap-1" style="color:var(--muted);">
+                    <% if c.phone.present? %><%= lucide_icon("Phone", size: 12) %><%= c.phone %><% end %>
                     <% unless c.active? %> <%= status_pill("Inactivo", :grey) %><% end %>
                   </div>
                   <% if current_company.water_enabled? || c.water_balance_20l.positive? || c.water_balance_12l.positive? %>
-                    <div class="text-[11.5px]" style="color:var(--link);"><%= link_to "Envases: #{c.water_balance_20l} × 20 L · #{c.water_balance_12l} × 12 L", water_balance_admin_customer_path(c) %></div>
+                    <div class="text-[11.5px]" style="color:var(--link);"><%= link_to "Envases: #{c.water_balance_20l_known? ? c.water_balance_20l : 'Pendiente'} × 20 L · #{c.water_balance_12l_known? ? c.water_balance_12l : 'Pendiente'} × 12 L", water_balance_admin_customer_path(c) %></div>
                   <% end %>
                   <% if current_company.water_delivery? %>
                     <% balance = @account_balances.fetch(c.id, 0).to_d %>
-                    <div class="text-[11.5px]"><%= link_to "Cuenta: #{balance.positive? ? 'Debe' : balance.negative? ? 'A favor' : 'Al día'} #{format_ars(balance.abs)}#{c.water_account_opening_known? ? '' : ' · apertura desconocida'}", admin_water_account_path(c), class: "btn-link" %></div>
+                    <div class="text-[11.5px]"><%= link_to "Cuenta: #{c.water_account_opening_known? ? "#{balance.positive? ? 'Debe' : balance.negative? ? 'A favor' : 'Al día'} #{format_ars(balance.abs)}" : 'Saldo previo pendiente de confirmar'}", admin_water_account_path(c), class: "btn-link" %></div>
                   <% end %>
                 </td>
                 <td>
@@ -99,6 +102,7 @@
                     <%= button_to (c.active? ? "Desactivar" : "Activar"),
                           toggle_active_admin_customer_path(c),
                           method: :patch,
+                          data: { turbo_frame: "_top" },
                           role: "menuitem",
                           class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
                           style: "color:var(--text)" %>
@@ -111,7 +115,7 @@
       </div>
     <% else %>
       <div class="p-12 text-center">
-        <div class="font-bold text-[15px] mb-1"><%= @query.present? || @location_filter.present? ? "Sin coincidencias" : "Todavía no cargaste clientes" %></div>
+        <div class="font-bold text-[15px] mb-1"><%= @query.present? ? "Sin coincidencias" : "Todavía no cargaste clientes" %></div>
         <p class="text-[13px] mb-5" style="color:var(--muted);">Cargá tu primer cliente manualmente o importá un padrón en CSV/XLSX.</p>
         <div class="inline-flex gap-2">
           <%= link_to "Importar clientes", new_admin_customer_import_path, class: "btn-ghost" %>
@@ -119,6 +123,16 @@
         </div>
       </div>
       <% end %>
+      <% if @total > 20 %>
+        <nav class="flex items-center justify-between gap-3 px-5 py-4 border-t" style="border-color:var(--stroke);" aria-label="Páginas de clientes">
+          <span class="text-[12.5px]" style="color:var(--muted);">Página <%= @page %> de <%= (@total.to_f / 20).ceil %></span>
+          <div class="flex gap-2">
+            <% if @page > 1 %><%= link_to "Anterior", admin_customers_path(q: @query, page: @page - 1), class: "btn-ghost" %><% end %>
+            <% if @page * 20 < @total %><%= link_to "Siguiente", admin_customers_path(q: @query, page: @page + 1), class: "btn-ghost" %><% end %>
+          </div>
+        </nav>
+      <% end %>
+    <% end %>
     </div>
   </div>
 </div>

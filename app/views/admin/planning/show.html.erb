@@ -155,7 +155,7 @@
                            data-planning-bulk-target="checkbox"
                            data-action="change->planning-bulk#toggle"
                            class="mt-1 cursor-pointer shrink-0"
-                           aria-label="Seleccionar <%= stop.customer.name %>">
+                           aria-label="Seleccionar <%= stop.customer.display_name %>">
                   <% end %>
 
                   <div class="min-w-0 flex-1">
@@ -166,10 +166,10 @@
                                 data-action="click->map#focusStop"
                                 data-map-lat-param="<%= stop.customer.latitude %>"
                                 data-map-lon-param="<%= stop.customer.longitude %>">
-                          <%= stop.customer.name %>
+                          <%= stop.customer.display_name %>
                         </button>
                       <% else %>
-                        <div class="font-bold text-[13.5px] truncate"><%= stop.customer.name %></div>
+                        <div class="font-bold text-[13.5px] truncate"><%= stop.customer.display_name %></div>
                       <% end %>
 
                       <div class="inline-flex items-center gap-1.5 shrink-0">
@@ -302,7 +302,7 @@
             <div class="mt-2 space-y-1.5">
               <% @skipped_stops.each do |stop| %>
                 <div class="flex items-center justify-between">
-                  <span><%= stop.customer.name %></span>
+                  <span><%= stop.customer.display_name %></span>
                   <%= button_to "Recuperar", restore_admin_stop_path(stop), method: :patch, class: "btn-link text-[11.5px] py-0 min-h-[24px]" %>
                 </div>
               <% end %>
@@ -400,7 +400,7 @@
                                   data-action="click->map#focusStop"
                                   data-map-lat-param="<%= stop.customer.latitude %>"
                                   data-map-lon-param="<%= stop.customer.longitude %>">
-                            <%= stop.customer.name %>
+                            <%= stop.customer.display_name %>
                           </button>
                           <%= render "admin/planning/stop_status_badge", stop: stop %>
                         </div>

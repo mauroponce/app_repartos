@@ -10,6 +10,10 @@ class DemoWaterTest < ApplicationSystemTestCase
           longitude: index == 3 ? -58.388453 : -58.4 + index * 0.01)
       end
     end
+    Locality.find_or_create_by!(georef_id: Demo::Commercial::WATER_LOCALITY_ID) do |locality|
+      locality.assign_attributes(province_code: "AR-B", province_name: "Buenos Aires",
+        department_name: "Morón", name: "Morón", latitude: -34.651058, longitude: -58.621854)
+    end
     company = Demo::Commercial.prepare!(profile: "water", admin_email: "admin-agua@demo.rutahoy.test",
       admin_password: "password123", driver_password: "driverpassword123")
     screenshots = Rails.root.join("tmp", "screenshots", "demo-water")
@@ -21,8 +25,14 @@ class DemoWaterTest < ApplicationSystemTestCase
     click_button "Ingresar"
     assert_current_path admin_planning_path
     visit admin_planning_path(date: Date.current)
-    assert_text "90 paradas"
-    assert_selector ".rh-pin", minimum: 90, wait: 15
+    assert_text "20 paradas"
+    assert_equal 20, company.customers.count
+    today = company.delivery_routes.minimum(:scheduled_date)
+    assert_equal 20, company.stops.where(scheduled_date: today).count
+    assert_equal 2, company.stops.where(scheduled_date: today + 1).count
+    assert_equal 20, company.customer_schedules.active.count
+    assert_equal 3, company.delivery_routes.count
+    assert_selector ".rh-pin", minimum: 20, wait: 15
     save_screenshot(screenshots.join("planificacion.png"))
     visit admin_tracking_path(date: Date.current)
     assert_text "Seguimiento"
@@ -35,7 +45,7 @@ class DemoWaterTest < ApplicationSystemTestCase
       fill_in "password", with: "driverpassword123"
       click_button "Ingresar"
       assert_current_path driver_today_path
-      assert_text "Venta estimada $12.000", wait: 30
+      assert_text "Venta estimada $21.000", wait: 30
       save_screenshot(screenshots.join("repartidor.png"))
       first(:button, "Cerrar parada").click
       within "dialog" do

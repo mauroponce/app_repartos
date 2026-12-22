@@ -40,7 +40,7 @@
     <%# ---- Contexto de cliente/parada y Repartidor en ese momento ---- %>
     <div class="ix-inset">
       <% if customer %>
-        <div class="font-bold text-[14px]"><%= customer.name %></div>
+        <div class="font-bold text-[14px]"><%= customer.display_name %></div>
         <div class="text-[12px]" style="color:var(--muted);"><%= customer.full_address %></div>
         <% if customer.phone.present? %>
           <div class="mt-1"><%= whatsapp_phone_link(customer.phone) %></div>

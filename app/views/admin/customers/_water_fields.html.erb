@@ -1,0 +1,63 @@
+<% if customer.new_record? %>
+  <% incorporation = params[:water_incorporation].presence || "new" %>
+  <% containers = params[:water_containers_status].presence || "none" %>
+  <% account = params[:water_account_status].presence || "none" %>
+  <fieldset class="pt-3 border-t space-y-2" style="border-color:var(--stroke);">
+    <legend class="font-bold text-[13px]">Incorporación del cliente</legend>
+    <label class="flex gap-2 items-start text-[13px]"><%= radio_button_tag :water_incorporation, "new", incorporation == "new", data: { action: "change->water-customer#sync" } %> Es un cliente nuevo de la distribuidora</label>
+    <label class="flex gap-2 items-start text-[13px]"><%= radio_button_tag :water_incorporation, "existing", incorporation == "existing", data: { action: "change->water-customer#sync" } %> Ya es cliente de la distribuidora y lo estoy incorporando al sistema</label>
+  </fieldset>
+<% end %>
+
+<section class="pt-3 border-t space-y-2" style="border-color:var(--stroke);">
+  <h3 class="font-bold text-[13px]">Consumo habitual por visita</h3>
+  <p class="text-[12px]" style="color:var(--muted);">Estas cantidades son estimaciones para planificar el reparto y la carga del vehículo. No representan ventas ni entregas confirmadas.</p>
+  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <% current_company.water_sizes.each do |size| %>
+      <label class="rh-field"><span>Bidones de <%= size %> L</span>
+        <span class="inline-flex items-stretch gap-1">
+          <button type="button" class="btn-ghost px-3" aria-label="Restar bidón de <%= size %> L" data-action="water-customer#decrement">−</button>
+          <%= f.number_field "water_usual_#{size}l", min: 0, step: 1, class: "rh-input text-center", style: "width:4.5rem", data: { water_counter: true } %>
+          <button type="button" class="btn-ghost px-3" aria-label="Sumar bidón de <%= size %> L" data-action="water-customer#increment">+</button>
+        </span>
+      </label>
+    <% end %>
+  </div>
+</section>
+
+<% if customer.new_record? %>
+  <div data-water-customer-target="existing" <%= "hidden" unless incorporation == "existing" %> class="space-y-4">
+    <section class="pt-3 border-t space-y-2" style="border-color:var(--stroke);">
+      <h3 class="font-bold text-[13px]">Envases prestados</h3>
+      <label class="rh-field"><span>Envases en poder del cliente</span>
+        <%= select_tag :water_containers_status, options_for_select([
+          ["No tiene envases nuestros", "none"], ["Sé cuántos envases tiene", "known"], ["Pendiente de confirmar", "pending"]
+        ], containers), class: "rh-select", data: { action: "change->water-customer#sync" } %>
+      </label>
+      <div data-water-customer-target="containers" <%= "hidden" unless containers == "known" %> class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <% current_company.water_sizes.each do |size| %>
+          <label class="rh-field"><span>Envases de <%= size %> L en poder del cliente</span>
+            <%= number_field_tag "water_initial_#{size}l", params["water_initial_#{size}l"] || 0, min: 0, step: 1, class: "rh-input", disabled: containers != "known" || incorporation != "existing" %>
+          </label>
+        <% end %>
+      </div>
+    </section>
+    <section class="pt-3 border-t space-y-2" style="border-color:var(--stroke);">
+      <h3 class="font-bold text-[13px]">Cuenta corriente</h3>
+      <label class="rh-field"><span>Estado al incorporarlo</span>
+        <%= select_tag :water_account_status, options_for_select([
+          ["No tiene deuda ni saldo a favor", "none"], ["Tiene deuda pendiente", "debt"],
+          ["Tiene dinero a favor", "credit"], ["Pendiente de confirmar", "pending"]
+        ], account), class: "rh-select", data: { action: "change->water-customer#sync" } %>
+      </label>
+      <label class="rh-field" data-water-customer-target="amount" <%= "hidden" unless %w[debt credit].include?(account) %>>
+        <span>Importe (ARS)</span>
+        <%= text_field_tag :water_opening_amount, params[:water_opening_amount], inputmode: "decimal", class: "rh-input", disabled: !%w[debt credit].include?(account) || incorporation != "existing" %>
+      </label>
+    </section>
+  </div>
+<% else %>
+  <div class="pt-3 border-t text-[12px]" style="border-color:var(--stroke);">
+    <%= link_to "Ver envases y movimientos", water_balance_admin_customer_path(customer), class: "btn-link", data: { turbo_frame: "_top" } %>
+  </div>
+<% end %>

@@ -71,7 +71,7 @@ module Imports
       end
       if stop
         stop.lock!
-        raise UnresolvedRows, "La visita del cliente #{customer.name} cambió; revisá el lote." if stop.status != "pending" || (stop.delivery_route && stop.delivery_route.status != "draft")
+        raise UnresolvedRows, "La visita del cliente #{customer.display_name} cambió; revisá el lote." if stop.status != "pending" || (stop.delivery_route && stop.delivery_route.status != "draft")
         return stop
       end
 
@@ -104,7 +104,7 @@ module Imports
           start_time = [ start_time, schedule_start ].max if schedule_start
           end_time = [ end_time, schedule_end ].min if schedule_end
         end
-        raise UnresolvedRows, "Los horarios del cliente #{stop.customer.name} no se superponen." unless start_time < end_time
+        raise UnresolvedRows, "Los horarios del cliente #{stop.customer.display_name} no se superponen." unless start_time < end_time
         stop.time_window_mode = "window"
         stop.window_start = start_time
         stop.window_end = end_time

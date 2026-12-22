@@ -165,7 +165,9 @@
                             class: "space-y-2" do |f| %>
                         <div class="flex items-center gap-1.5 flex-wrap">
                           <%= f.text_field :normalized_name, placeholder: "Nombre", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[145px]" %>
-                          <%= f.text_field :normalized_external_code, placeholder: "Código externo", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[110px]" %>
+                          <% unless company.water_delivery? %>
+                            <%= f.text_field :normalized_external_code, placeholder: "Código externo", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[110px]" %>
+                          <% end %>
                           <% if company.water_enabled? %>
                             <%= f.number_field :water_initial_20l, min: 0, step: 1, placeholder: "Saldo 20 L", title: "Saldo inicial de bidones de 20 L; vacío conserva el valor actual", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[95px]" %>
                             <%= f.number_field :water_initial_12l, min: 0, step: 1, placeholder: "Saldo 12 L", title: "Saldo inicial de bidones de 12 L; vacío conserva el valor actual", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[95px]" %>

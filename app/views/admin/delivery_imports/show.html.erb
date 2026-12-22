@@ -34,9 +34,10 @@
       <% if @batch.status == "review" %>
         <%= form_with url: update_row_admin_delivery_import_path(@batch, row_id: row.id, page: @page), method: :patch, class: "grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4" do %>
           <label class="rh-field sm:col-span-2"><span>Cliente de esta empresa</span>
-            <%= select_tag "row[customer_id]", options_for_select(@customers.map { |name, code, id| [ "#{name}#{code.present? ? " (#{code})" : ''}", id ] }, row.customer_id), include_blank: "Elegir por código o nombre", class: "rh-select" %>
+            <%= select_tag "row[customer_id]", options_for_select(@customers.map { |name, code, id| [ "#{name}#{!current_company.water_delivery? && code.present? ? " (#{code})" : ''}", id ] }, row.customer_id), include_blank: (current_company.water_delivery? ? "Elegir cliente por nombre" : "Elegir por código o nombre"), class: "rh-select" %>
           </label>
           <% { external_code: "Código entrega", customer_code: "Código cliente", customer_name: "Nombre cliente", remito_number: "Remito", scheduled_date: "Fecha DD/MM/AAAA", packages_count: "Bultos", weight_kg: "Peso kg", amount_to_collect: "Importe a cobrar", notes: "Observaciones", window_start: "Ventana desde HH:MM", window_end: "Ventana hasta HH:MM" }.each do |field, label| %>
+            <% next if field == :customer_code && current_company.water_delivery? %>
             <label class="rh-field"><span><%= label %></span><%= text_field_tag "row[data][#{field}]", row.data[field.to_s], class: "rh-input" %></label>
           <% end %>
           <label class="flex items-center gap-2"><%= hidden_field_tag "row[update_existing]", "0" %><%= check_box_tag "row[update_existing]", "1", row.update_existing? %> Autorizar cambio en pendiente</label>

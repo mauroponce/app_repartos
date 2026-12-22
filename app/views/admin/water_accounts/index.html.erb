@@ -16,12 +16,12 @@
           <% balance = @balances.fetch(customer.id, 0).to_d %>
           <% pending = @pending.fetch(customer.id, 0).to_d %>
           <tr>
-            <td><%= link_to customer.name, admin_water_account_path(customer), class: "font-semibold" %><div class="text-xs" style="color:var(--muted);"><%= customer.external_code %></div></td>
+            <td><%= link_to customer.display_name, admin_water_account_path(customer), class: "font-semibold" %></td>
             <td><%= customer.full_address %></td>
-            <td><%= customer.water_balance_20l %> × 20 L · <%= customer.water_balance_12l %> × 12 L</td>
-            <td class="text-right"><%= number_to_currency(balance) %></td>
+            <td><%= customer.water_balance_20l_known? ? customer.water_balance_20l : "Pendiente" %> × 20 L · <%= customer.water_balance_12l_known? ? customer.water_balance_12l : "Pendiente" %> × 12 L</td>
+            <td class="text-right"><%= customer.water_account_opening_known? ? number_to_currency(balance) : "Pendiente de confirmar" %></td>
             <td class="text-right"><%= number_to_currency(pending) %></td>
-            <td class="text-right"><%= number_to_currency(balance - pending) %></td>
+            <td class="text-right"><%= customer.water_account_opening_known? ? number_to_currency(balance - pending) : "Pendiente de confirmar" %></td>
           </tr>
         <% end %>
       </tbody>

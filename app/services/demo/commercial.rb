@@ -4,10 +4,43 @@ module Demo
     LOCALITY_IDS = %w[0649001001 06490010 0649001004 0602801001 06658010].freeze
     STREETS = [ "San Martín", "Belgrano", "Mitre", "Sarmiento", "Rivadavia", "Moreno", "Alsina", "Lavalle" ].freeze
     GOODS = [ "Bebidas", "Alimentos secos", "Lácteos", "Insumos gastronómicos" ].freeze
-    WATER_NAME = "Aguas del Sur — Demo RutaHoy".freeze
+    WATER_NAME = "West Water — Demo RutaHoy".freeze
+    WATER_LOCALITY_ID = "06568010".freeze
+    WATER_DEPOT = {
+      street: "Cjal. Horacio Julián", street_number: "1365",
+      latitude: -34.648893, longitude: -58.615965
+    }.freeze
+    WATER_CUSTOMER_NAMES = [
+      "Ana Pérez", "Juan García", "Lucía Fernández", "Martín López", "Sofía Martínez",
+      "Diego González", "Valentina Rodríguez", "Nicolás Gómez", "Camila Díaz", "Mateo Sánchez",
+      "Florencia Romero", "Tomás Álvarez", "Julieta Torres", "Santiago Ruiz", "Micaela Castro",
+      "Joaquín Herrera", "Agustina Medina", "Facundo Suárez", "Carolina Silva", "Pablo Acosta"
+    ].freeze
+    WATER_CUSTOMER_ADDRESSES = [
+      [ "Belgrano", "1200", -34.6618795, -58.6214632 ],
+      [ "Belgrano", "1500", -34.6638362, -58.6236874 ],
+      [ "San Martín", "1500", -34.6628367, -58.6249133 ],
+      [ "Brown", "1000", -34.65053, -58.6225075 ],
+      [ "Brown", "1300", -34.6503227, -58.6263391 ],
+      [ "Av. Rivadavia", "18000", -34.6493555, -58.6172306 ],
+      [ "Buen Viaje", "900", -34.6517375, -58.6210922 ],
+      [ "Buen Viaje", "1200", -34.6504643, -58.6239093 ],
+      [ "25 de Mayo", "800", -34.6569437, -58.6197613 ],
+      [ "25 de Mayo", "1100", -34.6485397, -58.6198095 ],
+      [ "25 de Mayo", "900", -34.6581796, -58.6197403 ],
+      [ "9 de Julio", "700", -34.6556681, -58.6185071 ],
+      [ "Cochabamba", "700", -34.646289, -58.6117074 ],
+      [ "Independencia", "700", -34.6475038, -58.6184761 ],
+      [ "Intendente Agüero", "700", -34.6647592, -58.6181077 ],
+      [ "Rivadavia", "17900", -34.6493729, -58.6160304 ],
+      [ "Rivadavia", "18100", -34.6491083, -58.6132756 ],
+      [ "Mendoza", "700", -34.6468542, -58.6225979 ],
+      [ "Alem", "700", -34.6454963, -58.6191274 ],
+      [ "Pellegrini", "700", -34.654865, -58.618477 ]
+    ].freeze
     PROFILES = {
       "general" => { name: NAME, locality_ids: LOCALITY_IDS, routes: 5, customers: 150 },
-      "water" => { name: WATER_NAME, locality_ids: [ "0602801001" ], routes: 3, customers: 90 }
+      "water" => { name: WATER_NAME, locality_ids: [ WATER_LOCALITY_ID ], routes: 3, customers: 20 }
     }.freeze
 
     def self.profile_for!(name)
@@ -32,9 +65,10 @@ module Demo
           name: scenario[:name], demo: true, province_name: "Buenos Aires",
           business_type: water ? "water_delivery" : "general_delivery",
           water_price_20l: water ? 7000 : nil, water_price_12l: water ? 5000 : nil,
-          depot_street: water ? "Avenida Espora" : "Av. Hipólito Yrigoyen", depot_street_number: water ? "1300" : "8500",
-          depot_locality: depot, depot_latitude: depot.latitude,
-          depot_longitude: depot.longitude, depot_location_confirmed: false,
+          depot_street: water ? WATER_DEPOT[:street] : "Av. Hipólito Yrigoyen",
+          depot_street_number: water ? WATER_DEPOT[:street_number] : "8500",
+          depot_locality: depot, depot_latitude: water ? WATER_DEPOT[:latitude] : depot.latitude,
+          depot_longitude: water ? WATER_DEPOT[:longitude] : depot.longitude, depot_location_confirmed: false,
           default_departure_time: "08:00", default_service_minutes: water ? 12 : 10, return_to_depot: true
         )
         admin = company.users.create!(name: "Administración demo", email_address: admin_email,
@@ -59,8 +93,9 @@ module Demo
         scenario[:customers].times do |index|
           group = index % scenario[:routes]
           locality = water ? localities.first : localities[group]
+          water_address = WATER_CUSTOMER_ADDRESSES.fetch(index) if water
           latitude, longitude = if water
-            water_coordinates(group, index / scenario[:routes])
+            water_address[2, 2]
           else
             [ locality.latitude.to_f + (((index * 7) % 17) - 8) * 0.00045,
               locality.longitude.to_f + (((index * 11) % 17) - 8) * 0.00045 ]
@@ -69,10 +104,10 @@ module Demo
           quantities = water ? water_quantities(index) : [ 0, 0 ]
           customer = company.customers.create!(
             name: water ? water_customer_name(index) : "Comercio ficticio #{format('%03d', index + 1)}",
-            external_code: "DEMO-C#{format('%03d', index + 1)}",
-            phone: water ? nil : "11#{format('%08d', 40_000_000 + index)}",
-            street: water ? water_street(group, index / scenario[:routes]) : STREETS[(index / 5) % STREETS.size],
-            street_number: water ? (900 + (index / 3) * 20).to_s : (100 + index * 13).to_s,
+            external_code: water ? nil : "DEMO-C#{format('%03d', index + 1)}",
+            phone: water ? "11-5550-#{format('%04d', index + 1)}" : "11#{format('%08d', 40_000_000 + index)}",
+            street: water ? water_address[0] : STREETS[(index / 5) % STREETS.size],
+            street_number: water ? water_address[1] : (100 + index * 13).to_s,
             locality: locality, latitude: latitude, longitude: longitude,
             location_status: "confirmed", usual_driver: drivers[group],
             default_packages_count: water ? nil : packages, default_weight_kg: water ? nil : weight,
@@ -201,21 +236,8 @@ module Demo
       %w[absent closed rejected address_not_found][(position - 13) % 4]
     end
 
-    def self.water_coordinates(group, position)
-      centers = [ [ -34.7895, -58.3885 ], [ -34.7980, -58.3820 ], [ -34.8050, -58.3950 ] ]
-      latitude, longitude = centers.fetch(group)
-      [ latitude + ((position / 6) - 2) * 0.0015,
-        longitude + ((position % 6) - 2.5) * 0.0014 ]
-    end
-
-    def self.water_street(group, position)
-      [ %w[Somellera Rosales Canale], [ "Esteban Adrogué", "Bartolomé Mitre", "Avenida Espora" ],
-        [ "Amenedo", "Francisco Seguí", "Diagonal Almirante Brown" ] ].fetch(group).fetch(position % 3)
-    end
-
     def self.water_customer_name(index)
-      kind = [ "Hogar", "Comercio", "Oficina", "Consultorio" ][index % 4]
-      "#{kind} ficticio #{format('%03d', index + 1)}"
+      WATER_CUSTOMER_NAMES.fetch(index)
     end
 
     def self.water_quantities(index)
@@ -226,7 +248,7 @@ module Demo
       [ 0, 2 ].each do |group|
         routes[group].stops.order(:position).each do |stop|
           position = stop.position
-          next if group.zero? && position > 9
+          next if group.zero? && position > 6
 
           status = water_stop_status(group, position)
           delivered_20l = status == "partially_delivered" ? [ stop.water_planned_20l - 1, 0 ].max : (status == "delivered" ? stop.water_planned_20l : 0)
@@ -262,11 +284,11 @@ module Demo
 
     def self.water_stop_status(group, position)
       return "pending" if group == 1
-      return "pending" if group.zero? && position > 9
+      return "pending" if group.zero? && position > 6
       return "delivered" if group.zero?
+      return "not_delivered" if position == 2
       return "partially_delivered" if position == 5
-      return "not_delivered" if position == 13
-      return "rescheduled" if position == 16
+      return "rescheduled" if position == 6
 
       "delivered"
     end

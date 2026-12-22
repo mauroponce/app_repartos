@@ -11,11 +11,11 @@
                 data-action="click->map#focusStop"
                 data-map-lat-param="<%= stop.customer.latitude %>"
                 data-map-lon-param="<%= stop.customer.longitude %>">
-          <span class="font-semibold"><%= stop.customer.name %></span>
+          <span class="font-semibold"><%= stop.customer.display_name %></span>
           <span class="block text-[11px]" style="color:var(--muted);"><%= stop.customer.full_address %></span>
         </button>
       <% else %>
-        <span class="font-semibold"><%= stop.customer.name %></span>
+        <span class="font-semibold"><%= stop.customer.display_name %></span>
         <span class="block text-[11px]" style="color:var(--muted);"><%= stop.customer.full_address %></span>
       <% end %>
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">

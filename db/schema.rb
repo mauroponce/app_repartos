@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_22_121000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_22_121100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -190,6 +190,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_121000) do
     t.integer "water_usual_12l", default: 0, null: false
     t.integer "water_balance_12l", default: 0, null: false
     t.boolean "water_account_opening_known", default: false, null: false
+    t.boolean "water_balance_20l_known", default: true, null: false
+    t.boolean "water_balance_12l_known", default: true, null: false
     t.index ["company_id", "active", "name"], name: "index_customers_on_company_id_and_active_and_name"
     t.index ["company_id", "external_code"], name: "index_customers_on_company_and_external_code", unique: true, where: "(external_code IS NOT NULL)"
     t.index ["company_id", "location_status"], name: "index_customers_on_company_id_and_location_status"

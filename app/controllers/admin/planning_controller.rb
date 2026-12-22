@@ -263,7 +263,7 @@ module Admin
               {
                 id: stop.id,
                 position: stop.position,
-                name: stop.customer.name,
+                name: stop.customer.display_name,
                 address: stop.customer.full_address,
                 status: stop.status,
                 time_window: stop.effective_time_window_label,
@@ -279,7 +279,7 @@ module Admin
           next unless stop.customer.located?
           {
             id: stop.id,
-            name: stop.customer.name,
+            name: stop.customer.display_name,
             address: stop.customer.full_address,
             time_window: stop.effective_time_window_label,
             usual_driver: stop.customer.usual_driver&.name,

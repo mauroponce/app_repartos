@@ -362,7 +362,9 @@ export default class extends Controller {
       this.waterAccountSummaryTarget.textContent = `Saldo confirmado: $${Number(stop.account_balance || 0).toLocaleString("es-AR")} · Transferencias pendientes: $${Number(stop.pending_transfers || 0).toLocaleString("es-AR")} · Saldo proyectado: $${Number(stop.projected_balance || 0).toLocaleString("es-AR")} · Venta estimada: $${Number(stop.estimated_sale || 0).toLocaleString("es-AR")} · Actualizado ${this.snapshot.fetched_at || "sin fecha"}`
     }
     if (this.snapshot?.water_enabled) {
-      this.waterBalancesTarget.textContent = `En poder del cliente: ${stop.water_balance_20l || 0} de 20 L · ${stop.water_balance_12l || 0} de 12 L`
+      const balance20 = stop.water_balance_20l_known === false ? "Pendiente" : (stop.water_balance_20l || 0)
+      const balance12 = stop.water_balance_12l_known === false ? "Pendiente" : (stop.water_balance_12l || 0)
+      this.waterBalancesTarget.textContent = `En poder del cliente: ${balance20} de 20 L · ${balance12} de 12 L`
       this.waterDelivered20Target.value = stop.water_delivered_20l || stop.water_planned_20l || 0
       this.waterDelivered12Target.value = stop.water_delivered_12l || stop.water_planned_12l || 0
       this.waterReturned20Target.value = stop.water_returned_20l || 0

@@ -45,7 +45,7 @@ module Incidents
           actor_name: @actor.name, kind: "reported",
           description: "Aviso operativo: #{cause.name}. #{notes}", occurred_at: now)
         route.record_event!(kind: "incident_reported", actor: @actor,
-          description: "Incidencia ##{incident.id} en #{stop ? stop.customer.name : 'ruta'}",
+          description: "Incidencia ##{incident.id} en #{stop ? stop.customer.display_name : 'ruta'}",
           occurred_at: now, metadata: { incident_id: incident.id })
       end
       DriverSync::BroadcastTrackingUpdate.new(delivery_route: route, stop: stop).call
