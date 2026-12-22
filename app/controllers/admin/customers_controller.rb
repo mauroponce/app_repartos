@@ -48,6 +48,22 @@ module Admin
       render json: customers.map { |customer| { name: customer.display_name, address: customer.full_address } }
     end
 
+    def assign_usual_driver
+      customers = current_company.customers.where(id: Array(params[:customer_ids]).reject(&:blank?).uniq)
+      driver = current_company.drivers.active.find_by(id: params[:usual_driver_id])
+      if customers.empty? || driver.nil?
+        redirect_to admin_customers_path, alert: "Seleccioná clientes y un repartidor activo."
+        return
+      end
+
+      customers.find_each do |customer|
+        previous_usual_driver_id = customer.usual_driver_id
+        customer.update!(usual_driver: driver)
+        Planning::SyncCustomerFutureStops.new(customer: customer, previous_usual_driver_id: previous_usual_driver_id).call
+      end
+      redirect_to admin_customers_path, notice: "Repartidor habitual asignado a #{customers.count} clientes."
+    end
+
     def new
       @customer = current_company.customers.new(
         active: true,

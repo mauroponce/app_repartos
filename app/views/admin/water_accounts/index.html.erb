@@ -7,28 +7,32 @@
     <% end %>
   </div>
   <div class="rh-card p-5">
-    <%= form_with url: admin_water_accounts_path, method: :get, class: "flex flex-wrap gap-3 items-end" do %>
-      <label class="rh-field flex-1 min-w-[200px]"><span>Buscar cliente</span><%= search_field_tag :q, @query, class: "rh-input", placeholder: "Nombre, comercio o teléfono" %></label>
-      <label class="rh-field"><span>Estado</span><%= select_tag :filter, options_for_select([["Todos", ""], ["Con deuda", "debt"], ["Saldo a favor", "credit"], ["Al día", "current"], ["Pendiente de confirmar", "pending"]], @filter), class: "rh-select" %></label>
-      <label class="rh-field"><span>Ruta habitual</span><%= select_tag :usual_driver_id, options_for_select([["Todas", ""]] + @drivers.map { |driver| [driver.name, driver.id] }, @usual_driver_id), class: "rh-select" %></label>
-      <label class="rh-field"><span>Orden</span><%= select_tag :sort, options_for_select([["Nombre", "name"], ["Mayor deuda", "debt"]], @sort), class: "rh-select" %></label>
-      <%= submit_tag "Filtrar", class: "btn-ghost" %>
+    <%= form_with url: admin_water_accounts_path, method: :get, class: "flex items-center gap-2 flex-wrap",
+          data: { controller: "customer-search", customer_search_url_value: suggestions_admin_customers_path, turbo_frame: "water-accounts-results" } do %>
+      <div class="relative flex-1 min-w-[220px] max-w-md">
+        <%= search_field_tag :q, @query, placeholder: "Buscar por nombre, calle o localidad…", class: "rh-input",
+              autocomplete: "off", role: "combobox", "aria-label": "Buscar clientes", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": "customer-suggestions",
+              data: { customer_search_target: "input", action: "input->customer-search#search keydown->customer-search#keydown" } %>
+        <div id="customer-suggestions" role="listbox" class="hidden absolute z-20 top-full mt-1 w-full rounded-lg border shadow-lg max-h-64 overflow-y-auto"
+             style="background:var(--surface);border-color:var(--stroke);" data-customer-search-target="suggestions"></div>
+      </div>
     <% end %>
   </div>
+  <%= turbo_frame_tag "water-accounts-results", target: "_top", data: { turbo_action: "advance" } do %>
   <div class="rh-card overflow-x-auto">
     <table class="rh-table">
-      <thead><tr><th>Cliente</th><th>Ruta habitual</th><th class="text-right">Saldo actual</th><th>Último pago</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <thead><tr><th>Cliente</th><th>Domicilio</th><th class="text-right">Saldo actual</th><th>Último pago</th><th>Estado</th><th>Acciones</th></tr></thead>
       <tbody>
         <% @customers.each do |customer| %>
           <% balance = @balances.fetch(customer.id, 0).to_d %>
           <% pending = @pending.fetch(customer.id, 0).to_d %>
           <tr>
             <td class="font-semibold"><%= customer.display_name %></td>
-            <td><%= customer.usual_driver&.name || "Sin ruta habitual" %></td>
+            <td><%= customer.full_address %></td>
             <td class="text-right"><%= customer.water_account_opening_known? ? number_to_currency(balance.abs, unit: "$", separator: ",", delimiter: ".") : "Por confirmar" %></td>
             <td><%= @last_payments[customer.id] ? l(@last_payments[customer.id].to_date) : "Sin pagos" %></td>
             <td>
-              <% if !customer.water_account_opening_known? || pending.positive? %>
+              <% if !customer.water_account_opening_known? %>
                 <span class="pill pill-amber">Pendiente de confirmar</span>
               <% elsif balance.positive? %>
                 <span class="pill pill-danger">Deuda pendiente</span>
@@ -37,13 +41,14 @@
               <% else %>
                 <span class="pill pill-green">Al día</span>
               <% end %>
-              <% if pending.positive? %><div class="text-xs mt-1">Transferencia a revisar: <%= number_to_currency(pending, unit: "$", separator: ",", delimiter: ".") %></div><% end %>
+              <% if pending.positive? %><div class="text-xs mt-1"><span class="pill pill-amber">Transferencia a revisar</span> <%= number_to_currency(pending, unit: "$", separator: ",", delimiter: ".") %></div><% end %>
             </td>
             <td><%= link_to "Ver cuenta", admin_water_account_path(customer), class: "btn-link" %> · <%= link_to "Registrar cobranza", admin_water_account_path(customer, anchor: "registrar-pago"), class: "btn-link" %></td>
           </tr>
         <% end %>
       </tbody>
     </table>
-    <% if @customers.empty? %><p class="p-5 text-sm" style="color:var(--muted);">No hay clientes para este filtro.</p><% end %>
+    <% if @customers.empty? %><p class="p-5 text-sm" style="color:var(--muted);">No se encontraron clientes.</p><% end %>
   </div>
+  <% end %>
 </div></div>

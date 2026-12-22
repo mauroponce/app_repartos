@@ -1,12 +1,16 @@
 class WaterPayment < ApplicationRecord
   include TenantScoped
 
+  RECEIPT_CONTENT_TYPES = %w[image/jpeg image/png image/webp application/pdf].freeze
+  MAX_RECEIPT_SIZE = 10.megabytes
+
   belongs_to :customer
   belongs_to :stop, optional: true
   belongs_to :sync_operation, optional: true
   belongs_to :actor, class_name: "User", optional: true
   belongs_to :reviewed_by, class_name: "User", optional: true
   has_one :account_entry, class_name: "WaterAccountEntry", foreign_key: :payment_id, dependent: :restrict_with_error
+  has_one_attached :receipt
 
   validates :method, inclusion: { in: %w[cash transfer] }
   validates :status, inclusion: { in: %w[pending confirmed rejected] }
@@ -16,10 +20,22 @@ class WaterPayment < ApplicationRecord
   validates :office_request_id, format: { with: /\A[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/i }, allow_nil: true
   validate :same_company
   validate :cash_is_confirmed
+  validate :validate_receipt
   validate :immutable_payment_details, on: :update
   before_destroy :prevent_destroy
 
   private
+
+  def validate_receipt
+    return unless receipt.attached?
+
+    unless RECEIPT_CONTENT_TYPES.include?(receipt.blob.content_type)
+      errors.add(:receipt, "debe ser una imagen JPEG, PNG, WebP o un PDF")
+    end
+    if receipt.blob.byte_size.zero? || receipt.blob.byte_size > MAX_RECEIPT_SIZE
+      errors.add(:receipt, "no puede estar vacío ni superar los 10 MB")
+    end
+  end
 
   def immutable_payment_details
     columns = %w[company_id customer_id stop_id sync_operation_id actor_id amount method source reference received_at office_request_id]

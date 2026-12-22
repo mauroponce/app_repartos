@@ -2,13 +2,16 @@ require "csv"
 
 module Admin
   class WaterAccountsController < BaseController
+    include ActiveStorage::SetCurrent
+
     before_action :require_water_profile!
 
     def index
       @query = params[:q].to_s.strip
+      @query = "" if @query.length < 3
       @filter = params[:filter].to_s
       @sort = params[:sort] == "debt" ? "debt" : "name"
-      all_customers = current_company.customers.includes(:usual_driver).order(:name, :id).to_a
+      all_customers = current_company.customers.includes(:usual_driver, :locality).order(:name, :id).to_a
       ids = all_customers.map(&:id)
       @balances = current_company.water_account_entries.where(customer_id: ids).group(:customer_id).sum(:amount)
       @pending = current_company.water_payments.where(customer_id: ids, method: "transfer", status: "pending").group(:customer_id).sum(:amount)
@@ -19,12 +22,11 @@ module Admin
       @total_credit = known.sum { |customer| [-@balances.fetch(customer.id, 0).to_d, 0.to_d].max }
       @unconfirmed_count = all_customers.count { |customer| !customer.water_account_opening_known? || @pending.fetch(customer.id, 0).to_d.positive? }
       @collected_this_month = current_company.water_payments.where(status: "confirmed", received_at: Time.current.beginning_of_month..Time.current.end_of_month).sum(:amount)
-      @drivers = current_company.drivers.order(:name).to_a
       @usual_driver_id = params[:usual_driver_id].to_s
       @customers = all_customers
       if @query.present?
-        term = @query.downcase
-        @customers = @customers.select { |customer| [customer.name, customer.phone, customer.external_code].any? { |value| value.to_s.downcase.include?(term) } }
+        matching_ids = current_company.customers.search(@query).pluck(:id).to_set
+        @customers = @customers.select { |customer| matching_ids.include?(customer.id) }
       end
       @customers.select! { |customer| customer.usual_driver_id.to_s == @usual_driver_id } if @usual_driver_id.present?
       @customers.select! do |customer|
@@ -42,14 +44,49 @@ module Admin
 
     def show
       @customer = current_company.customers.find(params[:customer_id])
-      @entries = @customer.water_account_entries.includes(:stop, :payment, :actor).order(id: :desc).limit(100).to_a
-      running = @customer.water_account_balance
+      @account_balance = @customer.water_account_balance
+      @pending_amount = @customer.water_pending_transfers
+      @account_status_label = if !@customer.water_account_opening_known?
+        "Saldo pendiente de confirmar"
+      elsif @account_balance.positive?
+        "Deuda pendiente"
+      elsif @account_balance.negative?
+        "Saldo a favor"
+      else
+        "Cuenta al día"
+      end
+      @entries = @customer.water_account_entries.includes(:stop, :actor, payment: { receipt_attachment: :blob }).order(id: :desc).limit(100).to_a
+      running = @account_balance
       @running_balances = @entries.to_h do |entry|
         balance_after = running
         running -= entry.amount
         [ entry.id, balance_after ]
       end
-      @payments = @customer.water_payments.includes(:stop, :actor, :reviewed_by).order(id: :desc).limit(100)
+      @projected_balance = @account_balance - @pending_amount
+      @movement_filter = params[:filter].presence_in(%w[all charge payment adjust]) || "all"
+      @payments = @customer.water_payments.where(status: %w[pending rejected]).includes(:actor, :reviewed_by, receipt_attachment: :blob).order(id: :desc).limit(100).to_a
+      @pending_payments = @payments.select { |payment| payment.method == "transfer" && payment.status == "pending" }
+      @account_history = (
+        @entries.map { |entry| { entry: entry, payment: entry.payment, date: entry.occurred_at, id: entry.id } } +
+        @payments.map do |payment|
+          { entry: nil, payment: payment, date: payment.received_at, id: payment.id }
+        end
+      ).sort_by { |item| [ item[:date], item[:id] ] }.reverse
+      @visible_history = case @movement_filter
+      when "charge" then @account_history.select { |item| item[:entry] && %w[opening sale].include?(item[:entry].kind) }
+      when "payment" then @account_history.select { |item| item[:entry].nil? || item[:entry].kind == "payment" }
+      when "adjust" then @account_history.select { |item| item[:entry] && %w[adjustment reversal].include?(item[:entry].kind) }
+      else @account_history
+      end
+      @account_filter = if @pending_amount.positive?
+        "pending"
+      elsif !@customer.water_account_opening_known?
+        nil
+      elsif @account_balance.positive?
+        "debt"
+      elsif @account_balance.zero?
+        "current"
+      end
       @last_payment_at = @customer.water_payments.where(status: "confirmed").maximum(:received_at)
       @recent_stops = current_company.stops.where(customer: @customer).order(scheduled_date: :desc, id: :desc).limit(25)
     end
@@ -63,12 +100,47 @@ module Admin
       if params[:stop_id].present? && stop.nil?
         raise Water::RecordPayment::InvalidPayment, "La visita no pertenece al cliente."
       end
+      receipt_blob = receipt_blob_for
       Water::RecordPayment.new(customer: customer, stop: stop, actor: current_user,
         amount: params[:amount], method: params[:method], source: "office",
-        reference: params[:reference], office_request_id: params[:office_request_id], received_on: params[:received_on]).call
+        reference: params[:reference], receipt_blob: receipt_blob, office_request_id: params[:office_request_id],
+        received_on: params[:received_on]).call
       redirect_to admin_water_account_path(customer), notice: "Pago registrado."
     rescue Water::RecordPayment::InvalidPayment, ActiveRecord::RecordInvalid => e
       redirect_to admin_water_account_path(params[:customer_id]), alert: e.message
+    end
+
+    def direct_upload_receipt
+      current_company.customers.find(params[:customer_id])
+      blob = DirectUploads::CreateBlob.new(
+        company: current_company,
+        user: current_user,
+        attributes: params.expect(blob: %i[filename content_type byte_size checksum]),
+        allowed_content_types: WaterPayment::RECEIPT_CONTENT_TYPES,
+        max_file_size: WaterPayment::MAX_RECEIPT_SIZE,
+        error_message: "El comprobante debe ser una imagen JPEG, PNG, WebP o un PDF de hasta 10 MB."
+      ).call
+      render json: blob.as_json(root: false, methods: :signed_id).merge(
+        direct_upload: {
+          url: blob.service_url_for_direct_upload,
+          headers: blob.service_headers_for_direct_upload
+        }
+      )
+    rescue DirectUploads::CreateBlob::InvalidUpload => e
+      render json: { error: e.message }, status: :unprocessable_entity
+    end
+
+    def download_receipt
+      customer = current_company.customers.find(params[:customer_id])
+      payment = current_company.water_payments.where(customer: customer).find(params[:payment_id])
+      raise ActiveRecord::RecordNotFound unless payment.receipt.attached?
+
+      response.headers["Cache-Control"] = "private, no-store"
+      response.headers["X-Content-Type-Options"] = "nosniff"
+      send_data payment.receipt.download,
+        filename: payment.receipt.filename.to_s,
+        type: payment.receipt.content_type,
+        disposition: "attachment"
     end
 
     def review_transfer
@@ -78,16 +150,6 @@ module Admin
       redirect_to admin_water_account_path(payment.customer), notice: "Transferencia revisada."
     rescue Water::ReviewTransfer::InvalidReview, ActiveRecord::RecordInvalid => e
       redirect_to admin_water_account_path(payment.customer), alert: e.message
-    end
-
-    def create_adjustment
-      customer = current_company.customers.find(params[:customer_id])
-      Water::AdjustAccount.new(customer: customer, actor: current_user,
-        amount: params[:amount], direction: params[:direction], reason: params[:reason],
-        office_request_id: params[:office_request_id]).call
-      redirect_to admin_water_account_path(customer), notice: "Ajuste de cuenta registrado."
-    rescue Water::AdjustAccount::InvalidAdjustment, ActiveRecord::RecordInvalid => e
-      redirect_to admin_water_account_path(params[:customer_id]), alert: e.message
     end
 
     def confirm_opening
@@ -186,6 +248,14 @@ module Admin
     end
 
     private
+
+    def receipt_blob_for
+      signed_id = params[:receipt_signed_blob_id].to_s.strip
+      return if signed_id.blank?
+
+      ActiveStorage::Blob.find_signed(signed_id) ||
+        raise(Water::RecordPayment::InvalidPayment, "El comprobante no es válido o no pertenece a esta empresa.")
+    end
 
     def decimal_csv(value)
       text = value.to_d.to_s("F")

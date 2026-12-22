@@ -2,9 +2,9 @@ module Water
   class RecordPayment
     class InvalidPayment < StandardError; end
 
-    def initialize(customer:, amount:, method:, actor:, source:, stop: nil, sync_operation: nil, reference: nil, office_request_id: nil, received_on: nil)
+    def initialize(customer:, amount:, method:, actor:, source:, stop: nil, sync_operation: nil, reference: nil, receipt_blob: nil, office_request_id: nil, received_on: nil)
       @customer, @amount, @method, @actor = customer, amount, method, actor
-      @source, @stop, @sync_operation, @reference = source, stop, sync_operation, reference
+      @source, @stop, @sync_operation, @reference, @receipt_blob = source, stop, sync_operation, reference, receipt_blob
       @office_request_id = office_request_id.presence
       @received_on = received_on.presence
     end
@@ -51,13 +51,21 @@ module Water
           end
           return existing
         end
-        payment = @customer.water_payments.create!(
+        if @receipt_blob
+          validate_receipt_blob!
+          if @receipt_blob.attachments.exists?
+            raise InvalidPayment, "Este comprobante ya está asociado a un pago."
+          end
+        end
+        payment = @customer.water_payments.build(
           company: @customer.company, stop: @stop, sync_operation: @sync_operation,
           actor: @actor, amount: amount, method: @method,
           status: @method == "cash" ? "confirmed" : "pending",
           source: @source, reference: @reference, received_at: received_at,
           office_request_id: @office_request_id
         )
+        payment.receipt.attach(@receipt_blob) if @receipt_blob
+        payment.save!
         if payment.status == "confirmed"
           payment.create_account_entry!(
             company: @customer.company, customer: @customer, stop: @stop,
@@ -68,6 +76,18 @@ module Water
       end
     rescue ArgumentError
       raise InvalidPayment, "Ingresá un importe válido."
+    end
+
+    private
+
+    def validate_receipt_blob!
+      metadata = @receipt_blob.metadata
+      valid = @receipt_blob.service_name == (Rails.env.test? ? "test" : "cloudflare_r2") &&
+        metadata["rutahoy_company_id"].to_s == @customer.company_id.to_s &&
+        metadata["rutahoy_uploaded_by_id"].to_s == @actor.id.to_s &&
+        WaterPayment::RECEIPT_CONTENT_TYPES.include?(@receipt_blob.content_type) &&
+        @receipt_blob.byte_size.between?(1, WaterPayment::MAX_RECEIPT_SIZE)
+      raise InvalidPayment, "El comprobante no es válido o no pertenece a esta empresa." unless valid
     end
   end
 end

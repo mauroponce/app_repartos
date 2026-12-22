@@ -1,65 +1,233 @@
 <% content_for :title, "Cuenta corriente de #{@customer.display_name}" %>
-<header class="rh-header"><h1>Cuenta corriente · <%= @customer.display_name %></h1><%= link_to "Volver", admin_water_accounts_path, class: "btn-ghost" %></header>
-<div class="rh-page"><div class="rh-page-stack">
-  <div class="rh-card p-5 space-y-2">
-    <div><%= @customer.full_address %></div>
-    <div>Ruta habitual: <strong><%= @customer.usual_driver&.name || "Sin ruta habitual" %></strong></div>
-    <div>Último pago confirmado: <strong><%= @last_payment_at ? l(@last_payment_at.to_date) : "Sin pagos" %></strong></div>
-    <div>Cuenta: <strong><% if @customer.water_account_opening_known? %><%= @customer.water_account_balance.positive? ? "Deuda pendiente: #{number_to_currency(@customer.water_account_balance, unit: '$', separator: ',', delimiter: '.')}" : @customer.water_account_balance.negative? ? "Saldo a favor: #{number_to_currency(-@customer.water_account_balance, unit: '$', separator: ',', delimiter: '.')}" : "Al día" %><% else %>Saldo previo pendiente de confirmar<% end %></strong></div>
-    <div>Envases prestados: <strong><%= @customer.water_balance_20l_known? ? @customer.water_balance_20l : "Pendiente" %> de 20 L · <%= @customer.water_balance_12l_known? ? @customer.water_balance_12l : "Pendiente" %> de 12 L</strong></div>
-    <div>Transferencias a revisar: <strong><%= number_to_currency(@customer.water_pending_transfers) %></strong></div>
-    <div>Saldo proyectado: <strong><%= @customer.water_account_opening_known? ? number_to_currency(@customer.water_projected_balance) : "Pendiente de confirmar" %></strong></div>
-    <% unless @customer.water_account_opening_known? %><div style="color:var(--amber);">Apertura desconocida: confirmá el saldo previo antes de usar esta cuenta como histórico completo.</div><% end %>
-  </div>
-  <% unless @customer.water_account_opening_known? %>
-    <div class="rh-card p-5">
-      <h2 class="font-bold mb-3">Confirmar saldo previo</h2>
-      <%= form_with url: admin_confirm_water_account_opening_path(@customer), class: "flex flex-wrap items-end gap-3" do %>
-        <%= hidden_field_tag :office_request_id, SecureRandom.uuid %>
-        <label class="rh-field"><span>Estado</span><%= select_tag :direction, options_for_select([["No tiene deuda ni saldo a favor", "none"], ["Tiene deuda pendiente", "debt"], ["Tiene dinero a favor", "credit"]]), class: "rh-select" %></label>
-        <label class="rh-field"><span>Importe (ARS, si corresponde)</span><%= text_field_tag :amount, nil, inputmode: "decimal", class: "rh-input" %></label>
-        <%= submit_tag "Confirmar saldo", class: "btn-primary" %>
+<header class="rh-header">
+  <h1>Cobranzas</h1>
+  <%= link_to "Volver a cobranzas", admin_water_accounts_path, class: "btn-ghost" %>
+</header>
+
+<div class="rh-page">
+  <div class="rh-page-stack wa-stack" data-controller="water-account"
+       data-water-account-balance-value="<%= @account_balance.to_s("F") %>"
+       data-water-account-opening-known-value="<%= @customer.water_account_opening_known? %>"
+       data-water-account-direct-upload-url-value="<%= admin_water_account_receipt_uploads_path(@customer) %>">
+    <nav class="wa-tabs" aria-label="Filtrar cuentas">
+      <%= link_to "Con deuda", admin_water_accounts_path(filter: "debt"), class: "wa-tab #{@account_filter == 'debt' ? 'is-active' : ''}" %>
+      <%= link_to "Al día", admin_water_accounts_path(filter: "current"), class: "wa-tab #{@account_filter == 'current' ? 'is-active' : ''}" %>
+      <%= link_to "Transferencia pendiente", admin_water_accounts_path(filter: "pending"), class: "wa-tab #{@account_filter == 'pending' ? 'is-active' : ''}" %>
+    </nav>
+
+    <nav class="wa-breadcrumb" aria-label="Migas de pan">
+      <%= link_to "Clientes", admin_customers_path %>
+      <span>/</span>
+      <span><%= @customer.display_name %></span>
+      <span>/</span>
+      <span aria-current="page">Cuenta corriente</span>
+    </nav>
+
+    <section class="wa-pagehead">
+      <div>
+        <h2><%= @customer.display_name %></h2>
+        <p><%= @customer.locality.label %> · <%= @customer.usual_driver&.name || "Sin ruta habitual" %></p>
+      </div>
+      <div class="wa-actions">
+        <button type="button" class="btn-primary" data-action="water-account#openPayment">+ Registrar pago</button>
+      </div>
+    </section>
+
+    <section class="wa-summary <%= "has-pending" if @pending_amount.positive? %>" aria-label="Situación del cliente">
+      <div class="wa-metric">
+        <div class="wa-label"><%= @account_status_label %></div>
+        <% if @customer.water_account_opening_known? %>
+          <div class="wa-balance <%= "is-good" unless @account_balance.positive? %>">
+            <%= number_to_currency(@account_balance.abs, unit: "$", separator: ",", delimiter: ".", precision: 2, strip_insignificant_zeros: true) %>
+          </div>
+        <% else %>
+          <div class="wa-balance wa-balance-pending">Por confirmar</div>
+        <% end %>
+        <div class="wa-small">
+          <%= @last_payment_at ? "Último pago confirmado: #{l(@last_payment_at.to_date)}" : "Todavía sin pagos confirmados" %>
+        </div>
+      </div>
+      <div class="wa-metric">
+        <div class="wa-label">Envases prestados</div>
+        <div class="wa-containers">
+          <div><strong><%= @customer.water_balance_20l_known? ? @customer.water_balance_20l : "—" %></strong><span>de 20 L</span></div>
+          <div><strong><%= @customer.water_balance_12l_known? ? @customer.water_balance_12l : "—" %></strong><span>de 12 L</span></div>
+        </div>
+        <div class="wa-small">Envases en poder del cliente</div>
+      </div>
+      <% if @pending_amount.positive? %>
+        <div class="wa-metric">
+          <div class="wa-label">Transferencias a revisar</div>
+          <div class="wa-value"><%= number_to_currency(@pending_amount, unit: "$", separator: ",", delimiter: ".", precision: 2, strip_insignificant_zeros: true) %></div>
+          <div class="wa-small">
+            <% if @customer.water_account_opening_known? %>
+              Saldo si se confirman:
+              <strong><%= @projected_balance.positive? ? "Debe " : @projected_balance.negative? ? "A favor " : "" %><%= number_to_currency(@projected_balance.abs, unit: "$", separator: ",", delimiter: ".", precision: 2, strip_insignificant_zeros: true) %></strong>
+            <% else %>
+              Apertura sin confirmar
+            <% end %>
+          </div>
+        </div>
       <% end %>
-    </div>
-  <% end %>
-  <div id="registrar-pago" class="rh-card p-5">
-    <h2 class="font-bold mb-3">Registrar pago o anticipo</h2>
-    <%= form_with url: admin_water_account_payments_path(@customer), class: "flex flex-wrap items-end gap-3" do %>
-      <%= hidden_field_tag :office_request_id, SecureRandom.uuid %>
-      <label class="rh-field"><span>Importe en ARS</span><%= number_field_tag :amount, nil, min: 0.01, step: 0.01, required: true, class: "rh-input" %></label>
-      <label class="rh-field"><span>Fecha declarada</span><%= date_field_tag :received_on, Date.current, max: Date.current, required: true, class: "rh-input" %></label>
-      <label class="rh-field"><span>Medio</span><%= select_tag :method, options_for_select([["Efectivo", "cash"], ["Transferencia a revisar", "transfer"]]), class: "rh-select" %></label>
-      <label class="rh-field"><span>Visita (opcional)</span><%= select_tag :stop_id, options_for_select(@recent_stops.map { |stop| ["#{short_es_date(stop.scheduled_date)} · visita ##{stop.id}", stop.id] }), include_blank: "Crédito general del cliente", class: "rh-select" %></label>
-      <label class="rh-field"><span>Observaciones o referencia (opcional)</span><%= text_field_tag :reference, nil, class: "rh-input" %></label>
-      <%= submit_tag "Registrar", class: "btn-primary" %>
+    </section>
+
+    <% unless @customer.water_account_opening_known? %>
+      <section class="wa-pending" role="status">
+        <div>
+          <strong>Saldo previo pendiente de confirmar</strong>
+          <p>Confirmá la apertura para consultar el saldo histórico completo.</p>
+        </div>
+        <%= link_to "Confirmar saldo", "#confirmar-apertura", class: "btn-ghost" %>
+      </section>
     <% end %>
-  </div>
-  <div class="rh-card p-5">
-    <h2 class="font-bold mb-3">Ajustar saldo con motivo</h2>
-    <%= form_with url: admin_water_account_adjustments_path(@customer), class: "flex flex-wrap items-end gap-3" do %>
-      <%= hidden_field_tag :office_request_id, SecureRandom.uuid %>
-      <label class="rh-field"><span>Tipo</span><%= select_tag :direction, options_for_select([["Aumentar deuda", "debit"], ["Reducir deuda / saldo a favor", "credit"]]), class: "rh-select" %></label>
-      <label class="rh-field"><span>Importe ARS</span><%= number_field_tag :amount, nil, min: 0.01, step: 0.01, required: true, class: "rh-input" %></label>
-      <label class="rh-field flex-1"><span>Motivo (mín. 10 caracteres)</span><%= text_field_tag :reason, nil, minlength: 10, required: true, class: "rh-input" %></label>
-      <%= submit_tag "Registrar ajuste", class: "btn-ghost" %>
+
+    <% if @pending_payments.any? %>
+      <section class="wa-pending" aria-label="Transferencias pendientes de revisión">
+        <div class="wa-pending-copy">
+          <div class="wa-label"><%= pluralize(@pending_payments.size, "transferencia pendiente", "transferencias pendientes") %> de verificación</div>
+          <strong><%= number_to_currency(@pending_amount, unit: "$", separator: ",", delimiter: ".", precision: 2, strip_insignificant_zeros: true) %></strong>
+          <p>No se descontaron de la deuda hasta que se confirmen.</p>
+          <div class="wa-pending-items">
+            <% @pending_payments.each do |payment| %>
+              <div class="wa-pending-item">
+                <span><%= l(payment.received_at.to_date) %> · <%= number_to_currency(payment.amount, unit: "$", separator: ",", delimiter: ".", precision: 2, strip_insignificant_zeros: true) %><%= " · #{payment.reference}" if payment.reference.present? %></span>
+                <% if payment.receipt.attached? %>
+                  <%= link_to "Ver comprobante", admin_water_account_payment_receipt_path(@customer, payment), class: "wa-receipt-link" %>
+                <% end %>
+                <div class="wa-actions">
+                  <%= button_to "Confirmar", admin_review_water_transfer_path(payment), method: :patch, params: { decision: "confirmed" }, class: "btn-primary" %>
+                  <%= form_with url: admin_review_water_transfer_path(payment), method: :patch, class: "wa-reject-form" do %>
+                    <%= hidden_field_tag :decision, "rejected" %>
+                    <%= text_field_tag :reason, nil, required: true, placeholder: "Motivo del rechazo", class: "rh-input", aria: { label: "Motivo del rechazo" } %>
+                    <%= submit_tag "Rechazar", class: "btn-ghost" %>
+                  <% end %>
+                </div>
+              </div>
+            <% end %>
+          </div>
+        </div>
+      </section>
     <% end %>
+
+    <section class="rh-card wa-panel">
+      <div class="wa-panel-head">
+        <h2>Compras y pagos</h2>
+        <%= form_with url: admin_water_account_path(@customer), method: :get, class: "wa-filter-form" do %>
+          <%= select_tag :filter, options_for_select([["Todos", "all"], ["Compras y deudas", "charge"], ["Pagos", "payment"], ["Ajustes", "adjust"]], @movement_filter), class: "rh-select", aria: { label: "Filtrar compras y pagos" }, onchange: "this.form.requestSubmit()" %>
+        <% end %>
+      </div>
+      <div class="wa-table-wrap">
+        <table class="wa-table">
+          <thead>
+            <tr><th>Fecha</th><th>Concepto</th><th class="wa-num">Importe</th><th class="wa-num">Saldo</th></tr>
+          </thead>
+          <tbody>
+            <% @visible_history.each do |item| %>
+              <% entry = item[:entry] %>
+              <% payment = item[:payment] %>
+              <% label = entry ? { "opening" => "Saldo inicial", "sale" => "Entrega", "payment" => "Pago recibido", "adjustment" => "Ajuste de saldo", "reversal" => "Reversión" }.fetch(entry.kind) : "Pago recibido" %>
+              <% if entry&.kind == "sale" %>
+                <% label = [ (pluralize(entry.stop.water_delivered_20l.to_i, "bidón de 20 L", "bidones de 20 L") if entry.stop.water_delivered_20l.to_i.positive?), (pluralize(entry.stop.water_delivered_12l.to_i, "bidón de 12 L", "bidones de 12 L") if entry.stop.water_delivered_12l.to_i.positive?) ].compact.join(" · ").presence || "Entrega" %>
+              <% end %>
+              <% payment_detail = payment && [("#{payment.method == "cash" ? "Efectivo" : "Transferencia"} · #{payment.source == "office" ? "Administración" : "Repartidor"}"), payment.reference.presence, payment.review_reason.presence, payment.reviewed_by&.name].compact.join(" · ") %>
+              <% detail = entry&.kind == "sale" ? "Visita ##{entry.stop_id} · #{entry.actor&.name || 'Repartidor'}" : payment_detail || [entry&.reason.presence, entry&.actor&.name].compact.join(" · ") %>
+              <% amount = entry ? entry.amount : payment.amount %>
+              <% status_label = payment ? { "pending" => "Pendiente", "confirmed" => "Confirmado", "rejected" => "Rechazado" }.fetch(payment.status) : nil %>
+              <% balance = entry && @running_balances.fetch(entry.id) %>
+              <tr>
+                <td><%= l(item[:date].to_date) %></td>
+                <td>
+                  <span class="wa-concept"><%= label %></span>
+                  <% if detail.present? %><span class="wa-detail"><%= detail %></span><% end %>
+                  <% if status_label %><span class="wa-row-status"><%= status_pill(status_label, payment.status == "confirmed" ? :green : payment.status == "pending" ? :amber : :neutral) %></span><% end %>
+                  <% if payment&.receipt&.attached? %>
+                    <span class="wa-row-status"><%= link_to "Ver comprobante", admin_water_account_payment_receipt_path(@customer, payment), class: "wa-receipt-link" %></span>
+                  <% end %>
+                </td>
+                <td class="wa-num <%= amount.negative? ? "wa-payment" : payment&.status == "pending" ? "wa-pending-amount" : payment&.status == "rejected" ? "wa-muted" : "wa-charge" %>">
+                  <%= amount.negative? ? "−" : entry ? "+" : "" %><%= number_to_currency(amount.abs, unit: "$", separator: ",", delimiter: ".", precision: 2, strip_insignificant_zeros: true) %>
+                </td>
+                <td class="wa-num">
+                  <% if !entry %>
+                    <span class="wa-muted">Sin impacto hasta confirmar</span>
+                  <% elsif @customer.water_account_opening_known? %>
+                    <%= balance.positive? ? "Debe #{number_to_currency(balance, unit: "$", separator: ",", delimiter: ".", precision: 2, strip_insignificant_zeros: true)}" : balance.negative? ? "#{number_to_currency(-balance, unit: "$", separator: ",", delimiter: ".", precision: 2, strip_insignificant_zeros: true)} a favor" : "Al día" %>
+                  <% else %>
+                    <span class="wa-muted">Saldo previo sin confirmar</span>
+                  <% end %>
+                </td>
+              </tr>
+            <% end %>
+            <% if @visible_history.empty? %>
+              <tr><td colspan="4" class="wa-empty">No hay compras ni pagos de este tipo.</td></tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+      <div class="wa-foot"><%= pluralize(@visible_history.size, "registro", "registros") %><%= " · hasta 100 movimientos y 100 pagos recientes" if @entries.size == 100 || @payments.size == 100 %></div>
+    </section>
+
+    <% unless @customer.water_account_opening_known? %>
+      <section id="confirmar-apertura" class="rh-card wa-form-card">
+        <h2>Confirmar saldo previo</h2>
+        <%= form_with url: admin_confirm_water_account_opening_path(@customer), class: "wa-form-grid" do %>
+          <%= hidden_field_tag :office_request_id, SecureRandom.uuid, id: "opening-office-request-id" %>
+          <label class="rh-field"><span>Estado</span><%= select_tag :direction, options_for_select([["No tiene deuda ni saldo a favor", "none"], ["Tiene deuda pendiente", "debt"], ["Tiene dinero a favor", "credit"]]), id: "opening-direction", class: "rh-select" %></label>
+          <label class="rh-field"><span>Importe (ARS, si corresponde)</span><%= text_field_tag :amount, nil, id: "opening-amount", inputmode: "decimal", class: "rh-input" %></label>
+          <%= submit_tag "Confirmar saldo", class: "btn-primary" %>
+        <% end %>
+      </section>
+    <% end %>
+
+    <dialog class="wa-dialog" data-water-account-target="paymentDialog"
+            data-action="click->water-account#closeOnBackdrop cancel->water-account#preventCloseDuringUpload">
+      <div class="wa-dialog-head">
+        <h2>Registrar pago</h2>
+        <button type="button" class="btn-icon" data-action="water-account#closePayment" aria-label="Cerrar">×</button>
+      </div>
+      <%= form_with url: admin_water_account_payments_path(@customer), class: "wa-dialog-body",
+            data: { water_account_target: "paymentForm", action: "submit->water-account#submitPayment" } do %>
+        <%= hidden_field_tag :office_request_id, SecureRandom.uuid, id: "payment-office-request-id" %>
+        <%= hidden_field_tag :receipt_signed_blob_id, nil, id: "payment-receipt-signed-blob-id", data: { water_account_target: "receiptBlobId" } %>
+        <div class="wa-current-balance">
+          <span><%= @account_balance.positive? ? "Deuda actual" : "Saldo actual" %></span>
+          <strong><%= @customer.water_account_opening_known? ? number_to_currency(@account_balance.abs, unit: "$", separator: ",", delimiter: ".", precision: 2, strip_insignificant_zeros: true) : "Saldo previo por confirmar" %></strong>
+        </div>
+        <label class="rh-field">
+          <span>¿Cuánto pagó?</span>
+          <%= number_field_tag :amount, nil, id: "payment-amount", min: 0.01, step: 0.01, required: true, class: "rh-input", data: { water_account_target: "amount", action: "input->water-account#updatePreview" } %>
+        </label>
+        <fieldset class="wa-method-field">
+          <legend>Medio de pago</legend>
+          <label><%= radio_button_tag :method, "cash", true, required: true, data: { water_account_target: "method", action: "change->water-account#updatePreview" } %> Efectivo</label>
+          <label><%= radio_button_tag :method, "transfer", false, required: true, data: { water_account_target: "method", action: "change->water-account#updatePreview" } %> Transferencia</label>
+        </fieldset>
+        <details class="wa-more-options">
+          <summary>Más opciones</summary>
+          <div class="wa-more-fields">
+            <label class="rh-field"><span>Fecha del pago</span><%= date_field_tag :received_on, nil, max: Date.current, class: "rh-input" %></label>
+            <label class="rh-field"><span>Visita asociada (opcional)</span><%= select_tag :stop_id, options_for_select(@recent_stops.map { |stop| ["#{short_es_date(stop.scheduled_date)} · visita ##{stop.id}", stop.id] }), include_blank: "Pago general del cliente", class: "rh-select" %></label>
+            <label class="rh-field wa-form-wide"><span>Observación o referencia (opcional)</span><%= text_field_tag :reference, nil, class: "rh-input" %></label>
+            <label class="rh-field wa-form-wide" for="payment-receipt">
+              <span>Comprobante opcional</span>
+              <input id="payment-receipt" class="rh-input wa-receipt-input" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf"
+                     data-water-account-target="receipt" data-action="change->water-account#receiptSelected">
+              <span class="wa-small">Imagen JPEG, PNG, WebP o PDF · hasta 10 MB</span>
+              <span class="wa-small" role="status" data-water-account-target="receiptStatus"></span>
+            </label>
+          </div>
+        </details>
+        <div class="wa-preview" role="status" data-water-account-target="preview">
+          <span data-water-account-target="previewLabel">Saldo después del pago</span>
+          <strong data-water-account-target="previewAmount">Ingresá el importe</strong>
+        </div>
+        <p class="wa-note">La vista previa no registra una operación. Las transferencias quedan pendientes de revisión.</p>
+        <div class="wa-dialog-actions">
+          <button type="button" class="btn-ghost" data-action="water-account#closePayment">Cancelar</button>
+          <%= submit_tag "Registrar pago", class: "btn-primary", data: { water_account_target: "submitButton" } %>
+        </div>
+      <% end %>
+    </dialog>
+
   </div>
-  <div class="rh-card overflow-x-auto">
-    <h2 class="font-bold p-5">Movimientos confirmados</h2>
-    <table class="rh-table"><thead><tr><th>Fecha operación</th><th>Concepto / motivo</th><th>Visita</th><th>Actor</th><th class="text-right">Debe / Haber</th><th class="text-right">Saldo posterior</th></tr></thead>
-      <tbody><% @entries.each do |entry| %><tr><td><%= l(entry.occurred_at, format: :short) %><% if entry.payment || entry.kind == "sale" %><div class="text-xs" style="color:var(--muted);">Registrado: <%= l(entry.created_at, format: :short) %><% if entry.payment&.reviewed_at %> · Confirmado: <%= l(entry.payment.reviewed_at, format: :short) %><% end %></div><% end %></td><td><%= { "opening" => "Apertura", "sale" => "Venta", "payment" => "Pago", "adjustment" => "Ajuste", "reversal" => "Reversión" }.fetch(entry.kind) %><% if entry.reason.present? %><div class="text-xs" style="color:var(--muted);"><%= entry.reason %></div><% end %><% if entry.payment %><div class="text-xs" style="color:var(--muted);"><%= entry.payment.method == "cash" ? "Efectivo" : "Transferencia" %> · <%= entry.payment.source == "office" ? "Oficina" : "Repartidor" %><%= " · #{entry.payment.reference}" if entry.payment.reference.present? %></div><% end %></td><td><%= entry.stop_id %></td><td><%= entry.actor&.name %></td><td class="text-right"><%= number_to_currency(entry.amount) %></td><td class="text-right"><%= @customer.water_account_opening_known? ? number_to_currency(@running_balances.fetch(entry.id)) : "Saldo previo sin confirmar" %></td></tr><% end %></tbody>
-    </table>
-    <% if @entries.empty? %><p class="p-5 text-sm" style="color:var(--muted);">Todavía no hay movimientos confirmados.</p><% end %>
-  </div>
-  <div class="rh-card overflow-x-auto">
-    <h2 class="font-bold p-5">Pagos y transferencias</h2>
-    <table class="rh-table"><thead><tr><th>Fecha operación</th><th>Medio / origen</th><th>Estado</th><th>Referencia</th><th class="text-right">Importe</th><th>Revisión</th></tr></thead>
-      <tbody><% @payments.each do |payment| %><tr><td><%= l(payment.received_at, format: :short) %><div class="text-xs" style="color:var(--muted);">Registrado: <%= l(payment.created_at, format: :short) %><% if payment.reviewed_at %> · Revisado: <%= l(payment.reviewed_at, format: :short) %><% end %></div></td><td><%= payment.method == "cash" ? "Efectivo" : "Transferencia" %> · <%= payment.source == "office" ? "Oficina" : "Repartidor" %></td><td><%= { "pending" => "Pendiente", "confirmed" => "Confirmada", "rejected" => "Rechazada" }.fetch(payment.status) %></td><td><%= payment.reference %></td><td class="text-right"><%= number_to_currency(payment.amount) %></td><td>
-        <% if payment.method == "transfer" && payment.status == "pending" %>
-          <%= button_to "Confirmar", admin_review_water_transfer_path(payment), method: :patch, params: { decision: "confirmed" }, class: "btn-ghost" %>
-          <%= form_with url: admin_review_water_transfer_path(payment), method: :patch, class: "flex gap-2" do %><%= hidden_field_tag :decision, "rejected" %><%= text_field_tag :reason, nil, required: true, placeholder: "Motivo del rechazo", class: "rh-input" %><%= submit_tag "Rechazar", class: "btn-ghost" %><% end %>
-        <% else %><%= payment.review_reason %><% end %>
-      </td></tr><% end %></tbody>
-    </table>
-  </div>
-</div></div>
+</div>

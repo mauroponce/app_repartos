@@ -30,7 +30,7 @@
 
 <div class="rh-page">
   <div class="rh-page-stack">
-    <div class="rh-card">
+    <div class="rh-card" data-controller="customer-bulk-assignment">
       <div class="px-5 py-4 border-b flex items-center justify-between gap-3 flex-wrap" style="border-color:var(--stroke);">
       <%= form_with url: admin_customers_path, method: :get, class: "flex items-center gap-2 flex-wrap flex-1",
             data: { controller: "customer-search", customer_search_url_value: suggestions_admin_customers_path, turbo_frame: "customers-results" } do %>
@@ -44,6 +44,7 @@
                style="background:var(--surface);border-color:var(--stroke);" data-customer-search-target="suggestions"></div>
         </div>
       <% end %>
+      <button type="button" class="btn-primary" hidden data-customer-bulk-assignment-target="button" data-action="customer-bulk-assignment#open">Asignar a Repartidor</button>
     </div>
 
     <%= turbo_frame_tag "customers-results", data: { turbo_action: "advance" } do %>
@@ -53,6 +54,7 @@
         <table class="rh-table">
           <thead>
             <tr>
+              <th class="w-10"><input type="checkbox" aria-label="Seleccionar todos los clientes visibles" data-customer-bulk-assignment-target="selectAll" data-action="change->customer-bulk-assignment#toggleAll"></th>
               <th aria-sort="<%= sort_aria.call('name') %>" style="width:260px;min-width:260px;max-width:260px;"><%= sort_link.call("Cliente", "name") %></th>
               <th aria-sort="<%= sort_aria.call('locality') %>"><%= sort_link.call("Domicilio", "locality") %></th>
               <th aria-sort="<%= sort_aria.call('created_at') %>"><%= sort_link.call("Fecha Creación", "created_at") %></th>
@@ -64,6 +66,7 @@
           <tbody>
             <% @customers.each do |c| %>
               <tr>
+                <td><input type="checkbox" name="customer_ids[]" value="<%= c.id %>" aria-label="Seleccionar <%= c.display_name %>" form="bulk-customer-assignment" data-customer-bulk-assignment-target="checkbox" data-action="change->customer-bulk-assignment#refresh"></td>
                 <td style="width:260px;min-width:260px;max-width:260px;">
                   <div class="font-semibold"><%= c.display_name %></div>
                   <% if !current_company.water_delivery? && c.external_code.present? %>
@@ -153,6 +156,19 @@
         </nav>
       <% end %>
     <% end %>
+    <dialog data-customer-bulk-assignment-target="dialog" class="w-[min(92vw,440px)] rounded-xl border p-0 shadow-2xl" style="position:fixed;inset:0;margin:auto;background:var(--surface);color:var(--text);border-color:var(--stroke);">
+      <div class="p-5">
+        <h2 class="text-[17px] font-bold mb-2">Asignar repartidor habitual</h2>
+        <p class="text-sm mb-4" style="color:var(--muted);">Se asignará este repartidor como habitual para <strong data-customer-bulk-assignment-target="count">0</strong> clientes seleccionados.</p>
+        <%= form_with url: assign_usual_driver_admin_customers_path, method: :patch, id: "bulk-customer-assignment" do %>
+          <label class="rh-field"><span>Repartidor</span><%= select_tag :usual_driver_id, options_from_collection_for_select(current_company.drivers.active.order(:name), :id, :name), prompt: "Seleccioná un repartidor", required: true, class: "rh-select" %></label>
+          <div class="flex justify-end gap-2 mt-5">
+            <button type="button" class="btn-ghost" data-action="customer-bulk-assignment#close">Cancelar</button>
+            <button type="submit" class="btn-primary">Confirmar</button>
+          </div>
+        <% end %>
+      </div>
+    </dialog>
     </div>
   </div>
 </div>

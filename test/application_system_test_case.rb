@@ -4,13 +4,24 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   Capybara.default_max_wait_time = 20
   Selenium::WebDriver.logger.level = :warn
 
-  driven_by :selenium, using: :headless_chrome, screen_size: [ 1440, 900 ] do |options|
-    options.binary = ENV["CHROME_BIN"] if ENV["CHROME_BIN"].present?
-    options.add_argument "--no-sandbox"
-    options.add_argument "--disable-dev-shm-usage"
-    options.add_argument "--enable-unsafe-swiftshader"
-    options.add_argument "--use-gl=angle"
-    options.add_argument "--use-angle=swiftshader"
+  if ENV["REMOTE_CHROME_URL"].present?
+    Capybara.server_host = "0.0.0.0"
+    Capybara.server_port = 9887
+    Capybara.app_host = ENV.fetch("CAPYBARA_APP_HOST")
+    driven_by :selenium, using: :headless_chrome, screen_size: [ 1440, 900 ],
+      options: { browser: :remote, url: ENV["REMOTE_CHROME_URL"] } do |options|
+      options.add_argument "--no-sandbox"
+      options.add_argument "--disable-dev-shm-usage"
+    end
+  else
+    driven_by :selenium, using: :headless_chrome, screen_size: [ 1440, 900 ] do |options|
+      options.binary = ENV["CHROME_BIN"] if ENV["CHROME_BIN"].present?
+      options.add_argument "--no-sandbox"
+      options.add_argument "--disable-dev-shm-usage"
+      options.add_argument "--enable-unsafe-swiftshader"
+      options.add_argument "--use-gl=angle"
+      options.add_argument "--use-angle=swiftshader"
+    end
   end
 
   def after_teardown

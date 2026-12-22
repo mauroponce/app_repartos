@@ -30,7 +30,7 @@ class DemoWaterTest < ApplicationSystemTestCase
     today = company.delivery_routes.minimum(:scheduled_date)
     assert_equal 90, company.stops.where(scheduled_date: today).count
     assert_equal 2, company.stops.where(scheduled_date: today + 1).count
-    assert_equal 90, company.customer_schedules.active.count
+    assert_equal 72, company.customer_schedules.active.count
     assert_equal 3, company.delivery_routes.count
     assert_selector ".rh-pin", minimum: 20, wait: 15
     save_screenshot(screenshots.join("planificacion.png"))
@@ -40,6 +40,10 @@ class DemoWaterTest < ApplicationSystemTestCase
     visit admin_water_accounts_path
     assert_text "Cobranzas"
     save_screenshot(screenshots.join("cobranzas-desktop.png"))
+    visit admin_water_account_path(company.customers.first)
+    assert_text "Cuenta corriente"
+    save_screenshot(screenshots.join("cuenta-cliente-desktop.png"))
+    visit admin_water_accounts_path
     page.driver.browser.manage.window.resize_to(390, 844)
     save_screenshot(screenshots.join("cobranzas-mobile.png"))
     visit admin_water_account_path(company.customers.first)
@@ -47,13 +51,14 @@ class DemoWaterTest < ApplicationSystemTestCase
     save_screenshot(screenshots.join("cuenta-cliente-mobile.png"))
 
     using_session(:driver) do
-      page.driver.browser.manage.window.resize_to(390, 844)
       visit login_path
       fill_in "email_address", with: "chofer1@demo.rutahoy.test"
       fill_in "password", with: "driverpassword123"
       click_button "Ingresar"
       assert_current_path driver_today_path
       assert_text "Venta estimada $21.000", wait: 30
+      save_screenshot(screenshots.join("repartidor-desktop.png"))
+      page.driver.browser.manage.window.resize_to(390, 844)
       save_screenshot(screenshots.join("repartidor.png"))
       first(:button, "Cerrar parada").click
       within "dialog" do

@@ -35,14 +35,15 @@ Rails.application.routes.draw do
     get "seguimiento", to: "tracking#show", as: :tracking
     get "rendiciones", to: "route_reconciliations#index", as: :route_reconciliations
     get "historial", to: "history#index", as: :history
-    get "cuentas-corrientes", to: "water_accounts#index", as: :water_accounts
-    get "cuentas-corrientes/exportar", to: "water_accounts#export_customers", as: :export_water_accounts
-    get "cuentas-corrientes/movimientos/exportar", to: "water_accounts#export_movements", as: :export_water_movements
+    get "cuentas", to: "water_accounts#index", as: :water_accounts
+    get "cuentas/exportar", to: "water_accounts#export_customers", as: :export_water_accounts
+    get "cuentas/movimientos/exportar", to: "water_accounts#export_movements", as: :export_water_movements
     get "visitas-agua/exportar", to: "water_accounts#export_visits", as: :export_water_visits
-    get "cuentas-corrientes/:customer_id", to: "water_accounts#show", as: :water_account
-    post "cuentas-corrientes/:customer_id/pagos", to: "water_accounts#create_payment", as: :water_account_payments
-    post "cuentas-corrientes/:customer_id/ajustes", to: "water_accounts#create_adjustment", as: :water_account_adjustments
-    post "cuentas-corrientes/:customer_id/confirmar-apertura", to: "water_accounts#confirm_opening", as: :confirm_water_account_opening
+    get "cuentas/:customer_id", to: "water_accounts#show", as: :water_account
+    post "cuentas/:customer_id/comprobantes-directos", to: "water_accounts#direct_upload_receipt", as: :water_account_receipt_uploads
+    post "cuentas/:customer_id/pagos", to: "water_accounts#create_payment", as: :water_account_payments
+    get "cuentas/:customer_id/pagos/:payment_id/comprobante", to: "water_accounts#download_receipt", as: :water_account_payment_receipt
+    post "cuentas/:customer_id/confirmar-apertura", to: "water_accounts#confirm_opening", as: :confirm_water_account_opening
     patch "transferencias/:id/revisar", to: "water_accounts#review_transfer", as: :review_water_transfer
 
     resources :incidents, path: "incidencias", only: %i[index new create show] do
@@ -94,6 +95,7 @@ Rails.application.routes.draw do
       collection do
         get :suggestions, path: "sugerencias"
         post :geocode_lookup, path: "buscar-ubicacion"
+        patch :assign_usual_driver, path: "asignar-repartidor"
       end
       member do
         patch :toggle_active
