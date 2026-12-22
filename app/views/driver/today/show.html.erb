@@ -89,6 +89,18 @@
           </label>
         </div>
 
+        <div data-driver-pwa-target="waterBox" hidden class="rh-card p-3 space-y-3">
+          <div class="font-bold text-[13px]">Bidones y envases</div>
+          <p class="text-[12px] m-0" data-driver-pwa-target="waterBalances"></p>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="rh-field"><span>20 L entregados</span><input type="number" min="0" step="1" inputmode="numeric" class="rh-input" data-driver-pwa-target="waterDelivered20" data-action="input->driver-pwa#updateWaterPending"></label>
+            <label class="rh-field"><span>20 L vacíos retirados</span><input type="number" min="0" step="1" inputmode="numeric" class="rh-input" data-driver-pwa-target="waterReturned20" data-action="input->driver-pwa#updateWaterPending"></label>
+            <label class="rh-field"><span>12 L entregados</span><input type="number" min="0" step="1" inputmode="numeric" class="rh-input" data-driver-pwa-target="waterDelivered12" data-action="input->driver-pwa#updateWaterPending"></label>
+            <label class="rh-field"><span>12 L vacíos retirados</span><input type="number" min="0" step="1" inputmode="numeric" class="rh-input" data-driver-pwa-target="waterReturned12" data-action="input->driver-pwa#updateWaterPending"></label>
+          </div>
+          <p class="text-[12px] m-0" data-driver-pwa-target="waterPending" style="color:var(--muted);"></p>
+        </div>
+
         <div data-driver-pwa-target="rescheduleBox" hidden>
           <label class="rh-field">
             <span>Reprogramar para el día</span>

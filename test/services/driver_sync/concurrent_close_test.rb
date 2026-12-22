@@ -28,6 +28,7 @@ class DriverSync::ConcurrentCloseTest < ActiveSupport::TestCase
 
   teardown do
     if @company
+      @company.water_container_movements.delete_all
       @company.sync_operations.delete_all
       @company.stops.destroy_all
       @company.delivery_routes.destroy_all
@@ -59,6 +60,36 @@ class DriverSync::ConcurrentCloseTest < ActiveSupport::TestCase
     assert_equal %w[applied conflict], 2.times.map { results.pop }.sort
     assert_includes [ 1000, 1001 ], @stop.reload.collected_amount.to_i
     assert_equal 1, @company.sync_operations.where(status: "applied", action: "close_stop").count
+  end
+
+  test "two routes visiting one water customer preserve both container movements" do
+    @company.update!(water_enabled: true, water_price_20l: 4500, water_price_12l: 3000)
+    @stop.update!(water_planned_20l: 1, water_unit_price_20l: 4500, amount_to_collect: 4500)
+    other_driver = @company.users.create!(name: "Otro", email_address: "water-concurrent-#{SecureRandom.hex(5)}@test.com",
+      password: "Password123!", role: "driver")
+    other_route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: other_driver, status: "published")
+    other_stop = @company.stops.create!(scheduled_date: Date.current, customer: @stop.customer,
+      delivery_route: other_route, water_planned_20l: 1, water_unit_price_20l: 4500, amount_to_collect: 4500)
+    gate = Queue.new
+    results = Queue.new
+    [ [ @driver.id, @stop.id ], [ other_driver.id, other_stop.id ] ].map do |driver_id, stop_id|
+      Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do
+          gate.pop
+          result = DriverSync::ProcessOperation.new(user: User.find(driver_id), params: {
+            operation_id: SecureRandom.uuid, action: "close_stop",
+            payload: { stop_id:, status: "delivered", water_delivered_20l: 1 }
+          }).call
+          results << result.operation.status
+        end
+      end
+    end.tap do |threads|
+      2.times { gate << true }
+      threads.each(&:join)
+    end
+    assert_equal %w[applied applied], 2.times.map { results.pop }.sort
+    assert_equal 2, @stop.customer.reload.water_balance_20l
+    assert_equal 2, @company.water_container_movements.where(kind: "closure").count
   end
 
   test "administrator reassignment loaded before a close cannot reopen the visit" do

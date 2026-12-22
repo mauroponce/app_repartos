@@ -1,0 +1,25 @@
+<% content_for :title, "Envases de #{@customer.name}" %>
+<header class="rh-header"><h1>Envases de <%= @customer.name %></h1><%= link_to "Volver a clientes", admin_customers_path, class: "btn-ghost" %></header>
+<div class="rh-page"><div class="rh-page-stack max-w-3xl">
+  <div class="grid grid-cols-2 gap-3">
+    <div class="rh-card p-4"><div class="text-[12px]" style="color:var(--muted);">20 L en poder</div><strong class="text-[22px]"><%= @customer.water_balance_20l %></strong></div>
+    <div class="rh-card p-4"><div class="text-[12px]" style="color:var(--muted);">12 L en poder</div><strong class="text-[22px]"><%= @customer.water_balance_12l %></strong></div>
+  </div>
+  <%= form_with url: correct_water_balance_admin_customer_path(@customer), method: :patch, class: "rh-card p-4 space-y-3" do |f| %>
+    <h2 class="font-bold">Corregir saldo</h2>
+    <div class="grid grid-cols-2 gap-3">
+      <label class="rh-field"><span>Tamaño</span><%= f.select :size_liters, [["20 L", 20], ["12 L", 12]], {}, class: "rh-select" %></label>
+      <label class="rh-field"><span>Nuevo saldo</span><%= f.number_field :new_balance, min: 0, step: 1, required: true, class: "rh-input" %></label>
+    </div>
+    <label class="rh-field"><span>Motivo</span><%= f.text_area :reason, minlength: 10, required: true, class: "rh-textarea" %></label>
+    <%= f.submit "Registrar corrección", class: "btn-primary" %>
+  <% end %>
+  <div class="rh-card overflow-hidden">
+    <div class="p-4 font-bold">Movimientos</div>
+    <table class="rh-table"><thead><tr><th>Fecha</th><th>Tamaño</th><th>Movimiento</th><th>Saldo</th><th>Origen</th></tr></thead><tbody>
+      <% @movements.each do |movement| %>
+        <tr><td><%= l(movement.created_at, format: :short) %></td><td><%= movement.size_liters %> L</td><td><%= movement.delta.positive? ? "+#{movement.delta}" : movement.delta %></td><td><%= movement.balance_before %> → <%= movement.balance_after %></td><td><%= movement.stop ? "Visita ##{movement.stop_id}" : movement.kind == "initial" ? "Saldo inicial" : "Corrección" %><% if movement.actor %> · <%= movement.actor.name %><% end %><% if movement.reason.present? %><div class="text-[11px]"><%= movement.reason %></div><% end %></td></tr>
+      <% end %>
+    </tbody></table>
+  </div>
+</div></div>

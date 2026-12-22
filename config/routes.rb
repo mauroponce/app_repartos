@@ -33,6 +33,7 @@ Rails.application.routes.draw do
     get "recurrentes", to: "recurring#show", as: :recurring
 
     get "seguimiento", to: "tracking#show", as: :tracking
+    get "rendiciones", to: "route_reconciliations#index", as: :route_reconciliations
     get "historial", to: "history#index", as: :history
 
     resources :incidents, path: "incidencias", only: %i[index new create show] do
@@ -61,6 +62,8 @@ Rails.application.routes.draw do
         post :publish, path: "publicar"
         patch :reassign, path: "reasignar"
         get :events, path: "historial-eventos"
+        get :reconciliation, path: "rendicion", to: "route_reconciliations#show"
+        post :confirm_reconciliation, path: "rendicion", to: "route_reconciliations#create"
       end
     end
 
@@ -84,6 +87,8 @@ Rails.application.routes.draw do
       end
       member do
         patch :toggle_active
+        get :water_balance, path: "envases"
+        patch :correct_water_balance, path: "envases/corregir"
       end
     end
 

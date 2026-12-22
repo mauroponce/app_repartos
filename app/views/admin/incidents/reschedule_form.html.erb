@@ -4,7 +4,11 @@
     customer = stop.customer
     pending_pkgs = @incident.outcome == "partial" ? (@incident.pending_packages_count || stop.packages_count) : stop.packages_count
     pending_summary = @incident.outcome == "partial" ? (@incident.pending_merchandise_summary.presence || stop.merchandise_summary) : stop.merchandise_summary
-    suggested_amount = [stop.amount_to_collect.to_d - stop.collected_amount.to_d, 0.to_d].max if stop.amount_to_collect.present?
+    suggested_amount = if stop.company.water_enabled? && (stop.water_pending_20l.positive? || stop.water_pending_12l.positive?)
+      stop.water_retry_amount
+    elsif stop.amount_to_collect.present?
+      [stop.amount_to_collect.to_d - stop.collected_amount.to_d, 0.to_d].max
+    end
   %>
 
   <div class="flex items-center justify-between px-5 py-4 border-b shrink-0" style="border-color:var(--stroke);">
@@ -54,8 +58,13 @@
         <span>Saldo sugerido para el reintento ($)</span>
         <%= number_field_tag :pending_amount_to_collect, params[:pending_amount_to_collect].presence || suggested_amount,
               min: 0, step: 0.01, class: "rh-input" %>
-        <small>Revisá este importe; descuenta lo cobrado en la visita anterior.</small>
+        <small><%= stop.company.water_enabled? && (stop.water_planned_20l.positive? || stop.water_planned_12l.positive?) ? "Valor de los bidones pendientes al precio original, descontando cualquier anticipo que exceda lo ya entregado." : "Revisá este importe; descuenta lo cobrado en la visita anterior." %></small>
       </label>
+
+      <% if stop.company.water_enabled? && (stop.water_planned_20l.positive? || stop.water_planned_12l.positive?) %>
+        <p class="text-[12px]">Pendientes: <%= stop.water_pending_20l %> de 20 L · <%= stop.water_pending_12l %> de 12 L. El cobro anterior queda en la visita original.</p>
+        <label class="rh-field"><span>Motivo del ajuste de importe, si corresponde</span><%= text_field_tag :amount_adjustment_reason, params[:amount_adjustment_reason], class: "rh-input" %></label>
+      <% end %>
 
       <label class="rh-field">
         <span>Fecha del nuevo intento</span>

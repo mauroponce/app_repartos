@@ -1,0 +1,31 @@
+<% content_for :title, "Rendición de #{@route.display_name}" %>
+<header class="rh-header"><h1>Rendición · <%= @route.display_name %></h1><%= link_to "Volver a seguimiento", admin_tracking_path(date: @route.scheduled_date), class: "btn-ghost" %></header>
+<div class="rh-page"><div class="rh-page-stack max-w-4xl">
+  <div class="rh-card p-4 space-y-1 text-[13px]">
+    <div><strong>Fecha:</strong> <%= short_es_date(@route.scheduled_date) %> · <strong>Repartidor:</strong> <%= @route.driver&.name || "Sin asignar" %></div>
+    <div><strong>Total cobrado:</strong> <%= format_ars(@collected_total) %> · <strong>Saldo de agua entregada:</strong> <%= format_ars(@delivered_balance) %></div>
+    <div><strong>Efectivo esperado:</strong> <%= format_ars(@expected_cash) %></div>
+    <div class="flex flex-wrap gap-2"><% @totals.each do |method, total| %><span class="pill pill-grey"><%= Stop::PAYMENT_METHODS[method] %>: <%= format_ars(total) %></span><% end %></div>
+    <%= link_to "Exportar visitas y cobros (CSV)", export_admin_deliveries_path(from: @route.scheduled_date, to: @route.scheduled_date, delivery_route_id: @route.id, view: "visits"), class: "btn-link" %>
+  </div>
+  <% if @reconciliation %>
+    <div class="rh-card p-4 text-[13px] space-y-1" style="background:var(--okbg);">
+      <strong>Rendición confirmada</strong> · <%= @reconciliation.confirmed_by.name %> · <%= l(@reconciliation.confirmed_at, format: :short) %>
+      <div>Efectivo esperado <%= format_ars(@reconciliation.expected_cash) %> · Contado <%= format_ars(@reconciliation.counted_cash) %> · Diferencia <%= format_ars(@reconciliation.difference) %></div>
+      <% if @reconciliation.reason.present? %><div>Motivo: <%= @reconciliation.reason %></div><% end %>
+      <% if @reconciliation.needs_review? %><div style="color:var(--amber);">Los cobros cambiaron después de la rendición. Efectivo actual: <%= format_ars(@expected_cash) %> (variación <%= format_ars(@expected_cash - @reconciliation.expected_cash) %>); total actual: <%= format_ars(@collected_total) %> (variación <%= format_ars(@collected_total - @reconciliation.collected_total) %>). Revisá los medios de pago y los importes.</div><% end %>
+    </div>
+  <% elsif @can_confirm %>
+    <%= form_with url: confirm_reconciliation_admin_delivery_route_path(@route), method: :post, class: "rh-card p-4 space-y-3" do |f| %>
+      <h2 class="font-bold">Confirmar efectivo</h2>
+      <label class="rh-field"><span>Efectivo contado (ARS)</span><%= f.number_field :counted_cash, min: 0, step: 0.01, required: true, class: "rh-input" %></label>
+      <label class="rh-field"><span>Motivo si hay diferencia</span><%= f.text_area :reason, class: "rh-textarea" %></label>
+      <%= f.submit "Confirmar rendición", class: "btn-primary" %>
+    <% end %>
+  <% else %>
+    <div class="rh-card p-4 text-[13px]" style="color:var(--amber);">Cerrá y sincronizá todas las visitas de esta ruta antes de rendir.</div>
+  <% end %>
+  <div class="rh-card overflow-x-auto"><table class="rh-table"><thead><tr><th>Visita</th><th>Resultado</th><th>Cobrado</th><th>Medio</th><th>Saldo entregado</th></tr></thead><tbody>
+    <% @stops.each do |stop| %><tr><td><%= stop.customer.name %> · #<%= stop.id %></td><td><%= Stop::STATUS_LABELS[stop.status] %></td><td><%= format_ars(stop.collected_amount || 0) %></td><td><%= Stop::PAYMENT_METHODS[stop.payment_method] || "—" %></td><td><%= format_ars(stop.water_delivered_balance) %></td></tr><% end %>
+  </tbody></table></div>
+</div></div>

@@ -1,4 +1,4 @@
-<%= form_with model: [ :admin, stop ], data: { turbo_frame: "_top" }, class: "flex flex-col flex-1 min-h-0" do |f| %>
+<%= form_with model: [ :admin, stop ], data: { turbo_frame: "_top", controller: (current_company.water_enabled? ? "water-stop" : nil) }, class: "flex flex-col flex-1 min-h-0" do |f| %>
   <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
     <% if stop.errors.any? %>
       <div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
@@ -10,8 +10,9 @@
       <label class="rh-field">
         <span>Cliente</span>
         <%= f.select :customer_id,
-              options_from_collection_for_select(@customers, :id, ->(c) { "#{c.name} — #{c.full_address}" }, stop.customer_id),
-              { include_blank: "Seleccionar cliente…" }, required: true, class: "rh-select" %>
+              options_for_select(@customers.map { |c| [ "#{c.name} — #{c.full_address}", c.id, { data: { water_20l: c.water_usual_20l, water_12l: c.water_usual_12l } } ] }, stop.customer_id),
+              { include_blank: "Seleccionar cliente…" }, required: true, class: "rh-select",
+              data: { action: "change->water-stop#customerChanged", water_stop_target: "customer" } %>
       </label>
 
       <label class="rh-field">
@@ -29,6 +30,16 @@
 
     <div class="pt-3 border-t space-y-3" style="border-color:var(--stroke);">
       <div class="text-[12px] font-bold uppercase tracking-wider" style="color:var(--muted);">Mercadería y cobranza (opcional)</div>
+
+      <% if current_company.water_enabled? %>
+        <div class="rh-card p-3 space-y-2">
+          <div class="font-semibold text-[13px]">Bidones previstos</div>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="rh-field"><span>20 L · <%= format_ars(stop.water_unit_price_20l || current_company.water_price_20l || 0) %> c/u</span><%= f.number_field :water_planned_20l, min: 0, step: 1, class: "rh-input", data: { water_stop_target: "planned20" } %></label>
+            <label class="rh-field"><span>12 L · <%= format_ars(stop.water_unit_price_12l || current_company.water_price_12l || 0) %> c/u</span><%= f.number_field :water_planned_12l, min: 0, step: 1, class: "rh-input", data: { water_stop_target: "planned12" } %></label>
+          </div>
+        </div>
+      <% end %>
 
       <div class="grid grid-cols-2 gap-3">
         <label class="rh-field">

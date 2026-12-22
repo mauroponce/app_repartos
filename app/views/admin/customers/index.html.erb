@@ -51,6 +51,9 @@
                     <%= c.phone %>
                     <% unless c.active? %> <%= status_pill("Inactivo", :grey) %><% end %>
                   </div>
+                  <% if current_company.water_enabled? || c.water_balance_20l.positive? || c.water_balance_12l.positive? %>
+                    <div class="text-[11.5px]" style="color:var(--link);"><%= link_to "Envases: #{c.water_balance_20l} × 20 L · #{c.water_balance_12l} × 12 L", water_balance_admin_customer_path(c) %></div>
+                  <% end %>
                 </td>
                 <td>
                   <div><%= c.full_street %></div>

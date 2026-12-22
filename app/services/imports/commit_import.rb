@@ -22,6 +22,9 @@ module Imports
         end
 
         @import.update!(status: "committing")
+        if @import.rows.included_rows.any? { |row| row.raw_data["_water_import_error"].present? }
+          raise ArgumentError, "Corregí o excluí las filas con saldos iniciales inválidos."
+        end
         load_existing_customers!
         ensure_unique_import_codes!
         load_active_drivers!
@@ -118,6 +121,14 @@ module Imports
           end
 
           row.update!(customer: customer)
+          if @company.water_enabled? && !customer.water_container_movements.where.not(kind: "initial").exists?
+            { 20 => row.water_initial_20l, 12 => row.water_initial_12l }.each do |size, balance|
+              next if balance.nil?
+
+              Water::AdjustBalance.new(customer: customer, size_liters: size, new_balance: balance,
+                actor: @import.uploaded_by, reason: "Saldo inicial de importación ##{@import.id}", kind: "initial").call
+            end
+          end
         end
 
         @import.update!(status: "completed", completed_at: Time.current)

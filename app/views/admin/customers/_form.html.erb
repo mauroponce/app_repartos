@@ -75,6 +75,25 @@
       </label>
     </div>
 
+    <% if current_company.water_enabled? %>
+      <div class="pt-3 border-t space-y-2" style="border-color:var(--stroke);">
+        <h3 class="font-bold text-[13px]">Reparto habitual de agua</h3>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="rh-field"><span>Bidones 20 L habituales</span><%= f.number_field :water_usual_20l, min: 0, step: 1, class: "rh-input" %></label>
+          <label class="rh-field"><span>Bidones 12 L habituales</span><%= f.number_field :water_usual_12l, min: 0, step: 1, class: "rh-input" %></label>
+        </div>
+        <% if customer.new_record? %>
+          <p class="text-[12px]" style="color:var(--muted);">Envases que ya tiene el cliente al comenzar.</p>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="rh-field"><span>Saldo inicial 20 L</span><%= number_field_tag :water_initial_20l, params[:water_initial_20l] || 0, min: 0, step: 1, class: "rh-input" %></label>
+            <label class="rh-field"><span>Saldo inicial 12 L</span><%= number_field_tag :water_initial_12l, params[:water_initial_12l] || 0, min: 0, step: 1, class: "rh-input" %></label>
+          </div>
+        <% else %>
+          <%= link_to "Envases en poder: #{customer.water_balance_20l} de 20 L · #{customer.water_balance_12l} de 12 L · Ver movimientos", water_balance_admin_customer_path(customer), class: "btn-link text-[12px]", data: { turbo_frame: "_top" } %>
+        <% end %>
+      </div>
+    <% end %>
+
     <%# ---- Bloque Ubicación en MapLibre + LocationIQ bajo demanda ---- %>
     <div class="pt-3 border-t space-y-2.5" style="border-color:var(--stroke);">
       <div class="flex items-center justify-between gap-2">

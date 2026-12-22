@@ -97,6 +97,15 @@
 
     <%# ---- Saldo pendiente en entregas parciales (sin SKUs) ---- %>
     <% if @incident.outcome == "partial" %>
+      <% if stop && (stop.water_planned_20l.positive? || stop.water_planned_12l.positive?) %>
+        <div class="ix-inset space-y-1 text-[13px]">
+          <div class="font-bold">Resultado del agua</div>
+          <div>Entregados: <%= stop.water_delivered_20l %> de 20 L · <%= stop.water_delivered_12l %> de 12 L</div>
+          <div>Vacíos retirados: <%= stop.water_returned_20l %> de 20 L · <%= stop.water_returned_12l %> de 12 L</div>
+          <div>Saldo de lo entregado: <strong><%= format_ars(stop.water_delivered_balance) %></strong></div>
+          <div>Por entregar: <%= stop.water_pending_20l %> de 20 L · <%= stop.water_pending_12l %> de 12 L · <strong><%= format_ars(stop.water_pending_value) %></strong></div>
+        </div>
+      <% end %>
       <div class="ix-inset">
         <div class="font-bold text-[13px] mb-1">Quedó por entregar</div>
         <% if @incident.pending_merchandise_summary.present? %>

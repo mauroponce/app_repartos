@@ -1,0 +1,52 @@
+module Admin
+  class RouteReconciliationsController < BaseController
+    before_action :set_route, only: %i[show create]
+
+    def index
+      @date = parse_scheduled_date(params[:date])
+      @routes = current_company.delivery_routes.for_date(@date).active.includes(:driver, :route_reconciliation, :stops).order(:id)
+    end
+
+    def show
+      @stops = @route.stops.where.not(status: "skipped").includes(:customer).ordered
+      @totals = Stop::PAYMENT_METHODS.keys.index_with do |method|
+        @stops.select { |stop| stop.payment_method == method }.sum { |stop| stop.collected_amount.to_d }
+      end
+      @collected_total = @stops.sum { |stop| stop.collected_amount.to_d }
+      @expected_cash = @totals.fetch("cash")
+      @delivered_balance = @stops.sum { |stop| stop.water_delivered_balance }
+      @can_confirm = @stops.any? && @stops.all?(&:closed?)
+      @reconciliation = @route.route_reconciliation
+    end
+
+    def create
+      @route.with_lock do
+        raise ArgumentError, "La ruta ya tiene una rendición confirmada." if @route.route_reconciliation
+        stops = @route.stops.where.not(status: "skipped").to_a
+        raise ArgumentError, "Cerrá y sincronizá todas las visitas antes de rendir." if stops.empty? || stops.any? { |stop| !stop.closed? }
+
+        counted = BigDecimal(params[:counted_cash].to_s)
+        raise ArgumentError, "Indicá el efectivo contado." if counted.negative?
+        expected = stops.select { |stop| stop.payment_method == "cash" }.sum { |stop| stop.collected_amount.to_d }
+        difference = counted - expected
+        reason = params[:reason].to_s.strip
+        raise ArgumentError, "Indicá un motivo para la diferencia de efectivo." if difference != 0 && reason.blank?
+
+        @route.create_route_reconciliation!(company: current_company, confirmed_by: current_user,
+          expected_cash: expected, counted_cash: counted, difference: difference,
+          collected_total: stops.sum { |stop| stop.collected_amount.to_d },
+          collections_snapshot: RouteReconciliation.snapshot_for(stops),
+          reason: reason.presence, confirmed_at: Time.current)
+      end
+      redirect_to reconciliation_admin_delivery_route_path(@route), notice: "Rendición confirmada."
+    rescue ArgumentError, ActiveRecord::RecordInvalid => e
+      redirect_to reconciliation_admin_delivery_route_path(@route), alert: e.message
+    end
+
+    private
+
+    def set_route
+      @route = current_company.delivery_routes.includes(:driver).find(params[:id])
+    end
+  end
+end

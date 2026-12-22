@@ -67,7 +67,8 @@ module Admin
         :depot_street, :depot_street_number, :depot_locality_id,
         :depot_latitude, :depot_longitude, :depot_location_confirmed,
         :default_departure_time, :default_service_minutes, :return_to_depot,
-        :use_vehicles, :enforce_capacity
+        :use_vehicles, :enforce_capacity,
+        :water_enabled, :water_price_20l, :water_price_12l
       )
     end
   end

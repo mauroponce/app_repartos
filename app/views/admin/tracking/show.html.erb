@@ -36,6 +36,7 @@
   </div>
 
   <div class="flex items-center gap-2 flex-wrap">
+    <%= link_to "Rendiciones", admin_route_reconciliations_path(date: @date), class: "btn-ghost text-[12.5px]" %>
     <%= link_to admin_incidents_path(date: @date.iso8601), class: "btn-ghost text-[12.5px]" do %>
       <%= lucide_icon("CircleAlert", size: 15) %>
       <span>Incidencias</span>

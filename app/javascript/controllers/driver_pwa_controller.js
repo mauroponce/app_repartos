@@ -11,7 +11,8 @@ export default class extends Controller {
     "statusBanner", "errorBanner", "errorMessage", "pendingBadge", "routesContainer",
     "closeDialog", "closeTitle", "stopId", "statusInput",
     "failureBox", "failureReason", "partialBox", "pendingPackages", "pendingMerchandise", "rescheduleBox", "rescheduleDate",
-    "collectedAmount", "paymentMethod", "collectionException", "collectionExceptionConfirm", "collectionExceptionReason", "receiverName", "driverNotes", "attachmentsInput"
+    "collectedAmount", "paymentMethod", "collectionException", "collectionExceptionConfirm", "collectionExceptionReason", "receiverName", "driverNotes", "attachmentsInput",
+    "waterBox", "waterBalances", "waterPending", "waterDelivered20", "waterDelivered12", "waterReturned20", "waterReturned12"
   ]
   static values = {
     companyId: Number,
@@ -144,6 +145,10 @@ export default class extends Controller {
             stop.rescheduled_to_date = p.rescheduled_to_date
             stop.receiver_name = p.receiver_name
             stop.driver_notes = p.driver_notes
+            stop.water_delivered_20l = p.water_delivered_20l
+            stop.water_delivered_12l = p.water_delivered_12l
+            stop.water_returned_20l = p.water_returned_20l
+            stop.water_returned_12l = p.water_returned_12l
             stop.pending_sync = true
           }
         })
@@ -234,6 +239,9 @@ export default class extends Controller {
     if (stop.packages_count) metaParts.push(`${stop.packages_count} bultos`)
     if (stop.weight_kg) metaParts.push(`${stop.weight_kg} kg`)
     if (stop.amount_to_collect) metaParts.push(`Cobrar $${Number(stop.amount_to_collect).toLocaleString("es-AR")}`)
+    if (stop.water_planned_20l || stop.water_planned_12l) {
+      metaParts.push(`Previsto: ${stop.water_planned_20l || 0} × 20 L · ${stop.water_planned_12l || 0} × 12 L`)
+    }
 
     return `
       <article class="rh-card p-4" style="${isClosed ? "opacity:0.86;" : ""}">
@@ -258,6 +266,7 @@ export default class extends Controller {
           ${stop.deliveries?.length ? `<div>${stop.deliveries.map(delivery => `Remito ${this.esc(delivery.remito_number || "s/n")}${delivery.external_code ? ` · ${this.esc(delivery.external_code)}` : ""} · ${delivery.packages_count} bultos${delivery.notes ? ` · ${this.esc(delivery.notes)}` : ""}`).join("<br>")}</div>` : ""}
           ${stop.merchandise_summary ? `<div style="color:var(--text);">${this.esc(stop.merchandise_summary)}</div>` : ""}
           ${stop.notes ? `<div>Nota: ${this.esc(stop.notes)}</div>` : ""}
+          ${(stop.water_planned_20l || stop.water_planned_12l || stop.water_returned_20l || stop.water_returned_12l) && isClosed ? `<div>Entregados: ${stop.water_delivered_20l || 0} × 20 L · ${stop.water_delivered_12l || 0} × 12 L · Vacíos: ${stop.water_returned_20l || 0} / ${stop.water_returned_12l || 0}</div>` : ""}
           ${stop.customer_phone ? `<div>Tel: <a href="tel:${this.esc(stop.customer_phone)}" class="underline">${this.esc(stop.customer_phone)}</a></div>` : ""}
         </div>
 
@@ -270,6 +279,7 @@ export default class extends Controller {
                   data-default-status="delivered">
             ${isClosed ? "Cierre registrado" : stop.sync_error ? "Requiere atención" : "Cerrar parada"}
           </button>
+          ${stop.sync_error ? `<button type="button" class="btn-ghost min-h-[42px]" data-action="click->driver-pwa#retryRejectedClosure" data-stop-id="${stop.id}">Reintentar cierre</button>` : ""}
         </div>
       </article>
     `
@@ -289,6 +299,15 @@ export default class extends Controller {
     this.rescheduleDateTarget.value = stop.rescheduled_to_date || ""
     this.pendingPackagesTarget.value = ""
     this.pendingMerchandiseTarget.value = ""
+    this.waterBoxTarget.hidden = !this.snapshot?.water_enabled
+    if (this.snapshot?.water_enabled) {
+      this.waterBalancesTarget.textContent = `En poder del cliente: ${stop.water_balance_20l || 0} de 20 L · ${stop.water_balance_12l || 0} de 12 L`
+      this.waterDelivered20Target.value = stop.water_delivered_20l || stop.water_planned_20l || 0
+      this.waterDelivered12Target.value = stop.water_delivered_12l || stop.water_planned_12l || 0
+      this.waterReturned20Target.value = stop.water_returned_20l || 0
+      this.waterReturned12Target.value = stop.water_returned_12l || 0
+      this.updateWaterPending()
+    }
     this.collectionExceptionConfirmTarget.checked = false
     this.collectionExceptionReasonTarget.value = ""
     this.updateCollectionWarning()
@@ -318,7 +337,21 @@ export default class extends Controller {
     this.partialBoxTarget.hidden = st !== "partially_delivered"
     this.rescheduleBoxTarget.hidden = st !== "rescheduled"
     this.rescheduleDateTarget.required = st === "rescheduled"
+    if (this.snapshot?.water_enabled && ["not_delivered", "rescheduled"].includes(st)) {
+      this.waterDelivered20Target.value = 0
+      this.waterDelivered12Target.value = 0
+    }
     this.updateCollectionWarning()
+    this.updateWaterPending()
+  }
+
+  updateWaterPending() {
+    if (this.waterBoxTarget.hidden) return
+    const stop = this.findStop(Number(this.stopIdTarget.value))
+    if (!stop) return
+    const pending20 = Math.max(0, Number(stop.water_planned_20l || 0) - Number(this.waterDelivered20Target.value || 0))
+    const pending12 = Math.max(0, Number(stop.water_planned_12l || 0) - Number(this.waterDelivered12Target.value || 0))
+    this.waterPendingTarget.textContent = `Pendientes: ${pending20} de 20 L · ${pending12} de 12 L`
   }
 
   collectionAmountChanged() {
@@ -397,11 +430,13 @@ export default class extends Controller {
       return
     }
     if (status === "partially_delivered" &&
-        !this.pendingPackagesTarget.value && !this.pendingMerchandiseTarget.value.trim()) {
+        !this.pendingPackagesTarget.value && !this.pendingMerchandiseTarget.value.trim() &&
+        (!this.snapshot?.water_enabled || !this.waterHasPending())) {
       this.showError("Indicá los bultos pendientes o qué mercadería faltó entregar.")
       this.pendingPackagesTarget.focus()
       return
     }
+    if (this.snapshot?.water_enabled && !this.waterClosureIsValid(status)) return
 
     const selectedFiles = Array.from(this.attachmentsInputTarget.files || [])
     const invalidFile = selectedFiles.find((file) =>
@@ -457,7 +492,11 @@ export default class extends Controller {
       status,
       failure_reason: ["delivered", "partially_delivered"].includes(status) ? null : this.failureReasonTarget.value,
       pending_packages_count: status === "partially_delivered" ? (this.pendingPackagesTarget.value || null) : null,
-      pending_merchandise_summary: status === "partially_delivered" ? (this.pendingMerchandiseTarget.value.trim() || null) : null,
+      pending_merchandise_summary: status === "partially_delivered" ? (this.pendingMerchandiseTarget.value.trim() || this.waterPendingSummary() || null) : null,
+      water_delivered_20l: this.snapshot?.water_enabled ? Number(this.waterDelivered20Target.value || 0) : 0,
+      water_delivered_12l: this.snapshot?.water_enabled ? Number(this.waterDelivered12Target.value || 0) : 0,
+      water_returned_20l: this.snapshot?.water_enabled ? Number(this.waterReturned20Target.value || 0) : 0,
+      water_returned_12l: this.snapshot?.water_enabled ? Number(this.waterReturned12Target.value || 0) : 0,
       rescheduled_to_date: status === "rescheduled" ? this.rescheduleDateTarget.value : null,
       collected_amount: this.collectedAmountTarget.value || null,
       collection_exception_confirmed: !this.collectionExceptionTarget.hidden && this.collectionExceptionConfirmTarget.checked,
@@ -491,6 +530,10 @@ export default class extends Controller {
       stop.rescheduled_to_date = payload.rescheduled_to_date
       stop.receiver_name = payload.receiver_name
       stop.driver_notes = payload.driver_notes
+      stop.water_delivered_20l = payload.water_delivered_20l
+      stop.water_delivered_12l = payload.water_delivered_12l
+      stop.water_returned_20l = payload.water_returned_20l
+      stop.water_returned_12l = payload.water_returned_12l
       stop.pending_sync = true
       await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
       this.renderRoutes()
@@ -499,6 +542,57 @@ export default class extends Controller {
     this.closeModal()
     await this.updatePendingBadge()
     if (navigator.onLine) this.syncNow()
+  }
+
+  waterPendingSummary() {
+    if (!this.snapshot?.water_enabled) return ""
+    const stop = this.findStop(Number(this.stopIdTarget.value))
+    if (!stop) return ""
+    const pending20 = Math.max(0, Number(stop.water_planned_20l || 0) - Number(this.waterDelivered20Target.value || 0))
+    const pending12 = Math.max(0, Number(stop.water_planned_12l || 0) - Number(this.waterDelivered12Target.value || 0))
+    return [pending20 ? `${pending20} bidones de 20 L` : "", pending12 ? `${pending12} bidones de 12 L` : ""].filter(Boolean).join(" y ")
+  }
+
+  waterHasPending() {
+    return this.waterPendingSummary().length > 0
+  }
+
+  waterClosureIsValid(status) {
+    const stop = this.findStop(Number(this.stopIdTarget.value))
+    if (!stop) return false
+    for (const [size, deliveredTarget, returnedTarget] of [
+      [20, this.waterDelivered20Target, this.waterReturned20Target],
+      [12, this.waterDelivered12Target, this.waterReturned12Target]
+    ]) {
+      const delivered = Number(deliveredTarget.value || 0)
+      const returned = Number(returnedTarget.value || 0)
+      const planned = Number(stop[`water_planned_${size}l`] || 0)
+      const balance = Number(stop[`water_balance_${size}l`] || 0)
+      if (![delivered, returned].every(Number.isInteger) || delivered < 0 || returned < 0 || delivered > planned) {
+        this.showError(`Revisá las cantidades de ${size} L; los entregados no pueden superar lo previsto.`)
+        deliveredTarget.focus()
+        return false
+      }
+      if (returned > balance + delivered) {
+        this.showError(`Revisá los vacíos de ${size} L: el cliente tiene ${balance} y recibe ${delivered}.`)
+        returnedTarget.focus()
+        return false
+      }
+      if (["not_delivered", "rescheduled"].includes(status) && delivered > 0) {
+        this.showError(`Si dejaste bidones de ${size} L, elegí Entregado o Entrega parcial.`)
+        return false
+      }
+      if (status === "delivered" && delivered !== planned) {
+        this.showError(`Quedan bidones de ${size} L pendientes. Elegí Entrega parcial.`)
+        return false
+      }
+    }
+    if (status === "partially_delivered" && !this.waterHasPending() &&
+        !this.pendingPackagesTarget.value && !this.pendingMerchandiseTarget.value.trim()) {
+      this.showError("No quedan bidones pendientes. Elegí Entregado.")
+      return false
+    }
+    return true
   }
 
   updateCollectionWarning() {
@@ -702,6 +796,30 @@ export default class extends Controller {
     stop.sync_error = message
     await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
     this.renderRoutes()
+  }
+
+  async retryRejectedClosure(event) {
+    const stopId = Number(event.currentTarget.dataset.stopId)
+    const rejected = (await OfflineDB.listOperations()).find((op) =>
+      op.action_type === "close_stop" && op.sync_state === "rejected" && Number(op.payload.stop_id) === stopId
+    )
+    if (!rejected) return
+    const newId = generateUuid()
+    await OfflineDB.enqueueOperation({ ...rejected, operation_id: newId, sync_state: undefined, error_message: undefined, created_at: Date.now() })
+    const evidences = await OfflineDB.listEvidences()
+    for (const evidence of evidences.filter((item) => item.operation_id === rejected.operation_id)) {
+      await OfflineDB.enqueueEvidence({ ...evidence, operation_id: newId, sync_state: undefined, error_message: undefined })
+    }
+    await OfflineDB.removeOperation(rejected.operation_id)
+    const stop = this.findStop(stopId)
+    if (stop) {
+      stop.sync_error = null
+      stop.pending_sync = true
+      await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
+      this.renderRoutes()
+    }
+    await this.updatePendingBadge()
+    if (navigator.onLine) this.syncNow()
   }
 
   async beforeLogout(event) {

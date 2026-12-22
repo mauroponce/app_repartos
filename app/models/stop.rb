@@ -37,6 +37,7 @@ class Stop < ApplicationRecord
   has_many :attempted_deliveries, through: :delivery_attempts, source: :delivery
   has_many :sync_operations, dependent: :nullify
   has_many :incidents, -> { order(reported_at: :desc, id: :desc) }, dependent: :nullify
+  has_many :water_container_movements, dependent: :restrict_with_error
 
   validates :scheduled_date, presence: true
   validates :status, inclusion: { in: STATUSES }
@@ -45,6 +46,9 @@ class Stop < ApplicationRecord
   validates :payment_method, inclusion: { in: PAYMENT_METHODS.keys }, allow_blank: true
   validates :packages_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
   validates :weight_kg, :amount_to_collect, :collected_amount, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
+  validates :water_planned_20l, :water_planned_12l, :water_delivered_20l, :water_delivered_12l,
+    :water_returned_20l, :water_returned_12l, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+  validates :water_unit_price_20l, :water_unit_price_12l, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
   validate :customer_belongs_to_same_company
   validate :delivery_route_belongs_to_same_company
   validate :delivery_route_matches_scheduled_date
@@ -65,6 +69,31 @@ class Stop < ApplicationRecord
 
   def coordinates
     customer.coordinates
+  end
+
+  def water_pending_20l
+    [ water_planned_20l - water_delivered_20l, 0 ].max
+  end
+
+  def water_pending_12l
+    [ water_planned_12l - water_delivered_12l, 0 ].max
+  end
+
+  def water_delivered_value
+    water_delivered_20l * water_unit_price_20l.to_d + water_delivered_12l * water_unit_price_12l.to_d
+  end
+
+  def water_pending_value
+    water_pending_20l * water_unit_price_20l.to_d + water_pending_12l * water_unit_price_12l.to_d
+  end
+
+  def water_delivered_balance
+    [ water_delivered_value - collected_amount.to_d, 0.to_d ].max
+  end
+
+  def water_retry_amount
+    prepaid_for_pending = [ collected_amount.to_d - water_delivered_value, 0.to_d ].max
+    [ water_pending_value - prepaid_for_pending, 0.to_d ].max
   end
 
   def google_maps_url

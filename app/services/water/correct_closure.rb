@@ -1,0 +1,47 @@
+module Water
+  class CorrectClosure
+    class InvalidCorrection < StandardError; end
+
+    def initialize(stop:, actor:, reason:, status:, delivered_20l:, delivered_12l:, returned_20l:, returned_12l:)
+      @stop = stop
+      @actor = actor
+      @reason = reason
+      @status = status
+      @values = { 20 => [ delivered_20l, returned_20l ], 12 => [ delivered_12l, returned_12l ] }
+    end
+
+    def call
+      return unless @stop.water_planned_20l.positive? || @stop.water_planned_12l.positive? ||
+        @stop.water_delivered_20l.positive? || @stop.water_delivered_12l.positive? ||
+        @stop.water_returned_20l.positive? || @stop.water_returned_12l.positive?
+
+      @stop.customer.lock!
+      @values.each do |size, raw_values|
+        suffix = "#{size}l"
+        delivered, returned = @status == "pending" ? [ 0, 0 ] : raw_values.map { |raw| Integer(raw.to_s, 10) }
+        planned = @stop.public_send("water_planned_#{suffix}")
+        raise InvalidCorrection, "Revisá las cantidades de #{size} L." if delivered.negative? || returned.negative? || delivered > planned
+        old_delivered = @stop.public_send("water_delivered_#{suffix}")
+        old_returned = @stop.public_send("water_returned_#{suffix}")
+        old_delta = old_delivered - old_returned
+        new_delta = delivered - returned
+        difference = new_delta - old_delta
+        before = @stop.customer.public_send("water_balance_#{suffix}")
+        raise InvalidCorrection, "La corrección deja un saldo negativo de envases de #{size} L; revisá los movimientos posteriores." if before + difference < 0
+
+        @stop.update!("water_delivered_#{suffix}" => delivered, "water_returned_#{suffix}" => returned)
+        next if delivered == old_delivered && returned == old_returned
+
+        @stop.customer.update!("water_balance_#{suffix}" => before + difference) unless difference.zero?
+        @stop.company.water_container_movements.create!(
+          customer: @stop.customer, stop: @stop, actor: @actor, size_liters: size,
+          kind: "correction", delta: difference, balance_before: before,
+          balance_after: before + difference,
+          reason: "#{@reason} · Entregados #{old_delivered}→#{delivered}; retirados #{old_returned}→#{returned}"
+        )
+      end
+    rescue ArgumentError
+      raise InvalidCorrection, "Indicá cantidades enteras de bidones."
+    end
+  end
+end

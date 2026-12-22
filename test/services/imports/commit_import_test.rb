@@ -8,6 +8,27 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     @admin = @company.users.create!(name: "Admin", email_address: "imp_admin@test.com", password: "password123", role: "admin")
   end
 
+  test "water import applies initial balances and preserves active customer balance on reimport" do
+    @company.update!(water_enabled: true, water_price_20l: 4500, water_price_12l: 3000)
+    first = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+    first.rows.create!(company: @company, row_number: 2, normalized_external_code: "W-1",
+      normalized_name: "Agua", normalized_street: "Mitre", locality: @banfield,
+      water_initial_20l: 3, water_initial_12l: 2)
+    Imports::CommitImport.new(first).call
+    customer = @company.customers.find_by!(external_code: "W-1")
+    assert_equal [ 3, 2 ], [ customer.water_balance_20l, customer.water_balance_12l ]
+
+    Water::AdjustBalance.new(customer:, size_liters: 20, new_balance: 4,
+      actor: @admin, reason: "Corrección posterior de envases").call
+    second = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+    second.rows.create!(company: @company, row_number: 2, normalized_external_code: "W-1",
+      normalized_name: "Agua", normalized_street: "Mitre", locality: @banfield,
+      water_initial_20l: 9, water_initial_12l: 9)
+    Imports::CommitImport.new(second).call
+    assert_equal [ 4, 2 ], [ customer.reload.water_balance_20l, customer.water_balance_12l ]
+    assert_equal 3, customer.water_container_movements.count
+  end
+
   test "parses CSV with semicolon or comma and commits while protecting manually confirmed coordinates" do
     existing = @company.customers.create!(
       name: "Almacén Don Pepe",

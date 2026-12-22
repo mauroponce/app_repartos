@@ -1,6 +1,16 @@
 require "test_helper"
+require "stringio"
 
 class Imports::ParseSpreadsheetTest < ActiveSupport::TestCase
+  test "extracts optional water balances and flags invalid values" do
+    csv = "nombre;calle;localidad;saldo_inicial_20l;saldo_inicial_12l\nAgua;Mitre;Banfield;3;2\n"
+    rows = Imports::ParseSpreadsheet.new(io: StringIO.new(csv), filename: "clientes.csv").call
+    assert_equal "3", rows.first[:extracted][:water_initial_20l]
+    assert_equal "2", rows.first[:extracted][:water_initial_12l]
+    assert_equal [ { water_initial_20l: 3, water_initial_12l: 2 }, nil ],
+      Imports::WaterQuantities.parse(rows.first[:extracted], enabled: true)
+    assert Imports::WaterQuantities.parse({ water_initial_20l: "-1" }, enabled: true).last.present?
+  end
   SAMPLE_XLSX_PATH = Rails.root.join("docs/samples/clientes_importacion_rutahoy.xlsx")
 
   test "parsea la primera hoja del archivo .xlsx de ejemplo con roo preservando encabezados originales" do

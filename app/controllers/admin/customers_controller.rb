@@ -1,6 +1,6 @@
 module Admin
   class CustomersController < BaseController
-    before_action :set_customer, only: %i[edit update toggle_active]
+    before_action :set_customer, only: %i[edit update toggle_active water_balance correct_water_balance]
 
     def index
       @query = params[:q].to_s.strip
@@ -20,15 +20,47 @@ module Admin
 
     def create
       @customer = current_company.customers.new(customer_params)
+      initial_balances = water_initial_balances
       apply_location_flags(@customer)
       normalize_customer_time_window(@customer)
 
-      if save_customer_and_schedules(@customer)
+      saved = false
+      ActiveRecord::Base.transaction do
+        saved = save_customer_and_schedules(@customer)
+        if saved
+          initial_balances.each do |size, balance|
+            Water::AdjustBalance.new(customer: @customer, size_liters: size, new_balance: balance,
+              actor: current_user, reason: "Saldo inicial al crear el cliente", kind: "initial").call if balance.positive?
+          end
+        else
+          raise ActiveRecord::Rollback
+        end
+      end
+
+      if saved
         redirect_to admin_customers_path, notice: "Cliente guardado correctamente."
       else
         load_form_collections
         render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
       end
+    rescue Water::AdjustBalance::InvalidAdjustment => e
+      @customer.errors.add(:base, e.message)
+      load_form_collections
+      render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
+    end
+
+    def water_balance
+      raise ActiveRecord::RecordNotFound unless water_history_available?
+      @movements = @customer.water_container_movements.includes(:actor, :stop).order(created_at: :desc, id: :desc).limit(100)
+    end
+
+    def correct_water_balance
+      raise ActiveRecord::RecordNotFound unless water_history_available?
+      Water::AdjustBalance.new(customer: @customer, size_liters: params[:size_liters],
+        new_balance: params[:new_balance], actor: current_user, reason: params[:reason]).call
+      redirect_to water_balance_admin_customer_path(@customer), notice: "Corrección de envases registrada."
+    rescue Water::AdjustBalance::InvalidAdjustment => e
+      redirect_to water_balance_admin_customer_path(@customer), alert: e.message
     end
 
     def edit
@@ -112,8 +144,26 @@ module Admin
         :latitude, :longitude,
         :usual_driver_id,
         :time_window_mode, :preferred_time, :window_start, :window_end,
-        :default_packages_count, :default_weight_kg, :notes, :active
+        :default_packages_count, :default_weight_kg, :notes, :active,
+        *(current_company.water_enabled? ? [ :water_usual_20l, :water_usual_12l ] : [])
       )
+    end
+
+    def water_initial_balances
+      return {} unless current_company.water_enabled?
+
+      { 20 => params[:water_initial_20l], 12 => params[:water_initial_12l] }.transform_values do |raw|
+        value = raw.blank? ? 0 : Integer(raw.to_s, 10)
+        raise Water::AdjustBalance::InvalidAdjustment, "El saldo inicial debe ser un entero no negativo." if value.negative?
+        value
+      end
+    rescue ArgumentError
+      raise Water::AdjustBalance::InvalidAdjustment, "El saldo inicial debe ser un entero no negativo."
+    end
+
+    def water_history_available?
+      current_company.water_enabled? || @customer.water_balance_20l.positive? || @customer.water_balance_12l.positive? ||
+        @customer.water_container_movements.exists?
     end
 
     def apply_location_flags(customer)

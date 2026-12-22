@@ -195,8 +195,19 @@ module DriverSync
         return
       end
 
+      water_closure = Water::ApplyClosure.new(stop: stop, payload: payload, actor: @user, sync_operation: sync_op)
+      stop.customer.lock! if @company.water_enabled?
+      begin
+        water_closure.validate!
+      rescue Water::ApplyClosure::Conflict => e
+        sync_op.status = "conflict"
+        sync_op.error_message = e.message
+        return
+      end
+
       if new_status == "partially_delivered"
         report_partial_delivery(sync_op, stop, route, payload)
+        water_closure.apply! if sync_op.status == "applied"
         return
       end
 
@@ -214,6 +225,7 @@ module DriverSync
         completed_at: client_time || Time.current,
         closed_by: @user
       )
+      water_closure.apply!
 
       # Cada cierre reprogramado conserva su propia visita; el operation_id evita duplicados por reintento.
       if new_status == "rescheduled" && rescheduled_date.present? && rescheduled_date > stop.scheduled_date
@@ -227,6 +239,10 @@ module DriverSync
             packages_count: stop.packages_count,
             weight_kg: stop.weight_kg,
             amount_to_collect: stop.amount_to_collect.nil? ? nil : [ stop.amount_to_collect.to_d - stop.collected_amount.to_d, 0.to_d ].max,
+            water_planned_20l: stop.water_planned_20l,
+            water_planned_12l: stop.water_planned_12l,
+            water_unit_price_20l: stop.water_unit_price_20l,
+            water_unit_price_12l: stop.water_unit_price_12l,
             notes: [ "Reprogramada del #{stop.scheduled_date.strftime('%d/%m')}", stop.driver_notes, stop.notes ].compact_blank.join(" · "),
             time_window_mode: stop.time_window_mode,
             preferred_time: stop.preferred_time,
@@ -272,13 +288,21 @@ module DriverSync
         return
       end
 
+      pending_summary = payload["pending_merchandise_summary"].presence
+      if pending_summary.blank? && @company.water_enabled?
+        pending_summary = [
+          ("#{stop.water_planned_20l - payload['water_delivered_20l'].to_i} bidones de 20 L" if stop.water_planned_20l > payload["water_delivered_20l"].to_i),
+          ("#{stop.water_planned_12l - payload['water_delivered_12l'].to_i} bidones de 12 L" if stop.water_planned_12l > payload["water_delivered_12l"].to_i)
+        ].compact.join(" y ").presence
+      end
+
       result = Incidents::ReportIncident.new(company: @company, actor: @user, broadcast: false, params: {
         delivery_route_id: route.id,
         stop_id: stop.id,
         incident_cause_id: cause.id,
         outcome: "partial",
         pending_packages_count: payload["pending_packages_count"],
-        pending_merchandise_summary: payload["pending_merchandise_summary"],
+        pending_merchandise_summary: pending_summary,
         collected_amount: payload["collected_amount"],
         payment_method: payload["payment_method"],
         collection_exception_confirmed: payload["collection_exception_confirmed"],

@@ -94,16 +94,18 @@ class CustomerImportProcessJob < ApplicationJob
     ActiveRecord::Base.transaction do
       parsed_rows.each do |entry|
         ext = entry[:extracted] || {}
+        water_values, water_error = Imports::WaterQuantities.parse(ext, enabled: company.water_enabled?)
         import.rows.create!(
           company: company,
           row_number: entry[:row_number],
-          raw_data: entry[:raw_data],
+          raw_data: entry[:raw_data].merge("_water_import_error" => water_error).compact,
           normalized_name: ext[:name],
           normalized_external_code: ext[:external_code],
           normalized_phone: ext[:phone],
           normalized_street: ext[:street],
           normalized_street_number: ext[:street_number],
           normalized_address_details: ext[:address_details],
+          **water_values,
           location_status: "unlocated"
         )
       end

@@ -9,6 +9,10 @@ module Admin
         delivery_route_id: params[:delivery_route_id],
         customer_id: params[:customer_id]
       )
+      if current_company.water_enabled? && (customer = current_company.customers.find_by(id: @stop.customer_id))
+        @stop.water_planned_20l = customer.water_usual_20l
+        @stop.water_planned_12l = customer.water_usual_12l
+      end
       @customers = current_company.customers.active.includes(:locality).order(:name)
       @routes = current_company.delivery_routes.for_date(@date).active.includes(:driver)
       render layout: false if turbo_frame_request?
@@ -29,6 +33,8 @@ module Admin
       elsif @stop.time_window_mode.blank?
         @stop.time_window_mode = "any"
       end
+
+      apply_water_prices(@stop)
 
       if route.present?
         @stop.position = (route.stops.maximum(:position) || 0) + 1
@@ -61,6 +67,7 @@ module Admin
         end
         old_route = @stop.delivery_route
         @stop.assign_attributes(stop_params)
+        apply_water_prices(@stop)
         customer = scoped_customer(@stop.customer_id)
         new_route = scoped_delivery_route(@stop.delivery_route_id)
 
@@ -280,7 +287,10 @@ module Admin
           @stop.errors.add(:base, "La visita tiene un reintento vinculado.")
           raise ActiveRecord::RecordInvalid.new(@stop)
         end
-        old = @stop.attributes.slice("status", "failure_reason", "rescheduled_to_date", "collected_amount", "payment_method", "receiver_name", "driver_notes", "recorded_latitude", "recorded_longitude", "completed_at", "closed_by_id")
+        old = @stop.attributes.slice("status", "failure_reason", "rescheduled_to_date", "collected_amount", "payment_method", "receiver_name", "driver_notes", "recorded_latitude", "recorded_longitude", "completed_at", "closed_by_id", "water_delivered_20l", "water_delivered_12l", "water_returned_20l", "water_returned_12l")
+        Water::CorrectClosure.new(stop: @stop, actor: current_user, reason: reason, status: status,
+          delivered_20l: params[:water_delivered_20l], delivered_12l: params[:water_delivered_12l],
+          returned_20l: params[:water_returned_20l], returned_12l: params[:water_returned_12l]).call
         @stop.update!(status: status,
           failure_reason: status == "delivered" || status == "pending" ? nil : params[:failure_reason].presence,
           rescheduled_to_date: nil,
@@ -305,6 +315,8 @@ module Admin
       redirect_to admin_tracking_path(date: @stop.scheduled_date), notice: "Corrección registrada en el historial de la ruta."
     rescue ActiveRecord::RecordInvalid => e
       redirect_to correction_admin_stop_path(@stop), alert: e.record.errors.full_messages.to_sentence
+    rescue Water::CorrectClosure::InvalidCorrection => e
+      redirect_to correction_admin_stop_path(@stop), alert: e.message
     end
 
     private
@@ -390,8 +402,20 @@ module Admin
       params.require(:stop).permit(
         :scheduled_date, :delivery_route_id, :customer_id,
         :remito_number, :merchandise_summary, :packages_count, :weight_kg, :amount_to_collect, :notes,
-        :time_window_mode, :preferred_time, :window_start, :window_end
+        :time_window_mode, :preferred_time, :window_start, :window_end,
+        *(current_company.water_enabled? ? [ :water_planned_20l, :water_planned_12l ] : [])
       )
+    end
+
+    def apply_water_prices(stop)
+      return unless current_company.water_enabled?
+
+      stop.water_unit_price_20l ||= current_company.water_price_20l
+      stop.water_unit_price_12l ||= current_company.water_price_12l
+      if stop.water_planned_20l.positive? || stop.water_planned_12l.positive?
+        stop.amount_to_collect = stop.water_planned_20l * stop.water_unit_price_20l.to_d +
+          stop.water_planned_12l * stop.water_unit_price_12l.to_d
+      end
     end
   end
 end

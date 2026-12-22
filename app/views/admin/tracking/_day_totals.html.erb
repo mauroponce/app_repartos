@@ -34,4 +34,7 @@
       <div class="text-[11.5px]" style="color:var(--muted);">de <%= format_ars(day_totals[:amount_to_collect]) %> a cobrar</div>
     <% end %>
   </div>
+  <% if day_totals[:water_enabled] %>
+    <div class="col-span-2 md:col-span-5 text-[12px]" style="color:var(--muted);">Agua: <strong><%= day_totals[:water_delivered_20l] %></strong> llenos de 20 L · <strong><%= day_totals[:water_delivered_12l] %></strong> llenos de 12 L · <%= day_totals[:water_returned_20l] %> y <%= day_totals[:water_returned_12l] %> vacíos retirados</div>
+  <% end %>
 </div>

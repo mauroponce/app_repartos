@@ -14,6 +14,7 @@ class Customer < ApplicationRecord
   has_many :customer_schedules, dependent: :destroy
   has_many :stops, dependent: :restrict_with_error
   has_many :deliveries, dependent: :restrict_with_error
+  has_many :water_container_movements, dependent: :restrict_with_error
 
   accepts_nested_attributes_for :customer_schedules, allow_destroy: true, reject_if: :all_blank
 
@@ -24,6 +25,8 @@ class Customer < ApplicationRecord
   validates :location_status, inclusion: { in: LOCATION_STATUSES }
   validates :default_packages_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
   validates :default_weight_kg, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
+  validates :water_usual_20l, :water_usual_12l, :water_balance_20l, :water_balance_12l,
+    numericality: { only_integer: true, greater_than_or_equal_to: 0 }
   validates :latitude, numericality: { in: -90..90 }, allow_nil: true
   validates :longitude, numericality: { in: -180..180 }, allow_nil: true
   validate :validate_coordinates_and_confirmation

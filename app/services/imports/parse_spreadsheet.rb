@@ -19,7 +19,9 @@ module Imports
       weekdays: %w[dias dias_de_entrega dias_visita dias_de_visita dias_reparto],
       frequency: %w[frecuencia periodicidad recurrencia frequency],
       time_window: %w[franja_horaria horario ventana_horaria franja hora_entrega],
-      packages_count: %w[bultos bultos_habituales cantidad_bultos paquetes]
+      packages_count: %w[bultos bultos_habituales cantidad_bultos paquetes],
+      water_initial_20l: %w[saldo_inicial_20l envases_iniciales_20l saldo_bidones_20l],
+      water_initial_12l: %w[saldo_inicial_12l envases_iniciales_12l saldo_bidones_12l]
     }.freeze
 
     def initialize(io:, filename:)

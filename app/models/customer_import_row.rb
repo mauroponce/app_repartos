@@ -13,6 +13,8 @@ class CustomerImportRow < ApplicationRecord
   validates :location_status, inclusion: { in: Customer::LOCATION_STATUSES }
   validates :latitude, numericality: { in: -90..90 }, allow_nil: true
   validates :longitude, numericality: { in: -180..180 }, allow_nil: true
+  validates :water_initial_20l, :water_initial_12l,
+    numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
   validate :validate_coordinates_pair
   validate :validate_customer_tenant
 

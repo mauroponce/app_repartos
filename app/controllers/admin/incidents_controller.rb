@@ -174,7 +174,8 @@ module Admin
         target_driver_id: params[:target_driver_id],
         notes: params[:notes],
         delivery_ids: params[:delivery_ids],
-        pending_amount_to_collect: params[:pending_amount_to_collect]
+        pending_amount_to_collect: params[:pending_amount_to_collect],
+        amount_adjustment_reason: params[:amount_adjustment_reason]
       ).call
 
       if result.success?

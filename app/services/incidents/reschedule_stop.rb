@@ -6,7 +6,7 @@ module Incidents
       end
     end
 
-    def initialize(incident:, actor:, target_date:, target_driver_id: nil, notes: nil, delivery_ids: nil, pending_amount_to_collect: nil)
+    def initialize(incident:, actor:, target_date:, target_driver_id: nil, notes: nil, delivery_ids: nil, pending_amount_to_collect: nil, amount_adjustment_reason: nil)
       @incident = incident
       @company = incident.company
       @actor = actor
@@ -15,6 +15,7 @@ module Incidents
       @notes = notes.to_s.strip
       @delivery_ids = Array(delivery_ids).reject(&:blank?).map(&:to_i).uniq
       @pending_amount_to_collect = pending_amount_to_collect
+      @amount_adjustment_reason = amount_adjustment_reason.to_s.strip
     end
 
     def call
@@ -57,7 +58,12 @@ module Incidents
           end
         end
         if @pending_amount_to_collect.present?
-          amount = BigDecimal(@pending_amount_to_collect.to_s)
+          requested_amount = BigDecimal(@pending_amount_to_collect.to_s)
+          if original_stop.company.water_enabled? && original_stop.water_pending_value.positive? && requested_amount != amount && @amount_adjustment_reason.length < 10
+            original_stop.errors.add(:base, "Indicá un motivo de al menos 10 caracteres para ajustar el importe pendiente.")
+            raise ActiveRecord::RecordInvalid.new(original_stop)
+          end
+          amount = requested_amount
           if amount.negative?
             original_stop.errors.add(:base, "El saldo a cobrar no puede ser negativo.")
             raise ActiveRecord::RecordInvalid.new(original_stop)
@@ -80,6 +86,10 @@ module Incidents
           packages_count: packages,
           weight_kg: @incident.outcome == "partial" ? nil : original_stop.weight_kg,
           amount_to_collect: amount,
+          water_planned_20l: original_stop.company.water_enabled? ? original_stop.water_pending_20l : 0,
+          water_planned_12l: original_stop.company.water_enabled? ? original_stop.water_pending_12l : 0,
+          water_unit_price_20l: original_stop.water_unit_price_20l,
+          water_unit_price_12l: original_stop.water_unit_price_12l,
           notes: composed_notes,
           time_window_mode: original_stop.time_window_mode,
           preferred_time: original_stop.preferred_time,
@@ -111,7 +121,7 @@ module Incidents
           kind: "rescheduled",
           description: "Programó reintento para el #{@target_date.strftime('%d/%m/%Y')} (#{assignment_desc}). " \
             "Remitos pendientes: #{@delivery_ids.join(', ').presence || 'visita sin remitos'}; " \
-            "saldo revisado: #{amount || 'sin importe'}; observación: #{@notes.presence || 'sin observación'}.",
+            "saldo revisado: #{amount || 'sin importe'}; ajuste: #{@amount_adjustment_reason.presence || 'sin ajuste'}; observación: #{@notes.presence || 'sin observación'}.",
           occurred_at: Time.current
         )
       end
@@ -153,6 +163,13 @@ module Incidents
     end
 
     def pending_payload_for(original_stop)
+      if original_stop.company.water_enabled? && (original_stop.water_pending_20l.positive? || original_stop.water_pending_12l.positive?)
+        pending = [
+          ("#{original_stop.water_pending_20l} bidones de 20 L" if original_stop.water_pending_20l.positive?),
+          ("#{original_stop.water_pending_12l} bidones de 12 L" if original_stop.water_pending_12l.positive?)
+        ].compact.join(" y ")
+        return [ @incident.pending_packages_count, pending, original_stop.water_retry_amount ]
+      end
       if @incident.outcome == "partial"
         pkgs = @incident.pending_packages_count.presence || original_stop.packages_count
         summary = @incident.pending_merchandise_summary.presence || original_stop.merchandise_summary

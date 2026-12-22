@@ -95,15 +95,19 @@ module Admin
       stops = stops.includes(:customer, :attempted_deliveries, delivery_route: [ :driver, :vehicle ])
         .order(:scheduled_date, :id)
       headers = [ "Fecha de visita", "Fecha efectiva", "ID parada", "Código cliente", "Remitos vinculados", "Estado de la visita", "Motivo fallo", "Cobrado en visita", "Medio de pago", "Motivo cobro excepcional", "Repartidor", "Vehículo", "Observaciones" ]
+      water_export = current_company.water_enabled? || stops.where("water_planned_20l > 0 OR water_planned_12l > 0").exists?
+      headers += [ "Llenos 20 L", "Vacíos 20 L", "Llenos 12 L", "Vacíos 12 L", "Saldo de agua entregada" ] if water_export
       csv = CSV.generate(col_sep: ";", encoding: "UTF-8") do |out|
         out << headers
         stops.each do |stop|
           route = stop.delivery_route
-          out << [ stop.scheduled_date.iso8601, stop.completed_at&.to_date&.iso8601, stop.id,
+          row = [ stop.scheduled_date.iso8601, stop.completed_at&.to_date&.iso8601, stop.id,
             stop.customer.external_code, ([ stop.remito_number ] + stop.attempted_deliveries.map(&:remito_number)).compact_blank.uniq.join(" / "),
             Stop::STATUS_LABELS.fetch(stop.status, stop.status), Stop::FAILURE_REASONS[stop.failure_reason],
             stop.collected_amount, Stop::PAYMENT_METHODS[stop.payment_method], stop.collection_exception_reason, route&.driver&.name,
-            route&.vehicle&.display_name, stop.driver_notes ].map { |value| safe_csv(value) }
+            route&.vehicle&.display_name, stop.driver_notes ]
+          row += [ stop.water_delivered_20l, stop.water_returned_20l, stop.water_delivered_12l, stop.water_returned_12l, stop.water_delivered_balance ] if water_export
+          out << row.map { |value| safe_csv(value) }
         end
       end
       send_data "\uFEFF#{csv}", filename: "visitas_cobros_#{start_date}_#{end_date}.csv", type: "text/csv; charset=utf-8"

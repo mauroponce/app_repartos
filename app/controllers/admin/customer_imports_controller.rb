@@ -45,16 +45,18 @@ module Admin
 
         parsed_rows.each do |entry|
           ext = entry[:extracted] || {}
+          water_values, water_error = Imports::WaterQuantities.parse(ext, enabled: current_company.water_enabled?)
           @import.rows.create!(
             company: current_company,
             row_number: entry[:row_number],
-            raw_data: entry[:raw_data],
+            raw_data: entry[:raw_data].merge("_water_import_error" => water_error).compact,
             normalized_name: ext[:name],
             normalized_external_code: ext[:external_code],
             normalized_phone: ext[:phone],
             normalized_street: ext[:street],
             normalized_street_number: ext[:street_number],
             normalized_address_details: ext[:address_details],
+            **water_values,
             location_status: "unlocated"
           )
         end
@@ -81,7 +83,8 @@ module Admin
       row = @import.rows.find(params[:row_id])
       attrs = params.require(:customer_import_row).permit(
         :normalized_name, :normalized_external_code, :customer_id, :normalized_street, :normalized_street_number, :normalized_address_details,
-        :locality_id, :latitude, :longitude, :excluded
+        :locality_id, :latitude, :longitude, :excluded,
+        *(current_company.water_enabled? ? [ :water_initial_20l, :water_initial_12l ] : [])
       )
 
       if attrs.key?(:locality_id) && attrs[:locality_id].present? && !current_company.service_localities.exists?(id: attrs[:locality_id])
@@ -99,6 +102,9 @@ module Admin
                        (attrs.key?(:longitude) && attrs[:longitude].to_s != row.longitude.to_s)
 
       row.assign_attributes(attrs)
+      if attrs.key?(:water_initial_20l) || attrs.key?(:water_initial_12l)
+        row.raw_data = row.raw_data.except("_water_import_error")
+      end
       if address_changed && !coords_changed
         row.assign_attributes(latitude: nil, longitude: nil, location_status: "unlocated", manually_confirmed: false)
       end
@@ -113,11 +119,18 @@ module Admin
 
       redirect_to admin_customer_import_path(@import, location_status: params[:location_status].presence),
         notice: "Fila ##{row.row_number} actualizada."
+    rescue ActiveRecord::RecordInvalid => e
+      redirect_to admin_customer_import_path(@import), alert: e.record.errors.full_messages.to_sentence
     end
 
     def commit
       unless @import.status == "ready_for_review"
         redirect_to admin_customer_import_path(@import), alert: "La importación todavía no está lista para confirmar."
+        return
+      end
+
+      if @import.rows.included_rows.any? { |row| row.raw_data["_water_import_error"].present? }
+        redirect_to admin_customer_import_path(@import), alert: "Corregí o excluí las filas con saldos iniciales inválidos."
         return
       end
 

@@ -95,6 +95,7 @@
                   end
                   driver_name = parsed["usual_driver_id"].present? ? drivers_by_id[parsed["usual_driver_id"].to_i]&.name : nil
                   pkg_label = parsed["default_packages_count"].present? ? "#{parsed['default_packages_count']} bultos" : nil
+                  water_label = company.water_enabled? ? [ ("20 L: #{row.water_initial_20l}" if row.water_initial_20l), ("12 L: #{row.water_initial_12l}" if row.water_initial_12l) ].compact.join(" · ").presence : nil
                   row_center = row.coordinates || row.locality&.coordinates || map_center
                 %>
                 <tr id="<%= dom_id(row) %>" style="<%= 'opacity:0.45;' if row.excluded? %>">
@@ -103,12 +104,15 @@
                     <div class="font-semibold">
                       <%= row.normalized_name.presence || "(Sin nombre)" %>
                     </div>
-                    <% summary_bits = [ weekdays.join(", ").presence, freq_label, tw_label, pkg_label, (driver_name ? "Repartidor: #{driver_name}" : nil) ].compact %>
+                    <% summary_bits = [ weekdays.join(", ").presence, freq_label, tw_label, pkg_label, water_label, (driver_name ? "Repartidor: #{driver_name}" : nil) ].compact %>
                     <% if summary_bits.any? %>
                       <div class="text-[11.5px] mt-0.5" style="color:var(--link);"><%= summary_bits.join(" · ") %></div>
                     <% end %>
                     <% if row.gemini_notes.present? %>
                       <div class="text-[11px] mt-0.5" style="color:var(--muted);"><%= row.gemini_notes %></div>
+                    <% end %>
+                    <% if row.raw_data["_water_import_error"].present? %>
+                      <div class="text-[11px] mt-0.5" style="color:var(--danger);"><%= row.raw_data["_water_import_error"] %></div>
                     <% end %>
                   </td>
                   <td class="align-top">
@@ -142,6 +146,10 @@
                         <div class="flex items-center gap-1.5 flex-wrap">
                           <%= f.text_field :normalized_name, placeholder: "Nombre", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[145px]" %>
                           <%= f.text_field :normalized_external_code, placeholder: "Código externo", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[110px]" %>
+                          <% if company.water_enabled? %>
+                            <%= f.number_field :water_initial_20l, min: 0, step: 1, placeholder: "Saldo 20 L", title: "Saldo inicial de bidones de 20 L; vacío conserva el valor actual", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[95px]" %>
+                            <%= f.number_field :water_initial_12l, min: 0, step: 1, placeholder: "Saldo 12 L", title: "Saldo inicial de bidones de 12 L; vacío conserva el valor actual", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[95px]" %>
+                          <% end %>
                           <%= f.number_field :customer_id, placeholder: "ID cliente existente", min: 1, title: "Para vincular una fila ambigua, buscá el ID en Clientes", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[110px]" %>
                           <%= f.text_field :normalized_street, placeholder: "Calle", data: { location_picker_target: "street" }, class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[145px]" %>
                           <%= f.text_field :normalized_street_number, placeholder: "Altura", data: { location_picker_target: "streetNumber" }, class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[70px]" %>

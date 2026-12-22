@@ -1,4 +1,5 @@
 class DeliveryRoute < ApplicationRecord
+  has_one :route_reconciliation, dependent: :restrict_with_error
   include TenantScoped
 
   STATUSES = %w[draft published in_progress completed cancelled].freeze
@@ -35,6 +36,7 @@ class DeliveryRoute < ApplicationRecord
     closed_stops = operational_stops.count(&:closed?)
 
     {
+      water_enabled: routes.first&.company&.water_enabled? || operational_stops.any? { |stop| stop.water_planned_20l.positive? || stop.water_planned_12l.positive? || stop.water_returned_20l.positive? || stop.water_returned_12l.positive? },
       routes_count: routes.size,
       draft_routes: routes.count { |r| r.status == "draft" },
       published_routes: routes.count { |r| r.status == "published" },
@@ -49,7 +51,11 @@ class DeliveryRoute < ApplicationRecord
       rescheduled_stops: operational_stops.count { |s| s.status == "rescheduled" },
       progress_pct: total_stops.positive? ? ((closed_stops.to_f / total_stops) * 100).round : 0,
       amount_to_collect: operational_stops.sum { |s| s.amount_to_collect.to_d },
-      collected_amount: operational_stops.sum { |s| s.collected_amount.to_d }
+      collected_amount: operational_stops.sum { |s| s.collected_amount.to_d },
+      water_delivered_20l: operational_stops.sum(&:water_delivered_20l),
+      water_delivered_12l: operational_stops.sum(&:water_delivered_12l),
+      water_returned_20l: operational_stops.sum(&:water_returned_20l),
+      water_returned_12l: operational_stops.sum(&:water_returned_12l)
     }
   end
 

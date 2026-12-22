@@ -36,7 +36,7 @@
     <div class="rh-shell">
       <%= render "layouts/admin/sidebar" %>
 
-      <main class="rh-main">
+      <main class="rh-main <%= yield(:main_class) if content_for?(:main_class) %>">
         <%= render "layouts/admin/topbar" %>
         <%= render "layouts/admin/mobile_nav" %>
         <% if impersonating? %>

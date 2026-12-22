@@ -22,12 +22,16 @@ class Company < ApplicationRecord
   has_many :incidents, dependent: :destroy
   has_many :incident_events, dependent: :destroy
   has_many :delivery_route_events, dependent: :destroy
+  has_many :water_container_movements, dependent: :destroy
+  has_many :route_reconciliations, dependent: :destroy
 
   after_create :seed_default_incident_causes!
 
   validates :name, :province_name, :time_zone, presence: true
   validates :default_departure_time, format: { with: /\A([01]\d|2[0-3]):[0-5]\d\z/, message: "debe tener formato HH:MM" }
   validates :default_service_minutes, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 240 }
+  validates :water_price_20l, :water_price_12l, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
+  validates :water_price_20l, :water_price_12l, presence: true, if: :water_enabled?
   validates :province_name, inclusion: { in: ->(_) { Locality.provinces_list }, message: "no es una provincia válida" }
   # Alta desde super admin: la empresa nace con su depósito ubicado
   validates :depot_street, :depot_locality, presence: true, on: :onboarding
@@ -35,6 +39,7 @@ class Company < ApplicationRecord
   validates :depot_longitude, numericality: { in: -180..180 }, allow_nil: true
   validate :validate_depot_coordinates_pair
   validate :validate_depot_locality_in_province
+  validate :validate_water_deactivation
 
   scope :active, -> { where(active: true) }
 
@@ -89,6 +94,16 @@ class Company < ApplicationRecord
   end
 
   private
+
+  def validate_water_deactivation
+    return unless persisted? && will_save_change_to_water_enabled? && !water_enabled?
+    if stops.where(status: "pending").where("water_planned_20l > 0 OR water_planned_12l > 0").exists?
+      errors.add(:water_enabled, "no se puede desactivar mientras haya visitas de agua pendientes")
+    end
+    if incidents.active_cases.joins(:stop).where("stops.water_planned_20l > stops.water_delivered_20l OR stops.water_planned_12l > stops.water_delivered_12l").exists?
+      errors.add(:water_enabled, "no se puede desactivar mientras haya reintentos de agua pendientes")
+    end
+  end
 
   def ensure_buenos_aires_time_zone
     self.time_zone = BUENOS_AIRES_TIME_ZONE

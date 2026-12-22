@@ -228,6 +228,11 @@ body.slim .rh-profile {
   min-height: 100dvh;
 }
 
+.rh-main--planning {
+  height: 100dvh;
+  overflow: hidden;
+}
+
 .rh-toasts {
   position: fixed;
   z-index: 10000;
@@ -927,6 +932,11 @@ a.rh-legend-chip:hover {
 }
 
 @media (max-width: 760px) {
+  .rh-main--planning {
+    height: auto;
+    overflow: visible;
+  }
+
   .rh-shell {
     display: block;
   }
