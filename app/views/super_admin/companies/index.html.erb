@@ -40,18 +40,21 @@
                           role: "menuitem",
                           class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5",
                           style: "color:var(--text)" %>
-                    <%= button_to (company.active? ? "Suspender" : "Reactivar"),
+                    <%= button_to (company.active? ? "Desactivar" : "Reactivar"),
                           toggle_active_super_admin_company_path(company),
                           method: :patch,
                           role: "menuitem",
                           class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
                           style: "color:var(--text)" %>
                     <% if company.active? %>
-                      <%= form_with url: impersonate_super_admin_company_path(company), method: :post, class: "px-3 py-2", data: { turbo: false } do |f| %>
-                        <%= f.text_field :reason, required: true, maxlength: 300, placeholder: "Motivo de soporte", class: "rh-input text-[12px]" %>
-                        <%= f.submit "Ingresar a soporte", class: "btn-ghost text-[12px] mt-1" %>
-                      <% end %>
-                      <%# El servidor verifica autorización vigente y registra el acceso. %>
+                      <%= button_to "Ingresar como cliente",
+                            impersonate_super_admin_company_path(company),
+                            method: :post,
+                            params: { reason: "Ingreso como cliente desde Super Admin" },
+                            role: "menuitem",
+                            class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
+                            style: "color:var(--text)",
+                            form: { data: { turbo: false } } %>
                     <% end %>
                   <% end %>
                 </td>

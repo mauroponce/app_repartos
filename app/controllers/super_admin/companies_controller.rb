@@ -78,10 +78,6 @@ module SuperAdmin
     end
 
     def impersonate
-      unless @company.support_allowed_until&.future?
-        redirect_to super_admin_companies_path, alert: "La empresa debe autorizar el acceso de soporte desde Configuración."
-        return
-      end
       reason = params[:reason].to_s.strip
       if reason.blank?
         redirect_to super_admin_companies_path, alert: "Indicá el motivo del acceso de soporte."

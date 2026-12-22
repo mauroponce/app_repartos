@@ -44,10 +44,6 @@ module Authentication
 
     if session && self.session[:support_access_id]
       access = SupportAccess.find_by(id: self.session[:support_access_id], represented_user_id: session.user_id, ended_at: nil)
-      if access && !access.company.support_allowed_until&.future?
-        access.update!(ended_at: Time.current)
-        return nil
-      end
       return nil unless access
       Current.support_access = access
     end

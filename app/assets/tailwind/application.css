@@ -748,6 +748,7 @@ body.slim .rh-profile {
   font-weight: 600;
   padding: 10px 15px;
   height: 40px;
+  border-top: 1px solid var(--stroke);
   border-bottom: 1px solid var(--stroke);
   white-space: nowrap;
 }

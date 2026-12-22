@@ -35,8 +35,9 @@ class SuperAdminImpersonationTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_includes response.body, 'aria-label="Acciones"'
     assert_includes response.body, "Editar"
-    assert_includes response.body, "Suspender"
-    assert_includes response.body, "Motivo de soporte"
+    assert_includes response.body, "Desactivar"
+    assert_includes response.body, "Ingresar como cliente"
+    assert_not_includes response.body, "Motivo de soporte"
   end
 
   test "super admin can impersonate a company admin, see banner, and return to super admin" do
@@ -92,16 +93,20 @@ class SuperAdminImpersonationTest < ActionDispatch::IntegrationTest
     assert_equal "La empresa no tiene un administrador activo para impersonar.", flash[:alert]
   end
 
-  test "support access requires client authorization and reason" do
+  test "super admin can impersonate without client authorization but still needs a reason" do
     sign_in_as(@super_admin)
-    post impersonate_super_admin_company_path(@company), params: { reason: "Diagnóstico" }
-    assert_redirected_to super_admin_companies_path
-    assert_equal 0, SupportAccess.count
-
-    @company.update!(support_allowed_until: 1.hour.from_now, support_authorized_by: @admin)
     post impersonate_super_admin_company_path(@company), params: { reason: "" }
     assert_redirected_to super_admin_companies_path
     assert_equal 0, SupportAccess.count
+
+    post impersonate_super_admin_company_path(@company), params: { reason: "Ingreso como cliente desde Super Admin" }
+    assert_redirected_to admin_planning_path
+    assert_nil @company.reload.support_allowed_until
+    assert_equal 1, SupportAccess.count
+
+    follow_redirect!
+    assert_response :success
+    assert_includes response.body, "Estás impersonando a"
   end
 
   private
