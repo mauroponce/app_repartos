@@ -1,10 +1,13 @@
 module Imports
-  # Revisión informativa: todavía no revisa saldos, consumos ni recurrencias.
+  # Revisión informativa integral; la confirmación sigue deshabilitada.
   class ReviewWaterWorkbookV2
-    Preview = Data.define(:clients, :products, :container_types, :warnings, :errors) do
-      def partial? = true
+    Preview = Data.define(:clients, :products, :container_types, :consumptions, :monetary_openings, :container_openings, :routes, :warnings, :errors, :complete) do
+      def partial? = !complete
+      def complete? = complete
+      def valid? = complete && errors.empty?
       def confirmable? = false
-      def rows = clients + products + container_types
+      def special_prices = consumptions.select { |row| !row[:proposed][:special_price].nil? || !row[:existing][:special_price].nil? }
+      def rows = clients + products + container_types + consumptions + monetary_openings + container_openings + routes
       def creates = rows.select { |row| row[:action] == :create }
       def updates = rows.select { |row| row[:action] == :update }
       def unchanged = rows.select { |row| row[:action] == :unchanged }
@@ -26,7 +29,7 @@ module Imports
     def call
       @errors = @parsed.errors.dup
       @warnings = [ { sheet: "ARCHIVO", row: 1, column: "Revisión", value: nil,
-        message: "La revisión es parcial y no autoriza la importación." } ]
+        message: "La confirmación de importaciones V2 todavía no está habilitada." } ]
       return preview([], [], []) if @errors.any?
       @company = Company.find_by(id: @company.id) if @company&.id
       unless @company&.persisted? && @company.water_delivery?
@@ -38,7 +41,7 @@ module Imports
       @locality_ids = @localities.values.flatten.map(&:id).to_set
       @customers = @company.customers.reload.to_a
       @customers_by_code = @customers.index_by(&:external_code)
-      @uncoded_customers = @customers.select { |customer| customer.external_code.blank? }.group_by do |customer|
+      @customers_by_identity = @customers.group_by do |customer|
         [ normalized(customer.name), normalized(customer.street), customer.locality_id ]
       end
       @identity_indexes = {}
@@ -50,13 +53,18 @@ module Imports
       containers = @parsed.container_types.map { |row| review_container(row) }
       @container_rows = containers.group_by { |item| item[:proposed][:external_code] }
       products = @parsed.products.map { |row| review_product(row) }
-      preview(clients, products, containers)
+      details = ReviewWaterWorkbookV2Details.new(company: @company, parsed: @parsed, clients: clients,
+        products: products, containers: containers, errors: @errors).call
+      preview(clients, products, containers, details: details)
     end
 
     private
 
-    def preview(clients, products, containers)
-      Preview.new(clients: clients, products: products, container_types: containers, warnings: @warnings, errors: @errors)
+    def preview(clients, products, containers, details: nil)
+      Preview.new(clients: clients, products: products, container_types: containers,
+        consumptions: details&.dig(:consumptions) || [], monetary_openings: details&.dig(:monetary_openings) || [],
+        container_openings: details&.dig(:container_openings) || [], routes: details&.dig(:routes) || [],
+        warnings: @warnings, errors: @errors, complete: !details.nil?)
     end
 
     def review_customer(row)
@@ -69,17 +77,19 @@ module Imports
       locality = resolve_locality(item, row, record)
       item[:proposed][:locality_id] = locality&.id if row[:data]["Localidad"].present?
       item[:effective] = effective(item[:existing], item[:proposed])
+      item[:references][:locality_id] = item[:effective][:locality_id]
       values = item[:effective]
       [ [ :name, "Nombre" ], [ :street, "Calle" ], [ :locality_id, "Localidad" ] ].each do |key, column|
         conflict(item, column, values[key], "El dato es necesario para crear o actualizar el cliente.") if values[key].blank?
       end
       validate_lengths(item, CUSTOMER_FIELDS, external_code: 255, name: 120, phone: 255, street: 140, street_number: 255, address_details: 255)
-      if record.nil? && values.values_at(:name, :street, :locality_id).all?(&:present?)
+      if values.values_at(:name, :street, :locality_id).all?(&:present?)
         key = [ normalized(values[:name]), normalized(values[:street]), values[:locality_id] ]
-        ambiguous = @uncoded_customers.fetch(key, []).any? do |customer|
-          proposed[:street_number].nil? || normalized(customer.street_number) == normalized(values[:street_number])
+        ambiguous = @customers_by_identity.fetch(key, []).any? do |customer|
+          customer.id != record&.id && (values[:street_number].nil? || customer.street_number.nil? ||
+            normalized(customer.street_number) == normalized(values[:street_number]))
         end
-        conflict(item, "Código cliente", proposed[:external_code], "Hay un cliente sin código con la misma identidad; revisalo manualmente.") if ambiguous
+        conflict(item, "Código cliente", proposed[:external_code], "Existe otro cliente con una identidad coincidente; revisalo manualmente.") if ambiguous
       end
       item[:address_changed] = record.present? && %i[street street_number locality_id].any? { |key| item[:existing][key] != values[key] }
       finish(item)
@@ -101,7 +111,7 @@ module Imports
     end
 
     def check_duplicate_customers(clients)
-      candidates = clients.select { |item| item[:action] == :create }
+      candidates = clients.select { |item| %i[create update unchanged].include?(item[:action]) }
       candidates.group_by do |item|
         values = item[:effective]
         [ normalized(values[:name]), normalized(values[:street]), values[:locality_id] ]
@@ -149,6 +159,10 @@ module Imports
       item[:effective] = effective(item[:existing], item[:proposed])
       item[:effective][:returnable_container_type_id] = linked[:record_id] if linked
       item[:effective][:returnable_container_type_code] = container_code if container_code
+      item[:references].merge!(container_code: container_code, container_type_id: item[:effective][:returnable_container_type_id])
+      if record.nil? && container_code.nil? && data["Envases por unidad de venta"].nil?
+        item[:effective][:containers_per_unit] = Product.new.containers_per_unit
+      end
       validate_product(item, record, linked, container_code, data["Envases por unidad de venta"])
       finish(item)
     end
@@ -236,7 +250,7 @@ module Imports
     def new_item(sheet, row, record, proposed, fields)
       existing = fields.to_h { |field| [ field, record&.public_send(field) ] }
       { sheet: sheet, row_number: row[:row_number], record_id: record&.id, existing: existing,
-        proposed: proposed, effective: effective(existing, proposed), errors: [], action: nil,
+        proposed: proposed, effective: effective(existing, proposed), references: {}, errors: [], warnings: [], action: nil,
         explicit_code_binding: record.present? && record.external_code.nil? && proposed[:external_code].present? }
     end
 

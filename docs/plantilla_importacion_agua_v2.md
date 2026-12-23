@@ -59,7 +59,7 @@ Cada producto histórico debe usar `unit`, un envase por unidad y un tipo con la
 | Cantidad habitual | Entero no negativo opcional. |
 | Precio especial en ARS | Importe opcional. Es válido informar sólo precio especial. |
 
-Para crear la configuración, al menos una de las dos últimas columnas debe estar informada; la futura revisión contra la empresa verificará esta condición. En una actualización, los vacíos conservan los valores existentes. Cero es un valor informado.
+Para crear la configuración, al menos una de las dos últimas columnas debe estar informada; la revisión contra la empresa verifica esta condición. En una actualización, los vacíos conservan los valores existentes. Cero es un valor informado.
 
 ### ENVASES_INICIALES
 
@@ -74,10 +74,10 @@ Para crear la configuración, al menos una de las dos últimas columnas debe est
 | Columna, en orden | Contrato |
 | --- | --- |
 | Código cliente | Obligatorio, referencia a CLIENTES. |
-| Repartidor | Nombre; necesario para una recurrencia nueva y conservado al actualizar si está vacío. La futura revisión verificará su identidad en la empresa. |
+| Repartidor | Nombre; necesario para una recurrencia nueva y conservado al actualizar si está vacío. La revisión verifica su identidad en la empresa. |
 | Día de entrega | Obligatorio: Lunes, Martes, Miércoles, Jueves, Viernes, Sábado o Domingo. |
 | Frecuencia | Semanal o Quincenal si se informa; necesaria para una recurrencia nueva. |
-| Fecha de próxima visita | Fecha Excel, `AAAA-MM-DD` o `DD/MM/AAAA`; si se informa debe coincidir con el día. La revisión exigirá una fase para una nueva recurrencia quincenal. |
+| Fecha de próxima visita | Fecha Excel, `AAAA-MM-DD` o `DD/MM/AAAA`; si se informa debe coincidir con el día. La revisión exige una fase para una nueva recurrencia quincenal. |
 | Orden habitual | Entero positivo opcional; no puede coincidir con el de otro recorrido del mismo repartidor y día si sus recurrencias pueden coincidir. |
 | Franja horaria | Opcional: Mañana, Tarde, Sin horario, Cualquier horario, `HH:MM` o `HH:MM a HH:MM`. |
 
@@ -93,11 +93,15 @@ B1 contiene la versión `2`. La hoja entregada describe campos, obligatoriedad, 
 
 El parser no consulta ni modifica registros, no valida que localidades o repartidores existan en una empresa ni concilia precios históricos con su configuración. La revisión y confirmación V1 no deben recibir resultados V2.
 
-`Imports::ReviewWaterWorkbookV2.new(company: empresa, parsed: resultado).call` realiza una **revisión parcial, no confirmable** y sin escrituras. Devuelve `clients`, `products`, `container_types`, `warnings` y `errors`; cada fila incluye acción (`create`, `update`, `unchanged` o `conflict`), identificador resuelto, valores `existing`, `proposed` y `effective`, y errores. `partial?` siempre es verdadero y `confirmable?` siempre es falso. Los clientes indican `address_changed`, para que una futura confirmación aplique el circuito de cambios de domicilio; no se geocodifica ni confirma ubicación.
+`Imports::ReviewWaterWorkbookV2.new(company: empresa, parsed: resultado).call` realiza una revisión integral sin escrituras. Devuelve `clients`, `products`, `container_types`, `consumptions`, `special_prices`, `monetary_openings`, `container_openings`, `routes`, `warnings` y `errors`. Cada fila indica `action` (`create`, `update`, `unchanged` o `conflict`), `record_id`, `existing`, `proposed`, `effective`, `references`, `errors` y `warnings`. Los precios especiales son una selección de los consumos, no registros adicionales. `complete?` indica que se revisaron todas las hojas; `valid?` además exige ausencia de errores. `confirmable?` siempre es falso: todavía falta la revalidación transaccional y la persistencia de V2. Los errores del parser impiden completar la revisión. Los clientes indican `address_changed`; no se geocodifica ni confirma ubicación.
 
-Los códigos externos son opcionales en registros existentes y únicos dentro de cada empresa. Los códigos del archivo se comparan como texto, con ceros iniciales. Los históricos se identifican por `historical_key`; cuando aún no tienen código externo, `explicit_code_binding` marca la vinculación propuesta. Si el código y la identidad histórica discrepan, o si una creación podría duplicar un registro sin código, se informa un conflicto. Una coincidencia por nombre o domicilio nunca vincula registros automáticamente. Un valor vacío conserva el dato existente; cero y `false` son valores informados. Un tipo de envase nuevo del mismo archivo se representa por su código hasta que una etapa posterior pueda asignarle identificador.
+Los códigos externos se comparan como texto dentro de la empresa, incluidos los ceros iniciales. Se buscan posibles duplicados de clientes con o sin código y entre filas nuevas o actualizadas; una coincidencia ambigua bloquea la fila, sin vincular ni fusionar clientes. Los históricos de productos y envases se identifican por `historical_key`, nunca sólo por nombre; `explicit_code_binding` identifica una vinculación propuesta de un histórico sin código. Las referencias a registros nuevos se conservan por código y los conflictos se propagan a sus dependientes. Un producto descartable nuevo conserva el valor técnico predeterminado de `containers_per_unit`; esto no representa envases ni genera movimientos.
 
-Esta revisión no verifica consumos, precios especiales, saldos, movimientos ni recorridos, y no crea ni modifica registros. Falta implementar la revisión completa, su revalidación transaccional y la persistencia; no debe utilizarse esta previsualización como autorización de importación.
+Los consumos permiten informar sólo precio especial; al actualizar, un vacío conserva el valor anterior y cero es explícito. Las cantidades históricas se revisan junto con los campos legados del cliente. Para cada apertura monetaria y de envases se distingue desconocido, cero conocido y valor positivo; una apertura informada de un cliente existente debe coincidir con su apertura original verificable. La actividad posterior no reemplaza la apertura por el saldo corriente. Si no hay evidencia suficiente, se bloquea y requiere revisión manual. En particular, una cuenta con movimientos pero sin asiento de apertura no permite verificar automáticamente una apertura cero.
+
+Los recorridos se identifican por cliente y día. El repartidor debe ser activo, inequívoco y de la empresa; una recurrencia existente conserva los campos omitidos y no se reactiva automáticamente. Una quincenal nueva o un cambio que requiera fase nueva exige fecha explícita; una existente conserva su fase si se omite. Se comprueba el orden efectivo contra las filas y recurrencias existentes, considerando repartidor, día, inicio, fin y fase. Los recorridos ausentes no se eliminan.
+
+La revisión no crea ni modifica clientes, productos, consumos, saldos, movimientos, visitas ni recorridos. La confirmación V2 y la interfaz de importación siguen pendientes de una etapa posterior.
 
 ## Prompt reutilizable para ChatGPT
 
