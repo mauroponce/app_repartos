@@ -18,12 +18,10 @@ export default class extends Controller {
     "deliveredPackages",
     "pendingPackages",
     "causeSelect",
-    "urgentTip",
     "notesLabel",
     "notesInput",
     "vehicleBlockedGroup",
     "vehicleBlockedInput",
-    "urgentInput",
     "effectHint",
     "photoInput",
     "photoPreview"
@@ -38,7 +36,6 @@ export default class extends Controller {
   }
 
   connect() {
-    this.userToggledUrgent = this.hasUrgentInputTarget && this.urgentInputTarget.checked
     this.populateStops(this.initialStopIdValue)
     if (this.initialOutcomeValue && this.hasOutcomeSelectTarget) {
       this.outcomeSelectTarget.value = this.initialOutcomeValue
@@ -67,17 +64,10 @@ export default class extends Controller {
   }
 
   causeChanged() {
-    this.userToggledUrgent = false
     this.updateRequirementsAndUrgency()
   }
 
-  vehicleBlockedChanged() {
-    this.updateRequirementsAndUrgency()
-  }
-
-  urgentToggled() {
-    this.userToggledUrgent = this.urgentInputTarget.checked
-  }
+  vehicleBlockedChanged() {}
 
   photoChanged() {
     if (!this.hasPhotoInputTarget || !this.hasPhotoPreviewTarget) return
@@ -264,24 +254,6 @@ export default class extends Controller {
       this.notesLabelTarget.textContent = requiresNotes ? "Comentario obligatorio" : "Comentario (opcional)"
     }
 
-    const blocked = Boolean(this.hasVehicleBlockedInputTarget && !this.vehicleBlockedGroupTarget?.hidden && this.vehicleBlockedInputTarget.checked)
-    const forcedUrgent = Boolean(cause?.default_urgent || blocked)
-
-    if (this.hasUrgentInputTarget) {
-      if (forcedUrgent) {
-        this.urgentInputTarget.checked = true
-        this.urgentInputTarget.disabled = true
-      } else {
-        this.urgentInputTarget.disabled = false
-        if (!this.userToggledUrgent) {
-          this.urgentInputTarget.checked = false
-        }
-      }
-    }
-
-    if (this.hasUrgentTipTarget) {
-      this.urgentTipTarget.hidden = !forcedUrgent
-    }
   }
 
   updateEffectHint(hasStop, outcome) {

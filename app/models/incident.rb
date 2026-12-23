@@ -53,10 +53,9 @@ class Incident < ApplicationRecord
     order(
       Arel.sql(
         "CASE " \
-        "WHEN incidents.status IN ('open', 'in_progress') AND incidents.urgent = TRUE THEN 0 " \
-        "WHEN incidents.status = 'open' THEN 1 " \
-        "WHEN incidents.status = 'in_progress' THEN 2 " \
-        "ELSE 3 END ASC"
+        "WHEN incidents.status = 'open' THEN 0 " \
+        "WHEN incidents.status = 'in_progress' THEN 1 " \
+        "ELSE 2 END ASC"
       ),
       Arel.sql("incidents.reported_at DESC, incidents.id DESC")
     )

@@ -119,14 +119,6 @@
                 <%= cause.name %>
               <% end %>
 
-              <div>
-                <% if cause.default_urgent? %>
-                  <span class="pill pill-danger">Urgente</span>
-                <% else %>
-                  <span class="pill pill-grey">Normal</span>
-                <% end %>
-              </div>
-
               <span class="ix-cause-req text-[12.5px]" style="color:var(--muted);">
                 <%= cause.requires_notes? ? "Comentario obligatorio" : "Comentario opcional" %>
               </span>

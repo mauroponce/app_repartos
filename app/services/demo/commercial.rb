@@ -201,7 +201,6 @@ module Demo
       end
 
       Company.transaction do
-        company.update!(support_allowed_until: nil, support_authorized_by: nil)
         access_ids = SupportAccess.where(company_id: company.id).pluck(:id)
         SupportAction.where(support_access_id: access_ids).delete_all
         SupportAccess.where(id: access_ids).delete_all

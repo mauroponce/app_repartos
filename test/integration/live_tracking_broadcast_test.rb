@@ -82,6 +82,28 @@ class LiveTrackingBroadcastTest < ActionDispatch::IntegrationTest
     @other_stream_name = stream_name_from(@other_company.tracking_stream_key(@date))
   end
 
+  test "broadcast renderiza con la empresa de la visita sin sesión HTTP" do
+    Current.reset
+    messages = capture_broadcasts(@stream_name) do
+      DriverSync::BroadcastTrackingUpdate.new(delivery_route: @route, stop: @stop1).call
+    end
+    assert_equal 1, messages.size
+    assert_includes messages.first.to_s, @customer1.display_name
+  end
+
+  test "mapa y tabla conservan fecha y repartidor al cambiar de vista y reportar incidencia" do
+    sign_in_as(@admin)
+    get admin_planning_path(date: @date, tab: "driver", driver_id: @driver.id)
+    assert_response :success
+    assert_select "a[href='#{admin_tracking_path(date: @date, driver_id: @driver.id)}']", text: /Ver tabla/
+    assert_select "a[href='#{new_admin_incident_path(date: @date.iso8601, return_to: 'planning', driver_id: @driver.id)}']", text: /Reportar incidencia/
+
+    get admin_tracking_path(date: @date, driver_id: @driver.id)
+    assert_response :success
+    assert_select "a[href='#{admin_planning_path(date: @date, tab: 'driver', driver_id: @driver.id)}']", text: /Ver mapa/
+    assert_select "a[href='#{new_admin_incident_path(date: @date.iso8601, return_to: 'tracking', driver_id: @driver.id)}']", text: /Reportar incidencia/
+  end
+
   test "admin tracking and planning views subscribe only to current company signed stream" do
     sign_in_as(@admin)
     expected_signed = Turbo::StreamsChannel.signed_stream_name(@company.tracking_stream_key(@date))

@@ -1,6 +1,13 @@
 require "test_helper"
 
 class DriverSync::ProcessOperationTest < ActiveSupport::TestCase
+  module FailingBroadcast
+    def call
+      raise "falló la transmisión" if Thread.current[:fail_tracking_broadcast]
+      super
+    end
+  end
+  DriverSync::BroadcastTrackingUpdate.prepend(FailingBroadcast)
   setup do
     @loc = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Quilmes", latitude: -34.7206, longitude: -58.2546)
     @company = Company.create!(name: "Repartos Sur", province_name: "Buenos Aires")
@@ -49,6 +56,23 @@ class DriverSync::ProcessOperationTest < ActiveSupport::TestCase
     assert_equal 1, future_stops.count
     assert_equal "R-123", future_stops.first.remito_number
     assert_equal 25000, future_stops.first.amount_to_collect.to_i
+  end
+
+  test "fallo al transmitir no altera el cierre confirmado ni duplica el reintento" do
+    operation_id = SecureRandom.uuid
+    params = { operation_id: operation_id, action: "close_stop",
+      payload: { stop_id: @stop.id, status: "delivered", collected_amount: 5000, payment_method: "cash" } }
+    Thread.current[:fail_tracking_broadcast] = true
+    first = DriverSync::ProcessOperation.new(user: @driver, params: params).call
+    replay = DriverSync::ProcessOperation.new(user: @driver, params: params).call
+    assert_equal "applied", first.operation.status
+    assert replay.idempotent_replay
+    assert_equal first.operation.id, replay.operation.id
+    assert_equal "delivered", @stop.reload.status
+    assert_equal 5000, @stop.collected_amount.to_i
+    assert_equal 1, @company.sync_operations.where(operation_id: operation_id).count
+  ensure
+    Thread.current[:fail_tracking_broadcast] = nil
   end
 
   test "visita fallida conserva cobranza y la repetición del UUID no duplica el cierre" do

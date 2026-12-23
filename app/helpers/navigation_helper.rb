@@ -30,7 +30,7 @@ module NavigationHelper
         controllers: %w[customers customer_imports water_accounts drivers driver_absences vehicles],
         items: [
           { label: "Clientes", path: admin_customers_path, icon: "Store", controllers: %w[customers customer_imports] },
-          *(current_company&.water_delivery? ? [ { label: "Cobranzas", path: admin_water_accounts_path, icon: "HandCoins", controllers: %w[water_accounts] } ] : []),
+          *(current_company&.water_delivery? ? [ { label: "Cobranzas", path: admin_water_accounts_path, icon: "Wallet", controllers: %w[water_accounts] } ] : []),
           { label: "Repartidores", path: admin_drivers_path, icon: "Users", controllers: %w[drivers driver_absences] },
           { label: "Vehículos", path: admin_vehicles_path, icon: "Truck", controllers: %w[vehicles] }
         ]
@@ -70,10 +70,9 @@ module NavigationHelper
     return @open_incidents_nav_badge if defined?(@open_incidents_nav_badge)
     return @open_incidents_nav_badge = { count: 0, tone: :blue } unless current_company
 
-    rows = current_company.incidents.active_cases.pluck(:urgent)
     @open_incidents_nav_badge = {
-      count: rows.size,
-      tone: rows.include?(true) ? :danger : :blue
+      count: current_company.incidents.active_cases.count,
+      tone: :blue
     }
   end
 end

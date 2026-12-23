@@ -44,7 +44,7 @@
         <span class="pill pill-danger"><%= @day_open_incidents_count %></span>
       <% end %>
     <% end %>
-    <%= link_to new_admin_incident_path(date: @date.iso8601, return_to: "tracking"),
+    <%= link_to new_admin_incident_path(date: @date.iso8601, return_to: "tracking", driver_id: @driver_id),
           data: { turbo_frame: "drawer" },
           class: "btn-primary text-[12.5px]" do %>
       <%= lucide_icon("Plus", size: 15) %> Reportar incidencia

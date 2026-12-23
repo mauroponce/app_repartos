@@ -11,12 +11,12 @@
                 data-action="click->map#focusStop"
                 data-map-lat-param="<%= stop.customer.latitude %>"
                 data-map-lon-param="<%= stop.customer.longitude %>">
-          <span class="font-semibold"><%= current_company.water_delivery? ? stop.customer.full_address : stop.customer.display_name %></span>
-          <span class="block text-[11px]" style="color:var(--muted);"><%= current_company.water_delivery? ? stop.customer.display_name : stop.customer.full_address %></span>
+          <span class="font-semibold"><%= stop.company.water_delivery? ? stop.customer.full_address : stop.customer.display_name %></span>
+          <span class="block text-[11px]" style="color:var(--muted);"><%= stop.company.water_delivery? ? stop.customer.display_name : stop.customer.full_address %></span>
         </button>
       <% else %>
-        <span class="font-semibold"><%= current_company.water_delivery? ? stop.customer.full_address : stop.customer.display_name %></span>
-        <span class="block text-[11px]" style="color:var(--muted);"><%= current_company.water_delivery? ? stop.customer.display_name : stop.customer.full_address %></span>
+        <span class="font-semibold"><%= stop.company.water_delivery? ? stop.customer.full_address : stop.customer.display_name %></span>
+        <span class="block text-[11px]" style="color:var(--muted);"><%= stop.company.water_delivery? ? stop.customer.display_name : stop.customer.full_address %></span>
       <% end %>
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">
         <span class="inline-flex items-center gap-1 text-[11px]" style="color:var(--muted);">

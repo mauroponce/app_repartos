@@ -52,6 +52,24 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
     follow_redirect!
   end
 
+  test "consultar una jornada no modifica rutas de otras fechas ni jornadas históricas" do
+    @driver.update!(active: false)
+    yesterday = Date.current - 1
+    route = @company.delivery_routes.create!(scheduled_date: yesterday, driver: @driver, status: "published")
+    stop = @company.stops.create!(scheduled_date: yesterday, customer: @customer, delivery_route: route, status: "pending")
+
+    get admin_planning_path(date: Date.current)
+    assert_response :success
+    assert_equal "published", route.reload.status
+    assert_equal route.id, stop.reload.delivery_route_id
+
+    get admin_planning_path(date: yesterday)
+    assert_response :success
+    assert_equal "published", route.reload.status
+    assert_equal @driver.id, route.driver_id
+    assert_equal route.id, stop.reload.delivery_route_id
+  end
+
   test "planning view cancels a route assigned to an inactive driver" do
     inactive_driver = @company.users.create!(
       name: "Repartidor Inactivo",

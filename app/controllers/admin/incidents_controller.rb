@@ -8,12 +8,6 @@ module Admin
       "dismissed" => "Descartadas"
     }.freeze
 
-    PRIORITY_OPTIONS = {
-      "all" => "Todas",
-      "urgent" => "Urgentes",
-      "normal" => "Normales"
-    }.freeze
-
     before_action :set_incident, only: %i[show take decision decide reschedule_form reschedule]
 
     def index
@@ -22,12 +16,13 @@ module Admin
       @status_filter = params[:status].presence_in(STATUS_TABS.keys) || "all"
       @q = params[:q].to_s.strip
       @driver_id = params[:driver_id].presence
-      @priority = params[:priority].presence_in(PRIORITY_OPTIONS.keys) || "all"
+      @cause_id = params[:cause_id].presence
       @date_filter = parse_optional_date(params[:date])
       @date_param = @date_filter&.iso8601
-      @filters_active = @q.present? || @driver_id.present? || @priority != "all" || @date_filter.present?
+      @filters_active = @q.present? || @driver_id.present? || @cause_id.present? || @date_filter.present?
 
       @drivers = current_company.drivers.order(:name)
+      @causes = current_company.incident_causes.active.order(:name).to_a
 
       filtered_base = build_filtered_scope
       grouped_counts = filtered_base.group("incidents.status").count
@@ -45,8 +40,6 @@ module Admin
         .prioritized
         .limit(150)
         .to_a
-
-      @urgent_open_count = @incidents.count { |inc| inc.active_case? && inc.urgent? }
 
       if params[:open_id].present?
         @open_incident = current_company.incidents.find_by(id: params[:open_id])
@@ -78,7 +71,9 @@ module Admin
 
       if result.success?
         target = if params[:return_to] == "tracking"
-          admin_tracking_path(date: result.incident.scheduled_date)
+          admin_tracking_path(date: result.incident.scheduled_date, driver_id: params[:return_driver_id].presence)
+        elsif params[:return_to] == "planning"
+          admin_planning_path(date: result.incident.scheduled_date, tab: (params[:return_driver_id].present? ? "driver" : "all"), driver_id: params[:return_driver_id].presence)
         else
           admin_incidents_path(open_id: result.incident.id)
         end
@@ -214,7 +209,7 @@ module Admin
     def build_filtered_scope
       scope = current_company.incidents.left_joins(stop: :customer)
       scope = scope.where(driver_id: @driver_id.to_i) if @driver_id.present?
-      scope = scope.where(urgent: @priority == "urgent") if %w[urgent normal].include?(@priority)
+      scope = scope.where(incident_cause_id: @cause_id.to_i) if @cause_id.present?
       scope = scope.where(scheduled_date: @date_filter) if @date_filter.present?
 
       if @q.present?
@@ -277,7 +272,6 @@ module Admin
       @selected_outcome = from_params[:outcome].presence || (@selected_stop_id ? "not_delivered" : "route_issue")
       @selected_cause_id = from_params[:incident_cause_id].presence&.to_i
       @notes_val = from_params[:notes].to_s
-      @urgent_val = ActiveModel::Type::Boolean.new.cast(from_params[:urgent])
       @vehicle_blocked_val = ActiveModel::Type::Boolean.new.cast(from_params[:vehicle_blocked])
       @delivered_pkgs_val = from_params[:delivered_packages_count]
       @pending_pkgs_val = from_params[:pending_packages_count]
@@ -294,7 +288,6 @@ module Admin
         :outcome,
         :incident_cause_id,
         :notes,
-        :urgent,
         :vehicle_blocked,
         :delivered_packages_count,
         :pending_packages_count,
@@ -308,7 +301,7 @@ module Admin
     end
 
     def water_incident_params
-      params.require(:incident).permit(:delivery_route_id, :stop_id, :incident_cause_id, :notes, :urgent, :photo)
+      params.require(:incident).permit(:delivery_route_id, :stop_id, :incident_cause_id, :notes, :photo)
     end
 
     def parse_optional_date(raw)

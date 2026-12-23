@@ -36,7 +36,7 @@
               admin_incident_path(incident),
               data: { turbo_frame: "drawer" },
               class: "font-semibold no-underline hover:underline",
-              style: "color:#{incident.urgent? && incident.active_case? ? 'var(--danger)' : 'var(--link)'};" %>
+              style: "color:var(--link);" %>
       </div>
     <% elsif route.status != "draft" && !stop.closed? %>
       <%= link_to "Registrar incidencia",

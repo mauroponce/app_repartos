@@ -2432,7 +2432,7 @@ a.rh-legend-chip:hover {
 .ix-row,
 .ix-cause-line {
   display: grid;
-  grid-template-columns: minmax(112px, 0.78fr) minmax(170px, 2.15fr) minmax(168px, 1.5fr) minmax(82px, 0.8fr) minmax(92px, 0.9fr) 18px;
+  grid-template-columns: minmax(112px, 0.78fr) minmax(170px, 2.15fr) minmax(168px, 1.5fr) minmax(92px, 0.9fr) 18px;
   column-gap: 16px;
   align-items: center;
   width: 100%;
@@ -2463,10 +2463,6 @@ a.rh-legend-chip:hover {
 
 .ix-report:hover .ix-subject b {
   color: var(--link);
-}
-
-.ix-report.is-hot {
-  box-shadow: inset 3px 0 var(--danger);
 }
 
 .ix-row small {
@@ -2550,7 +2546,7 @@ a.rh-legend-chip:hover {
 }
 
 .ix-cause-line {
-  grid-template-columns: 32px minmax(150px, 2fr) 0.8fr 1.3fr 102px 36px;
+  grid-template-columns: 32px minmax(150px, 2fr) 1.3fr 102px 36px;
   padding-block: 8px;
 }
 
@@ -2724,7 +2720,7 @@ a.rh-legend-chip:hover {
   .ix-row {
     column-gap: 10px;
     padding-inline: 14px;
-    grid-template-columns: 98px 1.6fr 1.3fr 78px 92px 15px;
+    grid-template-columns: 98px 1.6fr 1.3fr 92px 15px;
   }
   .ix-who .ix-face {
     display: none;
@@ -2740,11 +2736,11 @@ a.rh-legend-chip:hover {
     display: none;
   }
   .ix-report {
-    grid-template-columns: 1fr auto auto;
+    grid-template-columns: 1fr auto;
     grid-template-areas:
-      "s s p"
-      "w a a"
-      "t t t";
+      "s s"
+      "w a"
+      "t t";
     row-gap: 8px;
   }
   .ix-report > .ix-chev {
@@ -2752,10 +2748,6 @@ a.rh-legend-chip:hover {
   }
   .ix-subject {
     grid-area: s;
-  }
-  .ix-priority {
-    grid-area: p;
-    justify-self: end;
   }
   .ix-who {
     grid-area: w;

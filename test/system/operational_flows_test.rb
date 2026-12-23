@@ -168,7 +168,7 @@ class OperationalFlowsTest < ApplicationSystemTestCase
     fill_in "Contraseña", with: "password123"
     click_button "Ingresar"
     if user.admin?
-      assert_selector "h1", text: "Planificar rutas"
+      assert_selector "h1", text: "Repartos"
     else
       assert_selector "[data-controller='driver-pwa']"
     end

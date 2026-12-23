@@ -86,7 +86,6 @@ module Incidents
       end
 
       vehicle_blocked = outcome == "route_issue" && cast_bool(@params[:vehicle_blocked])
-      urgent = cast_bool(@params[:urgent]) || cause.default_urgent? || vehicle_blocked
       reported_at = Time.current
 
       incident = nil
@@ -119,7 +118,6 @@ module Incidents
           cause_name: cause.name,
           outcome: outcome,
           status: "open",
-          urgent: urgent,
           vehicle_blocked: vehicle_blocked,
           notes: notes.presence,
           delivered_packages_count: delivered_pkgs,

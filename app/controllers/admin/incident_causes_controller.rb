@@ -114,7 +114,7 @@ module Admin
     end
 
     def cause_params
-      params.require(:incident_cause).permit(:name, :category, :default_urgent, :requires_notes, :active)
+      params.require(:incident_cause).permit(:name, :category, :requires_notes, :active)
     end
 
     def normalize_text(str)

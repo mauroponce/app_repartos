@@ -1,5 +1,4 @@
 class Company < ApplicationRecord
-  belongs_to :support_authorized_by, class_name: "User", optional: true
   BUENOS_AIRES_TIME_ZONE = "America/Argentina/Buenos_Aires".freeze
   BUSINESS_TYPES = %w[general_delivery water_delivery].freeze
 

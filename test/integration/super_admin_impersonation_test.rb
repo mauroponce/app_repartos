@@ -28,7 +28,7 @@ class SuperAdminImpersonationTest < ActionDispatch::IntegrationTest
     )
   end
 
-  test "companies index renders contextual menu with support reason" do
+  test "companies index renders direct impersonation action without a support prompt" do
     sign_in_as(@super_admin)
 
     get super_admin_companies_path
@@ -41,10 +41,6 @@ class SuperAdminImpersonationTest < ActionDispatch::IntegrationTest
   end
 
   test "super admin can impersonate a company admin, see banner, and return to super admin" do
-    sign_in_as(@admin)
-    post authorize_support_admin_settings_path
-    assert @company.reload.support_allowed_until.future?
-    delete session_path
     sign_in_as(@super_admin)
 
     post impersonate_super_admin_company_path(@company), params: { reason: "Diagnóstico de reparto" }
@@ -74,7 +70,6 @@ class SuperAdminImpersonationTest < ActionDispatch::IntegrationTest
   end
 
   test "cannot impersonate a suspended company" do
-    @company.update!(support_allowed_until: 1.hour.from_now, support_authorized_by: @admin)
     @company.update!(active: false)
     sign_in_as(@super_admin)
 
@@ -84,7 +79,6 @@ class SuperAdminImpersonationTest < ActionDispatch::IntegrationTest
   end
 
   test "cannot impersonate a company without an active admin" do
-    @company.update!(support_allowed_until: 1.hour.from_now, support_authorized_by: @admin)
     @admin.update!(active: false)
     sign_in_as(@super_admin)
 
@@ -101,7 +95,6 @@ class SuperAdminImpersonationTest < ActionDispatch::IntegrationTest
 
     post impersonate_super_admin_company_path(@company), params: { reason: "Ingreso como cliente desde Super Admin" }
     assert_redirected_to admin_planning_path
-    assert_nil @company.reload.support_allowed_until
     assert_equal 1, SupportAccess.count
 
     follow_redirect!

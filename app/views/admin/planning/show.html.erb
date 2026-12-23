@@ -31,11 +31,11 @@
   </div>
 
   <div class="flex items-center gap-2 flex-wrap">
-    <%= link_to admin_tracking_path(date: @date, driver_id: (@panel_tab == "driver" ? @selected_route&.driver_id : nil)), class: "btn-ghost" do %>
+    <%= link_to admin_tracking_path(date: @date, driver_id: (@panel_tab == "driver" ? @selected_driver&.id : nil)), class: "btn-ghost" do %>
       <%= lucide_icon("ListChecks", size: 15) %> Ver tabla
     <% end %>
     <%= link_to "Rendiciones", admin_route_reconciliations_path(date: @date), class: "btn-ghost" %>
-    <%= link_to new_admin_incident_path(date: @date.iso8601, return_to: "tracking"), data: { turbo_frame: "drawer" }, class: "btn-ghost" do %>
+    <%= link_to new_admin_incident_path(date: @date.iso8601, return_to: "planning", driver_id: (@panel_tab == "driver" ? @selected_driver&.id : nil)), data: { turbo_frame: "drawer" }, class: "btn-ghost" do %>
       <%= lucide_icon("Plus", size: 15) %> Reportar incidencia
     <% end %>
     <%= link_to "Importar entregas", new_admin_delivery_import_path, class: "btn-ghost" %>

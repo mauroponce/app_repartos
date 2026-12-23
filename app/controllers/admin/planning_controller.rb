@@ -3,12 +3,13 @@ module Admin
     def show
       @date = parse_scheduled_date(params[:date])
 
-      # Materializamos de forma idempotente las recurrencias activas de la fecha si hay horarios vigentes
-      Planning::MaterializeDayStops.new(company: current_company, scheduled_date: @date).call
-      unassign_inactive_driver_routes!
+      if @date >= Date.current
+        Planning::MaterializeDayStops.new(company: current_company, scheduled_date: @date).call
+        unassign_inactive_driver_routes!
+      end
 
       @routes = load_day_routes
-      if @routes.select { |r| r.driver_id.present? && r.editable? }.group_by(&:driver_id).any? { |_, list| list.size > 1 }
+      if @date >= Date.current && @routes.select { |r| r.driver_id.present? && r.editable? }.group_by(&:driver_id).any? { |_, list| list.size > 1 }
         Planning::ConsolidateDriverRoutes.new(company: current_company, scheduled_date: @date).call
         @routes = load_day_routes
       end
@@ -168,6 +169,7 @@ module Admin
 
     def unassign_inactive_driver_routes!
       current_company.delivery_routes
+        .for_date(@date)
         .active
         .where(status: %w[draft published in_progress])
         .joins(:driver)

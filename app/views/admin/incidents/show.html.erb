@@ -16,12 +16,9 @@
   </div>
 
   <div class="flex-1 overflow-y-auto p-5 space-y-4">
-    <%# ---- Etiquetas de estado, urgencia y tipo ---- %>
+    <%# ---- Etiquetas de estado y tipo ---- %>
     <div class="flex flex-wrap items-center gap-2">
       <%= incident_status_badge(@incident.status) %>
-      <% if @incident.urgent? %>
-        <span class="pill pill-danger">Urgente</span>
-      <% end %>
       <span class="pill pill-grey"><%= @incident.outcome_label %></span>
     </div>
 

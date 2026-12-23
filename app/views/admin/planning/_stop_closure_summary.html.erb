@@ -1,6 +1,7 @@
 <div id="<%= dom_id(stop, :closure_summary) %>">
   <% if stop.closed? || stop.stop_evidences.any? %>
     <div class="mt-2 pt-1.5 border-t text-[11.5px]" style="border-color:var(--stroke);color:var(--muted);">
+      <%= render "admin/tracking/water_detail", stop: stop if stop.closed? %>
       <% if stop.collected_amount.present? %>
         Cobrado: <strong><%= format_ars(stop.collected_amount) %></strong><%= " (#{Stop::PAYMENT_METHODS[stop.payment_method]})" if stop.payment_method.present? %> ·
       <% end %>

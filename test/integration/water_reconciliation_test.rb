@@ -57,9 +57,11 @@ class WaterReconciliationTest < ActionDispatch::IntegrationTest
     get admin_tracking_path(date: @route.scheduled_date, view: "table")
     assert_response :success
     assert_select "body", text: /Agua:.*previstos 1 × 20 L/m
-    get admin_tracking_path(date: @route.scheduled_date, view: "map")
+    get admin_tracking_path(date: @route.scheduled_date, view: "map", map_tab: "driver", driver_id: @driver.id)
+    assert_redirected_to admin_planning_path(date: @route.scheduled_date, tab: "driver", driver_id: @driver.id)
+    follow_redirect!
     assert_response :success
-    assert_select "body", text: /Agua:.*previstos 1 × 20 L/m
+    assert_select "body", text: /Agua: 1 × 20 L/m
 
     delete session_path
     post session_path, params: { email_address: @driver.email_address, password: "Password123!" }
@@ -77,7 +79,9 @@ class WaterReconciliationTest < ActionDispatch::IntegrationTest
     get admin_tracking_path(date: @route.scheduled_date, view: "table")
     assert_response :success
     assert_select "body", text: /Llenos 1 \/ 0/
-    get admin_tracking_path(date: @route.scheduled_date, view: "map")
+    get admin_tracking_path(date: @route.scheduled_date, view: "map", map_tab: "driver", driver_id: @driver.id)
+    assert_redirected_to admin_planning_path(date: @route.scheduled_date, tab: "driver", driver_id: @driver.id)
+    follow_redirect!
     assert_response :success
     assert_select "body", text: /Llenos 1 \/ 0/
     get correction_admin_stop_path(@cash_stop)

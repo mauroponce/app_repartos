@@ -22,9 +22,8 @@
     causes_json = @causes.map do |c|
       {
         id: c.id,
-        name: c.display_name,
+        name: c.name,
         category: c.category,
-        default_urgent: c.default_urgent?,
         requires_notes: c.requires_notes?
       }
     end
@@ -78,6 +77,7 @@
           } do |f| %>
       <% if @return_to.present? %>
         <%= hidden_field_tag :return_to, @return_to %>
+        <%= hidden_field_tag :return_driver_id, params[:return_driver_id].presence || params[:driver_id] %>
       <% end %>
 
       <div class="flex-1 overflow-y-auto p-5 space-y-3.5">
@@ -91,8 +91,8 @@
         <div class="flex items-center justify-between text-[12.5px] pb-1 border-b" style="border-color:var(--stroke);">
           <span style="color:var(--muted);">Jornada: <strong style="color:var(--text);"><%= @date.strftime("%d/%m/%Y") %></strong></span>
           <div class="flex items-center gap-2">
-            <%= link_to "Día ant.", new_admin_incident_path(date: (@date - 1.day).iso8601, return_to: @return_to), data: { turbo_frame: "drawer" }, class: "btn-link text-[12px] min-h-[26px] py-0.5" %>
-            <%= link_to "Día sig.", new_admin_incident_path(date: (@date + 1.day).iso8601, return_to: @return_to), data: { turbo_frame: "drawer" }, class: "btn-link text-[12px] min-h-[26px] py-0.5" %>
+            <%= link_to "Día ant.", new_admin_incident_path(date: (@date - 1.day).iso8601, return_to: @return_to, driver_id: params[:return_driver_id].presence || params[:driver_id]), data: { turbo_frame: "drawer" }, class: "btn-link text-[12px] min-h-[26px] py-0.5" %>
+            <%= link_to "Día sig.", new_admin_incident_path(date: (@date + 1.day).iso8601, return_to: @return_to, driver_id: params[:return_driver_id].presence || params[:driver_id]), data: { turbo_frame: "drawer" }, class: "btn-link text-[12px] min-h-[26px] py-0.5" %>
           </div>
         </div>
 
@@ -193,14 +193,6 @@
                 data: { incident_form_target: "causeSelect", action: "change->incident-form#causeChanged" } %>
         </label>
 
-        <div data-incident-form-target="urgentTip"
-             hidden
-             class="px-3 py-2 rounded-lg text-[12.5px] font-medium flex items-center gap-2"
-             style="background:var(--amberbg);color:var(--amber);">
-          <%= lucide_icon("TriangleAlert", size: 15) %>
-          <span>Se marcará automáticamente como urgente.</span>
-        </div>
-
         <label class="rh-field">
           <span data-incident-form-target="notesLabel">Comentario (opcional)</span>
           <%= f.text_area :notes,
@@ -221,14 +213,6 @@
             <span>El vehículo no puede continuar</span>
           </label>
         </div>
-
-        <label class="flex items-center gap-2.5 text-[13.5px] cursor-pointer py-1">
-          <%= f.check_box :urgent,
-                checked: @urgent_val,
-                class: "w-4 h-4",
-                data: { incident_form_target: "urgentInput", action: "change->incident-form#urgentToggled" } %>
-          <span>Requiere atención urgente</span>
-        </label>
 
         <div>
           <label class="btn-ghost cursor-pointer inline-flex">

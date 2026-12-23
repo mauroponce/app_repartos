@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_22_121100) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_22_214500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -61,8 +61,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_121100) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.boolean "demo", default: false, null: false
-    t.datetime "support_allowed_until"
-    t.bigint "support_authorized_by_id"
     t.boolean "water_enabled", default: false, null: false
     t.decimal "water_price_20l", precision: 12, scale: 2
     t.decimal "water_price_12l", precision: 12, scale: 2
@@ -71,7 +69,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_121100) do
     t.boolean "water_12l_enabled", default: true, null: false
     t.index ["demo"], name: "index_companies_on_single_demo", unique: true, where: "(demo = true)"
     t.index ["depot_locality_id"], name: "index_companies_on_depot_locality_id"
-    t.index ["support_authorized_by_id"], name: "index_companies_on_support_authorized_by_id"
     t.check_constraint "business_type::text = ANY (ARRAY['general_delivery'::character varying, 'water_delivery'::character varying]::text[])", name: "companies_valid_business_type"
     t.check_constraint "default_departure_time::text ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text AND default_service_minutes >= 0 AND default_service_minutes <= 240", name: "companies_valid_routing_defaults"
     t.check_constraint "depot_latitude IS NULL AND depot_longitude IS NULL OR depot_latitude IS NOT NULL AND depot_longitude IS NOT NULL AND depot_latitude >= '-90'::integer::numeric AND depot_latitude <= 90::numeric AND depot_longitude >= '-180'::integer::numeric AND depot_longitude <= 180::numeric", name: "companies_valid_depot_coordinates"
@@ -915,7 +912,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_121100) do
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "companies", "localities", column: "depot_locality_id"
-  add_foreign_key "companies", "users", column: "support_authorized_by_id"
   add_foreign_key "customer_import_rows", "companies"
   add_foreign_key "customer_import_rows", "customer_imports"
   add_foreign_key "customer_import_rows", "customers"

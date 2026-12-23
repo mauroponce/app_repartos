@@ -18,7 +18,7 @@
           <%= IncidentCause::CATEGORY_LABELS[cat] %> (<%= list.size %>)
         </span>
         <%= select_tag "preview_#{cat}",
-              options_for_select([ [ "Elegí el motivo", "" ] ] + list.map { |c| [ "#{c.name}#{c.default_urgent? ? ' · Urgente' : ''}#{c.requires_notes? ? ' · Requiere nota' : ''}", c.id ] }),
+              options_for_select([ [ "Elegí el motivo", "" ] ] + list.map { |c| [ "#{c.name}#{c.requires_notes? ? ' · Requiere nota' : ''}", c.id ] }),
               class: "rh-select" %>
       </label>
     <% end %>

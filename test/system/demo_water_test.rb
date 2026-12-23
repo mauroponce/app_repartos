@@ -35,7 +35,7 @@ class DemoWaterTest < ApplicationSystemTestCase
     assert_selector ".rh-pin", minimum: 20, wait: 15
     save_screenshot(screenshots.join("planificacion.png"))
     visit admin_tracking_path(date: Date.current)
-    assert_text "Seguimiento"
+    assert_selector "h1", text: "Repartos"
     save_screenshot(screenshots.join("seguimiento.png"))
     visit admin_water_accounts_path
     assert_text "Cobranzas"
@@ -75,8 +75,8 @@ class DemoWaterTest < ApplicationSystemTestCase
     transfer = company.water_payments.find_by!(method: "transfer", status: "pending")
     visit admin_water_account_path(transfer.customer)
     assert_text "Transferencias a revisar"
-    within("tr", text: transfer.reference) { click_button "Confirmar" }
-    assert_text "Confirmado:"
+    within(".wa-pending-item", text: transfer.reference) { click_button "Confirmar" }
+    assert_text "Transferencia revisada."
     assert_equal "confirmed", transfer.reload.status
     assert transfer.reviewed_at.present?
   end

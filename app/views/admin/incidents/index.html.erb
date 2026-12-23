@@ -26,7 +26,7 @@
               status: status_key == "all" ? nil : status_key,
               q: @q.presence,
               driver_id: @driver_id,
-              priority: @priority == "all" ? nil : @priority,
+              cause_id: @cause_id,
               date: @date_param
             ),
             class: "ix-tab #{is_active ? 'is-active' : ''}" do %>
@@ -59,10 +59,11 @@
                 class: "rh-select min-h-[40px] py-1.5 text-[13px]" %>
         </label>
 
-        <label class="rh-field min-w-[140px]">
-          <span style="color:var(--muted);">Prioridad</span>
-          <%= select_tag :priority,
-                options_for_select(Admin::IncidentsController::PRIORITY_OPTIONS.invert.to_a, @priority),
+        <label class="rh-field min-w-[180px]">
+          <span style="color:var(--muted);">Causa</span>
+          <%= select_tag :cause_id,
+                options_from_collection_for_select(@causes, :id, :name, @cause_id),
+                include_blank: "Todas las causas",
                 onchange: "this.form.requestSubmit()",
                 class: "rh-select min-h-[40px] py-1.5 text-[13px]" %>
         </label>
@@ -88,7 +89,6 @@
           <span>Reporte</span>
           <span>Incidencia</span>
           <span>Repartidor en ruta</span>
-          <span>Prioridad</span>
           <span>Estado</span>
           <span></span>
         </div>
@@ -101,7 +101,7 @@
           <%= link_to admin_incident_path(incident),
                 id: "incident-row-#{incident.id}",
                 data: { turbo_frame: "drawer" },
-                class: "ix-row ix-report #{incident.urgent? && incident.active_case? ? 'is-hot' : ''}" do %>
+                class: "ix-row ix-report" do %>
             <span class="ix-at">
               <b class="font-semibold"><%= reported_time %></b>
               <small><%= short_es_date(incident.scheduled_date) %> · #<%= incident.id %></small>
@@ -123,14 +123,6 @@
               </span>
             </span>
 
-            <span class="ix-priority">
-              <% if incident.urgent? %>
-                <span class="pill pill-danger">Urgente</span>
-              <% else %>
-                <span class="pill pill-grey">Normal</span>
-              <% end %>
-            </span>
-
             <span class="ix-state">
               <%= incident_status_badge(incident.status) %>
             </span>
@@ -143,8 +135,6 @@
 
         <div class="ix-total">
           <%= @incidents.size %> <%= @incidents.size == 1 ? "incidencia" : "incidencias" %>
-          ·
-          <%= @urgent_open_count %> <%= @urgent_open_count == 1 ? "urgente pendiente" : "urgentes sin resolver" %>
         </div>
       <% else %>
         <div class="ix-empty">

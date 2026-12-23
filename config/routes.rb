@@ -145,8 +145,6 @@ Rails.application.routes.draw do
 
     resource :settings, path: "configuracion", only: %i[show update] do
       post :geocode_depot, path: "ubicar-deposito"
-      post :authorize_support, path: "autorizar-soporte"
-      delete :revoke_support, path: "revocar-soporte"
     end
   end
 

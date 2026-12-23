@@ -56,7 +56,6 @@ module Admin
       ranked_stops = current_company.stops.where(customer_id: @customers.map(&:id))
         .select("stops.*, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY scheduled_date DESC, id DESC) AS row_number")
       @recent_stops_by_customer = Stop.from("(#{ranked_stops.to_sql}) stops").where("row_number <= 25").order(scheduled_date: :desc, id: :desc).group_by(&:customer_id)
-
     end
 
     def show

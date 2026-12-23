@@ -219,9 +219,9 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
 
   test "recurring page renders weekly and biweekly customer schedules and uses Spanish routes" do
     assert_equal "/ingresar", login_path
-    assert_equal "/admin/planificar", admin_planning_path
+    assert_equal "/admin/repartos", admin_planning_path
     assert_equal "/admin/recurrentes", admin_recurring_path
-    assert_equal "/admin/seguimiento", admin_tracking_path
+    assert_equal "/admin/repartos/tabla", admin_tracking_path
     assert_equal "/admin/historial", admin_history_path
     assert_equal "/admin/clientes", admin_customers_path
     assert_equal "/repartidor/hoy", driver_today_path
@@ -240,7 +240,6 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Quincenal"
     assert_select "header.moduleLine nav.modTabs" do
       assert_select "a.modTab.is-active[href='#{admin_planning_path}'] svg use[href='#ic-Route']"
-      assert_select "a.modTab[href='#{admin_tracking_path}'] svg use[href='#ic-MapPin']"
       assert_select "a.modTab[href='#{admin_customers_path}'] svg use[href='#ic-Truck']"
       assert_select "button.modTab.is-disabled[disabled]", text: /Analizar\s+Próximamente/
     end

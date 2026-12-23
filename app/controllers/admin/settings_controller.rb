@@ -42,26 +42,6 @@ module Admin
       render json: { candidates: candidates.map(&:to_h), locality_center: locality.coordinates }
     end
 
-    def authorize_support
-      if impersonating?
-        redirect_to admin_settings_path, alert: "Sólo un administrador de la empresa puede autorizar soporte."
-        return
-      end
-      SupportAccess.where(company: current_company, ended_at: nil).update_all(ended_at: Time.current)
-      current_company.update!(support_allowed_until: 24.hours.from_now, support_authorized_by_id: current_user.id)
-      redirect_to admin_settings_path, notice: "Acceso de soporte autorizado por 24 horas."
-    end
-
-    def revoke_support
-      if impersonating?
-        redirect_to admin_settings_path, alert: "Sólo un administrador de la empresa puede revocar soporte."
-        return
-      end
-      SupportAccess.where(company: current_company, ended_at: nil).update_all(ended_at: Time.current)
-      current_company.update!(support_allowed_until: nil, support_authorized_by_id: nil)
-      redirect_to admin_settings_path, notice: "Acceso de soporte revocado."
-    end
-
     private
 
     def settings_params
@@ -69,8 +49,7 @@ module Admin
         :name, :province_name,
         :depot_street, :depot_street_number, :depot_locality_id,
         :depot_latitude, :depot_longitude, :depot_location_confirmed,
-        :default_departure_time, :default_service_minutes, :return_to_depot,
-        :use_vehicles, :enforce_capacity,
+        :default_departure_time, :default_service_minutes,
         *(current_company.water_delivery? ? [ :water_20l_enabled, :water_12l_enabled, :water_price_20l, :water_price_12l ] :
           [ :water_enabled, :water_price_20l, :water_price_12l ])
       )

@@ -8,6 +8,8 @@
   <% else %>
     <%= form_with url: admin_incidents_path, scope: :incident, multipart: true,
           class: "flex flex-col flex-1 min-h-0", data: { controller: "water-incident" } do |f| %>
+      <%= hidden_field_tag :return_to, @return_to if @return_to.present? %>
+      <%= hidden_field_tag :return_driver_id, params[:return_driver_id].presence || params[:driver_id] %>
       <div class="flex-1 overflow-y-auto p-5 space-y-4">
         <% if @error_message.present? %><div class="p-3 rounded-lg text-[13px]" style="background:var(--amberbg);color:var(--amber);"><%= @error_message %></div><% end %>
         <p class="text-[12px]" style="color:var(--muted);">Este aviso no cierra la visita ni registra cobros. El repartidor informa el resultado real al cerrar desde su app.</p>
@@ -21,7 +23,6 @@
           options_for_select(@causes.map { |cause| ["#{cause.name} (#{cause.category == 'route' ? 'ruta' : 'visita'})", cause.id, { "data-category" => cause.category }] }, params.dig(:incident, :incident_cause_id)),
           { include_blank: "Elegí una causa" }, required: true, class: "rh-select", data: { water_incident_target: "cause" } %></label>
         <label class="rh-field"><span>Observación</span><%= f.text_area :notes, rows: 3, maxlength: 600, class: "rh-textarea" %></label>
-        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :urgent %> Requiere atención urgente</label>
         <label class="rh-field"><span>Foto (opcional)</span><%= f.file_field :photo, accept: "image/*", class: "rh-input" %></label>
       </div>
       <div class="p-4 border-t" style="border-color:var(--stroke);"><%= f.submit "Registrar aviso", class: "btn-primary w-full" %></div>

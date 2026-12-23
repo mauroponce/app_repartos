@@ -50,10 +50,14 @@ module DriverSync
       end
 
       if !result.idempotent_replay && result.operation.status == "applied" && result.operation.delivery_route.present?
-        BroadcastTrackingUpdate.new(
-          delivery_route: result.operation.delivery_route,
-          stop: result.operation.stop
-        ).call
+        begin
+          BroadcastTrackingUpdate.new(
+            delivery_route: result.operation.delivery_route,
+            stop: result.operation.stop
+          ).call
+        rescue StandardError => e
+          Rails.error.report(e, handled: true, context: { sync_operation_id: result.operation.id })
+        end
       end
 
       result
@@ -428,7 +432,7 @@ module DriverSync
         driver_color: route.driver_color, vehicle: route.vehicle, vehicle_label: route.vehicle&.display_name,
         scheduled_date: route.scheduled_date, category: cause.category, cause_name: cause.name,
         outcome: status == "partially_delivered" ? "partial" : "not_delivered",
-        status: "open", urgent: cause.default_urgent?, notes: notes.presence,
+        status: "open", notes: notes.presence,
         pending_merchandise_summary: summary, operation_id: sync_op.operation_id,
         reported_at: timestamp
       )

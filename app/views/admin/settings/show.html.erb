@@ -7,16 +7,6 @@
 
 <div class="rh-page">
   <div class="rh-page-stack">
-    <div class="rh-card p-5 space-y-2">
-      <h2 class="font-bold">Acceso de soporte</h2>
-      <p class="text-[13px]">RutaHoy sólo puede ingresar a tu cuenta administrativa cuando lo autorizás. La autorización dura 24 horas y podés revocarla.</p>
-      <% if @company.support_allowed_until&.future? %>
-        <p class="text-[12px]">Autorizado hasta <%= l(@company.support_allowed_until, format: :short) %>.</p>
-        <%= button_to "Revocar acceso", revoke_support_admin_settings_path, method: :delete, class: "btn-ghost" unless impersonating? %>
-      <% elsif !impersonating? %>
-        <%= button_to "Autorizar soporte por 24 horas", authorize_support_admin_settings_path, method: :post, class: "btn-ghost" %>
-      <% end %>
-    </div>
     <%= form_with model: @company, url: admin_settings_path, method: :patch,
           data: {
             controller: "location-picker locality-select",
@@ -41,7 +31,7 @@
           <%= f.text_field :name, required: true, class: "rh-input" %>
         </label>
         <label class="rh-field">
-          <span>Provincia (filtra localidades y normalizador IA)</span>
+          <span>Provincia</span>
           <%= f.select :province_name, @provinces, {}, class: "rh-select", data: { locality_select_target: "province", action: "locality-select#reload" } %>
         </label>
       </div>
@@ -130,20 +120,6 @@
         </label>
       </div>
 
-      <div class="space-y-2.5 text-[13px]">
-        <label class="flex items-center gap-2.5 cursor-pointer">
-          <%= f.check_box :return_to_depot, class: "w-4 h-4" %>
-          <span><strong>Retorno al depósito:</strong> incluir el regreso al depósito en los cálculos de fin de ruta</span>
-        </label>
-        <label class="flex items-center gap-2.5 cursor-pointer">
-          <%= f.check_box :use_vehicles, class: "w-4 h-4" %>
-          <span><strong>Usar vehículos:</strong> asignar vehículos de la flota a las rutas</span>
-        </label>
-        <label class="flex items-center gap-2.5 cursor-pointer">
-          <%= f.check_box :enforce_capacity, class: "w-4 h-4" %>
-          <span><strong>Respetar capacidad al armar rutas:</strong> dividir automáticamente si supera bultos o kg del vehículo</span>
-        </label>
-      </div>
     </div>
 
       <div class="flex justify-end pt-2">

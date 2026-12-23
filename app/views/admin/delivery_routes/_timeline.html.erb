@@ -18,9 +18,6 @@
               #<%= inc.id %> · <%= inc.cause_name %>
             </div>
             <div class="flex items-center gap-1.5">
-              <% if inc.urgent? %>
-                <span class="pill pill-danger">Urgente</span>
-              <% end %>
               <%= incident_status_badge(inc.status) %>
             </div>
           </div>

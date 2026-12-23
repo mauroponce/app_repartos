@@ -38,7 +38,7 @@ module Incidents
           vehicle: route.vehicle, vehicle_label: route.vehicle&.display_name,
           scheduled_date: route.scheduled_date, category: cause.category,
           cause_name: cause.name, outcome: stop ? "pending_visit" : "route_issue",
-          status: "open", urgent: !!(cause.default_urgent? || ActiveModel::Type::Boolean.new.cast(@params[:urgent])),
+          status: "open",
           notes: notes.presence, reported_at: now)
         incident.photo.attach(@params[:photo]) if @params[:photo].present?
         incident.incident_events.create!(company: @company, actor: @actor,

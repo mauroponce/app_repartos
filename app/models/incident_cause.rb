@@ -66,7 +66,7 @@ class IncidentCause < ApplicationRecord
     positions = Hash.new(0)
     now = Time.current
     defaults = company.water_delivery? ? WATER_DEFAULT_CAUSES : DEFAULT_CAUSES
-    rows = defaults.map do |code, name, category, urgent, requires_notes|
+    rows = defaults.map do |code, name, category, _urgent, requires_notes|
       pos = positions[category]
       positions[category] += 1
       {
@@ -75,7 +75,6 @@ class IncidentCause < ApplicationRecord
         name: name,
         category: category,
         position: pos,
-        default_urgent: urgent,
         requires_notes: requires_notes,
         active: true,
         created_at: now,

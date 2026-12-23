@@ -9,7 +9,7 @@ module ApplicationHelper
     tone_class = case tone.to_sym
     when :ok, :green, :confirmed, :delivered, :published, :active, :resolved then "pill pill-green"
     when :warn, :amber, :needs_review, :not_delivered, :partially_delivered, :rescheduled, :maintenance, :open then "pill pill-amber"
-    when :danger, :red, :urgent then "pill pill-danger"
+    when :danger, :red then "pill pill-danger"
     when :info, :blue, :in_progress then "pill pill-blue"
     else "pill pill-grey"
     end
