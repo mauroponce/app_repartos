@@ -123,10 +123,13 @@ class SyncReconciliationTest < ApplicationSystemTestCase
       click_button "Ingresar"
       assert_text "Operaciones del repartidor que requieren atención"
       click_link "Revisar"
+      assert_text "Los datos operativos coinciden"
+      assert_no_text duplicate
+      find("summary", text: "Detalles técnicos").click
       assert_text duplicate
       assert_text first
       fill_in "Motivo de la conciliación", with: "Mismo cierre y cobro"
-      click_button "Conciliar como duplicado"
+      click_button "Confirmar conciliación"
       assert_text "Operación conciliada como duplicado"
     end
 

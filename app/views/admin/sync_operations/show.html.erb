@@ -1,41 +1,92 @@
-<div class="mx-5 mt-4 rh-card p-4">
-  <h1>Revisar operación del repartidor</h1>
-  <p><%= @operation.user.name %> · <%= @stop&.customer&.display_name || "Cliente no disponible" %> · visita #<%= @stop&.id || "—" %></p>
-  <p>Rechazo: <%= @operation.error_message %></p>
-  <p>Las evidencias guardadas en el teléfono pueden llegar después de esta revisión.</p>
-  <% [["Cierre confirmado", @confirmed], ["Cierre rechazado", @operation]].each do |title, op| %>
-    <h2><%= title %></h2>
-    <% if op %>
-      <p>Operación <%= op.operation_id %> · <%= l(op.created_at, format: :short) %></p>
-      <dl>
-        <% { "Resultado" => "status", "Motivo de no entrega" => "failure_reason", "Bidones entregados de 20 L" => "water_delivered_20l", "Bidones entregados de 12 L" => "water_delivered_12l", "Bidones pendientes de 20 L" => "water_pending_20l", "Bidones pendientes de 12 L" => "water_pending_12l", "Envases devueltos de 20 L" => "water_returned_20l", "Envases devueltos de 12 L" => "water_returned_12l", "Cobro" => "collected_amount", "Medio de pago" => "payment_method", "Referencia de transferencia" => "transfer_reference", "Observaciones" => "driver_notes" }.each do |label, key| %>
-          <dt><%= label %></dt><dd><%= op.payload[key].presence || "—" %></dd>
+<% rows = closure_rows(current_company.water_delivery?) %>
+<% left_payload = @confirmed&.payload || {} %>
+<% right_payload = @operation.payload || {} %>
+<% visible_keys = rows.map { |row| row[1].split('.').first }.uniq %>
+<% extra_keys = (left_payload.keys | right_payload.keys) - visible_keys %>
+<% extra_differences = extra_keys.select { |key| left_payload[key] != right_payload[key] } %>
+<% left_payments, right_payments = left_payload["payments"], right_payload["payments"] %>
+<% payment_extra_difference = if left_payments.is_a?(Hash) && right_payments.is_a?(Hash)
+  left_payments.except("cash", "transfer") != right_payments.except("cash", "transfer")
+else
+  left_payments != right_payments
+end %>
+<% differences = rows.select { |_, key, type| closure_comparable(closure_value(@confirmed, key), type) != closure_comparable(closure_value(@operation, key), type) } %>
+<% monetary_difference = differences.any? { |row| row[2] == :money } || payment_extra_difference %>
+<% different = differences.any? || extra_differences.any? || payment_extra_difference %>
+<% required_keys = current_company.water_delivery? ? %w[status water_delivered_20l water_delivered_12l water_returned_20l water_returned_12l payments.cash payments.transfer] : %w[status collected_amount payment_method] %>
+<% incomplete = required_keys.any? { |key| closure_value(@confirmed, key).blank? || closure_value(@operation, key).blank? } %>
+<% back_path = admin_planning_path(date: @stop&.scheduled_date) %>
+<div class="mx-auto w-full max-w-[1100px] px-4 py-6 sm:px-6 space-y-4 text-sm">
+  <%= link_to "← Volver a Repartos", back_path, class: "btn-link" %>
+  <header class="rh-card p-5 sm:p-6">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-wide" style="color:var(--muted)">Operaciones del repartidor</p>
+        <h1 class="mt-1 text-2xl font-bold">Revisar cierre duplicado</h1>
+        <p class="mt-3 text-base font-semibold"><%= @stop&.customer&.display_name || "Cliente no disponible" %></p>
+        <p style="color:var(--muted)"><%= @stop&.customer&.full_address.presence || "Domicilio no disponible" %></p>
+        <p class="mt-2" style="color:var(--muted)"><%= @operation.user.name %> · <%= (@operation.client_recorded_at || @operation.created_at).in_time_zone.strftime("%d/%m/%Y %H:%M") %></p>
+      </div>
+      <span class="rounded-full px-3 py-1 text-xs font-semibold" style="background:var(<%= @operation.resolved_at? ? '--okbg' : '--amberbg' %>);color:var(<%= @operation.resolved_at? ? '--ok' : '--amber' %>)"><%= @operation.resolved_at? ? "Conciliado" : "Pendiente de revisión" %></span>
+    </div>
+  </header>
+
+  <div role="status" class="rounded-xl px-5 py-4" style="background:var(<%= @confirmed && !different && !incomplete ? '--okbg' : '--amberbg' %>);color:var(<%= @confirmed && !different && !incomplete ? '--ok' : '--amber' %>)">
+    <p class="font-bold"><%= !@confirmed ? "No se encontró un cierre confirmado" : different ? (monetary_difference ? "Hay diferencias en los importes declarados" : "Hay diferencias entre los cierres") : incomplete ? "Hay datos sin informar para comparar" : "Los datos operativos coinciden" %></p>
+    <p class="mt-1"><%= !@confirmed ? "No es posible comparar ni conciliar esta operación." : different ? "Revisá los valores destacados antes de conciliar." : "Revisá la comparación y las evidencias antes de conciliar." %></p>
+    <% if extra_differences.any? || payment_extra_difference %><p class="mt-1 font-semibold">También hay diferencias en otros datos del cierre. Consultá los detalles técnicos.</p><% end %>
+  </div>
+
+  <section class="rh-card overflow-hidden" aria-labelledby="comparison-title">
+    <div class="px-5 py-4"><h2 id="comparison-title" class="text-base font-bold">Comparación de cierres</h2><p class="mt-1 text-xs" style="color:var(--muted)">Los valores diferentes están destacados.</p></div>
+    <div class="overflow-x-auto"><table class="w-full min-w-[570px] text-left text-sm">
+      <thead style="background:var(--secondary);color:var(--muted)"><tr><th scope="col" class="px-5 py-3">Concepto</th><th scope="col" class="px-4 py-3">Cierre confirmado</th><th scope="col" class="px-4 py-3">Cierre rechazado</th></tr></thead>
+      <tbody>
+        <% rows.each_with_index do |(label, key, type), index| %>
+          <% a, b = closure_value(@confirmed, key), closure_value(@operation, key) %>
+          <% next if index > 0 && !%w[water_delivered_20l water_delivered_12l water_returned_20l water_returned_12l payments.cash payments.transfer collected_amount payment_method].include?(key) && a.blank? && b.blank? %>
+          <% changed = @confirmed && closure_comparable(a, type) != closure_comparable(b, type) %>
+          <tr style="border-top:1px solid var(--stroke);<%= 'background:var(--amberbg)' if changed %>">
+            <th scope="row" class="px-5 py-3 font-medium"><%= label %><% if changed %><span class="ml-2 text-xs" style="color:var(--amber)">Diferente</span><% end %></th>
+            <td class="px-4 py-3 <%= 'font-semibold' if changed %>"><%= @confirmed ? closure_display(a, type) : "No disponible" %></td>
+            <td class="px-4 py-3 <%= 'font-semibold' if changed %>"><%= closure_display(b, type) %></td>
+          </tr>
         <% end %>
-        <% payments = op.payload["payments"].is_a?(Hash) ? op.payload["payments"] : {} %>
-        <dt>Efectivo declarado</dt><dd><%= payments["cash"].presence || "—" %></dd>
-        <dt>Transferencia declarada</dt><dd><%= payments["transfer"].presence || "—" %></dd>
-      </dl>
-      <% if op == @confirmed && @stop %>
-        <% @stop.stop_evidences.where(operation_id: op.operation_id).with_attached_file.each do |evidence| %>
-          <p><%= link_to "Ver evidencia confirmada", rails_blob_path(evidence.file, disposition: "inline"), target: "_blank", rel: "noopener" %></p>
-        <% end %>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="rh-card p-5" aria-labelledby="evidence-title">
+    <h2 id="evidence-title" class="text-base font-bold">Evidencias</h2>
+    <p class="mt-1 text-xs" style="color:var(--muted)">Las evidencias guardadas en el teléfono podrían llegar después de esta revisión.</p>
+    <% confirmed_evidences = @confirmed && @stop ? @stop.stop_evidences.where(operation_id: @confirmed.operation_id).with_attached_file.to_a : [] %>
+    <div class="mt-4 grid gap-4 sm:grid-cols-2">
+      <% [["Cierre confirmado", confirmed_evidences], ["Cierre rechazado", @evidences.to_a]].each do |title, evidences| %>
+        <div class="rounded-lg p-4" style="background:var(--secondary)"><h3 class="font-semibold"><%= title %></h3>
+          <% if evidences.empty? %><p class="mt-2 text-xs" style="color:var(--muted)">Sin evidencias recibidas.</p>
+          <% else %><ul class="mt-2 space-y-2"><% evidences.each do |evidence| %><% if evidence.file.attached? %><li><%= link_to "Ver #{ { 'photo' => 'foto', 'signature' => 'firma', 'attachment' => 'comprobante' }.fetch(evidence.kind, 'evidencia') }", rails_blob_path(evidence.file, disposition: "inline"), target: "_blank", rel: "noopener", class: "btn-link" %></li><% end %><% end %></ul><% end %>
+        </div>
       <% end %>
-    <% else %>
-      <p>No se encontró un cierre confirmado.</p>
-    <% end %>
-  <% end %>
-  <h2>Evidencias del rechazo</h2>
-  <% @evidences.each do |evidence| %>
-    <p><%= link_to "Ver #{evidence.kind}", rails_blob_path(evidence.file, disposition: "inline"), target: "_blank", rel: "noopener" %></p>
-  <% end %>
-  <% if @operation.resolved_at? %>
-    <p>Conciliada como duplicado por <%= @operation.resolved_by.name %> · <%= l(@operation.resolved_at, format: :short) %> · <%= @operation.resolution_reason %></p>
-  <% elsif @confirmed && @stop&.closed? && @operation.action == "close_stop" %>
-    <%= form_with url: resolve_admin_sync_operation_path(@operation), method: :patch do |f| %>
-      <%= f.label :resolution_reason, "Motivo de la conciliación" %>
-      <%= f.text_area :resolution_reason, required: true %>
-      <%= f.submit "Conciliar como duplicado", class: "btn-primary" %>
-    <% end %>
-  <% end %>
-  <p><%= link_to "Volver a planificación", admin_planning_path(date: @stop&.scheduled_date), class: "btn-link" %></p>
+    </div>
+  </section>
+
+  <section class="rh-card p-5" aria-labelledby="resolution-title">
+    <h2 id="resolution-title" class="text-base font-bold"><%= @operation.resolved_at? ? "Conciliado" : "Resolución" %></h2>
+    <% if @operation.resolved_at? %>
+      <p class="mt-2" style="color:var(--ok)">Conciliado por <%= @operation.resolved_by&.name || "Usuario no disponible" %> · <%= @operation.resolved_at.in_time_zone.strftime("%d/%m/%Y %H:%M") %></p><p class="mt-2"><strong>Motivo:</strong> <%= @operation.resolution_reason %></p>
+    <% elsif @confirmed && @stop&.closed? && @operation.action == "close_stop" %>
+      <p class="mt-2" style="color:var(--muted)">Se conservará el cierre confirmado sin duplicar ventas, cobros ni envases.</p>
+      <%= form_with url: resolve_admin_sync_operation_path(@operation), method: :patch, class: "mt-4" do |f| %>
+        <label class="rh-field"><span>Motivo de la conciliación</span><%= f.text_area :resolution_reason, required: true, rows: 3, class: "rh-textarea" %></label>
+        <div class="mt-4 flex flex-wrap items-center gap-3"><%= f.submit "Confirmar conciliación", class: "btn-primary" %><%= link_to "Volver", back_path, class: "btn-ghost" %></div>
+      <% end %>
+    <% else %><p class="mt-2" style="color:var(--muted)">Esta operación no está disponible para conciliación.</p><%= link_to "Volver", back_path, class: "btn-ghost mt-4 inline-flex" %><% end %>
+  </section>
+
+  <details class="rh-card p-5"><summary class="cursor-pointer font-semibold">Detalles técnicos</summary>
+    <div class="mt-4 space-y-2 break-all text-xs" style="color:var(--muted)">
+      <p>Operación confirmada: <%= @confirmed&.operation_id || "No disponible" %></p><p>Operación rechazada: <%= @operation.operation_id %></p><p>Visita: <%= @stop&.id || "No disponible" %></p><p>Rechazo: <%= @operation.error_message.presence || "Sin detalle" %></p>
+      <% if extra_differences.any? || payment_extra_difference %><p>Otros datos diferentes (confirmado / rechazado):</p><pre class="whitespace-pre-wrap"><%= JSON.pretty_generate({ confirmado: left_payload.slice(*extra_differences).merge("payments" => left_payload["payments"]), rechazado: right_payload.slice(*extra_differences).merge("payments" => right_payload["payments"]) }) %></pre><% end %>
+    </div>
+  </details>
 </div>
