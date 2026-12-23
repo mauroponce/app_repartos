@@ -49,7 +49,7 @@
       <div class="p-12 text-center">
         <div class="font-bold text-[15px] mb-1">Sin importaciones realizadas</div>
         <p class="text-[13px] mb-5" style="color:var(--muted);">
-          Subí un archivo CSV o XLSX. <strong>gemini-3.5-flash-lite</strong> normalizará las direcciones contra las localidades de <%= current_company.service_area_label %> y LocationIQ geocodificará en background.
+          Subí un archivo para revisar los datos y las ubicaciones antes de incorporar clientes.
         </p>
         <%= link_to "Subir archivo", new_admin_customer_import_path, class: "btn-primary" %>
       </div>

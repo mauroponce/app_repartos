@@ -21,7 +21,7 @@ export RAILS_ENV=production BUNDLE_PATH="$SHARED/bundle" BUNDLE_WITHOUT=developm
 export PATH=/opt/rutahoy/ruby/bin:/usr/local/bin:/usr/bin:/bin
 export BOOTSNAP_CACHE_DIR="$SHARED/tmp/bootsnap"
 [[ ${ACTIVE_STORAGE_SERVICE:-} == cloudflare_r2 ]] || { echo 'ACTIVE_STORAGE_SERVICE debe ser cloudflare_r2' >&2; exit 1; }
-for key in RAILS_MASTER_KEY APP_HOST R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET R2_ENDPOINT PMTILES_URL LOCATIONIQ_API_KEY GEMINI_API_KEY; do
+for key in RAILS_MASTER_KEY APP_HOST R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET R2_ENDPOINT PMTILES_URL LOCATIONIQ_API_KEY; do
   value=${!key:-}
   [[ -n $value && $value != *REEMPLAZAR* ]] || { echo "Falta configurar $key" >&2; exit 1; }
 done

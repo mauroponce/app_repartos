@@ -15,7 +15,7 @@ class CustomerImportProcessJob < ApplicationJob
       return
     end
 
-    # Etapa 1: Normalización por lotes con gemini-3.5-flash-lite
+    # Etapa 1: Normalización local por lotes
     import.update!(
       status: "normalizing",
       total_rows: rows.size,
@@ -24,8 +24,8 @@ class CustomerImportProcessJob < ApplicationJob
     )
     import.broadcast_progress!
 
-    gemini_normalizer = normalizer || Imports::GeminiAddressNormalizer.new(company: company)
-    gemini_normalizer.normalize_rows(rows) do |processed_count|
+    address_normalizer = normalizer || Imports::AddressNormalizer.new(company: company)
+    address_normalizer.normalize_rows(rows) do |processed_count|
       import.update!(processed_rows: processed_count)
       import.broadcast_progress!
     end

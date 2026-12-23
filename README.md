@@ -17,7 +17,7 @@ Por compatibilidad, `/admin/planificar` abre planificación y `/admin/seguimient
 * **Jobs en segundo plano:** Solid Queue
 * **Frontend:** Hotwire (Turbo + Stimulus) + TailwindCSS
 * **Mapas y geocodificación:** MapLibre GL JS + PMTiles (Cloudflare R2) + LocationIQ
-* **Normalización de importaciones:** Gemini 3.5 Flash-Lite opcional en la aplicación, con fallback determinista local
+* **Normalización de importaciones:** normalización determinista local contra el catálogo de localidades
 * **PWA para repartidores:** Modo offline-first con sincronización idempotente
 
 ## Comandos principales (Docker)
@@ -63,7 +63,6 @@ Configurá en `.env`:
 
 * `PMTILES_URL`: URL pública al archivo `.pmtiles` en Cloudflare R2
 * `LOCATIONIQ_API_KEY`: API key de LocationIQ (Forward Geocoding)
-* `GEMINI_API_KEY`: habilita Gemini para normalizar importaciones; sin clave o ante fallas se usa normalización determinista local. La operación diaria no requiere IA. **El script actual de despliegue exige una clave no vacía**, aunque la aplicación pueda funcionar sin ella; ver [despliegue](docs/DEPLOYMENT.md).
 
 ### Archivos adjuntos de las visitas
 

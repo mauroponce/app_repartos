@@ -12,7 +12,7 @@ class CustomerImportProcessJobTest < ActiveSupport::TestCase
     @driver = @company.users.create!(name: "Juan", email_address: "juan_job@test.com", password: "password123", role: "driver", active: true)
   end
 
-  test "ejecuta las 2 etapas (Gemini + LocationIQ), emite Turbo Streams y deja status ready_for_review con contadores exactos" do
+  test "ejecuta las 2 etapas (normalización local + LocationIQ), emite Turbo Streams y deja status ready_for_review con contadores exactos" do
     import = @company.customer_imports.create!(uploaded_by: @admin, status: "pending", total_rows: 3)
     row_exact = import.rows.create!(
       company: @company, row_number: 2,
@@ -27,7 +27,7 @@ class CustomerImportProcessJobTest < ActiveSupport::TestCase
       raw_data: { "Codigo" => "C-099", "Nombre / Razon Social" => "Sin Localidad", "Direccion" => "Mitre 100", "Localidad" => "Bariloche" }
     )
 
-    fake_normalizer = Imports::GeminiAddressNormalizer.new(company: @company, api_key: nil)
+    fake_normalizer = Imports::AddressNormalizer.new(company: @company)
 
     fake_client = Object.new
     fake_client.define_singleton_method(:configured?) { true }

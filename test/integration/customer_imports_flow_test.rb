@@ -105,8 +105,8 @@ class CustomerImportsFlowTest < ActionDispatch::IntegrationTest
       end
     end
 
-    normalizer = Imports::GeminiAddressNormalizer.new(company: @company, api_key: nil)
-    # Resuelve "adroge" -> "Adrogué" y "Lomas" -> "Lomas de Zamora" como lo haría Gemini
+    normalizer = Imports::AddressNormalizer.new(company: @company)
+    # Resuelve "adroge" -> "Adrogué" y "Lomas" -> "Lomas de Zamora" con el catálogo local
     CustomerImportProcessJob.perform_now(import.id, locationiq_client: fake_client, normalizer: normalizer)
 
     import.reload

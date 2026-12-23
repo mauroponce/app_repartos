@@ -24,14 +24,6 @@ module Rutahoy
       rps.positive? ? rps : 2.0
     end
 
-    def gemini_api_key
-      ENV["GEMINI_API_KEY"].to_s.strip.presence
-    end
-
-    def gemini_model
-      ENV.fetch("GEMINI_MODEL", "gemini-3.5-flash-lite").to_s.strip.presence || "gemini-3.5-flash-lite"
-    end
-
     def amba_street_factor
       ENV.fetch("AMBA_STREET_FACTOR", "1.32").to_f
     end

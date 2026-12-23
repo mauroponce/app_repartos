@@ -1,6 +1,6 @@
 # Demo comercial opcional
 
-La demo usa una empresa ficticia separada dentro de `rutahoy_production` en el mismo VPS de `app.rutahoy.com`, mientras no haya clientes reales. `db:seed` no la crea. El generador no consulta Gemini ni LocationIQ; los pines son coordenadas ficticias aproximadas y los clientes demo se marcan confirmados sólo para permitir publicar rutas. **No representan domicilios reales verificados.** El perfil general incluye un lote de importación de muestra preparado para revisión.
+La demo usa una empresa ficticia separada dentro de `rutahoy_production` en el mismo VPS de `app.rutahoy.com`, mientras no haya clientes reales. `db:seed` no la crea. El generador no consulta servicios externos; los pines son coordenadas ficticias aproximadas y los clientes demo se marcan confirmados sólo para permitir publicar rutas. **No representan domicilios reales verificados.** El perfil general incluye un lote de importación de muestra preparado para revisión.
 
 ## Preparación
 
@@ -26,7 +26,7 @@ La tarea comprueba `demo=true` y el nombre reservado antes de borrar. El catálo
 
 Prepará el perfil `PROFILE=water` con las mismas credenciales y restricciones de producción anteriores. West Water contiene **90 clientes, tres vehículos y tres repartidores** (`chofer1` a `chofer3`); los datos y pines son ficticios. Los estados varían y las acciones modifican la demo: revisá los datos antes de cada presentación. El perfil general es el predeterminado. La tarea `demo:deliveries_sample` corresponde al perfil general.
 
-1. En **Clientes**, mostrá el alta de un cliente nuevo o existente, consumo habitual y apertura conocida o desconocida de envases y cuenta. Mostrá la importación CSV/XLSX y su revisión; usar un archivo ficticio preparado para la demostración. La normalización puede funcionar con Gemini o fallback local; la geocodificación real depende de LocationIQ.
+1. En **Clientes**, mostrá el alta de un cliente nuevo o existente, consumo habitual y apertura conocida o desconocida de envases y cuenta. Mostrá la importación CSV/XLSX y su revisión; usar un archivo ficticio preparado para la demostración. La normalización es local; la geocodificación real depende de LocationIQ.
 2. En **Recurrentes** y **Repartos / Mapa**, organizá visitas, explicá la diferencia entre consumo estimado y cantidad confirmada, asigná vehículo y repartidor y publicá después de revisar ubicaciones. Mostrá la ausencia desde **Configuración / Repartidores** y la reasignación de recorrido o paradas.
 3. En la PWA, con otro perfil de navegador, abrí una ruta publicada y cerrá una visita con bidones entregados y envases retirados. Mostrá una entrega parcial con pendientes confirmados o una visita sin compra según el escenario disponible.
 4. Registrá efectivo y/o transferencia; revisá la transferencia desde administración. En **Clientes / Cobranzas**, mostrá deuda, filtros, búsqueda, pago y cuenta individual; distinguí saldo confirmado y transferencia pendiente.

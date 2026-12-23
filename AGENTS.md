@@ -15,7 +15,7 @@ Si una propuesta de implementación agrega complejidad ajena al reparto diario d
 - **Frontend Admin:** Hotwire (Turbo + Stimulus) + TailwindCSS, respetando la estética, paleta light/dark y densidad visual de `docs/mockups/` (sin copiar JS ni datos mock).
 - **Mapas:** MapLibre GL JS + Protomaps (`pmtiles://`) apuntando a `ENV["PMTILES_URL"]` (Cloudflare R2). **Prohibido usar Leaflet.**
 - **Geocodificación:** LocationIQ (`Forward Geocoding` bajo demanda con botón *"Buscar en el mapa"* y en batch con rate limiting). Sin autocompletado al tipear ni tabla `geocoded_addresses` separada.
-- **Normalización de importaciones:** integración opcional en la aplicación con `gemini-3.5-flash-lite` y fallback determinista contra el catálogo de localidades. La operación diaria no requiere IA; el script actual de despliegue exige `GEMINI_API_KEY` (ver `docs/DEPLOYMENT.md`).
+- **Normalización de importaciones:** normalización determinista local contra el catálogo de localidades, sin APIs de inteligencia artificial.
 - **Ruteo:** Algoritmo propio en Ruby (*cluster-first* + Haversine × factor calle AMBA + ventanas horarias flexibles + `2-opt`). **Prohibido OSRM, VROOM o Photon.**
 - **PWA Repartidores:** Instalable, offline-first, con cierre de parada y sincronización idempotente mediante `operation_id` UUID.
 - **Despliegue:** producción en VPS único con Ruby, PostgreSQL, Caddy y systemd; Docker Compose sólo para desarrollo local.
@@ -27,7 +27,7 @@ Si una propuesta de implementación agrega complejidad ajena al reparto diario d
    - Campos: `calle`, `altura`, `localidad` (filtrada por provincia de la empresa), notas y horarios preferenciales opcionales.
    - Ubicación guardada directo en el cliente con estados `confirmed`, `needs_review` o `unlocated`. Si está `confirmed` manualmente, **nunca sobrescribir** coordenadas en reimportaciones.
    - Frecuencia: `weekly` (semanal), `biweekly` (quincenal) o `one_off` (puntual).
-4. **Importación por lotes:** Job en Solid Queue con normalización Gemini o local y LocationIQ con rate limiting; deja registros en `confirmed`, `needs_review` o `unlocated`.
+4. **Importación por lotes:** Job en Solid Queue con normalización local y LocationIQ con rate limiting; deja registros en `confirmed`, `needs_review` o `unlocated`.
 5. **Rutas y paradas flexibles:**
    - Planificación diaria, asignación/cambio rápido de Repartidor y vehículo, gestión de ausencias y reasignación de paradas entre rutas sin fricción.
    - Cada parada soporta campos opcionales sin catálogo de SKUs: `numero_remito`, `resumen_mercaderia` (texto libre), `bultos`, `peso_kg`, `monto_a_cobrar`, `notas`.

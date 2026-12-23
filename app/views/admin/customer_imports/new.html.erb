@@ -25,8 +25,8 @@
       </div>
 
       <div class="p-4 rounded-xl text-[12.5px] space-y-1.5" style="background:var(--blue);color:var(--link);">
-        <div><strong>Etapa 1 · Normalización IA:</strong> <code><%= Rutahoy::Config.gemini_model %></code> limpia calle/altura, interpreta recurrencias/Repartidor y valida localidades exclusivamente contra el catálogo de <%= current_company.service_area_label %>.</div>
-        <div><strong>Etapa 2 · Geocodificación con rate limit:</strong> LocationIQ ubica cada domicilio en vivo; las ubicaciones ya confirmadas manualmente en clientes existentes nunca se sobrescriben.</div>
+        <div><strong>Revisión de datos:</strong> las localidades se cotejan con el catálogo de <%= current_company.service_area_label %>.</div>
+        <div><strong>Ubicaciones:</strong> se buscan los domicilios para revisarlos antes de confirmar la incorporación.</div>
       </div>
 
       <label class="rh-field">

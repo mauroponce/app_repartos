@@ -45,7 +45,7 @@ sudo install -o rutahoy -g rutahoy -m 0644 /tmp/github_hosts /srv/rutahoy/.ssh/k
 sudo -iu rutahoy git clone --depth 1 --branch main git@github.com:mauroponce/app_repartos.git /srv/rutahoy/bootstrap
 ```
 
-Editar `/etc/rutahoy/rutahoy.env` como root (`sudoedit /etc/rutahoy/rutahoy.env`). Sustituir todos los `REEMPLAZAR` de [production.env.example](../ops/production.env.example), especialmente `RAILS_MASTER_KEY` del archivo local no versionado `config/master.key`, R2, LocationIQ, Gemini y `PMTILES_URL`. Usar una asignación `CLAVE='valor'` por línea, sin `export`, espacios alrededor de `=` ni comentarios al final. Las comillas simples permiten que **systemd y Bash lean el mismo valor**, incluso si una URL contiene `&` o un secreto contiene `$`; el valor no puede contener una comilla simple ni un salto de línea. La aplicación usa fallback determinista si Gemini falla o no tiene clave y la operación diaria no requiere IA. Sin embargo, `scripts/deploy.sh` exige actualmente `GEMINI_API_KEY` no vacía; no se puede omitir en este procedimiento sin cambiar ese script. El archivo debe seguir con `root:rutahoy` y modo `0640`:
+Editar `/etc/rutahoy/rutahoy.env` como root (`sudoedit /etc/rutahoy/rutahoy.env`). Sustituir todos los `REEMPLAZAR` de [production.env.example](../ops/production.env.example), especialmente `RAILS_MASTER_KEY` del archivo local no versionado `config/master.key`, R2, LocationIQ y `PMTILES_URL`. Usar una asignación `CLAVE='valor'` por línea, sin `export`, espacios alrededor de `=` ni comentarios al final. Las comillas simples permiten que **systemd y Bash lean el mismo valor**, incluso si una URL contiene `&` o un secreto contiene `$`; el valor no puede contener una comilla simple ni un salto de línea. El archivo debe seguir con `root:rutahoy` y modo `0640`:
 
 ```bash
 sudo chown root:rutahoy /etc/rutahoy/rutahoy.env
@@ -195,7 +195,7 @@ journalctl -k -g 'Out of memory|Killed process' -n 30 --no-pager
 curl -I https://app.rutahoy.com/up
 ```
 
-Para trabajos fallidos, entrar a consola Rails como `rutahoy` con las variables cargadas como en el primer deploy y consultar `SolidQueue::FailedExecution.count`; revisar el journal de jobs antes de reintentar. Vigilar también errores LocationIQ/Gemini/R2 y espacio libre. El health check comprueba boot HTTP, no garantiza integraciones externas ni procesamiento de jobs.
+Para trabajos fallidos, entrar a consola Rails como `rutahoy` con las variables cargadas como en el primer deploy y consultar `SolidQueue::FailedExecution.count`; revisar el journal de jobs antes de reintentar. Vigilar también errores LocationIQ/R2 y espacio libre. El health check comprueba boot HTTP, no garantiza integraciones externas ni procesamiento de jobs.
 
 Comprobación operativa breve después de cada deploy, con la empresa demo y sin datos personales:
 
@@ -252,7 +252,7 @@ Usar sólo cuentas y datos ficticios de la empresa demo. Registrar el resultado 
 4. **Repartidor y cobranzas:** en un navegador aparte, cerrar una parada pendiente como entregada con cobro ficticio; comprobar en Repartos / Tabla el estado, importe y medio. Probar también una fallida con motivo.
 5. **Mapas:** cargar mapa de planificación, confirmar que llegan las teselas de R2 y abrir el enlace de navegación de una parada. Los pines ficticios no validan direcciones reales.
 6. **R2:** subir una foto ficticia de evidencia desde la PWA, abrirla desde administración y confirmar que se guardó en el bucket privado. No usar imágenes personales.
-7. **Jobs y salud:** confirmar que `rutahoy-web`, `rutahoy-jobs`, `postgresql` y `caddy` siguen activos, que `/up` responde 200 y que no hay trabajos fallidos nuevos ni errores de LocationIQ, Gemini o R2 en el journal.
+7. **Jobs y salud:** confirmar que `rutahoy-web`, `rutahoy-jobs`, `postgresql` y `caddy` siguen activos, que `/up` responde 200 y que no hay trabajos fallidos nuevos ni errores de LocationIQ o R2 en el journal.
 
 Si falla un paso, conservar la empresa y el estado para diagnóstico; no reiniciar la demo hasta conciliar operaciones pendientes.
 
