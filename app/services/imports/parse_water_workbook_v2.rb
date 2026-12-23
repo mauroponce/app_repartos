@@ -1,4 +1,4 @@
-require "zip"
+require "zlib"
 
 module Imports
   # Contrato aislado de la importación anterior: nunca consulta ni escribe la base.
@@ -13,7 +13,6 @@ module Imports
     }.freeze
     VERSION = "2".freeze
     MAX_FILE_SIZE = 5.megabytes
-    MAX_UNCOMPRESSED_SIZE = 50.megabytes
     MAX_ROWS = 10_000
     MAX_COLUMNS = 32
     MAX_TEXT = 1_000
@@ -28,7 +27,9 @@ module Imports
         IO.copy_stream(@io, file, MAX_FILE_SIZE + 1)
         raise ArgumentError, "El archivo supera los 5 MB." if file.size > MAX_FILE_SIZE
         file.flush
-        validate_archive(file.path)
+        inspect_formulas(file.path)
+        return result({}) if @errors.any?
+
         workbook = Roo::Excelx.new(file.path)
         expected = HEADERS.keys + [ "INSTRUCCIONES" ]
         if workbook.sheets != expected
@@ -37,7 +38,7 @@ module Imports
         if workbook.sheets.include?("INSTRUCCIONES")
           instructions = workbook.sheet("INSTRUCCIONES")
           if valid_size?(instructions, "INSTRUCCIONES")
-            validate_formulas(instructions, "INSTRUCCIONES", Array.new(instructions.last_column.to_i) { |i| "Columna #{i + 1}" })
+            validate_cell_lengths(instructions, "INSTRUCCIONES", Array.new(instructions.last_column.to_i) { |i| "Columna #{i + 1}" })
             if instructions.cell(1, 1) != "Versión de la plantilla" || instructions.cell(1, 2).to_s.strip != VERSION
               error("INSTRUCCIONES", 1, "Versión", instructions.cell(1, 2), "La versión debe ser 2.")
             end
@@ -48,7 +49,7 @@ module Imports
         result(rows)
       end
     rescue StandardError => e
-      raise unless e.is_a?(ArgumentError) || e.is_a?(Zip::Error) || e.is_a?(IOError) || e.is_a?(Nokogiri::XML::SyntaxError) || e.is_a?(TypeError)
+      raise unless e.is_a?(ArgumentError) || e.is_a?(Zip::Error) || e.is_a?(Zlib::Error) || e.is_a?(IOError) || e.is_a?(Nokogiri::XML::SyntaxError) || e.is_a?(TypeError)
       error("ARCHIVO", 1, "Archivo", nil, "No se pudo leer el XLSX: #{e.message}")
       result({})
     ensure
@@ -63,10 +64,11 @@ module Imports
         opening_containers: rows.fetch("ENVASES_INICIALES", []), routes: rows.fetch("RECORRIDOS", []), errors: @errors)
     end
 
-    def validate_archive(path)
-      Zip::File.open(path) do |zip|
-        raise ArgumentError, "El archivo descomprimido supera los 50 MB." if zip.sum(&:size) > MAX_UNCOMPRESSED_SIZE
-        raise ArgumentError, "El archivo contiene demasiados componentes." if zip.entries.size > 1_000
+    def inspect_formulas(path)
+      WaterWorkbookXml.new(path: path).each_formula do |name, row, letters, formula|
+        index = letters.chars.reduce(0) { |number, letter| number * 26 + letter.ord - 64 } - 1
+        column = HEADERS.fetch(name, [])[index] || "Columna #{letters}"
+        error(name, row, column, "=#{formula}", "No se admiten fórmulas; cargá un valor explícito.")
       end
     end
 
@@ -77,11 +79,12 @@ module Imports
       if sheet.last_column.to_i > headers.size
         error(name, 1, "Columnas", sheet.last_column, "La hoja contiene columnas adicionales.")
       end
-      validate_formulas(sheet, name, headers)
+      validate_cell_lengths(sheet, name, headers)
       rows = read_sheet(workbook, name, headers)
       rows.each do |row|
         headers.each_with_index do |field, index|
           raw = sheet.cell(row[:row_number], index + 1)
+          row[:data][field] = nil if raw.is_a?(String) && raw.strip.empty?
           next unless field.start_with?("Código ") && raw.present?
           unless raw.is_a?(String)
             error(name, row[:row_number], field, raw, "Cargá el código como texto para conservar sus ceros iniciales.")
@@ -101,13 +104,11 @@ module Imports
       false
     end
 
-    def validate_formulas(sheet, name, headers)
+    def validate_cell_lengths(sheet, name, headers)
       return if sheet.last_row.nil?
 
       (1..sheet.last_row).each do |number|
         headers.each_with_index do |field, index|
-          formula = sheet.formula(number, index + 1)
-          error(name, number, field, "=#{formula}", "No se admiten fórmulas; cargá un valor explícito.") if formula.present?
           raw = sheet.cell(number, index + 1)
           error(name, number, field, raw, "El valor supera los 1000 caracteres.") if raw.to_s.length > MAX_TEXT
         end
@@ -126,7 +127,7 @@ module Imports
 
     def validate_v2_clients(rows)
       rows.each do |row|
-        %w[Código\ cliente Nombre Calle Localidad].each { |field| require_value(row, "CLIENTES", field) }
+        require_value(row, "CLIENTES", "Código cliente")
         [ "Deuda inicial", "Saldo a favor inicial" ].each { |field| amount(row, "CLIENTES", field) }
         data = row[:data]
         if data["Deuda inicial"].to_d.positive? && data["Saldo a favor inicial"].to_d.positive?
@@ -138,7 +139,7 @@ module Imports
 
     def validate_containers(rows)
       rows.each do |row|
-        [ "Código tipo de envase", "Nombre" ].each { |field| require_value(row, "TIPOS_DE_ENVASE", field) }
+        require_value(row, "TIPOS_DE_ENVASE", "Código tipo de envase")
         historical(row, "TIPOS_DE_ENVASE")
       end
       unique(rows, "TIPOS_DE_ENVASE", "Código tipo de envase")
@@ -149,13 +150,12 @@ module Imports
       rows.each do |row|
         sheet = "PRODUCTOS"
         data = row[:data]
-        [ "Código producto", "Nombre", "Unidad de venta", "Activo" ].each { |field| require_value(row, sheet, field) }
+        require_value(row, sheet, "Código producto")
         data["Unidad de venta"] = text(data["Unidad de venta"])
         if data["Unidad de venta"] && !Product::SALE_UNITS.include?(data["Unidad de venta"])
           error(sheet, row[:row_number], "Unidad de venta", data["Unidad de venta"], "Usá unit, pack o crate.")
         end
         historical(row, sheet)
-        require_value(row, sheet, "Precio en ARS") if data["Identidad histórica"].blank?
         amount(row, sheet, "Precio en ARS")
         raw_active = data["Activo"]
         active = Locality.normalize_text(raw_active)
@@ -166,13 +166,12 @@ module Imports
         container = reference(row, sheet, "Código tipo de envase", containers, "TIPOS_DE_ENVASE", required: false)
         raw_count = data["Envases por unidad de venta"]
         data["Envases por unidad de venta"] = integer(row, sheet, "Envases por unidad de venta", minimum: 1)
-        if data["Código tipo de envase"].present? && raw_count.blank?
-          error(sheet, row[:row_number], "Envases por unidad de venta", raw_count, "Indicá cuántos envases retornables contiene cada unidad de venta.")
-        elsif data["Código tipo de envase"].blank? && raw_count.present?
-          error(sheet, row[:row_number], "Envases por unidad de venta", raw_count, "Dejá vacío para productos descartables sin tipo de envase.")
-        end
         next if data["Identidad histórica"].blank?
-        if data["Unidad de venta"] != "unit" || data["Envases por unidad de venta"] != 1 || container&.dig(:data, "Identidad histórica") != data["Identidad histórica"]
+        incompatible_unit = data["Unidad de venta"].present? && data["Unidad de venta"] != "unit"
+        incompatible_count = raw_count.present? && data["Envases por unidad de venta"] != 1
+        container_key = container&.dig(:data, "Identidad histórica")
+        incompatible_container = container_key.present? && container_key != data["Identidad histórica"]
+        if incompatible_unit || incompatible_count || incompatible_container
           error(sheet, row[:row_number], "Identidad histórica", data["Identidad histórica"], "El producto histórico requiere unidad, un envase y un tipo con la misma identidad histórica.")
         end
       end
@@ -186,13 +185,8 @@ module Imports
         sheet = "CONSUMOS_HABITUALES"
         reference(row, sheet, "Código cliente", clients, "CLIENTES")
         reference(row, sheet, "Código producto", products, "PRODUCTOS")
-        raw_quantity = row[:data]["Cantidad habitual"]
-        raw_price = row[:data]["Precio especial en ARS"]
         row[:data]["Cantidad habitual"] = integer(row, sheet, "Cantidad habitual", minimum: 0)
         amount(row, sheet, "Precio especial en ARS")
-        if raw_quantity.blank? && raw_price.blank?
-          error(sheet, row[:row_number], "Cantidad habitual", nil, "Indicá una cantidad habitual o un precio especial.")
-        end
         unique_pair(row, sheet, seen, "Código cliente", "Código producto")
       end
     end
@@ -205,6 +199,53 @@ module Imports
         reference(row, sheet, "Código tipo de envase", containers, "TIPOS_DE_ENVASE")
         row[:data]["Cantidad inicial"] = integer(row, sheet, "Cantidad inicial", minimum: 0)
         unique_pair(row, sheet, seen, "Código cliente", "Código tipo de envase")
+      end
+    end
+
+    def validate_routes(routes, clients)
+      clients_by_code = clients.group_by { |row| row[:data]["Código cliente"] }
+      seen_routes = {}
+      seen_orders = Hash.new { |hash, key| hash[key] = [] }
+      routes.each do |row|
+        sheet = "RECORRIDOS"
+        data = row[:data]
+        [ "Código cliente", "Día de entrega" ].each { |field| require_value(row, sheet, field) }
+        code = text(data["Código cliente"])
+        data["Código cliente"] = code
+        matches = clients_by_code[code] || []
+        if code && !matches.one?
+          error(sheet, row[:row_number], "Código cliente", code, matches.empty? ? "El código no existe en CLIENTES." : "El código es ambiguo en CLIENTES.")
+        elsif code
+          matches.first[:routes] << row
+        end
+        raw_day = data["Día de entrega"]
+        weekday = WEEKDAYS[Locality.normalize_text(raw_day)]
+        error(sheet, row[:row_number], "Día de entrega", raw_day, "Indicá un único día válido.") if raw_day.present? && !weekday
+        raw_frequency = data["Frecuencia"]
+        frequency = Locality.normalize_text(raw_frequency)
+        if raw_frequency.present? && !%w[semanal quincenal].include?(frequency)
+          error(sheet, row[:row_number], "Frecuencia", raw_frequency, "Usá Semanal o Quincenal.")
+        end
+        date = date_value(row)
+        if date && weekday && date.cwday != weekday
+          error(sheet, row[:row_number], "Fecha de próxima visita", data["Fecha de próxima visita"], "La fecha no coincide con el día de entrega.")
+        end
+        data["Fecha de próxima visita"] = date
+        order = integer(row, sheet, "Orden habitual", minimum: 1)
+        data["Orden habitual"] = order
+        validate_window(row)
+        duplicate(row, seen_routes, [ code, weekday ], "Día de entrega", "Recorrido duplicado para el cliente y día.") if code && weekday
+        driver = Locality.normalize_text(data["Repartidor"])
+        next if driver.blank? || weekday.nil? || order.nil? || !%w[semanal quincenal].include?(frequency)
+        next if frequency == "quincenal" && date.nil?
+
+        interval = frequency == "quincenal" ? 2 : 1
+        key = [ driver, weekday, order ]
+        conflict = seen_orders[key].find do |other|
+          RecurrenceOverlap.possible?(interval_a: interval, start_a: date, interval_b: other[:interval], start_b: other[:date])
+        end
+        error(sheet, row[:row_number], "Orden habitual", order, "Orden repetido en la misma jornada. Revisá también la fila #{conflict[:row]}.") if conflict
+        seen_orders[key] << { interval: interval, date: date, row: row[:row_number] }
       end
     end
 

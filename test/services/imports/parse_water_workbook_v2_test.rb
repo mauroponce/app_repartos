@@ -15,13 +15,20 @@ class Imports::ParseWaterWorkbookV2Test < ActiveSupport::TestCase
       assert_equal headers, workbook.sheet(name).row(1)
       assert_nil workbook.sheet(name).cell(2, 1)
     end
+    instructions = workbook.sheet("INSTRUCCIONES")
+    descriptions = (1..instructions.last_row).map { |row| instructions.cell(row, 2).to_s }.join(" ")
+    assert_includes descriptions, "Ambos campos vacíos conservan configuración existente"
+    assert_includes descriptions, "No se admiten fórmulas"
+    assert_includes descriptions, "Vacío: no proporcionado"
     assert_empty parse(TEMPLATE).errors
   end
 
   test "procesa 300 clientes sin escrituras y preserva ceros y desconocidos" do
     writes = []
     subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-      writes << payload[:sql] if payload[:sql].match?(/\A\s*(INSERT|UPDATE|DELETE|TRUNCATE)\b/i)
+      sql = payload[:sql]
+      writes << sql if sql.match?(/\A\s*(INSERT|UPDATE|DELETE|TRUNCATE)\b/i) ||
+        (sql.match?(/\A\s*SELECT\b/i) && sql.match?(/\b(customers|products|returnable_container_types|customer_products|customer_container_balances|customer_schedules|companies)\b/i))
     end
     result = parse(FIXTURE)
     assert_empty writes
@@ -82,7 +89,7 @@ class Imports::ParseWaterWorkbookV2Test < ActiveSupport::TestCase
       File.binwrite(file.path, File.binread(TEMPLATE))
       Zip::File.open(file.path) do |zip|
         xml = sheet_xml([ HEADERS.fetch("CLIENTES") ], numeric: false)
-        xml = xml.sub("</sheetData>", '<row r="2"><c r="A2"><f>1+1</f><v></v></c></row></sheetData>')
+        xml = xml.sub("</sheetData>", '<row r="2"><c r="A2"><f>1+1</f></c></row></sheetData>')
         zip.get_output_stream("xl/worksheets/sheet1.xml") { |stream| stream.write(xml) }
       end
       assert parse(file.path).errors.any? { |e| e.values_at(:sheet, :row, :column, :value) == [ "CLIENTES", 2, "Código cliente", "=1+1" ] }
@@ -92,6 +99,90 @@ class Imports::ParseWaterWorkbookV2Test < ActiveSupport::TestCase
         zip.get_output_stream("xl/worksheets/sheet1.xml") { |stream| stream.write(xml) }
       end
       assert parse(file.path).errors.any? { |e| e.values_at(:sheet, :column) == [ "CLIENTES", "Tamaño" ] }
+    end
+  end
+
+  test "detecta cada tipo de fórmula por la relación real entre hoja y XML" do
+    Tempfile.create([ "formulas", ".xlsx" ]) do |file|
+      File.binwrite(file.path, File.binread(FIXTURE))
+      Zip::File.open(file.path) do |zip|
+        original = zip.read("xl/worksheets/sheet1.xml")
+        formulas = <<~XML.delete("\n")
+          <row r="600"><c r="A600"><f>1+1</f></c><c r="B600"><f>2+2</f><v>4</v></c>
+          <c r="C600" t="str"><f>IF(1,"","x")</f><v></v></c>
+          <c r="D600"><f t="shared" si="0">A1+1</f></c><c r="E600"><f t="shared" si="0"/></c>
+          <c r="F600"><f t="array" ref="F600:F601">SUM(A1:A2)</f></c><c r="AZ600"><f>1</f></c></row>
+        XML
+        original = original.sub("</sheetData>", "#{formulas}</sheetData>")
+        original = original.sub(/<c r="A1"[^>]*>.*?<\/c>/, '<c r="A1"><f>1</f><v>1</v></c>')
+        original = original.sub('<row r="1">', '<row r="1"><c r="Z1"><f>1</f></c>')
+        zip.get_output_stream("xl/worksheets/clientes_alternativo.xml") { |stream| stream.write(original) }
+        rels = zip.read("xl/_rels/workbook.xml.rels").sub("/xl/worksheets/sheet1.xml", "/xl/worksheets/clientes_alternativo.xml")
+        zip.get_output_stream("xl/_rels/workbook.xml.rels") { |stream| stream.write(rels) }
+        instructions = zip.read("xl/worksheets/sheet7.xml").sub("</sheetData>", '<row r="900"><c r="K900"><f>3</f></c></row></sheetData>')
+        zip.get_output_stream("xl/worksheets/sheet7.xml") { |stream| stream.write(instructions) }
+      end
+      errors = parse(file.path).errors
+      [ [ "CLIENTES", 600, "Código cliente" ], [ "CLIENTES", 600, "Nombre" ],
+        [ "CLIENTES", 600, "Teléfono" ], [ "CLIENTES", 600, "Calle" ],
+        [ "CLIENTES", 600, "Altura" ], [ "CLIENTES", 600, "Localidad" ],
+        [ "CLIENTES", 600, "Columna AZ" ], [ "CLIENTES", 1, "Código cliente" ], [ "CLIENTES", 1, "Columna Z" ],
+        [ "INSTRUCCIONES", 900, "Columna K" ] ].each do |location|
+        assert errors.any? { |e| e.values_at(:sheet, :row, :column) == location && e[:message].include?("fórmulas") }, location.inspect
+      end
+    end
+  end
+
+  test "conserva omisiones y valores explícitos y difiere configuración parcial" do
+    sheets = {
+      "CLIENTES" => [ [ "0007" ] ],
+      "TIPOS_DE_ENVASE" => [ [ "E" ], [ "H", nil, "water_20l" ] ],
+      "PRODUCTOS" => [ [ "P1", nil, nil, nil, "E", nil, nil ], [ "P2", nil, nil, 0, nil, 3, "No" ],
+        [ "P3", nil, nil, nil, nil, nil, "Sí" ], [ "H1", nil, nil, nil, nil, nil, nil, "water_20l" ] ],
+      "CONSUMOS_HABITUALES" => [ [ "0007", "P1", nil, nil ] ],
+      "ENVASES_INICIALES" => [ [ "0007", "E", nil ] ],
+      "RECORRIDOS" => [ [ "0007", nil, "Lunes", "Quincenal", nil, nil, nil ] ]
+    }
+    with_sheets(sheets) do |path|
+      result = parse(path)
+      assert_empty result.errors
+      assert_equal "0007", result.clients.first[:data]["Código cliente"]
+      assert_nil result.clients.first[:data]["Nombre"]
+      assert_nil result.products.first[:data]["Precio en ARS"]
+      assert_nil result.products.first[:data]["Activo"]
+      assert_equal BigDecimal("0"), result.products[1][:data]["Precio en ARS"]
+      assert_equal false, result.products[1][:data]["Activo"]
+      assert_equal true, result.products[2][:data]["Activo"]
+      assert_nil result.routes.first[:data]["Fecha de próxima visita"]
+      assert_nil result.usual_consumptions.first[:data]["Cantidad habitual"]
+    end
+  end
+
+  test "rechaza valores históricos explícitamente incompatibles" do
+    sheets = { "TIPOS_DE_ENVASE" => [ [ "E", "Otro", "water_12l" ] ],
+      "PRODUCTOS" => [ [ "P", nil, "pack", nil, "E", 2, nil, "water_20l" ] ] }
+    with_sheets(sheets) do |path|
+      assert parse(path).errors.any? { |error| error.values_at(:sheet, :row, :column) == [ "PRODUCTOS", 2, "Identidad histórica" ] }
+    end
+  end
+
+  test "rechaza XML dañado, entidades y relaciones externas sin acceder a recursos" do
+    [ "<worksheet>", '<!DOCTYPE worksheet [<!ENTITY x SYSTEM "file:///etc/passwd">]><worksheet>&x;</worksheet>' ].each do |xml|
+      Tempfile.create([ "dañado", ".xlsx" ]) do |file|
+        File.binwrite(file.path, File.binread(TEMPLATE))
+        Zip::File.open(file.path) do |zip|
+          zip.get_output_stream("xl/worksheets/sheet1.xml") { |stream| stream.write(xml) }
+        end
+        assert parse(file.path).errors.any? { |error| error[:sheet] == "ARCHIVO" }
+      end
+    end
+    Tempfile.create([ "relacion_externa", ".xlsx" ]) do |file|
+      File.binwrite(file.path, File.binread(TEMPLATE))
+      Zip::File.open(file.path) do |zip|
+        rels = zip.read("xl/_rels/workbook.xml.rels").sub('Target="/xl/worksheets/sheet1.xml"', 'Target="https://example.invalid/x.xml" TargetMode="External"')
+        zip.get_output_stream("xl/_rels/workbook.xml.rels") { |stream| stream.write(rels) }
+      end
+      assert parse(file.path).errors.any? { |error| error[:sheet] == "ARCHIVO" }
     end
   end
 
