@@ -3,23 +3,13 @@ module NavigationHelper
     [
       {
         key: :plan,
-        label: "Planificar",
+        label: "Repartos",
         icon: "Route",
         path: admin_planning_path,
-        controllers: %w[planning recurring delivery_routes stops],
+        controllers: %w[planning recurring delivery_routes stops tracking incidents incident_causes history route_reconciliations],
         items: [
-          { label: "Rutas del día", path: admin_planning_path, icon: "Route", controllers: %w[planning delivery_routes stops] },
-          { label: "Recurrentes", path: admin_recurring_path, icon: "Calendar", controllers: %w[recurring] }
-        ]
-      },
-      {
-        key: :track,
-        label: "Seguimiento",
-        icon: "MapPin",
-        path: admin_tracking_path,
-        controllers: %w[tracking incidents incident_causes history],
-        items: [
-          { label: "En vivo", path: admin_tracking_path, icon: "Radio", controllers: %w[tracking] },
+          { label: "Repartos", path: admin_planning_path, icon: "Route", controllers: %w[planning tracking delivery_routes stops route_reconciliations] },
+          { label: "Recurrentes", path: admin_recurring_path, icon: "Calendar", controllers: %w[recurring] },
           {
             label: "Incidencias",
             path: admin_incidents_path,

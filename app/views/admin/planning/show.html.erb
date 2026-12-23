@@ -1,11 +1,14 @@
-<% content_for :title, "Planificar rutas" %>
+<% content_for :title, "Repartos" %>
 <% content_for :main_class, "rh-main--planning" %>
 
 <%= turbo_stream_from current_company.tracking_stream_key(@date) %>
 
 <header class="rh-header">
   <div class="flex items-center gap-3.5 flex-wrap">
-    <h1>Planificar rutas</h1>
+    <h1>Repartos</h1>
+    <span class="inline-flex items-center gap-1.5 text-[12px] font-medium" style="color:var(--ok);">
+      <span class="w-2 h-2 rounded-full inline-block" style="background:var(--ok);"></span> En tiempo real
+    </span>
 
     <div class="rh-dayctrl">
       <%= link_to admin_planning_path(date: @date - 1.day, tab: @panel_tab), class: "btn-icon w-8 h-8", title: "Día anterior" do %>
@@ -28,6 +31,13 @@
   </div>
 
   <div class="flex items-center gap-2 flex-wrap">
+    <%= link_to admin_tracking_path(date: @date, driver_id: (@panel_tab == "driver" ? @selected_route&.driver_id : nil)), class: "btn-ghost" do %>
+      <%= lucide_icon("ListChecks", size: 15) %> Ver tabla
+    <% end %>
+    <%= link_to "Rendiciones", admin_route_reconciliations_path(date: @date), class: "btn-ghost" %>
+    <%= link_to new_admin_incident_path(date: @date.iso8601, return_to: "tracking"), data: { turbo_frame: "drawer" }, class: "btn-ghost" do %>
+      <%= lucide_icon("Plus", size: 15) %> Reportar incidencia
+    <% end %>
     <%= link_to "Importar entregas", new_admin_delivery_import_path, class: "btn-ghost" %>
     <%= link_to "Bandeja (#{@total_deliveries_count})", admin_deliveries_path(date: @date), class: "btn-ghost" %>
     <%= link_to new_admin_stop_path(date: @date, delivery_route_id: (@panel_tab == "driver" ? @selected_route&.id : nil)),
@@ -47,6 +57,15 @@
     <% end %>
   </div>
 </header>
+
+<% if @rejected_sync_operations.any? %>
+  <div class="mx-5 mt-3 rh-card p-3 text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
+    <strong>Operaciones del repartidor que requieren atención</strong>
+    <% @rejected_sync_operations.each do |op| %>
+      <div><%= op.user.name %> · parada #<%= op.stop_id || "—" %> · <%= op.error_message %></div>
+    <% end %>
+  </div>
+<% end %>
 
 <div class="rh-summaryline">
   <span>

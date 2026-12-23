@@ -1,5 +1,5 @@
 <% content_for :title, "Rendiciones" %>
-<header class="rh-header"><h1>Rendiciones</h1><%= link_to "Volver a seguimiento", admin_tracking_path(date: @date), class: "btn-ghost" %></header>
+<header class="rh-header"><h1>Rendiciones</h1><%= link_to "Volver a Repartos", admin_tracking_path(date: @date), class: "btn-ghost" %></header>
 <div class="rh-page"><div class="rh-page-stack max-w-4xl">
   <%= form_with url: admin_route_reconciliations_path, method: :get, class: "rh-card p-4 flex items-end gap-3" do |f| %>
     <label class="rh-field"><span>Fecha</span><%= f.date_field :date, value: @date, class: "rh-input" %></label><%= f.submit "Ver rutas", class: "btn-primary" %>

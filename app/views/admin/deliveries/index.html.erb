@@ -2,7 +2,7 @@
 <header class="rh-header">
   <div><h1>Entregas del día</h1><p><%= short_es_date(@date) %> · <%= @counts[:total] %> entregas, <%= @counts[:unassigned] %> sin asignar, <%= @counts[:address] %> con pin a revisar</p></div>
   <div class="flex gap-2 flex-wrap">
-    <%= link_to "Planificar", admin_planning_path(date: @date), class: "btn-ghost" %>
+    <%= link_to "Repartos", admin_planning_path(date: @date), class: "btn-ghost" %>
     <%= link_to "Importar planilla", new_admin_delivery_import_path, class: "btn-primary" %>
     <%= link_to "Exportar entregas vigentes CSV", export_admin_deliveries_path(from: @date, to: @date), class: "btn-ghost" %>
     <%= link_to "Exportar visitas y cobros CSV", export_admin_deliveries_path(from: @date, to: @date, view: "visits"), class: "btn-ghost" %>

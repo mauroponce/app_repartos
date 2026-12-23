@@ -4,6 +4,10 @@ module Admin
 
     def show
       @date = parse_scheduled_date(params[:date])
+      if params[:view] == "map"
+        redirect_to admin_planning_path(date: @date, tab: (params[:map_tab] == "driver" ? "driver" : "all"), driver_id: params[:driver_id])
+        return
+      end
       @view = params[:view] == "map" ? "map" : "table"
       @map_tab = params[:map_tab] == "driver" ? "driver" : "all"
       @driver_id = params[:driver_id].presence

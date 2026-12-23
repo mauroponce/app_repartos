@@ -1,10 +1,10 @@
-<% content_for :title, "Seguimiento en vivo" %>
+<% content_for :title, "Repartos" %>
 
 <%= turbo_stream_from current_company.tracking_stream_key(@date) %>
 
 <header class="rh-header">
   <div class="flex items-center gap-3 flex-wrap">
-    <h1>Seguimiento en vivo</h1>
+    <h1>Repartos</h1>
 
     <div class="rh-dayctrl">
       <%= link_to admin_tracking_path(date: @date - 1.day, driver_id: @driver_id, view: @view, map_tab: @map_tab), class: "btn-icon w-8 h-8", title: "Día anterior" do %>
@@ -49,15 +49,10 @@
           class: "btn-primary text-[12.5px]" do %>
       <%= lucide_icon("Plus", size: 15) %> Reportar incidencia
     <% end %>
-    <%= link_to admin_tracking_path(
-          date: @date,
-          driver_id: @driver_id,
-          view: (@view == "map" ? "table" : "map"),
-          map_tab: (@view == "map" ? nil : (@driver_id.present? ? "driver" : "all"))
-        ),
+    <%= link_to admin_planning_path(date: @date, tab: (@driver_id.present? ? "driver" : "all"), driver_id: @driver_id),
           class: "btn-ghost text-[12.5px]" do %>
-      <%= lucide_icon(@view == "map" ? "ListChecks" : "MapPin", size: 15) %>
-      <%= @view == "map" ? "Ver tabla" : "Ver mapa" %>
+      <%= lucide_icon("MapPin", size: 15) %>
+      Ver mapa
     <% end %>
     <%= link_to admin_history_path, class: "btn-ghost text-[12.5px]" do %>
       <%= lucide_icon("History", size: 15) %> Historial
@@ -114,7 +109,7 @@
           <%= @date == Date.current ? "Todavía no hay rutas publicadas para hoy" : "No hay rutas activas para el #{short_es_date(@date)}" %>
         </h2>
         <p class="text-[13px] mb-4" style="color:var(--muted)">
-          Cuando armes y publiques rutas en Planificar, los cierres, cobranzas y evidencias de los repartidores van a actualizarse automáticamente acá.
+          Cuando armes y publiques rutas, los cierres, cobranzas y evidencias de los repartidores van a actualizarse automáticamente acá.
         </p>
         <%= link_to "Ir a Rutas del día", admin_planning_path(date: @date), class: "btn-primary text-[13px]" %>
       </div>

@@ -82,7 +82,7 @@
         <span>Asignar a repartidor (opcional)</span>
         <%= select_tag :target_driver_id,
               options_from_collection_for_select(@drivers, :id, :name, params[:target_driver_id]),
-              include_blank: "Dejar en paradas sin asignar (Planificar)",
+              include_blank: "Dejar en paradas sin asignar (Repartos)",
               class: "rh-select" %>
       </label>
 

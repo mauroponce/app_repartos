@@ -3,7 +3,7 @@
 <div class="rh-card p-5 max-w-3xl space-y-4">
   <p>Subí una exportación CSV o XLSX de hasta 1.000 filas y 5 MB. Vas a revisar clientes, repetidos y cambios antes de confirmar. No se consultan mapas ni servicios externos.</p>
   <% unless current_company.water_delivery? %>
-    <p>Usá <strong>Código cliente</strong> cuando exista. Si la empresa trabaja sólo con Excel, agregá un código estable a cada cliente o incluí el nombre exacto para elegirlo en la revisión. Para evitar duplicados, cada entrega importada necesita un código de entrega o la combinación cliente + fecha + remito. Bultos e importe son opcionales. Para una visita sin remito ni código, usá «Parada puntual» desde Planificar.</p>
+    <p>Usá <strong>Código cliente</strong> cuando exista. Si la empresa trabaja sólo con Excel, agregá un código estable a cada cliente o incluí el nombre exacto para elegirlo en la revisión. Para evitar duplicados, cada entrega importada necesita un código de entrega o la combinación cliente + fecha + remito. Bultos e importe son opcionales. Para una visita sin remito ni código, usá «Parada puntual» desde Repartos.</p>
   <% else %>
     <p>Elegí el cliente por su nombre exacto durante la revisión. Para evitar duplicados, cada entrega importada necesita un código de entrega o la combinación cliente + fecha + remito.</p>
   <% end %>

@@ -26,13 +26,15 @@ Rails.application.routes.draw do
 
   # Panel Administración de Empresa (multi-tenant)
   namespace :admin, path: "admin", path_names: { new: "nuevo", edit: "editar" } do
-    get "planificar", to: "planning#show", as: :planning
+    get "repartos", to: "planning#show", as: :planning
+    get "planificar", to: "planning#show"
     post "planificar/materializar", to: "planning#materialize", as: :materialize_planning
     post "planificar/auto-planificar", to: "planning#auto_plan", as: :auto_plan
     post "planificar/publicar-rutas", to: "planning#publish_all", as: :publish_all_planning
     get "recurrentes", to: "recurring#show", as: :recurring
 
-    get "seguimiento", to: "tracking#show", as: :tracking
+    get "repartos/tabla", to: "tracking#show", as: :tracking
+    get "seguimiento", to: "tracking#show"
     get "rendiciones", to: "route_reconciliations#index", as: :route_reconciliations
     get "historial", to: "history#index", as: :history
     get "cuentas", to: "water_accounts#index", as: :water_accounts

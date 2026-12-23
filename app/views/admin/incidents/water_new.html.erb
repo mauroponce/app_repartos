@@ -4,7 +4,7 @@
     <button type="button" class="btn-icon" data-action="drawer#close" aria-label="Cerrar"><%= lucide_icon("X") %></button>
   </div>
   <% if @routes.empty? %>
-    <div class="p-5 text-[13px]">No hay rutas publicadas para esta fecha. Elegí otra jornada desde Seguimiento o publicá una ruta.</div>
+    <div class="p-5 text-[13px]">No hay rutas publicadas para esta fecha. Elegí otra jornada desde Repartos o publicá una ruta.</div>
   <% else %>
     <%= form_with url: admin_incidents_path, scope: :incident, multipart: true,
           class: "flex flex-col flex-1 min-h-0", data: { controller: "water-incident" } do |f| %>
