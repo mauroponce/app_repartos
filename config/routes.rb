@@ -27,6 +27,9 @@ Rails.application.routes.draw do
   # Panel Administración de Empresa (multi-tenant)
   namespace :admin, path: "admin", path_names: { new: "nuevo", edit: "editar" } do
     get "repartos", to: "planning#show", as: :planning
+    resources :sync_operations, path: "operaciones-repartidor", only: %i[show] do
+      patch :resolve, on: :member, path: "conciliar"
+    end
     get "planificar", to: "planning#show"
     post "planificar/materializar", to: "planning#materialize", as: :materialize_planning
     post "planificar/auto-planificar", to: "planning#auto_plan", as: :auto_plan
@@ -144,7 +147,9 @@ Rails.application.routes.draw do
   namespace :driver, path: "repartidor", path_names: { new: "nuevo", edit: "editar" } do
     get "hoy", to: "today#show", as: :today
     post "cargas-directas", to: "direct_uploads#create", as: :direct_uploads
-    resources :sync_operations, path: "sincronizar", only: %i[create]
+    resources :sync_operations, path: "sincronizar", only: %i[create] do
+      get :resolutions, on: :collection, path: "resoluciones"
+    end
     resources :stops, path: "paradas", only: [] do
       resources :evidences, path: "evidencias", only: %i[create], controller: "stop_evidences"
     end

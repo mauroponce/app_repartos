@@ -61,7 +61,7 @@ class WaterDeliveryLabelsTest < ApplicationSystemTestCase
     page.driver.browser.execute_async_script <<~JS, stop.id, SecureRandom.uuid
       const done = arguments[arguments.length - 1];
       import('lib/offline_db').then(async ({ OfflineDB }) => {
-        await OfflineDB.enqueueOperation({ operation_id: arguments[1], action_type: 'close_stop', sync_state: 'rejected', error_message: 'Revisar', created_at: Date.now(), payload: { stop_id: arguments[0], status: 'not_delivered', failure_reason: 'other', payments: {} } });
+        await OfflineDB.enqueueOperation({ operation_id: arguments[1], action_type: 'close_stop', sync_state: 'rejected', error_message: 'Revisar', created_at: Date.now(), payload: { stop_id: arguments[0], status: 'not_delivered', failure_reason: 'other', driver_notes: 'No pudo recibir la entrega', payments: {} } });
         done();
       }).catch(error => done(String(error)));
     JS

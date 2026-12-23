@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_22_214500) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_000000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -299,7 +299,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_214500) do
     t.index ["delivery_route_id", "occurred_at"], name: "idx_delivery_route_events_on_route_and_occurred_at"
     t.index ["delivery_route_id"], name: "index_delivery_route_events_on_delivery_route_id"
     t.index ["driver_id"], name: "index_delivery_route_events_on_driver_id"
-    t.check_constraint "kind::text = ANY (ARRAY['created'::character varying, 'published'::character varying, 'driver_changed'::character varying, 'vehicle_changed'::character varying, 'started'::character varying, 'incident_reported'::character varying, 'completed'::character varying, 'stop_corrected'::character varying]::text[])", name: "delivery_route_events_valid_kind"
+    t.check_constraint "kind::text = ANY (ARRAY['created'::character varying::text, 'published'::character varying::text, 'driver_changed'::character varying::text, 'vehicle_changed'::character varying::text, 'started'::character varying::text, 'incident_reported'::character varying::text, 'completed'::character varying::text, 'stop_corrected'::character varying::text])", name: "delivery_route_events_valid_kind"
   end
 
   create_table "delivery_routes", force: :cascade do |t|
@@ -363,7 +363,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_214500) do
     t.index ["company_id", "category", "position"], name: "index_incident_causes_on_company_category_position"
     t.index ["company_id"], name: "index_incident_causes_on_company_id"
     t.check_constraint "\"position\" >= 0", name: "incident_causes_nonnegative_position"
-    t.check_constraint "category::text = ANY (ARRAY['visit'::character varying, 'goods'::character varying, 'route'::character varying]::text[])", name: "incident_causes_valid_category"
+    t.check_constraint "category::text = ANY (ARRAY['visit'::character varying::text, 'goods'::character varying::text, 'route'::character varying::text])", name: "incident_causes_valid_category"
   end
 
   create_table "incident_events", force: :cascade do |t|
@@ -380,7 +380,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_214500) do
     t.index ["company_id"], name: "index_incident_events_on_company_id"
     t.index ["incident_id", "occurred_at"], name: "index_incident_events_on_incident_id_and_occurred_at"
     t.index ["incident_id"], name: "index_incident_events_on_incident_id"
-    t.check_constraint "kind::text = ANY (ARRAY['reported'::character varying, 'taken'::character varying, 'note'::character varying, 'rescheduled'::character varying, 'resolved'::character varying, 'dismissed'::character varying]::text[])", name: "incident_events_valid_kind"
+    t.check_constraint "kind::text = ANY (ARRAY['reported'::character varying::text, 'taken'::character varying::text, 'note'::character varying::text, 'rescheduled'::character varying::text, 'resolved'::character varying::text, 'dismissed'::character varying::text])", name: "incident_events_valid_kind"
   end
 
   create_table "incidents", force: :cascade do |t|
@@ -427,11 +427,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_214500) do
     t.index ["stop_id"], name: "index_incidents_on_stop_id"
     t.index ["vehicle_id"], name: "index_incidents_on_vehicle_id"
     t.check_constraint "(delivered_packages_count IS NULL OR delivered_packages_count >= 0) AND (pending_packages_count IS NULL OR pending_packages_count >= 0)", name: "incidents_nonnegative_packages"
-    t.check_constraint "category::text = ANY (ARRAY['visit'::character varying, 'goods'::character varying, 'route'::character varying]::text[])", name: "incidents_valid_category"
+    t.check_constraint "category::text = ANY (ARRAY['visit'::character varying::text, 'goods'::character varying::text, 'route'::character varying::text])", name: "incidents_valid_category"
     t.check_constraint "latitude IS NULL AND longitude IS NULL OR latitude IS NOT NULL AND longitude IS NOT NULL AND latitude >= '-90'::integer::numeric AND latitude <= 90::numeric AND longitude >= '-180'::integer::numeric AND longitude <= 180::numeric", name: "incidents_valid_coordinates"
-    t.check_constraint "outcome::text = ANY (ARRAY['not_delivered'::character varying, 'partial'::character varying, 'pending_visit'::character varying, 'route_issue'::character varying]::text[])", name: "incidents_valid_outcome"
-    t.check_constraint "reported_by_role::text = ANY (ARRAY['super_admin'::character varying, 'admin'::character varying, 'driver'::character varying]::text[])", name: "incidents_valid_reported_by_role"
-    t.check_constraint "status::text = ANY (ARRAY['open'::character varying, 'in_progress'::character varying, 'resolved'::character varying, 'dismissed'::character varying]::text[])", name: "incidents_valid_status"
+    t.check_constraint "outcome::text = ANY (ARRAY['not_delivered'::character varying::text, 'partial'::character varying::text, 'pending_visit'::character varying::text, 'route_issue'::character varying::text])", name: "incidents_valid_outcome"
+    t.check_constraint "reported_by_role::text = ANY (ARRAY['super_admin'::character varying::text, 'admin'::character varying::text, 'driver'::character varying::text])", name: "incidents_valid_reported_by_role"
+    t.check_constraint "status::text = ANY (ARRAY['open'::character varying::text, 'in_progress'::character varying::text, 'resolved'::character varying::text, 'dismissed'::character varying::text])", name: "incidents_valid_status"
   end
 
   create_table "localities", force: :cascade do |t|
@@ -673,7 +673,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_214500) do
     t.index ["stop_id"], name: "index_stop_evidences_on_stop_id"
     t.index ["stop_id"], name: "index_stop_evidences_one_signature", unique: true, where: "((kind)::text = 'signature'::text)"
     t.index ["uploaded_by_id"], name: "index_stop_evidences_on_uploaded_by_id"
-    t.check_constraint "kind::text = ANY (ARRAY['photo'::character varying, 'signature'::character varying, 'attachment'::character varying]::text[])", name: "stop_evidences_valid_kind"
+    t.check_constraint "kind::text = ANY (ARRAY['photo'::character varying::text, 'signature'::character varying::text, 'attachment'::character varying::text])", name: "stop_evidences_valid_kind"
   end
 
   create_table "stops", force: :cascade do |t|
@@ -764,6 +764,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_214500) do
     t.index ["support_access_id"], name: "index_support_actions_on_support_access_id"
   end
 
+  create_table "sync_operation_evidences", force: :cascade do |t|
+    t.bigint "sync_operation_id", null: false
+    t.bigint "company_id", null: false
+    t.uuid "evidence_uuid", null: false
+    t.string "kind", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "evidence_uuid"], name: "index_sync_operation_evidences_on_company_id_and_evidence_uuid", unique: true
+    t.index ["company_id"], name: "index_sync_operation_evidences_on_company_id"
+    t.index ["sync_operation_id"], name: "index_sync_operation_evidences_on_sync_operation_id"
+  end
+
   create_table "sync_operations", force: :cascade do |t|
     t.bigint "company_id", null: false
     t.bigint "user_id", null: false
@@ -778,9 +790,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_214500) do
     t.datetime "processed_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "resolved_by_id"
+    t.bigint "confirmed_operation_id"
+    t.datetime "resolved_at"
+    t.text "resolution_reason"
+    t.string "resolution_decision"
     t.index ["company_id", "operation_id"], name: "index_sync_operations_on_company_id_and_operation_id", unique: true
     t.index ["company_id"], name: "index_sync_operations_on_company_id"
+    t.index ["confirmed_operation_id"], name: "index_sync_operations_on_confirmed_operation_id"
     t.index ["delivery_route_id"], name: "index_sync_operations_on_delivery_route_id"
+    t.index ["resolved_by_id"], name: "index_sync_operations_on_resolved_by_id"
     t.index ["stop_id"], name: "index_sync_operations_on_stop_id"
     t.index ["user_id"], name: "index_sync_operations_on_user_id"
     t.check_constraint "action::text = ANY (ARRAY['close_stop'::character varying::text, 'start_route'::character varying::text, 'finish_route'::character varying::text])", name: "sync_operations_valid_action"
@@ -981,10 +1000,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_214500) do
   add_foreign_key "support_accesses", "users", column: "represented_user_id"
   add_foreign_key "support_accesses", "users", column: "super_admin_id"
   add_foreign_key "support_actions", "support_accesses"
+  add_foreign_key "sync_operation_evidences", "companies"
+  add_foreign_key "sync_operation_evidences", "sync_operations"
   add_foreign_key "sync_operations", "companies"
   add_foreign_key "sync_operations", "delivery_routes"
   add_foreign_key "sync_operations", "stops"
+  add_foreign_key "sync_operations", "sync_operations", column: "confirmed_operation_id"
   add_foreign_key "sync_operations", "users"
+  add_foreign_key "sync_operations", "users", column: "resolved_by_id"
   add_foreign_key "users", "companies"
   add_foreign_key "users", "vehicles", column: "usual_vehicle_id"
   add_foreign_key "vehicles", "companies"

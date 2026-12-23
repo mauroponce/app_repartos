@@ -64,10 +64,15 @@ module Admin
       end
 
       @absences = current_company.driver_absences.covering_date(@date).includes(:driver, :replacement_driver)
-      @rejected_sync_operations = current_company.sync_operations
-        .joins(:delivery_route)
-        .where(delivery_routes: { scheduled_date: @date }, status: %w[rejected conflict])
-        .includes(:user, :stop).order(created_at: :desc).limit(10)
+      day_sync_operations = current_company.sync_operations
+        .where(status: %w[rejected conflict])
+        .where("sync_operations.stop_id IN (?) OR sync_operations.payload ->> 'stop_id' IN (?) OR sync_operations.delivery_route_id IN (?)",
+          current_company.stops.for_date(@date).select(:id),
+          current_company.stops.for_date(@date).select("CAST(stops.id AS text)"),
+          current_company.delivery_routes.for_date(@date).select(:id))
+        .includes(:user, :stop).order(created_at: :desc)
+      @rejected_sync_operations = day_sync_operations.where(resolved_at: nil).limit(10)
+      @resolved_sync_operations = day_sync_operations.where.not(resolved_at: nil).limit(10)
       @driver_entries = build_driver_entries
       @driver_selector_options = build_driver_selector_options
       @current_selection_value = @selected_route ? "route:#{@selected_route.id}" : (@selected_driver ? "driver:#{@selected_driver.id}" : nil)

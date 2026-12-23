@@ -32,6 +32,7 @@
        class="mx-4 mt-2 px-3 py-2 rounded-xl text-[12.5px] font-medium flex items-center justify-between gap-2"
        style="background:var(--amberbg);color:var(--amber);border:1px solid var(--amber);">
     <span data-driver-pwa-target="errorMessage"></span>
+    <%= link_to "Ingresar", login_path, hidden: true, data: { driver_pwa_target: "loginLink", turbo: false }, class: "btn-link" %>
     <button type="button" class="btn-icon min-h-[24px] w-[24px]" data-action="driver-pwa#dismissError" aria-label="Cerrar aviso">
       <%= lucide_icon("X", size: 14) %>
     </button>

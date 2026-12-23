@@ -27,7 +27,7 @@ function waterSaleCents(stop, quantities = stop) {
 
 export default class extends Controller {
   static targets = [
-    "statusBanner", "errorBanner", "errorMessage", "pendingBadge", "routesContainer",
+    "statusBanner", "errorBanner", "errorMessage", "loginLink", "pendingBadge", "routesContainer",
     "closeDialog", "closeTitle", "stopId", "statusInput",
     "failureBox", "failureReason", "partialBox", "pendingPackages", "pendingMerchandise", "rescheduleBox", "rescheduleDate",
     "collectedAmount", "paymentMethod", "collectionException", "collectionExceptionConfirm", "collectionExceptionReason", "receiverName", "driverNotes", "attachmentsInput",
@@ -67,6 +67,7 @@ export default class extends Controller {
     }
     this.logoutChannel?.postMessage({ type: "login", companyId: this.companyIdValue, userId: this.userIdValue })
     this.onVisible = () => { if (!document.hidden && navigator.onLine) this.syncNow() }
+    this.resolutionTimer = setInterval(() => { if (!document.hidden && navigator.onLine) this.syncNow() }, 30000)
     document.addEventListener("visibilitychange", this.onVisible)
 
     this.onOnline = () => {
@@ -92,6 +93,7 @@ export default class extends Controller {
   disconnect() {
     this.active = false
     clearTimeout(this.retryTimer)
+    clearInterval(this.resolutionTimer)
     document.removeEventListener("visibilitychange", this.onVisible)
     this.logoutChannel?.close()
     window.removeEventListener("online", this.onOnline)
@@ -804,16 +806,34 @@ export default class extends Controller {
   }
 
   async syncNow() {
-    if (!this.active || this.syncing || !navigator.onLine || this.accountChanged) return
+    if (!this.active || !navigator.onLine || this.accountChanged) return
+    if (this.syncing) { this.syncRequested = true; return }
     clearTimeout(this.retryTimer)
     this.syncing = true
+    this.syncRequested = false
     let retryExpiredBlobs = false
     let transientFailure = false
+    let initialIds = new Set()
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content
 
     try {
       if (!await this.verifyIdentity()) { transientFailure = !this.accountChanged; return }
       const ops = await OfflineDB.listOperations()
+      initialIds = new Set(ops.map((op) => op.operation_id))
+      const rejectedIds = ops.filter((op) => op.sync_state === "rejected").map((op) => op.operation_id)
+      let resolvedIds = []
+      for (let offset = 0; offset < rejectedIds.length; offset += 100) {
+        const url = new URL(`${this.syncUrlValue}/resoluciones`, window.location.origin)
+        rejectedIds.slice(offset, offset + 100).forEach((id) => url.searchParams.append("operation_ids[]", id))
+        try {
+          const response = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) })
+          if (!response.ok) { transientFailure = true; return }
+          resolvedIds.push(...((await response.json()).resolved || []))
+        } catch (_error) {
+          transientFailure = true
+          return
+        }
+      }
       for (const op of ops) {
         if (this.accountChanged) break
         if (["rejected", "superseded"].includes(op.sync_state)) continue
@@ -872,7 +892,8 @@ export default class extends Controller {
       for (const ev of evidences) {
         if (this.accountChanged) break
         if (ev.sync_state === "rejected") continue
-        if (remainingOps.some((op) => op.operation_id === ev.operation_id)) continue
+        const parent = remainingOps.find((op) => op.operation_id === ev.operation_id)
+        if (parent && parent.sync_state !== "rejected") continue
         try {
           if (!ev.signed_blob_id) {
             ev.signed_blob_id = await this.uploadEvidenceDirectly(ev)
@@ -929,15 +950,35 @@ export default class extends Controller {
         }
       }
 
+      const remainingEvidence = await OfflineDB.listEvidences()
+      let resolvedCount = 0
+      for (const id of resolvedIds) {
+        if (!remainingEvidence.some((ev) => ev.operation_id === id)) {
+          await OfflineDB.completeOperation(id)
+          resolvedCount++
+        }
+      }
+
       await this.updatePendingBadge()
+      if (resolvedCount && !(await OfflineDB.listOperations()).some((op) => op.sync_state === "rejected") &&
+          !remainingEvidence.some((ev) => ev.sync_state === "rejected")) this.dismissError()
       await this.loadRoutes()
     } finally {
+      let newOperations = false
+      if (!transientFailure && this.active) {
+        try {
+          newOperations = (await OfflineDB.listOperations()).some((op) => !initialIds.has(op.operation_id) && !["rejected", "superseded"].includes(op.sync_state))
+        } catch (_error) {
+          transientFailure = true
+        }
+      }
       this.syncing = false
       if ((transientFailure || retryExpiredBlobs) && this.active && !this.accountChanged && navigator.onLine) {
         this.retryTimer = setTimeout(() => this.syncNow(), this.retryDelay)
         this.retryDelay = Math.min(this.retryDelay * 2, 60000)
       } else if (!transientFailure) {
         this.retryDelay = 1000
+        if (this.active && (this.syncRequested || newOperations)) this.retryTimer = setTimeout(() => this.syncNow(), 0)
       }
     }
   }
@@ -992,8 +1033,9 @@ export default class extends Controller {
   async verifyIdentity() {
     try {
       const response = await fetch(this.todayUrlValue, { headers: { Accept: "application/json" }, cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15000) })
-      if (response.status === 401 || response.status === 403 || response.type === "opaqueredirect") {
+      if (response.status === 401 || response.type === "opaqueredirect") {
         this.showError("La sesión venció. Ingresá nuevamente con la misma cuenta para sincronizar los registros guardados.")
+        if (this.hasLoginLinkTarget) this.loginLinkTarget.hidden = false
         return false
       }
       if (!response.ok) return false
@@ -1084,6 +1126,7 @@ export default class extends Controller {
 
   async beforeLogout(event) {
     event.preventDefault()
+    if (navigator.onLine) await this.syncNow()
     const pending = (await OfflineDB.listOperations()).length + (await OfflineDB.listEvidences()).length
     if (pending > 0) {
       this.showError(`Hay ${pending} registro(s) sin confirmar o que requieren atención. Sincronizá o pedí ayuda antes de cerrar sesión.`)

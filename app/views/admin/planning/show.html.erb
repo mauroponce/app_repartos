@@ -82,7 +82,16 @@
   <div class="mx-5 mt-3 rh-card p-3 text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
     <strong>Operaciones del repartidor que requieren atención</strong>
     <% @rejected_sync_operations.each do |op| %>
-      <div><%= op.user.name %> · parada #<%= op.stop_id || "—" %> · <%= op.error_message %></div>
+      <div><%= op.user.name %> · parada #<%= op.stop_id || "—" %> · <%= op.error_message %> · <%= link_to "Revisar", admin_sync_operation_path(op), class: "btn-link" %></div>
+    <% end %>
+  </div>
+<% end %>
+
+<% if @resolved_sync_operations.any? %>
+  <div class="mx-5 mt-3 rh-card p-3 text-[12.5px]">
+    <strong>Operaciones conciliadas</strong>
+    <% @resolved_sync_operations.each do |op| %>
+      <div><%= op.user.name %> · <%= link_to "Ver conciliación", admin_sync_operation_path(op), class: "btn-link" %></div>
     <% end %>
   </div>
 <% end %>

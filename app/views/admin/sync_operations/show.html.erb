@@ -1,0 +1,41 @@
+<div class="mx-5 mt-4 rh-card p-4">
+  <h1>Revisar operación del repartidor</h1>
+  <p><%= @operation.user.name %> · <%= @stop&.customer&.display_name || "Cliente no disponible" %> · visita #<%= @stop&.id || "—" %></p>
+  <p>Rechazo: <%= @operation.error_message %></p>
+  <p>Las evidencias guardadas en el teléfono pueden llegar después de esta revisión.</p>
+  <% [["Cierre confirmado", @confirmed], ["Cierre rechazado", @operation]].each do |title, op| %>
+    <h2><%= title %></h2>
+    <% if op %>
+      <p>Operación <%= op.operation_id %> · <%= l(op.created_at, format: :short) %></p>
+      <dl>
+        <% { "Resultado" => "status", "Motivo de no entrega" => "failure_reason", "Bidones entregados de 20 L" => "water_delivered_20l", "Bidones entregados de 12 L" => "water_delivered_12l", "Bidones pendientes de 20 L" => "water_pending_20l", "Bidones pendientes de 12 L" => "water_pending_12l", "Envases devueltos de 20 L" => "water_returned_20l", "Envases devueltos de 12 L" => "water_returned_12l", "Cobro" => "collected_amount", "Medio de pago" => "payment_method", "Referencia de transferencia" => "transfer_reference", "Observaciones" => "driver_notes" }.each do |label, key| %>
+          <dt><%= label %></dt><dd><%= op.payload[key].presence || "—" %></dd>
+        <% end %>
+        <% payments = op.payload["payments"].is_a?(Hash) ? op.payload["payments"] : {} %>
+        <dt>Efectivo declarado</dt><dd><%= payments["cash"].presence || "—" %></dd>
+        <dt>Transferencia declarada</dt><dd><%= payments["transfer"].presence || "—" %></dd>
+      </dl>
+      <% if op == @confirmed && @stop %>
+        <% @stop.stop_evidences.where(operation_id: op.operation_id).with_attached_file.each do |evidence| %>
+          <p><%= link_to "Ver evidencia confirmada", rails_blob_path(evidence.file, disposition: "inline"), target: "_blank", rel: "noopener" %></p>
+        <% end %>
+      <% end %>
+    <% else %>
+      <p>No se encontró un cierre confirmado.</p>
+    <% end %>
+  <% end %>
+  <h2>Evidencias del rechazo</h2>
+  <% @evidences.each do |evidence| %>
+    <p><%= link_to "Ver #{evidence.kind}", rails_blob_path(evidence.file, disposition: "inline"), target: "_blank", rel: "noopener" %></p>
+  <% end %>
+  <% if @operation.resolved_at? %>
+    <p>Conciliada como duplicado por <%= @operation.resolved_by.name %> · <%= l(@operation.resolved_at, format: :short) %> · <%= @operation.resolution_reason %></p>
+  <% elsif @confirmed && @stop&.closed? && @operation.action == "close_stop" %>
+    <%= form_with url: resolve_admin_sync_operation_path(@operation), method: :patch do |f| %>
+      <%= f.label :resolution_reason, "Motivo de la conciliación" %>
+      <%= f.text_area :resolution_reason, required: true %>
+      <%= f.submit "Conciliar como duplicado", class: "btn-primary" %>
+    <% end %>
+  <% end %>
+  <p><%= link_to "Volver a planificación", admin_planning_path(date: @stop&.scheduled_date), class: "btn-link" %></p>
+</div>

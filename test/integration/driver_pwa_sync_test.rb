@@ -290,6 +290,101 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     assert_select "a[href*='/rails/active_storage/blobs/redirect/']", text: "remito.pdf"
   end
 
+  test "admin concilia un cierre duplicado sin aplicar el cobro y conserva la evidencia" do
+    first = SecureRandom.uuid
+    duplicate = SecureRandom.uuid
+    payload = { stop_id: @stop.id, status: "delivered", collected_amount: 5000, payment_method: "cash" }
+    post driver_sync_operations_path, params: { operation_id: first, action_type: "close_stop", payload: payload }, as: :json
+    assert_response :ok
+    post driver_sync_operations_path, params: { operation_id: duplicate, action_type: "close_stop", payload: payload }, as: :json
+    assert_response :unprocessable_entity
+    rejected = @company.sync_operations.find_by!(operation_id: duplicate)
+    blob = build_direct_upload_blob("duplicado.pdf", "application/pdf", "%PDF duplicado")
+    evidence_id = SecureRandom.uuid
+    2.times do
+      post driver_stop_evidences_path(@stop), params: { evidence_uuid: evidence_id, operation_id: duplicate, kind: "attachment", signed_blob_id: blob.signed_id }, as: :json
+      assert_response :success
+    end
+    assert_equal 1, rejected.sync_operation_evidences.count
+    get resolutions_driver_sync_operations_path, params: { operation_ids: [ duplicate ] }, as: :json
+    assert_empty response.parsed_body["resolved"]
+
+    delete session_path
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+    get admin_sync_operation_path(rejected)
+    assert_response :success
+    assert_includes response.body, first
+    assert_includes response.body, duplicate
+    patch resolve_admin_sync_operation_path(rejected), params: { resolution_reason: "Mismo cierre y cobro" }
+    assert_response :redirect
+    assert_equal @admin, rejected.reload.resolved_by
+    assert_equal "duplicate", rejected.resolution_decision
+    assert_equal first, rejected.confirmed_operation.operation_id
+    assert_equal BigDecimal("5000"), @stop.reload.collected_amount
+    assert_equal 1, @company.sync_operations.where(status: "applied", action: "close_stop").count
+
+    delete session_path
+    foreign_company = Company.create!(name: "Otra empresa", province_name: "Buenos Aires")
+    foreign_admin = foreign_company.users.create!(name: "Otra admin", email_address: "other-admin-sync@test.com", password: "password123", role: "admin")
+    post session_path, params: { email_address: foreign_admin.email_address, password: "password123" }
+    get admin_sync_operation_path(rejected)
+    assert_response :not_found
+    patch resolve_admin_sync_operation_path(rejected), params: { resolution_reason: "Ajena" }
+    assert_response :not_found
+    delete session_path
+    post session_path, params: { email_address: @other_driver.email_address, password: "password123" }
+    get resolutions_driver_sync_operations_path, params: { operation_ids: [ duplicate ] }, as: :json
+    assert_empty response.parsed_body["resolved"]
+    delete session_path
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    get resolutions_driver_sync_operations_path, params: { operation_ids: [ duplicate ] }, as: :json
+    assert_equal [ duplicate ], response.parsed_body["resolved"]
+  end
+
+  test "conciliar un duplicado de agua no repite venta cobros ni envases" do
+    company = Company.create!(name: "Agua conciliación", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 5000, water_price_12l: 3000)
+    admin = company.users.create!(name: "Admin agua", email_address: "sync-water-admin@test.com", password: "password123", role: "admin")
+    driver = company.users.create!(name: "Chofer agua", email_address: "sync-water-driver@test.com", password: "password123", role: "driver")
+    customer = company.customers.create!(name: "Cliente agua", street: "Mitre", locality: @loc, water_account_opening_known: true)
+    route = company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
+    stop = company.stops.create!(customer: customer, delivery_route: route, scheduled_date: Date.current, water_planned_20l: 1, water_unit_price_20l: 5000)
+    payload = { stop_id: stop.id, payload_version: 2, water_visit_version: stop.water_visit_version,
+      status: "delivered", water_delivered_20l: 1, payments: { cash: "3000", transfer: "2000" } }
+    original = DriverSync::ProcessOperation.new(user: driver, params: { operation_id: SecureRandom.uuid, action: "close_stop", payload: payload }).call
+    duplicate = DriverSync::ProcessOperation.new(user: driver, params: { operation_id: SecureRandom.uuid, action: "close_stop", payload: payload }).call
+    assert_equal "applied", original.operation.status, original.operation.error_message
+    assert_equal "conflict", duplicate.operation.status
+    counts = [ company.water_account_entries.count, company.water_payments.count, company.water_container_movements.count ]
+    assert counts.all?(&:positive?), counts.inspect
+    assert_equal 2, company.water_payments.count
+    delete session_path
+    post session_path, params: { email_address: admin.email_address, password: "password123" }
+    patch resolve_admin_sync_operation_path(duplicate.operation), params: { resolution_reason: "Misma visita" }
+    assert_response :redirect
+    assert duplicate.operation.reload.resolved_at?
+    assert_equal counts, [ company.water_account_entries.count, company.water_payments.count, company.water_container_movements.count ]
+  end
+
+  test "un cierre tardío de una visita reasignada queda disponible para conciliar" do
+    payload = { stop_id: @stop.id, status: "delivered", collected_amount: 5000, payment_method: "cash" }
+    other_route = @company.delivery_routes.create!(scheduled_date: @stop.scheduled_date, driver: @other_driver, status: "published")
+    @stop.update!(delivery_route: other_route)
+    result = DriverSync::ProcessOperation.new(user: @other_driver, params: { operation_id: SecureRandom.uuid, action: "close_stop", payload: payload }).call
+    assert_equal "applied", result.operation.status
+    duplicate = SecureRandom.uuid
+    post driver_sync_operations_path, params: { operation_id: duplicate, action_type: "close_stop", payload: payload }, as: :json
+    assert_response :unprocessable_entity
+    rejected = @company.sync_operations.find_by!(operation_id: duplicate)
+    assert_equal @stop.id, rejected.stop_id
+    delete session_path
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+    get admin_planning_path(date: @stop.scheduled_date)
+    assert_response :success
+    assert_includes response.body, admin_sync_operation_path(rejected)
+    patch resolve_admin_sync_operation_path(rejected), params: { resolution_reason: "El cierre ya estaba confirmado" }
+    assert rejected.reload.resolved_at?
+  end
+
   private
 
   def build_direct_upload_blob(filename, content_type, content, metadata: {})

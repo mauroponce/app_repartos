@@ -148,6 +148,10 @@ module DriverSync
         .find_by(id: payload["stop_id"])
 
       unless stop
+        # Conservar la referencia para que administración pueda conciliar un cierre tardío.
+        candidate = @company.stops.find_by(id: payload["stop_id"])
+        sync_op.stop = candidate
+        sync_op.delivery_route = candidate&.delivery_route
         sync_op.status = "rejected"
         sync_op.error_message = "Parada no encontrada o no pertenece a una ruta del repartidor"
         return

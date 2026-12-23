@@ -7,6 +7,9 @@ class SyncOperation < ApplicationRecord
   belongs_to :user
   belongs_to :stop, optional: true
   belongs_to :delivery_route, optional: true
+  belongs_to :resolved_by, class_name: "User", optional: true
+  belongs_to :confirmed_operation, class_name: "SyncOperation", optional: true
+  has_many :sync_operation_evidences, dependent: :restrict_with_exception
 
   validates :operation_id, presence: true, uniqueness: { scope: :company_id }
   validates :action, inclusion: { in: ACTIONS }

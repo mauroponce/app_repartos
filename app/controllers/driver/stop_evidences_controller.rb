@@ -6,10 +6,6 @@ module Driver
         render json: { code: "session_changed", error: "Cambió la sesión del repartidor. Ingresá nuevamente." }, status: :conflict
         return
       end
-      stop = current_company.stops.joins(:delivery_route)
-        .where(delivery_routes: { driver_id: current_user.id })
-        .find(params[:stop_id])
-
       evidence_uuid = params[:evidence_uuid].to_s.strip
       operation_id = params[:operation_id].to_s.strip
       kind = params[:kind].to_s.strip
@@ -20,14 +16,37 @@ module Driver
         return
       end
 
-      closure = current_company.sync_operations.find_by(operation_id: operation_id, user_id: current_user.id,
-        stop_id: stop.id, action: "close_stop", status: "applied")
+      closure = current_company.sync_operations.find_by(operation_id: operation_id, user_id: current_user.id, action: "close_stop")
+      stop = current_company.stops.find_by(id: params[:stop_id])
+      raise ActiveRecord::RecordNotFound unless stop
+      closure_stop_id = closure&.stop_id || closure&.payload&.fetch("stop_id", nil)
+      closure = nil unless stop && closure_stop_id.to_s == stop.id.to_s
+      if stop.delivery_route&.driver_id != current_user.id && !%w[rejected conflict].include?(closure&.status)
+        raise ActiveRecord::RecordNotFound
+      end
       unless closure
         render json: { error: "La entrega todavía no tiene un cierre confirmado para esta evidencia." }, status: :unprocessable_entity
         return
       end
 
-      existing = current_company.stop_evidences.find_by(evidence_uuid: evidence_uuid)
+      rejected = %w[rejected conflict].include?(closure.status)
+      unless rejected || (closure.status == "applied" && stop.delivery_route&.driver_id == current_user.id)
+        render json: { error: "La operación no admite esta evidencia." }, status: :unprocessable_entity
+        return
+      end
+
+      if rejected
+        if current_company.stop_evidences.exists?(evidence_uuid: evidence_uuid)
+          return render json: { error: "La evidencia ya pertenece a un cierre confirmado." }, status: :conflict
+        end
+        existing_rejected = SyncOperationEvidence.find_by(company: current_company, evidence_uuid: evidence_uuid)
+        if existing_rejected
+          return render json: { error: "La evidencia pertenece a otra operación." }, status: :conflict if existing_rejected.sync_operation_id != closure.id
+          return render json: { id: existing_rejected.id, idempotent_replay: true }, status: :ok
+        end
+      end
+
+      existing = current_company.stop_evidences.find_by(evidence_uuid: evidence_uuid) unless rejected
       if existing
         unless existing.stop_id == stop.id
           render json: { error: "La evidencia ya pertenece a otra parada." }, status: :conflict
@@ -63,6 +82,13 @@ module Driver
         return
       end
 
+      if rejected
+        evidence = SyncOperationEvidence.new(company: current_company, sync_operation: closure, evidence_uuid: evidence_uuid, kind: kind)
+        evidence.file.attach(file_blob)
+        evidence.save!
+        return render json: { id: evidence.id, evidence_uuid: evidence_uuid }, status: :created
+      end
+
       evidence = nil
       ActiveRecord::Base.transaction do
         if kind == "signature"
@@ -95,6 +121,11 @@ module Driver
     rescue ActiveRecord::RecordNotFound
       render json: { error: "Parada no encontrada." }, status: :not_found
     rescue ActiveRecord::RecordNotUnique
+      if rejected
+        existing = SyncOperationEvidence.find_by(company: current_company, evidence_uuid: evidence_uuid, sync_operation: closure)
+        return render json: { id: existing.id, evidence_uuid: evidence_uuid, idempotent_replay: true }, status: :ok if existing
+        return render json: { error: "La evidencia pertenece a otra operación." }, status: :conflict
+      end
       existing = current_company.stop_evidences.find_by(evidence_uuid: evidence_uuid)
       render json: { id: existing&.id, evidence_uuid: evidence_uuid, idempotent_replay: true }, status: :ok
     rescue ActiveRecord::RecordInvalid => e

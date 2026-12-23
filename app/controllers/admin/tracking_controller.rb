@@ -80,7 +80,7 @@ module Admin
       @rejected_sync_operations = current_company.sync_operations
         .joins(:delivery_route)
         .where(delivery_routes: { scheduled_date: @date })
-        .where(status: %w[rejected conflict])
+        .where(status: %w[rejected conflict], resolved_at: nil)
         .includes(:user, :stop).order(created_at: :desc).limit(10)
       @map_payload = build_map_payload
     end

@@ -1,5 +1,12 @@
 module Driver
   class SyncOperationsController < BaseController
+    def resolutions
+      ids = Array(params[:operation_ids]).first(100)
+      resolved = current_company.sync_operations.where(user: current_user, operation_id: ids)
+        .where.not(resolved_at: nil).pluck(:operation_id)
+      render json: { resolved: resolved }
+    end
+
     def create
       if client_identity_mismatch?
         render json: { code: "session_changed", error: "Cambió la sesión del repartidor. Ingresá nuevamente." }, status: :conflict
