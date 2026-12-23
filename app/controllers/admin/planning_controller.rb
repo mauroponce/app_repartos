@@ -81,6 +81,10 @@ module Admin
       @total_water_planned = all_day_stops.sum { |s| s.water_planned_20l + s.water_planned_12l } if current_company.water_delivery?
       @located_stops_count = all_day_stops.count { |s| s.customer.located? }
       @review_stops_count = all_day_stops.count { |s| s.customer.location_status != "confirmed" }
+      @pending_location_routes = @routes.select { |r| r.status == "draft" }.filter_map do |route|
+        stops = route.stops.reject { |stop| stop.status == "skipped" || (stop.customer.location_status == "confirmed" && stop.customer.located?) }
+        [ route, stops.uniq(&:customer_id) ] if stops.any?
+      end
       @publishable_routes_count = @routes.count { |r| r.status == "draft" && r.driver_id.present? && r.stops.any? { |s| s.status != "skipped" } }
 
       @map_payload = build_map_payload

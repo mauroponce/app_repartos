@@ -1,0 +1,49 @@
+require "application_system_test_case"
+
+class LocationAndCustomerNavigationTest < ApplicationSystemTestCase
+  setup do
+    @locality = Locality.create!(georef_id: "location-#{SecureRandom.hex(5)}", province_code: "AR-B", province_name: "Buenos Aires", name: "Banfield")
+    @company = Company.create!(name: "Agua", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 5000, water_price_12l: 3000)
+    @admin = @company.users.create!(name: "Admin", email_address: "location-#{SecureRandom.hex(5)}@example.test", password: "password123", role: "admin")
+    @customer = @company.customers.create!(name: "Cliente Prueba", street: "Mitre", street_number: "100", locality: @locality, location_status: "unlocated")
+    visit login_path
+    fill_in "email_address", with: @admin.email_address
+    fill_in "password", with: "password123"
+    click_button "Ingresar"
+    assert_current_path admin_planning_path
+  end
+
+  test "buscar y confirmar domicilio sin WebGL" do
+    page.driver.browser.execute_cdp("Page.addScriptToEvaluateOnNewDocument", source: <<~JS)
+      const original = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+        return type.startsWith('webgl') ? null : original.call(this, type, ...args);
+      };
+    JS
+    visit edit_admin_customer_path(@customer)
+    assert_text "No se pudo cargar el mapa"
+    page.execute_script <<~JS
+      const originalFetch = window.fetch;
+      window.fetch = async (url, ...args) => String(url).includes("buscar-ubicacion") ? ({ ok: true, json: async () => ({ candidates: [{ display_name: 'Mitre 100, Banfield', match_detail: 'Coincidencia aproximada', latitude: -34.74, longitude: -58.40, location_status: 'needs_review' }] }) }) : originalFetch(url, ...args);
+    JS
+    click_button "Buscar en el mapa"
+    assert_button "Mitre 100, Banfield"
+    assert_equal "", find("input[name='customer[latitude]']", visible: :all).value
+    click_button "Mitre 100, Banfield"
+    assert_text "Domicilio seleccionado"
+    assert_equal "1", find("input[name='confirm_location']", visible: :all).value
+    click_button "Guardar cambios"
+    assert_text "Cliente actualizado"
+    assert_equal "confirmed", @customer.reload.location_status
+    assert_in_delta(-34.74, @customer.latitude.to_f, 0.000001)
+  end
+
+  test "cuenta y envases navegan fuera del frame incluso con filtro" do
+    visit admin_customers_path(q: "Mitre")
+    click_link "Cuenta:", match: :first
+    assert_text "Cuenta corriente"
+    visit admin_customers_path(q: "Mitre")
+    click_link "Envases:", match: :first
+    assert_text "Envases"
+  end
+end

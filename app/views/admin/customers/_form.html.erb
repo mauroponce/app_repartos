@@ -30,6 +30,9 @@
       },
       class: "flex flex-col flex-1 min-h-0" do |f| %>
 
+  <%= hidden_field_tag :planning_route_id, params[:planning_route_id] if params[:planning_route_id].present? %>
+  <%= hidden_field_tag :confirm_location, params[:confirm_location] == "1" ? "1" : "0", data: { location_picker_target: "confirmed" } %>
+
   <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
     <% if customer.errors.any? %>
       <div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
@@ -123,6 +126,7 @@
           <%= lucide_icon("Search", size: 14) %> Buscar en el mapa
         </button>
       </div>
+      <div data-location-picker-target="mapWarning" hidden role="alert" class="text-[12px]" style="color:var(--amber);">No se pudo cargar el mapa. Podés buscar y seleccionar un domicilio de la lista.</div>
       <div data-location-picker-target="results" class="space-y-1.5"></div>
 
       <div class="relative rounded-xl overflow-hidden border" style="height:220px;border-color:var(--ctrl);">

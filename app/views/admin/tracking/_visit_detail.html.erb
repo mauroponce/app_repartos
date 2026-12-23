@@ -1,10 +1,8 @@
     <% if stop.company.uses_remitos? && stop.remito_number.present? %><div><span style="color:var(--muted);">Remito:</span> <strong><%= stop.remito_number %></strong></div><% end %>
     <%= render "admin/tracking/water_detail", stop: stop %>
     <% if stop.company.water_delivery? %>
-      <% cash = stop.water_payments.select { |p| p.method == "cash" && p.source == "driver" && p.status == "confirmed" }.sum(&:amount) %>
-      <% confirmed = stop.water_payments.select { |p| p.method == "transfer" && p.source == "driver" && p.status == "confirmed" }.sum(&:amount) %>
-      <% pending = stop.water_payments.select { |p| p.method == "transfer" && p.source == "driver" && p.status == "pending" }.sum(&:amount) %>
-      <% office = stop.water_payments.select { |p| p.source == "office" && p.status == "confirmed" }.sum(&:amount) %>
+      <% totals = water_visit_payment_totals(stop) %>
+      <% cash, confirmed, pending, office = totals.values_at(:cash, :transfer_confirmed, :transfer_pending, :office) %>
       <% if stop.closed? || cash.positive? || confirmed.positive? || pending.positive? %>
         <div>Cobro en visita: <strong><%= format_ars(cash) %> efectivo</strong> · <%= format_ars(confirmed) %> transferencia confirmada · <%= format_ars(pending) %> a revisar</div>
       <% end %>

@@ -1,6 +1,9 @@
 <% states = routes.map { |route| reconciliation_state(route) } %>
+<% water_profile = current_company.water_delivery? %>
+<% completed = water_profile ? routes.count { |route| route.route_reconciliation.present? } : states.count("Rendida") + states.count("Requiere revisión") %>
+<% reviews = water_profile ? routes.count { |route| route.route_reconciliation&.needs_review?(stops: route.stops.reject { |stop| stop.status == "skipped" }) } : states.count("Requiere revisión") %>
 <details id="tracking-reconciliations" class="rh-card overflow-x-auto">
-  <summary class="rh-reconciliation-summary"><strong>Rendición del día</strong><span><%= states.count("Rendida") + states.count("Requiere revisión") %> de <%= routes.size %> rendidas</span><% if states.count("Pendiente de rendición").positive? %><span><%= states.count("Pendiente de rendición") %> pendientes</span><% end %><% if states.count("Requiere revisión").positive? %><span style="color:var(--amber);"><%= states.count("Requiere revisión") %> requieren revisión</span><% end %></summary>
+  <summary class="rh-reconciliation-summary"><span class="rh-reconciliation-chevron" aria-hidden="true">▶</span><strong>Rendición del día</strong><span><%= completed %> de <%= routes.size %> <%= water_profile && routes.size == 1 ? "rendida" : "rendidas" %></span><% if states.count("Pendiente de rendición").positive? %><span><%= states.count("Pendiente de rendición") %> <%= water_profile && states.count("Pendiente de rendición") == 1 ? "pendiente" : "pendientes" %></span><% end %><% if reviews.positive? %><span style="color:var(--amber);"><%= reviews %> <%= reviews == 1 ? "requiere" : "requieren" %> revisión</span><% end %></summary>
   <table class="rh-table min-w-[700px]"><thead><tr><th>Ruta / Repartidor</th><th>Visitas cerradas</th><th>Efectivo esperado</th><th>Estado de rendición</th><th>Acción</th></tr></thead><tbody>
     <% routes.each do |route| %>
       <%= render "admin/tracking/reconciliation_row", route: route, context: local_assigns[:context] %>

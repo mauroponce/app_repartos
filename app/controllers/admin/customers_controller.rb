@@ -141,7 +141,8 @@ module Admin
           customer: @customer,
           previous_usual_driver_id: previous_usual_driver_id
         ).call
-        target = request.referer&.include?(admin_recurring_path) ? request.referer : admin_customers_path
+        route = current_company.delivery_routes.joins(:stops).find_by(id: params[:planning_route_id], stops: { customer_id: @customer.id }) if params[:planning_route_id].present?
+        target = route ? admin_planning_path(date: route.scheduled_date, route_id: route.id) : (request.referer&.include?(admin_recurring_path) ? request.referer : admin_customers_path)
         redirect_to target, notice: "Cliente actualizado."
       else
         load_form_collections
@@ -281,11 +282,15 @@ module Admin
     end
 
     def apply_location_flags(customer)
-      if customer.latitude.present? && customer.longitude.present?
+      if customer.latitude.present? && customer.longitude.present? && params[:confirm_location] == "1"
         customer.location_status = "confirmed"
         customer.location_manually_confirmed = true
         customer.location_confirmed_at ||= Time.current
-      else
+      elsif customer.latitude.present? && customer.longitude.present? && (customer.new_record? || customer.will_save_change_to_latitude? || customer.will_save_change_to_longitude?)
+        customer.location_status = "needs_review"
+        customer.location_manually_confirmed = false
+        customer.location_confirmed_at = nil
+      elsif customer.latitude.blank? || customer.longitude.blank?
         customer.location_status = "unlocated"
         customer.location_manually_confirmed = false
         customer.location_confirmed_at = nil

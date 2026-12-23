@@ -45,7 +45,7 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
-  test "customer form hides lat/lon inputs and auto-confirms location when coordinates are present" do
+  test "customer form preserves pending location until explicitly confirmed" do
     sign_in_as(@admin_a)
 
     get new_admin_customer_path
@@ -84,7 +84,11 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     }
     assert_redirected_to admin_customers_path
     customer.reload
-    assert_equal "confirmed", customer.location_status
+    assert_equal "needs_review", customer.location_status
+    assert_not customer.location_manually_confirmed?
+
+    patch admin_customer_path(customer), params: { confirm_location: "1", customer: { latitude: -34.7650, longitude: -58.4010 } }
+    assert_equal "confirmed", customer.reload.location_status
     assert customer.location_manually_confirmed?
     assert_not_nil customer.location_confirmed_at
   end
@@ -175,6 +179,7 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
         longitude: -58.4002,
         usual_driver_id: @driver_a.id
       },
+      confirm_location: "1",
       schedule_weekdays: [ Date.current.cwday.to_s ],
       schedule_interval_weeks: "1",
       schedule_starts_on: Date.current.iso8601

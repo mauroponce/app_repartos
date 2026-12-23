@@ -35,7 +35,16 @@
     <% returned = [[stop.water_returned_20l, "20 L"], [stop.water_returned_12l, "12 L"]].select { |count, _| count.positive? } %>
     <td><%= stop.closed? && delivered.any? ? delivered.map { |count, size| "#{count} × #{size}" }.join(" · ") : "—" %></td>
     <td><%= stop.closed? && returned.any? ? returned.map { |count, size| "#{count} × #{size}" }.join(" · ") : "—" %></td>
-    <td class="text-right whitespace-nowrap"><%= stop.closed? ? format_ars(stop.water_payments.select { |p| p.source == "driver" && p.status == "confirmed" }.sum(&:amount)) : "—" %></td>
+    <td class="text-right whitespace-nowrap">
+      <% if stop.closed? %>
+        <% totals = water_visit_payment_totals(stop) %>
+        <% cash, confirmed, pending = totals.values_at(:cash, :transfer_confirmed, :transfer_pending) %>
+        <% if cash.positive? %><div><%= format_ars(cash) %> · Efectivo</div><% end %>
+        <% if confirmed.positive? %><div style="color:var(--ok);"><%= format_ars(confirmed) %> · Transferencia confirmada</div><% end %>
+        <% if pending.positive? %><div style="color:var(--amber);"><%= format_ars(pending) %> · Transferencia a confirmar</div><% end %>
+        <% if cash.zero? && confirmed.zero? && pending.zero? %><%= format_ars(0) %><% end %>
+      <% else %>—<% end %>
+    </td>
   <% end %>
   <td class="text-[11.5px]"><details><summary class="cursor-pointer">Ver detalle</summary><%= render "admin/tracking/visit_detail", route: route, stop: stop %></details></td>
 </tr>

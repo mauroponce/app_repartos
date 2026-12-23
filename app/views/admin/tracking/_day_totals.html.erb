@@ -4,7 +4,7 @@
   <div class="rh-card p-3"><div class="text-xs" style="color:var(--muted);">Bidones entregados</div><div class="text-xl font-bold"><%= day_totals[:water_delivered_20l] + day_totals[:water_delivered_12l] %></div><div class="text-xs"><%= day_totals[:water_delivered_20l] %> de 20 L · <%= day_totals[:water_delivered_12l] %> de 12 L</div></div>
   <div class="rh-card p-3"><div class="text-xs" style="color:var(--muted);">Venta real</div><div class="text-xl font-bold"><%= format_ars(day_totals[:water_sales]) %></div><div class="text-xs">Previsión <%= format_ars(day_totals[:amount_to_collect]) %></div></div>
   <div class="rh-card p-3"><div class="text-xs" style="color:var(--muted);">Efectivo en ruta</div><div class="text-xl font-bold"><%= format_ars(day_totals[:water_cash]) %></div><div class="text-xs">Cobros del repartidor</div></div>
-  <div class="rh-card p-3"><div class="text-xs" style="color:var(--muted);">Transferencias</div><div class="text-xl font-bold"><%= format_ars(day_totals[:water_transfer_confirmed]) %></div><% if day_totals[:water_transfer_pending].positive? %><div class="text-xs"><%= format_ars(day_totals[:water_transfer_pending]) %> pendientes de confirmación</div><% end %></div>
+  <div class="rh-card p-3"><div class="text-xs" style="color:var(--muted);">Transferencias confirmadas</div><div class="text-xl font-bold" style="color:var(--ok);"><%= format_ars(day_totals[:water_transfer_confirmed]) %></div><% if day_totals[:water_transfer_pending].positive? %><div class="text-xs" style="color:var(--amber);"><%= format_ars(day_totals[:water_transfer_pending]) %> a confirmar</div><% end %></div>
 </div>
 <% else %>
 <div id="<%= container_id %>" class="grid grid-cols-2 md:grid-cols-5 gap-2">

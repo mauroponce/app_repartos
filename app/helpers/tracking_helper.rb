@@ -1,7 +1,20 @@
 module TrackingHelper
+  def water_visit_payment_totals(stop)
+    payments = stop.water_payments
+    {
+      cash: payments.select { |payment| payment.method == "cash" && payment.source == "driver" && payment.status == "confirmed" }.sum(&:amount),
+      transfer_confirmed: payments.select { |payment| payment.method == "transfer" && payment.source == "driver" && payment.status == "confirmed" }.sum(&:amount),
+      transfer_pending: payments.select { |payment| payment.method == "transfer" && payment.source == "driver" && payment.status == "pending" }.sum(&:amount),
+      office: payments.select { |payment| payment.source == "office" && payment.status == "confirmed" }.sum(&:amount)
+    }
+  end
+
   def reconciliation_state(route)
     stops = route.stops.reject { |stop| stop.status == "skipped" }
     reconciliation = route.route_reconciliation
+    if route.company.water_delivery? && reconciliation
+      return reconciliation.difference.to_d.zero? ? "Rendida sin diferencia" : "Rendida con diferencia de efectivo"
+    end
     return "Requiere revisión" if reconciliation&.needs_review?(stops: stops)
     return "Rendida" if reconciliation
     return "Sin visitas" if stops.empty?

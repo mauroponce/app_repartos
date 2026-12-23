@@ -52,6 +52,22 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
     follow_redirect!
   end
 
+  test "publicar identifica ubicaciones pendientes y permite volver a la ruta" do
+    @customer.update!(location_status: "needs_review")
+    route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, vehicle: @vehicle, status: "draft")
+    @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: route, status: "pending")
+
+    post publish_admin_delivery_route_path(route)
+    assert_equal "draft", route.reload.status
+    follow_redirect!
+    assert_select "section[aria-label='Ubicaciones pendientes de publicación']", text: /Kiosco Centro.*ubicación sin confirmar/m
+    assert_select "a[href=?]", edit_admin_customer_path(@customer, planning_route_id: route.id)
+    patch admin_customer_path(@customer), params: { planning_route_id: route.id, confirm_location: "1", customer: { latitude: -34.6037, longitude: -58.3816 } }
+    assert_redirected_to admin_planning_path(date: route.scheduled_date, route_id: route.id)
+    assert_equal "confirmed", @customer.reload.location_status
+    assert_equal @driver.id, route.reload.driver_id
+  end
+
   test "consultar una jornada no modifica rutas de otras fechas ni jornadas históricas" do
     @driver.update!(active: false)
     yesterday = Date.current - 1

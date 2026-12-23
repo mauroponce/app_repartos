@@ -99,6 +99,7 @@ module Driver
                   account_opening_known: stop.customer.water_account_opening_known?,
                   estimated_sale: (stop.water_planned_20l * stop.water_unit_price_20l.to_d +
                     stop.water_planned_12l * stop.water_unit_price_12l.to_d).to_s("F"),
+                  actual_sale: stop.water_delivered_value.to_s("F"),
                   account_balance: @account_balances.fetch(stop.customer_id, 0).to_d.to_s("F"),
                   pending_transfers: @pending_transfers.fetch(stop.customer_id, 0).to_d.to_s("F"),
                   projected_balance: (@account_balances.fetch(stop.customer_id, 0).to_d - @pending_transfers.fetch(stop.customer_id, 0).to_d).to_s("F"),

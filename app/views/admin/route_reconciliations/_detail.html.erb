@@ -15,7 +15,7 @@
   </div>
   <% if @reconciliation %>
     <div class="rh-card p-4 text-[13px] space-y-1" style="background:var(--okbg);">
-      <strong>Rendición confirmada</strong> · <%= @reconciliation.confirmed_by.name %> · <%= l(@reconciliation.confirmed_at, format: :short) %>
+      <strong><%= current_company.water_delivery? ? (@reconciliation.difference.to_d.zero? ? "Rendida sin diferencia" : "Rendida con diferencia de efectivo") : "Rendición confirmada" %></strong> · <%= @reconciliation.confirmed_by.name %> · <%= l(@reconciliation.confirmed_at, format: :short) %>
       <div>Efectivo esperado <%= format_ars(@reconciliation.expected_cash) %> · Contado <%= format_ars(@reconciliation.counted_cash) %> · Diferencia <%= format_ars(@reconciliation.difference) %></div>
       <% if @reconciliation.reason.present? %><div>Motivo: <%= @reconciliation.reason %></div><% end %>
       <% if @reconciliation.needs_review? %><div style="color:var(--amber);">Hubo movimientos o confirmaciones después de rendir. Efectivo actual: <%= format_ars(@expected_cash) %> (variación <%= format_ars(@expected_cash - @reconciliation.expected_cash) %>); cobros confirmados actuales: <%= format_ars(@collected_total) %> (variación <%= format_ars(@collected_total - @reconciliation.collected_total) %>). Revisá el detalle sin alterar la rendición original.</div><% end %>

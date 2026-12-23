@@ -206,6 +206,7 @@
                               <%= lucide_icon("Search", size: 13) %> Buscar en el mapa
                             </button>
                           </div>
+                          <div data-location-picker-target="mapWarning" hidden role="alert" class="text-[12px]" style="color:var(--amber);">No se pudo cargar el mapa. Podés buscar y seleccionar un domicilio de la lista.</div>
                           <div data-location-picker-target="results" class="space-y-1"></div>
                           <div class="relative rounded-lg overflow-hidden border" style="height:210px;border-color:var(--ctrl);">
                             <div data-location-picker-target="map" class="w-full h-full"></div>

@@ -55,6 +55,19 @@
   </div>
 </header>
 
+<% if @pending_location_routes.any? %>
+  <section class="mx-5 mt-3 rh-card p-3 text-[12.5px]" style="background:var(--amberbg);color:var(--amber);" aria-label="Ubicaciones pendientes de publicación">
+    <strong>No se pueden publicar estas rutas hasta confirmar las ubicaciones:</strong>
+    <% @pending_location_routes.each do |route, stops| %>
+      <% stops.each do |stop| %>
+        <div><%= route.display_name %> · <%= stop.customer.display_name %> · <%= stop.customer.full_address %> — <%= stop.customer.located? ? "ubicación sin confirmar" : "sin coordenadas" %>
+          <%= link_to "Editar y confirmar ubicación", edit_admin_customer_path(stop.customer, planning_route_id: route.id), data: { turbo_frame: "_top" }, class: "btn-link" %>
+        </div>
+      <% end %>
+    <% end %>
+  </section>
+<% end %>
+
 <% if @rejected_sync_operations.any? %>
   <div class="mx-5 mt-3 rh-card p-3 text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
     <strong>Operaciones del repartidor que requieren atención</strong>

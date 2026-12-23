@@ -19,6 +19,11 @@ function centsToMoney(cents) {
   return `${sign}${positive / 100n}.${String(positive % 100n).padStart(2, "0")}`
 }
 
+function waterSaleCents(stop, quantities = stop) {
+  return BigInt(quantities.water_delivered_20l || 0) * moneyToCents(stop.water_unit_price_20l || 0) +
+    BigInt(quantities.water_delivered_12l || 0) * moneyToCents(stop.water_unit_price_12l || 0)
+}
+
 export default class extends Controller {
   static targets = [
     "statusBanner", "errorBanner", "errorMessage", "pendingBadge", "routesContainer",
@@ -201,8 +206,8 @@ export default class extends Controller {
     const allStops = (snapshot.routes || []).flatMap((route) => route.stops || [])
     const target = allStops.find((stop) => stop.id === Number(payload.stop_id))
     if (!target || target.status !== "pending") return
-    const sale = BigInt(payload.water_delivered_20l || 0) * moneyToCents(target.water_unit_price_20l || 0) +
-      BigInt(payload.water_delivered_12l || 0) * moneyToCents(target.water_unit_price_12l || 0)
+    const sale = waterSaleCents(target, payload)
+    target.actual_sale = centsToMoney(sale)
     const cash = moneyToCents(payload.payments?.cash || 0)
     const transfer = moneyToCents(payload.payments?.transfer || 0)
     allStops.filter((stop) => stop.customer_id === target.customer_id).forEach((stop) => {
@@ -286,13 +291,19 @@ export default class extends Controller {
     if (!waterProfile && stop.packages_count) metaParts.push(`${stop.packages_count} bultos`)
     if (!waterProfile && stop.weight_kg) metaParts.push(`${stop.weight_kg} kg`)
     if (!waterProfile && stop.amount_to_collect) metaParts.push(`Cobrar $${Number(stop.amount_to_collect).toLocaleString("es-AR")}`)
-    if (stop.water_planned_20l || stop.water_planned_12l) {
+    if ((!waterProfile || !isClosed) && (stop.water_planned_20l || stop.water_planned_12l)) {
       metaParts.push(`Previsto: ${stop.water_planned_20l || 0} × 20 L · ${stop.water_planned_12l || 0} × 12 L`)
     }
     if (waterProfile) {
       const balance = Number(stop.account_balance || 0)
-      const balanceLabel = stop.account_opening_known !== true ? "Saldo previo pendiente de confirmar" : balance > 0 ? `Deuda anterior $${balance.toLocaleString("es-AR")}` : balance < 0 ? `Saldo a favor $${(-balance).toLocaleString("es-AR")}` : "Cuenta al día"
-      metaParts.push(`Venta estimada $${Number(stop.estimated_sale || 0).toLocaleString("es-AR")} · ${balanceLabel}`)
+      const balanceLabel = stop.account_opening_known !== true ? "Saldo previo pendiente de confirmar" : balance > 0 ? `Deuda $${balance.toLocaleString("es-AR")}` : balance < 0 ? `Saldo a favor $${(-balance).toLocaleString("es-AR")}` : "Cuenta al día"
+      const canCalculateSale = (stop.water_delivered_20l || 0) === 0 || stop.water_unit_price_20l != null
+      const canCalculateSale12 = (stop.water_delivered_12l || 0) === 0 || stop.water_unit_price_12l != null
+      const actualSale = stop.actual_sale ?? (canCalculateSale && canCalculateSale12 ? centsToMoney(waterSaleCents(stop)) : null)
+      const saleLabel = isClosed
+        ? (actualSale == null ? "Venta realizada no disponible sin conexión" : `Venta realizada $${Number(actualSale).toLocaleString("es-AR")}`)
+        : `Venta estimada $${Number(stop.estimated_sale || 0).toLocaleString("es-AR")}`
+      metaParts.push(`${saleLabel} · ${isClosed ? "Saldo actual: " : "Saldo anterior: "}${balanceLabel}`)
     }
 
     return `
@@ -317,7 +328,7 @@ export default class extends Controller {
           ${metaParts.length ? `<div>${metaParts.join(" · ")}</div>` : ""}
           ${!waterProfile && stop.deliveries?.length ? `<div>${stop.deliveries.map(delivery => `Remito ${this.esc(delivery.remito_number || "s/n")}${delivery.external_code ? ` · ${this.esc(delivery.external_code)}` : ""} · ${delivery.packages_count} bultos${delivery.notes ? ` · ${this.esc(delivery.notes)}` : ""}`).join("<br>")}</div>` : ""}
           ${!waterProfile && stop.merchandise_summary ? `<div style="color:var(--text);">${this.esc(stop.merchandise_summary)}</div>` : ""}
-          ${waterProfile && Number(stop.pending_transfers || 0) > 0 ? `<div>Transferencias declaradas a revisar: $${Number(stop.pending_transfers).toLocaleString("es-AR")}</div>` : ""}
+          ${waterProfile && Number(stop.pending_transfers || 0) > 0 ? `<div>Transferencias pendientes de confirmación: $${Number(stop.pending_transfers).toLocaleString("es-AR")}</div>` : ""}
           ${stop.notes ? `<div>Nota: ${this.esc(stop.notes)}</div>` : ""}
           ${(stop.water_planned_20l || stop.water_planned_12l || stop.water_returned_20l || stop.water_returned_12l) && isClosed ? `<div>Entregados: ${stop.water_delivered_20l || 0} × 20 L · ${stop.water_delivered_12l || 0} × 12 L · Vacíos: ${stop.water_returned_20l || 0} / ${stop.water_returned_12l || 0}</div>` : ""}
           ${stop.customer_phone ? `<div>Tel: <a href="tel:${this.esc(stop.customer_phone)}" class="underline">${this.esc(stop.customer_phone)}</a></div>` : ""}

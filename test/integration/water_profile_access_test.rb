@@ -352,6 +352,67 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
   end
 
+  test "anticipos, cobros y rendición conservan la deuda y el snapshot ante una confirmación posterior" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    driver = @company.users.create!(name: "Chofer caja", email_address: "water-cash-scenarios@test.com", password: "Password123!", role: "driver")
+    route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
+    cash_customer = @company.customers.create!(name: "Cliente efectivo", street: "Mitre", locality: locality, water_account_opening_known: true)
+    transfer_customer = @company.customers.create!(name: "Cliente transferencia", street: "Belgrano", locality: locality, water_account_opening_known: true)
+    cash_stop = @company.stops.create!(scheduled_date: Date.current, customer: cash_customer, delivery_route: route, water_planned_20l: 2, water_unit_price_20l: 8000)
+    transfer_stop = @company.stops.create!(scheduled_date: Date.current, customer: transfer_customer, delivery_route: route, water_planned_20l: 1, water_unit_price_20l: 5000)
+    Water::RecordPayment.new(customer: cash_customer, stop: cash_stop, actor: @admin, amount: 1000, method: "cash", source: "office").call
+    Water::RecordPayment.new(customer: transfer_customer, stop: transfer_stop, actor: @admin, amount: 2000, method: "cash", source: "office").call
+    [ [ cash_stop, 2, "10000", "0" ], [ transfer_stop, 1, "0", "3000" ] ].each do |stop, delivered, cash, transfer|
+      result = DriverSync::ProcessOperation.new(user: driver, params: { operation_id: SecureRandom.uuid, action: "close_stop", payload: {
+        stop_id: stop.id, payload_version: 2, water_visit_version: stop.water_visit_version, status: "delivered",
+        water_delivered_20l: delivered, payments: { cash: cash, transfer: transfer }
+      } }).call
+      assert_equal "applied", result.operation.status, result.operation.error_message
+    end
+    assert_equal 5000, cash_customer.water_account_balance
+    assert_equal 3000, transfer_customer.water_account_balance
+    assert_equal 3000, transfer_customer.water_pending_transfers
+
+    get admin_tracking_path(date: Date.current, view: "table")
+    assert_response :success
+    assert_select "#tracking-stop-#{cash_stop.id}", text: /10\.000.*Efectivo/m
+    assert_select "#tracking-stop-#{transfer_stop.id}", text: /3\.000.*Transferencia a confirmar/m
+    assert_select "#tracking-day-totals", text: /Transferencias confirmadas.*0.*3\.000 a confirmar/m
+    assert_select "#tracking-reconciliations", text: /Pendiente de rendición/
+
+    post confirm_reconciliation_admin_delivery_route_path(route), params: { counted_cash: "9900", reason: "Faltante contado" }
+    reconciliation = route.reload.route_reconciliation
+    assert_equal 10000, reconciliation.expected_cash
+    assert_equal 10000, reconciliation.collected_total
+    assert_equal(-100, reconciliation.difference)
+    snapshot = reconciliation.collections_snapshot.deep_dup
+    get admin_tracking_path(date: Date.current, view: "table")
+    assert_select "#reconciliation-route-#{route.id}", text: /Rendida con diferencia de efectivo/
+    assert_select "#reconciliation-route-#{route.id}", text: /movimientos posteriores/, count: 0
+
+    transfer = transfer_stop.water_payments.find_by!(method: "transfer")
+    patch admin_review_water_transfer_path(transfer), params: { decision: "confirmed" }
+    assert_equal 0, transfer_customer.water_account_balance
+    assert_equal 0, transfer_customer.water_pending_transfers
+    assert_equal snapshot, reconciliation.reload.collections_snapshot
+    assert_equal(-100, reconciliation.difference)
+    assert_equal 10000, reconciliation.collected_total
+    assert reconciliation.needs_review?
+    get admin_tracking_path(date: Date.current, view: "table")
+    assert_select "#reconciliation-route-#{route.id}", text: /Rendida con diferencia de efectivo.*Requiere revisión por movimientos posteriores/m
+    assert_select "#tracking-stop-#{transfer_stop.id}", text: /3\.000.*Transferencia confirmada/m
+    assert_select "#tracking-day-totals", text: /Transferencias confirmadas.*3\.000/m
+
+    delete session_path
+    post session_path, params: { email_address: driver.email_address, password: "Password123!" }
+    get driver_today_path(date: Date.current), as: :json
+    stops = response.parsed_body.fetch("routes").first.fetch("stops").index_by { |stop| stop.fetch("id") }
+    assert_equal "16000.0", stops.fetch(cash_stop.id).fetch("actual_sale")
+    assert_equal "5000.0", stops.fetch(cash_stop.id).fetch("account_balance")
+    assert_equal "5000.0", stops.fetch(transfer_stop.id).fetch("actual_sale")
+    assert_equal "0.0", stops.fetch(transfer_stop.id).fetch("account_balance")
+  end
+
   test "water reconciliation counts route cash and flags later transfer confirmation" do
     locality = Locality.find_by!(name: "Acceso Agua")
     customer = @company.customers.create!(name: "Cliente", street: "Mitre", locality: locality)
@@ -373,6 +434,7 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_match(/Venta real/, response.body)
     assert_no_match(/Saldo entregado/, response.body)
+    assert_select "#tracking-stop-#{stop.id}", text: /3\.000.*Efectivo.*5\.000.*Transferencia a confirmar/m
     get admin_reports_path(route_id: route.id)
     assert_response :success
     assert_match(/Venta real/, response.body)
@@ -387,5 +449,7 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     transfer = stop.water_payments.find_by!(method: "transfer")
     Water::ReviewTransfer.new(payment: transfer, reviewer: @admin, decision: "confirmed").call
     assert route.route_reconciliation.reload.needs_review?
+    get admin_tracking_path(date: Date.current, view: "table")
+    assert_select "#reconciliation-route-#{route.id}", text: /Rendida sin diferencia.*Requiere revisión por movimientos posteriores/m
   end
 end

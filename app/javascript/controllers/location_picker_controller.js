@@ -2,7 +2,7 @@ import { Controller } from "@hotwired/stimulus"
 import { createMapLibreMap, maplibregl } from "lib/maplibre_setup"
 
 export default class extends Controller {
-  static targets = ["map", "panel", "street", "streetNumber", "locality", "lat", "lon", "confirmed", "results"]
+  static targets = ["map", "panel", "street", "streetNumber", "locality", "lat", "lon", "confirmed", "results", "mapWarning"]
   static values = {
     lookupUrl: String,
     centerLat: { type: Number, default: -34.6037 },
@@ -38,7 +38,7 @@ export default class extends Controller {
   }
 
   ensureMap() {
-    if (this.map) return
+    if (this.map || this.mapFailed) return
 
     const initialLat = parseFloat(this.latTarget.value)
     const initialLon = parseFloat(this.lonTarget.value)
@@ -46,21 +46,27 @@ export default class extends Controller {
 
     const center = hasInitial ? [initialLon, initialLat] : [this.centerLonValue, this.centerLatValue]
 
-    this.map = createMapLibreMap(this.mapTarget, {
-      center,
-      zoom: hasInitial ? 15 : 12
-    })
+    try {
+      this.map = createMapLibreMap(this.mapTarget, {
+        center,
+        zoom: hasInitial ? 15 : 12
+      })
 
-    if (hasInitial) {
-      this.placePin(initialLat, initialLon, false)
+      if (hasInitial) {
+        this.placePin(initialLat, initialLon, false)
+      }
+
+      this.map.on("click", (e) => {
+        this.placePin(e.lngLat.lat, e.lngLat.lng, true)
+      })
+
+      // Asegura resize correcto dentro de <dialog> o bloques colapsables
+      requestAnimationFrame(() => this.map?.resize())
+    } catch (_error) {
+      this.teardownMap()
+      this.mapFailed = true
+      if (this.hasMapWarningTarget) this.mapWarningTarget.hidden = false
     }
-
-    this.map.on("click", (e) => {
-      this.placePin(e.lngLat.lat, e.lngLat.lng, true)
-    })
-
-    // Asegura resize correcto dentro de <dialog> o bloques colapsables
-    requestAnimationFrame(() => this.map?.resize())
   }
 
   teardownMap() {
@@ -106,9 +112,9 @@ export default class extends Controller {
       const exact = allCandidates.filter((c) => c.location_status === "confirmed")
       const candidates = exact.length > 0 ? exact : allCandidates
       if (candidates.length === 0) {
-        this.renderMessage("Sin resultados en LocationIQ. Tocá el mapa para ubicar el pin manualmente.")
+        this.renderMessage("Sin resultados en LocationIQ. Si el mapa está disponible, tocá para ubicar el pin manualmente.")
         if (data.locality_center) {
-          this.map.flyTo({ center: [data.locality_center[1], data.locality_center[0]], zoom: 14 })
+          this.map?.flyTo({ center: [data.locality_center[1], data.locality_center[0]], zoom: 14 })
         }
         return
       }
@@ -123,18 +129,17 @@ export default class extends Controller {
         btn.innerHTML = `<div class="font-semibold">${this.escape(cand.display_name)}</div><div style="color:var(--muted);">${this.escape(cand.match_detail)}</div>`
         btn.addEventListener("click", () => {
           this.placePin(cand.latitude, cand.longitude, true)
-          this.map.flyTo({ center: [cand.longitude, cand.latitude], zoom: 16 })
-          this.resultsTarget.innerHTML = `<div class="text-[11.5px] font-medium" style="color:var(--ok);">Pin ubicado. Podés arrastrarlo para ajustar y guardar.</div>`
+          this.map?.flyTo({ center: [cand.longitude, cand.latitude], zoom: 16 })
+          this.resultsTarget.innerHTML = `<div class="text-[11.5px] font-medium" style="color:var(--ok);">Domicilio seleccionado. Guardá los cambios para confirmar la ubicación.</div>`
         })
         this.resultsTarget.appendChild(btn)
       })
 
-      // Centrar automáticamente en el primer candidato para agilizar revisión
+      // Mostrar el primer resultado sin modificar las coordenadas guardadas.
       const first = candidates[0]
-      this.placePin(first.latitude, first.longitude, false)
-      this.map.flyTo({ center: [first.longitude, first.latitude], zoom: 16 })
+      this.map?.flyTo({ center: [first.longitude, first.latitude], zoom: 16 })
     } catch (_err) {
-      this.renderMessage("Error de red consultando LocationIQ. Marcá el punto directamente en el mapa.")
+      this.renderMessage("Error de red consultando LocationIQ. Si el mapa está disponible, marcá el punto directamente.")
     }
   }
 
@@ -144,7 +149,7 @@ export default class extends Controller {
     const lon = parseFloat(this.lonTarget.value)
     if (Number.isFinite(lat) && Number.isFinite(lon)) {
       this.placePin(lat, lon, true)
-      this.map.flyTo({ center: [lon, lat], zoom: 15 })
+      this.map?.flyTo({ center: [lon, lat], zoom: 15 })
     }
   }
 
@@ -155,8 +160,11 @@ export default class extends Controller {
     this.lonTarget.value = fixedLon
 
     if (markManual && this.hasConfirmedTarget) {
-      this.confirmedTarget.checked = true
+      if (this.confirmedTarget.type === "hidden") this.confirmedTarget.value = "1"
+      else this.confirmedTarget.checked = true
     }
+
+    if (!this.map) return
 
     if (!this.pin) {
       this.pin = new maplibregl.Marker({ color: "#245fd8", draggable: true })
@@ -167,7 +175,10 @@ export default class extends Controller {
         const pos = this.pin.getLngLat()
         this.latTarget.value = pos.lat.toFixed(7)
         this.lonTarget.value = pos.lng.toFixed(7)
-        if (this.hasConfirmedTarget) this.confirmedTarget.checked = true
+        if (this.hasConfirmedTarget) {
+          if (this.confirmedTarget.type === "hidden") this.confirmedTarget.value = "1"
+          else this.confirmedTarget.checked = true
+        }
       })
     } else {
       this.pin.setLngLat([parseFloat(fixedLon), parseFloat(fixedLat)])
