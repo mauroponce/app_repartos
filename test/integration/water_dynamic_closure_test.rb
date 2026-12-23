@@ -1,16 +1,9 @@
 require "test_helper"
 
 class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
-  module ControlledDynamicClosures
-    def initialize(user:, params:, allow_dynamic_products: false)
-      super(user: user, params: params, allow_dynamic_products: allow_dynamic_products || Thread.current[:test_dynamic_closure])
-    end
-  end
-  DriverSync::ProcessOperation.prepend(ControlledDynamicClosures)
-
   setup do
     locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Dinámico")
-    @company = Company.create!(name: "Agua", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 5000, water_price_12l: 3000)
+    @company = Company.create!(name: "Agua", province_name: "Buenos Aires", business_type: "water_delivery", dynamic_delivery_enabled: true, water_price_20l: 5000, water_price_12l: 3000)
     @driver = @company.users.create!(name: "Chofer", email_address: "dynamic-closure-driver@test.com", password: "password123", role: "driver")
     @admin = @company.users.create!(name: "Admin", email_address: "dynamic-closure-admin@test.com", password: "password123", role: "admin")
     @customer = @company.customers.create!(name: "Cliente", street: "Mitre", locality: locality, water_account_opening_known: true)
@@ -168,22 +161,18 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_empty @stop.water_payments
   end
 
-  test "sin autorización interna el contrato no vende productos adicionales" do
+  test "una visita histórica no vende productos adicionales" do
+    @stop.update_column(:dynamic_delivery_required, false)
     result = DriverSync::ProcessOperation.new(user: @driver, params: { operation_id: SecureRandom.uuid,
       action: "close_stop", payload: base_payload }).call
     assert_equal "rejected", result.operation.status
     assert_equal "pending", @stop.reload.status
   end
 
-  test "el endpoint procesa un cierre dinámico sólo con autorización de prueba" do
+  test "el endpoint procesa un cierre dinámico habilitado por empresa" do
     post session_path, params: { email_address: @driver.email_address, password: "password123" }
     operation_id = SecureRandom.uuid
-    begin
-      Thread.current[:test_dynamic_closure] = true
-      post driver_sync_operations_path, params: { operation_id: operation_id, action_type: "close_stop", payload: base_payload }, as: :json
-    ensure
-      Thread.current[:test_dynamic_closure] = false
-    end
+    post driver_sync_operations_path, params: { operation_id: operation_id, action_type: "close_stop", payload: base_payload }, as: :json
     assert_response :success
     assert_equal "applied", response.parsed_body["status"]
     assert_equal 20500, @customer.water_account_entries.find_by!(kind: "sale").amount
@@ -215,10 +204,308 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_empty @stop.water_account_entries
   end
 
+  test "la API firma el precio especial y conserva la venta tras desactivar producto y empresa" do
+    extra = @company.products.create!(name: "Extra", price: 800)
+    @customer.customer_products.create!(company: @company, product: extra, special_price: 700, usual_quantity: 0)
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    get driver_today_path(date: Date.current), as: :json
+    assert_response :success
+    snapshot = response.parsed_body.fetch("routes").first.fetch("stops").first.fetch("dynamic_catalog")
+    assert snapshot["additional_products_enabled"]
+    item = snapshot.fetch("products").find { |product| product["id"] == extra.id }
+    assert_equal "700.0", item["unit_price"]
+    assert item["snapshot_token"].present?
+    extra.update!(price: 999, active: false)
+    @company.update!(dynamic_delivery_enabled: false)
+    payload = base_payload.merge(water_extra_confirmed: true)
+    payload[:product_lines] << { product_id: extra.id, delivered_quantity: 1, pending_quantity: 0,
+      unit_price: item["unit_price"], snapshot_token: item["snapshot_token"] }
+    operation_id = SecureRandom.uuid
+    post driver_sync_operations_path, params: { operation_id: operation_id, action_type: "close_stop", payload: payload }, as: :json
+    assert_equal "applied", response.parsed_body["status"], response.parsed_body.to_s
+    assert_equal 21200, @stop.reload.water_delivered_value
+    assert_equal 21200, @customer.water_account_entries.find_by!(kind: "sale").amount
+    assert_equal 2, @stop.water_container_movements.count
+    post driver_sync_operations_path, params: { operation_id: operation_id, action_type: "close_stop", payload: payload }, as: :json
+    assert response.parsed_body["idempotent_replay"]
+  end
+
+  test "la API rechaza un token alterado y conserva el payload" do
+    extra = @company.products.create!(name: "Extra", price: 800)
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    get driver_today_path(date: Date.current), as: :json
+    token = response.parsed_body.fetch("routes").first.fetch("stops").first.fetch("dynamic_catalog").fetch("products").find { |p| p["id"] == extra.id }.fetch("snapshot_token")
+    payload = base_payload
+    payload[:product_lines] << { product_id: extra.id, delivered_quantity: 1, pending_quantity: 0, unit_price: "800", snapshot_token: token + "x" }
+    id = SecureRandom.uuid
+    post driver_sync_operations_path, params: { operation_id: id, action_type: "close_stop", payload: payload }, as: :json
+    assert_equal "conflict", response.parsed_body["status"]
+    operation = @company.sync_operations.find_by!(operation_id: id)
+    assert_equal token + "x", operation.payload["product_lines"].last["snapshot_token"]
+    assert_equal @stop.id, operation.stop_id
+    assert_empty @stop.water_account_entries
+  end
+
+  test "el rechazo transaccional conserva referencias autorizadas" do
+    @customer.customer_container_balances.find_by!(returnable_container_type: @type).update_columns(opening_known: false)
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    id = SecureRandom.uuid
+    post driver_sync_operations_path, params: { operation_id: id, action_type: "close_stop", payload: base_payload }, as: :json
+    operation = @company.sync_operations.find_by!(operation_id: id)
+    assert_equal "rejected", operation.status
+    assert_equal [ @stop.id, @route.id ], [ operation.stop_id, operation.delivery_route_id ]
+    assert_equal "pending", @stop.reload.status
+    assert_empty @stop.water_account_entries
+    assert_empty @stop.water_container_movements
+    assert_empty @stop.water_payments
+  end
+
+  test "una visita dinámica rechaza el cierre histórico aunque la empresa se deshabilite" do
+    @company.update!(dynamic_delivery_enabled: false)
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    payload = base_payload.merge(payload_version: 2)
+    post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: payload }, as: :json
+    assert_equal "rejected", response.parsed_body["status"]
+    assert_equal "pending", @stop.reload.status
+  end
+
+  test "los productos previstos desactivados siguen visibles con sus datos congelados" do
+    @soda.update!(active: false, price: 9999)
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    get driver_today_path(date: Date.current), as: :json
+    item = response.parsed_body.fetch("routes").first.fetch("stops").first.fetch("dynamic_catalog").fetch("products").find { |p| p["id"] == @soda.id }
+    assert_not item["active"]
+    assert_not item["available_for_delivery"]
+    assert_equal [ 3, "1500.0" ], item.values_at("planned_quantity", "unit_price")
+    post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: base_payload }, as: :json
+    assert_equal "applied", response.parsed_body["status"], response.parsed_body.to_s
+  end
+
+  test "un comprobante de otra visita o vencido se conserva para revisión" do
+    extra = @company.products.create!(name: "Extra", price: 800)
+    other = @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: @route,
+      water_unit_price_20l: 5000, water_unit_price_12l: 3000)
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    get driver_today_path(date: Date.current), as: :json
+    stops = response.parsed_body.fetch("routes").first.fetch("stops")
+    token = stops.find { |stop| stop["id"] == other.id }.fetch("dynamic_catalog").fetch("products").find { |p| p["id"] == extra.id }.fetch("snapshot_token")
+    payload = base_payload
+    payload[:product_lines] << { product_id: extra.id, delivered_quantity: 1, pending_quantity: 0, unit_price: "800", snapshot_token: token }
+    id = SecureRandom.uuid
+    post driver_sync_operations_path, params: { operation_id: id, action_type: "close_stop", payload: payload }, as: :json
+    assert_equal "conflict", response.parsed_body["status"]
+    assert_equal token, @company.sync_operations.find_by!(operation_id: id).payload["product_lines"].last["snapshot_token"]
+    token = stops.find { |stop| stop["id"] == @stop.id }.fetch("dynamic_catalog").fetch("products").find { |p| p["id"] == extra.id }.fetch("snapshot_token")
+    payload[:product_lines].last[:snapshot_token] = token
+    travel 8.days do
+      id = SecureRandom.uuid
+      post driver_sync_operations_path, params: { operation_id: id, action_type: "close_stop", payload: payload }, as: :json
+      assert_equal "conflict", response.parsed_body["status"]
+      assert_equal token, @company.sync_operations.find_by!(operation_id: id).payload["product_lines"].last["snapshot_token"]
+    end
+    assert_empty @stop.water_account_entries
+  end
+
+  test "un comprobante de otro repartidor no autoriza la venta" do
+    extra = @company.products.create!(name: "Extra", price: 800)
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    get driver_today_path(date: Date.current), as: :json
+    token = response.parsed_body.fetch("routes").first.fetch("stops").first.fetch("dynamic_catalog").fetch("products").find { |p| p["id"] == extra.id }.fetch("snapshot_token")
+    other = @company.users.create!(name: "Otro", email_address: "other-dynamic@test.com", password: "password123", role: "driver")
+    @route.update!(driver: other)
+    delete session_path
+    post session_path, params: { email_address: other.email_address, password: "password123" }
+    payload = base_payload
+    payload[:product_lines] << { product_id: extra.id, delivered_quantity: 1, pending_quantity: 0, unit_price: "800", snapshot_token: token }
+    post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: payload }, as: :json
+    assert_equal "conflict", response.parsed_body["status"]
+    assert_empty @stop.water_account_entries
+  end
+
+  test "una incidencia inválida revierte venta pagos envases y reintento" do
+    @company.incident_causes.where(code: "short").update_all(active: false)
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    payload = base_payload.merge(status: "partially_delivered", rescheduled_to_date: (Date.current + 1).iso8601)
+    payload[:product_lines][1][:delivered_quantity] = 1
+    payload[:product_lines][1][:pending_quantity] = 2
+    id = SecureRandom.uuid
+    post driver_sync_operations_path, params: { operation_id: id, action_type: "close_stop", payload: payload }, as: :json
+    operation = @company.sync_operations.find_by!(operation_id: id)
+    assert_equal "rejected", operation.status
+    assert_equal [ @stop.id, @route.id ], [ operation.stop_id, operation.delivery_route_id ]
+    assert_equal "pending", @stop.reload.status
+    assert_empty @stop.water_account_entries
+    assert_empty @stop.water_payments
+    assert_empty @stop.water_container_movements
+    assert_not @company.stops.exists?(scheduled_date: Date.current + 1)
+  end
+
+  test "un reintento dinámico conserva su política al deshabilitar la empresa" do
+    @company.update!(dynamic_delivery_enabled: false)
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    payload = base_payload.merge(status: "partially_delivered", rescheduled_to_date: (Date.current + 1).iso8601)
+    payload[:product_lines][1][:delivered_quantity] = 1
+    payload[:product_lines][1][:pending_quantity] = 2
+    post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: payload }, as: :json
+    assert_equal "applied", response.parsed_body["status"], response.parsed_body.to_s
+    retry_stop = @company.stops.find_by!(scheduled_date: Date.current + 1)
+    assert retry_stop.dynamic_delivery_required?
+    assert_equal 2, retry_stop.stop_product_lines.find_by!(product: @soda).planned_quantity
+  end
+
+  test "un error de persistencia de cobro revierte el cierre y conserva referencias" do
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    payload = base_payload.merge(payments: { transfer: "9999999999999.99" }, overpayment_confirmed: true, overpayment_reason: "Anticipo")
+    id = SecureRandom.uuid
+    post driver_sync_operations_path, params: { operation_id: id, action_type: "close_stop", payload: payload }, as: :json
+    operation = @company.sync_operations.find_by!(operation_id: id)
+    assert_equal "rejected", operation.status
+    assert_equal [ @stop.id, @route.id ], [ operation.stop_id, operation.delivery_route_id ]
+    assert_equal "pending", @stop.reload.status
+    assert_empty @stop.water_account_entries
+    assert_empty @stop.water_payments
+    assert_empty @stop.water_container_movements
+  end
+
+  test "un comprobante y producto de otra empresa no autorizan una venta" do
+    other_company = Company.create!(name: "Otra", province_name: "Buenos Aires", business_type: "water_delivery", dynamic_delivery_enabled: true, water_price_20l: 100, water_price_12l: 100)
+    other_driver = other_company.users.create!(name: "Otro", email_address: "foreign-dynamic@test.com", password: "password123", role: "driver")
+    other_customer = other_company.customers.create!(name: "Otro", street: "Mitre", locality: @customer.locality)
+    other_route = other_company.delivery_routes.create!(scheduled_date: Date.current, driver: other_driver, status: "published")
+    other_company.stops.create!(scheduled_date: Date.current, customer: other_customer, delivery_route: other_route)
+    foreign = other_company.products.create!(name: "Ajeno", price: 800)
+    post session_path, params: { email_address: other_driver.email_address, password: "password123" }
+    get driver_today_path(date: Date.current), as: :json
+    token = response.parsed_body.fetch("routes").first.fetch("stops").first.fetch("dynamic_catalog").fetch("products").find { |p| p["id"] == foreign.id }.fetch("snapshot_token")
+    delete session_path
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    payload = base_payload
+    payload[:product_lines] << { product_id: foreign.id, delivered_quantity: 1, pending_quantity: 0, unit_price: "800", snapshot_token: token }
+    id = SecureRandom.uuid
+    post driver_sync_operations_path, params: { operation_id: id, action_type: "close_stop", payload: payload }, as: :json
+    assert_equal "conflict", response.parsed_body["status"]
+    assert_equal @stop.id, @company.sync_operations.find_by!(operation_id: id).stop_id
+    assert_empty @stop.water_account_entries
+  end
+
+  test "cierre duplicado dinámico conserva ambas evidencias y se concilia sin movimientos" do
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    payload = base_payload
+    first, duplicate = SecureRandom.uuid, SecureRandom.uuid
+    post driver_sync_operations_path, params: { operation_id: first, action_type: "close_stop", payload: payload }, as: :json
+    assert_equal "applied", response.parsed_body["status"]
+    post driver_sync_operations_path, params: { operation_id: duplicate, action_type: "close_stop", payload: payload }, as: :json
+    assert_equal "conflict", response.parsed_body["status"]
+    [ first, duplicate ].each do |id|
+      blob = ActiveStorage::Blob.create_and_upload!(io: StringIO.new("%PDF-1.4 #{id}"), filename: "evidencia.pdf",
+        content_type: "application/pdf", identify: false,
+        metadata: { rutahoy_company_id: @company.id, rutahoy_uploaded_by_id: @driver.id })
+      post driver_stop_evidences_path(@stop), params: { operation_id: id, evidence_uuid: SecureRandom.uuid,
+        kind: "attachment", signed_blob_id: blob.signed_id }, as: :json
+      assert_response :success
+    end
+    rejected = @company.sync_operations.find_by!(operation_id: duplicate)
+    assert_equal 1, @stop.stop_evidences.count
+    assert_equal 1, rejected.sync_operation_evidences.count
+    counts = [ @stop.water_account_entries.count, @stop.water_payments.count, @stop.water_container_movements.count ]
+    delete session_path
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+    get admin_sync_operation_path(rejected)
+    assert_response :success
+    assert_includes response.body, "Total declarado"
+    assert_includes response.body, "20500.0"
+    patch resolve_admin_sync_operation_path(rejected), params: { resolution_reason: "Cierre duplicado" }
+    assert_response :redirect
+    assert_equal counts, [ @stop.water_account_entries.count, @stop.water_payments.count, @stop.water_container_movements.count ]
+    assert_equal payload[:product_lines].as_json, rejected.reload.payload["product_lines"]
+    delete session_path
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    get resolutions_driver_sync_operations_path, params: { operation_ids: [ duplicate ] }, as: :json
+    assert_includes response.parsed_body["resolved"], duplicate
+  end
+
+  test "cambios de catálogo posteriores conservan nombre precio tipo y factor firmados" do
+    extra = @company.products.create!(name: "Pack original", price: 400, sale_unit: "pack", returnable_container_type: @type, containers_per_unit: 6)
+    replacement = @company.returnable_container_types.create!(name: "Otro envase")
+    special = @customer.customer_products.create!(company: @company, product: extra, special_price: 350, usual_quantity: 0)
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    get driver_today_path(date: Date.current), as: :json
+    product = response.parsed_body.fetch("routes").first.fetch("stops").first.fetch("dynamic_catalog").fetch("products").find { |entry| entry["id"] == extra.id }
+    extra.update!(name: "Pack cambiado", price: 999, returnable_container_type: replacement, containers_per_unit: 2)
+    special.update!(special_price: 50)
+    payload = base_payload.merge(water_extra_confirmed: true)
+    payload[:product_lines] << { product_id: extra.id, delivered_quantity: 1, pending_quantity: 0, unit_price: product["unit_price"], snapshot_token: product["snapshot_token"] }
+    post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: payload }, as: :json
+    assert_equal "applied", response.parsed_body["status"], response.parsed_body.to_s
+    line = @stop.stop_product_lines.find_by!(product: extra)
+    assert_equal [ "Pack original", BigDecimal("350"), @type.id, 6 ], [ line.product_name, line.unit_price, line.returnable_container_type_id, line.containers_per_unit ]
+    assert_equal 9, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+    assert_equal 20850, @stop.reload.water_delivered_value
+  end
+
+  test "dos visitas offline del mismo cliente sincronizan con versiones y comprobantes originales" do
+    second = @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: @route,
+      water_planned_20l: 1, water_unit_price_20l: 5000, water_unit_price_12l: 3000)
+    extra = @company.products.create!(name: "Extra firmado", price: 400)
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    get driver_today_path(date: Date.current), as: :json
+    stops = response.parsed_body.fetch("routes").first.fetch("stops")
+    downloaded = stops.find { |entry| entry["id"] == second.id }
+    product = downloaded.fetch("dynamic_catalog").fetch("products").find { |entry| entry["id"] == extra.id }
+    payload = { stop_id: second.id, payload_version: 3, water_visit_version: downloaded["water_visit_version"],
+      status: "delivered", water_extra_confirmed: true, payments: { cash: "0" }, product_lines: [
+        { product_id: @water.id, delivered_quantity: 1, pending_quantity: 0, unit_price: "5000" },
+        { product_id: extra.id, delivered_quantity: 1, pending_quantity: 0, unit_price: product["unit_price"], snapshot_token: product["snapshot_token"] }
+      ], container_returns: [] }
+    post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: base_payload }, as: :json
+    assert_equal "applied", response.parsed_body["status"], response.parsed_body.to_s
+    id = SecureRandom.uuid
+    post driver_sync_operations_path, params: { operation_id: id, action_type: "close_stop", payload: payload }, as: :json
+    assert_equal "applied", response.parsed_body["status"], response.parsed_body.to_s
+    assert_equal 5400, second.reload.water_delivered_value
+    assert_equal 2, @customer.water_account_entries.where(kind: "sale").count
+    post driver_sync_operations_path, params: { operation_id: id, action_type: "close_stop", payload: payload }, as: :json
+    assert response.parsed_body["idempotent_replay"]
+    assert_equal 2, @customer.water_account_entries.where(kind: "sale").count
+  end
+
+  test "la cadena no acepta cierres de otro repartidor" do
+    other = @company.users.create!(name: "Otro", email_address: "chain-other@test.com", password: "password123", role: "driver")
+    other_route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: other, status: "published")
+    second = @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: other_route,
+      water_planned_20l: 1, water_unit_price_20l: 5000, water_unit_price_12l: 3000)
+    payload = { stop_id: second.id, payload_version: 3, water_visit_version: second.water_visit_version,
+      status: "delivered", payments: {}, product_lines: [ { product_id: @water.id, delivered_quantity: 1, pending_quantity: 0, unit_price: "5000" } ], container_returns: [] }
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: base_payload }, as: :json
+    assert_equal "applied", response.parsed_body["status"]
+    delete session_path
+    post session_path, params: { email_address: other.email_address, password: "password123" }
+    post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: payload }, as: :json
+    assert_equal "conflict", response.parsed_body["status"]
+    assert_equal "pending", second.reload.status
+  end
+
+  test "un cambio administrativo entre visitas impide encadenar una versión vieja" do
+    second = @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: @route,
+      water_planned_20l: 1, water_unit_price_20l: 5000, water_unit_price_12l: 3000)
+    payload = { stop_id: second.id, payload_version: 3, water_visit_version: second.water_visit_version,
+      status: "delivered", payments: {}, product_lines: [ { product_id: @water.id, delivered_quantity: 1, pending_quantity: 0, unit_price: "5000" } ], container_returns: [] }
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: base_payload }, as: :json
+    assert_equal "applied", response.parsed_body["status"]
+    @customer.reload.update!(notes: "Cambio administrativo")
+    id = SecureRandom.uuid
+    post driver_sync_operations_path, params: { operation_id: id, action_type: "close_stop", payload: payload }, as: :json
+    assert_equal "conflict", response.parsed_body["status"]
+    assert_equal payload[:water_visit_version], @company.sync_operations.find_by!(operation_id: id).payload["water_visit_version"]
+    assert_equal "pending", second.reload.status
+  end
+
   private
 
   def close(payload, id: SecureRandom.uuid)
-    DriverSync::ProcessOperation.new(user: @driver, allow_dynamic_products: true,
+    DriverSync::ProcessOperation.new(user: @driver,
       params: { operation_id: id, action: "close_stop", payload: payload }).call
   end
 

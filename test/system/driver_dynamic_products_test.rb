@@ -1,0 +1,641 @@
+require "application_system_test_case"
+
+class DriverDynamicProductsTest < ApplicationSystemTestCase
+  setup do
+    locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Móvil dinámico")
+    @company = Company.create!(name: "Agua dinámica", province_name: "Buenos Aires", business_type: "water_delivery",
+      dynamic_delivery_enabled: true, water_price_20l: 1000, water_price_12l: 600)
+    @driver = @company.users.create!(name: "Chofer", email_address: "dynamic-mobile@test.com", password: "password123", role: "driver")
+    @admin = @company.users.create!(name: "Admin", email_address: "dynamic-mobile-admin@test.com", password: "password123", role: "admin")
+    @customer = @company.customers.create!(name: "Cliente dinámico", street: "Mitre", locality: locality,
+      water_balance_20l: 2, water_balance_20l_known: true, water_account_opening_known: true)
+    @type = @company.returnable_container_types.create!(name: "Sifón")
+    Water::AdjustBalance.new(customer: @customer, container_type: @type, new_balance: 3, actor: @admin, reason: "Apertura", kind: "initial").call
+    @soda = @company.products.create!(name: "Soda", price: 700, returnable_container_type: @type)
+    @pack = @company.products.create!(name: "Pack soda", price: 2400, sale_unit: "pack", returnable_container_type: @type, containers_per_unit: 6)
+    @bottle = @company.products.create!(name: "Agua embotellada", price: 500, sale_unit: "pack")
+    @customer.customer_products.create!(company: @company, product: @soda, special_price: 550, usual_quantity: 1)
+    @route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, status: "published")
+    @stop = @company.stops.create!(customer: @customer, delivery_route: @route, scheduled_date: Date.current,
+      water_planned_20l: 2, water_unit_price_20l: 1000, water_unit_price_12l: 600)
+    StopProductLines::PrepareAdditional.call(@stop)
+    page.driver.browser.manage.window.resize_to(390, 844)
+    visit login_path
+    fill_in "email_address", with: @driver.email_address
+    fill_in "password", with: "password123"
+    click_button "Ingresar"
+    within "article", text: "Cliente dinámico" do
+      click_button "Cerrar parada"
+    end
+  end
+
+  test "venta mixta con precios, envases compartidos y cobro parcial" do
+    within "dialog[open]" do
+      assert_text "Soda"
+      assert_text "$550.0"
+      find("summary", text: "+ Agregar producto").click
+      fill_in "Buscar producto", with: "embotellada"
+      assert_no_button "Pack soda"
+      click_button "Agua embotellada"
+      find("[aria-label='Aumentar Entregados Agua embotellada']").click
+      find("summary", text: "+ Agregar producto").click
+      click_button "Pack soda"
+      find("[aria-label='Aumentar Entregados Pack soda']").click
+      assert_selector "[data-dynamic-balance='#{@type.id}']", count: 1
+      assert_text "Saldo: 3 antes · 10 después"
+      find("[aria-label='Aumentar Devueltos Sifón']").click
+      fill_in "Efectivo recibido ($)", with: "1000"
+      assert_text "Venta: $5.450,00"
+      assert page.evaluate_script("document.querySelector('dialog[open]').scrollWidth <= document.querySelector('dialog[open]').clientWidth")
+      page.accept_confirm { click_button "Guardar cierre" }
+    end
+    assert_no_selector "dialog[open]"
+    assert_text "Al día", wait: 20
+    assert_equal "delivered", @stop.reload.status
+    assert_equal 5450, @customer.water_account_entries.find_by!(kind: "sale").amount
+    assert_equal 1000, @customer.water_payments.sole.amount
+    assert_equal 9, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+    assert_equal 1, @stop.stop_product_lines.find_by!(product: @pack).delivered_quantity
+    assert_equal 1, @stop.stop_product_lines.find_by!(product: @bottle).delivered_quantity
+    product_audit = StopProductLines::IntegrityAudit.call(company: @company)
+    assert_includes product_audit.delete(:additional_sales), @stop.id
+    product_audit.each_value { |entries| assert_empty entries }
+    ContainerBalances::IntegrityAudit.call(company: @company).each_value { |entries| assert_empty entries }
+  end
+  test "entrega parcial conserva soda pendiente en el reintento" do
+    within "dialog[open]" do
+      find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
+      find(".rh-cselect-option", text: "Entrega parcial").click
+      find("[aria-label='Disminuir Entregados Soda']").click
+      find("[aria-label='Aumentar Pendientes Soda']").click
+      find("[data-driver-pwa-target='rescheduleBox'] .rh-cdate-trigger").click
+      find(".rh-dp-day[aria-label='#{(Date.current + 1).strftime('%d/%m/%Y')}']").click
+      click_button "Guardar cierre"
+    end
+    assert_no_selector "dialog[open]"
+    assert_text "Al día", wait: 20
+    assert_equal "partially_delivered", @stop.reload.status
+    retry_stop = @company.stops.find_by!(scheduled_date: Date.current + 1)
+    assert_equal 1, retry_stop.stop_product_lines.find_by!(product: @soda).planned_quantity
+    assert_equal 2000, @customer.water_account_entries.find_by!(kind: "sale").amount
+  end
+
+  test "sin compra devuelve envases sin vender productos" do
+    within "dialog[open]" do
+      find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
+      find(".rh-cselect-option", text: "No necesitaba agua").click
+      find("[aria-label='Aumentar Devueltos Sifón']").click
+      click_button "Guardar cierre"
+    end
+    assert_no_selector "dialog[open]"
+    assert_text "Al día", wait: 20
+    assert_equal "no_purchase", @stop.reload.status
+    assert_equal 2, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+    assert_empty @stop.water_account_entries
+  end
+
+  test "transferencia queda pendiente sin reducir la deuda confirmada" do
+    within "dialog[open]" do
+      fill_in "Transferencia declarada ($)", with: "500"
+      assert_text "Transferencias a revisar: $500,00"
+      click_button "Guardar cierre"
+    end
+    assert_no_selector "dialog[open]"
+    assert_text "Al día", wait: 20
+    assert_equal "pending", @customer.water_payments.sole.status
+    assert_equal 2550, @customer.water_account_balance
+  end
+
+  test "reprogramación conserva los productos previstos sin generar venta" do
+    within "dialog[open]" do
+      find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
+      find(".rh-cselect-option", text: "Reprogramar").click
+      find("[data-driver-pwa-target='rescheduleBox'] .rh-cdate-trigger").click
+      find(".rh-dp-day[aria-label='#{(Date.current + 1).strftime('%d/%m/%Y')}']").click
+      click_button "Guardar cierre"
+    end
+    assert_no_selector "dialog[open]"
+    assert_text "Al día", wait: 20
+    assert_equal "rescheduled", @stop.reload.status
+    retry_stop = @company.stops.find_by!(scheduled_date: Date.current + 1)
+    assert_equal 1, retry_stop.stop_product_lines.find_by!(product: @soda).planned_quantity
+    assert_empty @stop.water_account_entries
+  end
+
+  test "jornada offline conserva ventas cobros envases reintento y evidencia tras reautenticación" do
+    locality = @customer.locality
+    partial_customer = @company.customers.create!(name: "Cliente parcial", street: "Belgrano", locality: locality,
+      water_balance_20l_known: true, water_account_opening_known: true)
+    partial_customer.customer_products.create!(company: @company, product: @soda, usual_quantity: 2, special_price: 550)
+    Water::AdjustBalance.new(customer: partial_customer, container_type: @type, new_balance: 0, actor: @admin, reason: "Apertura", kind: "initial").call
+    partial_stop = @company.stops.create!(customer: partial_customer, delivery_route: @route, scheduled_date: Date.current,
+      water_planned_20l: 1, water_unit_price_20l: 1000, water_unit_price_12l: 600)
+    StopProductLines::PrepareAdditional.call(partial_stop)
+    debtor = @company.customers.create!(name: "Cliente deudor", street: "San Martín", locality: locality,
+      water_balance_20l: 2, water_balance_20l_known: true, water_account_opening_known: true)
+    debtor.water_account_entries.create!(company: @company, kind: "opening", amount: 1000, actor: @admin)
+    debtor_stop = @company.stops.create!(customer: debtor, delivery_route: @route, scheduled_date: Date.current,
+      water_unit_price_20l: 1000, water_unit_price_12l: 600)
+    credit = @company.customers.create!(name: "Cliente saldo a favor", street: "Rivadavia", locality: locality,
+      water_balance_20l_known: true, water_account_opening_known: true)
+    credit.water_account_entries.create!(company: @company, kind: "opening", amount: -1200, actor: @admin)
+    credit_stop = @company.stops.create!(customer: credit, delivery_route: @route, scheduled_date: Date.current,
+      water_planned_20l: 1, water_unit_price_20l: 1000, water_unit_price_12l: 600)
+    unplanned = @company.customers.create!(name: "Cliente sin consumo", street: "Sarmiento", locality: locality,
+      water_account_opening_known: true)
+    Water::AdjustBalance.new(customer: unplanned, container_type: @type, new_balance: 0, actor: @admin, reason: "Apertura", kind: "initial").call
+    unplanned_stop = @company.stops.create!(customer: unplanned, delivery_route: @route, scheduled_date: Date.current,
+      water_unit_price_20l: 1000, water_unit_price_12l: 600)
+    rescheduled_customer = @company.customers.create!(name: "Cliente reprogramado", street: "Caseros", locality: locality,
+      water_balance_12l_known: true, water_account_opening_known: true)
+    rescheduled_stop = @company.stops.create!(customer: rescheduled_customer, delivery_route: @route, scheduled_date: Date.current,
+      water_planned_12l: 1, water_unit_price_20l: 1000, water_unit_price_12l: 600)
+    other_driver = @company.users.create!(name: "Segundo", email_address: "dynamic-mobile-second@test.com", password: "password123", role: "driver")
+    other_route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: other_driver, status: "published")
+    unknown = @company.customers.create!(name: "Cliente saldo desconocido", street: "Perú", locality: locality, water_account_opening_known: true)
+    unknown_stop = @company.stops.create!(customer: unknown, delivery_route: other_route, scheduled_date: Date.current,
+      water_unit_price_20l: 1000, water_unit_price_12l: 600)
+    within "dialog[open]" do
+      click_button "Cancelar"
+    end
+    page.refresh
+    assert_text "Cliente deudor"
+    browser = page.driver.browser
+    browser.execute_cdp("Network.enable")
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
+    within "article", text: "Cliente dinámico" do
+      click_button "Cerrar parada"
+    end
+    within "dialog[open]" do
+      find("summary", text: "+ Agregar producto").click
+      click_button "Agua embotellada"
+      find("[aria-label='Aumentar Entregados Agua embotellada']").click
+      fill_in "Efectivo recibido ($)", with: "500"
+      page.execute_script <<~JS
+        const files = new DataTransfer();
+        files.items.add(new File(['%PDF-1.4 jornada'], 'jornada.pdf', { type: 'application/pdf' }));
+        document.querySelector('[data-driver-pwa-target=attachmentsInput]').files = files.files;
+      JS
+      page.accept_confirm { click_button "Guardar cierre" }
+    end
+    assert_no_selector "dialog[open]"
+    within "article", text: "Cliente parcial" do
+      click_button "Cerrar parada"
+    end
+    within "dialog[open]" do
+      find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
+      find(".rh-cselect-option", text: "Entrega parcial").click
+      find("[aria-label='Disminuir Entregados Soda']").click
+      find("[aria-label='Aumentar Pendientes Soda']").click
+      find("[data-driver-pwa-target='rescheduleBox'] .rh-cdate-trigger").click
+      find(".rh-dp-day[aria-label='#{(Date.current + 1).strftime('%d/%m/%Y')}']").click
+      fill_in "Transferencia declarada ($)", with: "250"
+      click_button "Guardar cierre"
+    end
+    assert_no_selector "dialog[open]"
+    within "article", text: "Cliente deudor" do
+      click_button "Cerrar parada"
+    end
+    within "dialog[open]" do
+      find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
+      find(".rh-cselect-option", text: "No necesitaba agua").click
+      water_type = @company.returnable_container_types.find_by!(historical_key: "water_20l")
+      type_name = water_type.name
+      find("[aria-label='Aumentar Devueltos #{type_name}']").click
+      fill_in "Efectivo recibido ($)", with: "100"
+      click_button "Guardar cierre"
+    end
+    assert_no_selector "dialog[open]"
+    within "article", text: "Cliente saldo a favor" do
+      click_button "Cerrar parada"
+    end
+    within "dialog[open]" do
+      assert_text "Saldo a favor anterior"
+      click_button "Guardar cierre"
+    end
+    assert_no_selector "dialog[open]"
+    within "article", text: "Cliente sin consumo" do
+      click_button "Cerrar parada"
+    end
+    within "dialog[open]" do
+      find("summary", text: "+ Agregar producto").click
+      click_button "Pack soda"
+      find("[aria-label='Aumentar Entregados Pack soda']").click
+      find("[aria-label='Aumentar Devueltos Sifón']").click
+      page.accept_confirm { click_button "Guardar cierre" }
+    end
+    assert_no_selector "dialog[open]"
+    within "article", text: "Cliente reprogramado" do
+      click_button "Cerrar parada"
+    end
+    within "dialog[open]" do
+      find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
+      find(".rh-cselect-option", text: "Reprogramar").click
+      find("[data-driver-pwa-target='rescheduleBox'] .rh-cdate-trigger").click
+      find(".rh-dp-day[aria-label='#{(Date.current + 1).strftime('%d/%m/%Y')}']").click
+      click_button "Guardar cierre"
+    end
+    assert_no_selector "dialog[open]"
+    assert_text "Sin confirmar"
+    queued = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => done(await OfflineDB.listOperations()));
+    JS
+    assert_equal 6, queued.length
+    @bottle.update!(name: "Botella renombrada", price: 999)
+    @driver.sessions.delete_all
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+    page.execute_script("window.dispatchEvent(new Event('online'))")
+    assert_text "La sesión venció", wait: 20
+    visit login_path
+    fill_in "email_address", with: @driver.email_address
+    fill_in "password", with: "password123"
+    click_button "Ingresar"
+    assert_text "Cierre registrado", count: 6, wait: 30
+    assert_no_text "Sin confirmar", wait: 30
+    assert_text "Al día", wait: 30
+    assert_equal [ "delivered", "partially_delivered", "no_purchase" ], [ @stop.reload.status, partial_stop.reload.status, debtor_stop.reload.status ]
+    assert_equal 3050, @stop.water_delivered_value
+    assert_equal 2550, @customer.water_account_balance
+    assert_equal 500, @stop.water_payments.sole.amount
+    assert_equal 4, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+    assert_equal 4, @customer.reload.water_balance_20l
+    assert_equal 500, @stop.stop_product_lines.find_by!(product: @bottle).unit_price
+    assert_equal 1550, partial_stop.water_delivered_value
+    assert_equal 1, partial_stop.stop_product_lines.find_by!(product: @soda).pending_quantity
+    retry_stop = @company.stops.find_by!(customer: partial_customer, scheduled_date: Date.current + 1)
+    assert_equal 1, retry_stop.stop_product_lines.find_by!(product: @soda).planned_quantity
+    assert_equal "pending", partial_stop.water_payments.sole.status
+    assert_equal 250, partial_stop.water_payments.sole.amount
+    assert_equal 1550, partial_customer.water_account_balance
+    assert_equal 900, debtor.water_account_balance
+    assert_equal 1, debtor.reload.water_balance_20l
+    assert_equal 1, @stop.stop_evidences.count
+    assert_equal "completed", @route.reload.status
+    assert_equal "delivered", credit_stop.reload.status
+    assert_equal(-200, credit.water_account_balance)
+    assert_equal "delivered", unplanned_stop.reload.status
+    assert_equal 2400, unplanned_stop.water_delivered_value
+    assert_equal 5, unplanned.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+    assert_equal "rescheduled", rescheduled_stop.reload.status
+    assert_equal 1, @company.stops.find_by!(customer: rescheduled_customer, scheduled_date: Date.current + 1).water_planned_12l
+    assert_equal 6, @company.sync_operations.where(action: "close_stop", status: "applied").count
+    queued.each do |operation|
+      assert_equal operation["payload"], @company.sync_operations.find_by!(operation_id: operation["operation_id"]).payload
+    end
+    assert_equal 2, @company.incidents.where(stop_id: [ partial_stop.id, rescheduled_stop.id ]).count
+    first_recorded = queued.find { |operation| operation.dig("payload", "stop_id") == @stop.id }
+    replay = page.evaluate_async_script <<~JS, first_recorded
+      const done = arguments[arguments.length - 1], operation = arguments[0];
+      const root = document.querySelector('[data-controller="driver-pwa"]');
+      fetch(root.dataset.driverPwaSyncUrlValue, { method: 'POST', headers: { 'Content-Type': 'application/json',
+        'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '', Accept: 'application/json' },
+        body: JSON.stringify(operation) }).then(response => response.json()).then(done).catch(error => done({ error: error.message }));
+    JS
+    assert replay["idempotent_replay"]
+    assert_equal 1, @stop.water_account_entries.where(kind: "sale").count
+    Capybara.using_session(:segundo_repartidor_4c) do
+      visit login_path
+      fill_in "email_address", with: other_driver.email_address
+      fill_in "password", with: "password123"
+      click_button "Ingresar"
+      within "article", text: "Cliente saldo desconocido" do
+        click_button "Cerrar parada"
+      end
+      within "dialog[open]" do
+        assert_text "Saldo inicial sin confirmar"
+        find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
+        find(".rh-cselect-option", text: "No necesitaba agua").click
+        click_button "Guardar cierre"
+      end
+      assert_no_selector "dialog[open]"
+      assert_no_text "Sin confirmar", wait: 30
+      assert_equal "no_purchase", unknown_stop.reload.status
+      assert_equal "completed", other_route.reload.status
+      assert_empty unknown_stop.water_container_movements
+    end
+    original = queued.find { |operation| operation.dig("payload", "stop_id") == @stop.id }
+    duplicate_id = SecureRandom.uuid
+    counts = [ @stop.water_account_entries.count, @stop.water_payments.count, @stop.water_container_movements.count ]
+    Capybara.using_session(:dispositivo_duplicado_4c) do
+      visit login_path
+      fill_in "email_address", with: @driver.email_address
+      fill_in "password", with: "password123"
+      click_button "Ingresar"
+      assert_text "Sincronización automática activa"
+      saved = page.evaluate_async_script <<~JS, duplicate_id, original["payload"]
+        const done = arguments[arguments.length - 1];
+        const [operationId, payload] = arguments;
+        import('lib/offline_db').then(async ({ OfflineDB, generateUuid }) => {
+          const evidence = { evidence_uuid: generateUuid(), operation_id: operationId, stop_id: payload.stop_id,
+            kind: 'attachment', filename: 'duplicado.pdf', blob: new Blob(['%PDF-1.4 duplicado'], { type: 'application/pdf' }), created_at: Date.now() };
+          await OfflineDB.enqueueClosure({ operation_id: operationId, action_type: 'close_stop', payload, created_at: Date.now() }, [evidence]);
+          window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller="driver-pwa"]'), 'driver-pwa').syncNow();
+          done('ok');
+        }).catch((error) => done(error.message));
+      JS
+      assert_equal "ok", saved
+      assert_text "Atención", wait: 30
+      status = page.evaluate_async_script <<~JS, duplicate_id
+        const done = arguments[arguments.length - 1], id = arguments[0];
+        import('lib/offline_db').then(async ({ OfflineDB }) => {
+          for (let i = 0; i < 200; i++) {
+            const op = (await OfflineDB.listOperations()).find(item => item.operation_id === id);
+            if (op?.sync_state === 'rejected' && !(await OfflineDB.listEvidences()).some(item => item.operation_id === id)) return done('ok');
+            await new Promise(resolve => setTimeout(resolve, 100));
+          }
+          done('timeout');
+        });
+      JS
+      assert_equal "ok", status
+    end
+    duplicate = @company.sync_operations.find_by!(operation_id: duplicate_id)
+    assert_equal "conflict", duplicate.status
+    assert_equal original["payload"], duplicate.payload
+    assert_equal 1, duplicate.sync_operation_evidences.count
+    Capybara.using_session(:administracion_4c) do
+      visit login_path
+      fill_in "email_address", with: @admin.email_address
+      fill_in "password", with: "password123"
+      click_button "Ingresar"
+      assert_current_path admin_planning_path, wait: 20
+      visit admin_sync_operation_path(duplicate)
+      assert_text "Productos y envases declarados"
+      assert_text "Agua embotellada"
+      fill_in "Motivo de la conciliación", with: "Es la misma visita"
+      click_button "Confirmar conciliación"
+      assert_text "Conciliado por", wait: 20
+    end
+    assert duplicate.reload.resolved_at?
+    assert_equal counts, [ @stop.water_account_entries.count, @stop.water_payments.count, @stop.water_container_movements.count ]
+    Capybara.using_session(:dispositivo_duplicado_4c) do
+      page.execute_script("window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller=driver-pwa]'), 'driver-pwa').syncNow()")
+      assert_text "Al día", wait: 30
+      remaining = page.evaluate_async_script <<~JS, duplicate_id
+        const done = arguments[arguments.length - 1], id = arguments[0];
+        import('lib/offline_db').then(async ({ OfflineDB }) => done((await OfflineDB.listOperations()).some(item => item.operation_id === id)));
+      JS
+      assert_not remaining
+    end
+    product_audit = StopProductLines::IntegrityAudit.call(company: @company)
+    assert_includes product_audit.delete(:additional_sales), @stop.id
+    product_audit.each_value { |entries| assert_empty entries }
+    ContainerBalances::IntegrityAudit.call(company: @company).each_value { |entries| assert_empty entries }
+  ensure
+    browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+  end
+
+  test "una actualización de la hoja no sustituye la versión del formulario abierto" do
+    version = @stop.water_visit_version
+    @stop.update!(water_planned_20l: 3)
+    refreshed = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller="driver-pwa"]'), 'driver-pwa');
+      controller.loadRoutes().then(() => done('ok')).catch((error) => done(error.message));
+    JS
+    assert_equal "ok", refreshed
+    within "dialog[open]" do
+      click_button "Guardar cierre"
+    end
+    assert_no_selector "dialog[open]"
+    assert_text "Atención", wait: 30
+    operation = @company.sync_operations.find_by!(action: "close_stop")
+    assert_equal "conflict", operation.status
+    assert_equal version, operation.payload["water_visit_version"]
+    assert_equal "pending", @stop.reload.status
+    assert_empty @stop.water_account_entries
+  end
+
+  test "dos visitas offline del mismo cliente mantienen saldo proyectado y sincronizan" do
+    second = @company.stops.create!(customer: @customer, delivery_route: @route, scheduled_date: Date.current,
+      water_planned_20l: 1, water_unit_price_20l: 1000, water_unit_price_12l: 600)
+    within "dialog[open]" do
+      click_button "Cancelar"
+    end
+    page.refresh
+    assert_selector "article", text: "Cliente dinámico", count: 2
+    browser = page.driver.browser
+    browser.execute_cdp("Network.enable")
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
+    open_dynamic_stop(0)
+    within "dialog[open]" do
+      click_button "Guardar cierre"
+    end
+    assert_no_selector "dialog[open]"
+    assert_text "Saldo proyectado"
+    open_dynamic_stop(1)
+    within "dialog[open]" do
+      assert_text "Deuda anterior proyectada"
+      click_button "Guardar cierre"
+    end
+    assert_no_selector "dialog[open]"
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+    page.execute_script("window.dispatchEvent(new Event('online'))")
+    assert_text "Al día", wait: 30
+    assert_equal "delivered", @stop.reload.status
+    assert_equal "delivered", second.reload.status
+    assert_equal 3550, @customer.water_account_balance
+    assert_equal 2, @customer.water_account_entries.where(kind: "sale").count
+  ensure
+    browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+  end
+
+  test "actualizar service worker conserva la operación pendiente" do
+    skip "Service worker requiere origen seguro" unless page.evaluate_script("'serviceWorker' in navigator")
+    ready = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      Promise.race([navigator.serviceWorker.ready.then(() => 'ready'), new Promise((resolve) => setTimeout(() => resolve('timeout'), 10000))]).then(done);
+    JS
+    assert_equal "ready", ready
+    browser = page.driver.browser
+    browser.execute_cdp("Network.enable")
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
+    within "dialog[open]" do
+      click_button "Guardar cierre"
+    end
+    assert_no_selector "dialog[open]"
+    browser.execute_cdp("Network.setBlockedURLs", urls: [ "*sincronizar*" ])
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+    result = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      (async () => {
+        const { OfflineDB } = await import('lib/offline_db');
+        const before = await OfflineDB.listOperations();
+        await navigator.serviceWorker.ready;
+        const reg = await navigator.serviceWorker.register('/service-worker?revision=4c-test', { scope: '/' });
+        const worker = reg.installing || reg.waiting || reg.active;
+        if (worker.state !== 'activated') await new Promise((resolve) => worker.addEventListener('statechange', () => { if (worker.state === 'activated') resolve(); }));
+        const after = await OfflineDB.listOperations();
+        done({ before: JSON.stringify(before), after: JSON.stringify(after), script: reg.active.scriptURL });
+      })().catch((error) => done({ error: error.message }));
+    JS
+    assert_nil result["error"]
+    assert_includes result["script"], "revision=4c-test"
+    assert_equal result["before"], result["after"]
+    assert_includes result["after"], '"payload_version":3'
+    browser.execute_cdp("Network.setBlockedURLs", urls: [])
+    page.execute_script("window.dispatchEvent(new Event('online'))")
+    assert_text "Al día", wait: 30
+    assert_equal "delivered", @stop.reload.status
+  ensure
+    browser&.execute_cdp("Network.setBlockedURLs", urls: [])
+    browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+  end
+
+  test "respuesta perdida después del cierre se reintenta sin duplicar movimientos" do
+    browser = page.driver.browser
+    browser.execute_cdp("Network.enable")
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
+    within "dialog[open]" do
+      fill_in "Efectivo recibido ($)", with: "500"
+      click_button "Guardar cierre"
+    end
+    assert_no_selector "dialog[open]"
+    page.execute_script <<~JS
+      window.__lostClosureResponse = 0;
+      const originalFetch = window.fetch.bind(window);
+      window.fetch = async (...args) => {
+        const response = await originalFetch(...args);
+        if (!window.__lostClosureResponse && String(args[0]).includes('/sincronizar') && args[1]?.method === 'POST') {
+          window.__lostClosureResponse = 1;
+          throw new TypeError('Respuesta perdida después de enviar');
+        }
+        return response;
+      };
+    JS
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+    page.execute_script("window.dispatchEvent(new Event('online'))")
+    assert_text "Al día", wait: 30
+    assert_no_text "Error de red al sincronizar", wait: 20
+    assert_equal 1, page.evaluate_script("window.__lostClosureResponse")
+    assert_equal 1, @company.sync_operations.where(action: "close_stop", status: "applied").count
+    assert_equal 1, @stop.water_account_entries.where(kind: "sale").count
+    assert_equal 1, @stop.water_payments.count
+    assert_equal 2, @stop.water_container_movements.count
+  ensure
+    browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+  end
+
+  test "sesión vencida entre verificación y envío no elimina la operación" do
+    browser = page.driver.browser
+    browser.execute_cdp("Network.enable")
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
+    within "dialog[open]" do
+      click_button "Guardar cierre"
+    end
+    assert_no_selector "dialog[open]"
+    page.execute_script <<~JS
+      const originalFetch = window.fetch.bind(window);
+      window.fetch = async (...args) => {
+        if (String(args[0]).includes('/sincronizar') && args[1]?.method === 'POST') {
+          document.documentElement.dataset.syncPaused = 'true';
+          await new Promise((resolve) => { window.resumeClosureRequest = resolve; });
+        }
+        return originalFetch(...args);
+      };
+    JS
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+    page.execute_script("window.dispatchEvent(new Event('online'))")
+    assert_selector "html[data-sync-paused='true']", visible: :all, wait: 20
+    @driver.sessions.delete_all
+    page.execute_script("window.resumeClosureRequest()")
+    assert_text "La sesión venció", wait: 20
+    pending = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => done((await OfflineDB.listOperations()).length));
+    JS
+    assert_equal 1, pending
+    assert_equal "pending", @stop.reload.status
+    visit login_path
+    fill_in "email_address", with: @driver.email_address
+    fill_in "password", with: "password123"
+    click_button "Ingresar"
+    assert_text "Cierre registrado", wait: 30
+    assert_no_text "Sin confirmar", wait: 30
+    assert_text "Al día", wait: 30
+    assert_equal 1, @company.sync_operations.where(action: "close_stop", status: "applied").count
+  ensure
+    browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+  end
+
+  test "sesión vencida conserva cierre y evidencia hasta reingresar" do
+    browser = page.driver.browser
+    browser.execute_cdp("Network.enable")
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
+    within "dialog[open]" do
+      page.execute_script <<~JS
+        const files = new DataTransfer();
+        files.items.add(new File(['%PDF-1.4 prueba'], 'evidencia.pdf', { type: 'application/pdf' }));
+        document.querySelector('[data-driver-pwa-target=attachmentsInput]').files = files.files;
+      JS
+      click_button "Guardar cierre"
+    end
+    assert_no_selector "dialog[open]"
+    assert_text "Sin confirmar"
+    @driver.sessions.delete_all
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+    page.execute_script("window.dispatchEvent(new Event('online'))")
+    assert_text "La sesión venció", wait: 20
+    assert_equal "pending", @stop.reload.status
+    visit login_path
+    fill_in "email_address", with: @driver.email_address
+    fill_in "password", with: "password123"
+    click_button "Ingresar"
+    assert_text "Cierre registrado", wait: 30
+    assert_no_text "Sin confirmar", wait: 30
+    assert_text "Al día", wait: 30
+    assert_equal "delivered", @stop.reload.status
+    assert_equal 1, @stop.stop_evidences.count
+    assert_equal 1, @company.sync_operations.where(action: "close_stop", status: "applied").count
+  ensure
+    browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+  end
+
+  test "cierre sin conexión conserva productos y sincroniza una sola vez" do
+    browser = page.driver.browser
+    browser.execute_cdp("Network.enable")
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
+    within "dialog[open]" do
+      find("summary", text: "+ Agregar producto").click
+      click_button "Agua embotellada"
+      find("[aria-label='Aumentar Entregados Agua embotellada']").click
+      page.accept_confirm do
+        page.execute_script <<~JS
+          const form = document.querySelector('dialog[open] form');
+          form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+          form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        JS
+      end
+    end
+    assert_no_selector "dialog[open]"
+    assert_text "Sin confirmar"
+    assert_text "Agua embotellada × 1"
+    browser.execute_cdp("Network.setBlockedURLs", urls: [ "*sincronizar*" ])
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+    page.refresh
+    assert_text "Sin confirmar"
+    assert_text "Agua embotellada × 1"
+    assert_equal "pending", @stop.reload.status
+    browser.execute_cdp("Network.setBlockedURLs", urls: [])
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+    page.execute_script("window.dispatchEvent(new Event('online'))")
+    assert_text "Al día", wait: 20
+    assert_equal "delivered", @stop.reload.status
+    assert_equal 3050, @customer.water_account_entries.find_by!(kind: "sale").amount
+    assert_equal 1, @company.sync_operations.where(action: "close_stop", status: "applied").count
+  ensure
+    browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+  end
+  private
+
+  def open_dynamic_stop(index)
+    attempts = 0
+    begin
+      all("article", text: "Cliente dinámico").to_a.fetch(index).click_button "Cerrar parada"
+    rescue Selenium::WebDriver::Error::StaleElementReferenceError
+      attempts += 1
+      retry if attempts < 4
+      raise
+    end
+  end
+end

@@ -63,8 +63,16 @@ class Stop < ApplicationRecord
   validate :legacy_water_delivery_within_plan
   validate :frozen_water_prices, on: :update
   validates :water_plan_source, inclusion: { in: %w[manual automatic] }
+  attr_accessor :dynamic_delivery_mode_override
+
+  before_validation :set_dynamic_delivery_mode, on: :create
   before_update :mark_manually_changed_water_plan
   after_save :sync_legacy_product_lines
+
+  def set_dynamic_delivery_mode
+    self.dynamic_delivery_required = dynamic_delivery_mode_override.nil? ? DriverSync::DynamicDelivery.enabled_for_company?(company) : dynamic_delivery_mode_override
+  end
+  private :set_dynamic_delivery_mode
 
   scope :for_date, ->(date) { where(scheduled_date: date) }
   scope :unassigned, -> { where(delivery_route_id: nil).where.not(status: "skipped") }

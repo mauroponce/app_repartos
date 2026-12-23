@@ -17,7 +17,7 @@ module Driver
       if current_company.water_delivery?
         stops = @routes.flat_map(&:stops)
         ActiveRecord::Associations::Preloader.new(records: stops, associations: :stop_product_lines).call
-        @catalog_snapshot = DriverSync::CatalogSnapshot.new(company: current_company, stops: stops)
+        @catalog_snapshot = DriverSync::CatalogSnapshot.new(company: current_company, stops: stops, actor: current_user)
         customer_ids = stops.map(&:customer_id).uniq
         @account_balances = current_company.water_account_entries.where(customer_id: customer_ids).group(:customer_id).sum(:amount)
         @pending_transfers = current_company.water_payments.where(customer_id: customer_ids,

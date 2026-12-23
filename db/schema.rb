@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_050100) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_070000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -67,8 +67,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_050100) do
     t.string "business_type", default: "general_delivery", null: false
     t.boolean "water_20l_enabled", default: true, null: false
     t.boolean "water_12l_enabled", default: true, null: false
+    t.boolean "dynamic_delivery_enabled", default: false, null: false
     t.index ["demo"], name: "index_companies_on_single_demo", unique: true, where: "(demo = true)"
     t.index ["depot_locality_id"], name: "index_companies_on_depot_locality_id"
+    t.check_constraint "NOT dynamic_delivery_enabled OR business_type::text = 'water_delivery'::text", name: "companies_dynamic_delivery_water_only"
     t.check_constraint "business_type::text = ANY (ARRAY['general_delivery'::character varying, 'water_delivery'::character varying]::text[])", name: "companies_valid_business_type"
     t.check_constraint "default_departure_time::text ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text AND default_service_minutes >= 0 AND default_service_minutes <= 240", name: "companies_valid_routing_defaults"
     t.check_constraint "depot_latitude IS NULL AND depot_longitude IS NULL OR depot_latitude IS NOT NULL AND depot_longitude IS NOT NULL AND depot_latitude >= '-90'::integer::numeric AND depot_latitude <= 90::numeric AND depot_longitude >= '-180'::integer::numeric AND depot_longitude <= 180::numeric", name: "companies_valid_depot_coordinates"
@@ -821,6 +823,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_050100) do
     t.integer "water_pending_20l_count", default: 0, null: false
     t.integer "water_pending_12l_count", default: 0, null: false
     t.string "water_plan_source", default: "manual", null: false
+    t.boolean "dynamic_delivery_required", default: false, null: false
     t.index ["closed_by_id"], name: "index_stops_on_closed_by_id"
     t.index ["company_id", "id"], name: "index_stops_on_company_id_and_id", unique: true
     t.index ["company_id", "scheduled_date", "customer_schedule_id"], name: "index_stops_unique_daily_schedule", unique: true, where: "(customer_schedule_id IS NOT NULL)"
@@ -896,7 +899,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_050100) do
     t.datetime "resolved_at"
     t.text "resolution_reason"
     t.string "resolution_decision"
+    t.datetime "customer_version_from"
+    t.datetime "customer_version_to"
     t.index ["company_id", "operation_id"], name: "index_sync_operations_on_company_id_and_operation_id", unique: true
+    t.index ["company_id", "user_id", "customer_version_from", "customer_version_to"], name: "index_sync_operations_customer_version_chain"
     t.index ["company_id"], name: "index_sync_operations_on_company_id"
     t.index ["confirmed_operation_id"], name: "index_sync_operations_on_confirmed_operation_id"
     t.index ["delivery_route_id"], name: "index_sync_operations_on_delivery_route_id"

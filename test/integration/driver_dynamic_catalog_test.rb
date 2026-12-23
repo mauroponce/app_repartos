@@ -37,6 +37,7 @@ class DriverDynamicCatalogTest < ActionDispatch::IntegrationTest
     balance = data["container_types"].find { |c| c["id"] == @type.id }
     assert_not balance["opening_known"]
     assert_nil balance["quantity"]
+    assert balance["requires_initial_balance"]
   end
 
   test "version three closes historical products at frozen prices once" do
@@ -157,6 +158,25 @@ class DriverDynamicCatalogTest < ActionDispatch::IntegrationTest
     assert_equal "900", operation.payload["product_lines"].first["unit_price"]
     assert_empty @customer.water_account_entries
     assert_empty @customer.water_container_movements
+  end
+
+  test "una operación histórica previa sigue disponible después de activar la empresa" do
+    version = @stop.water_visit_version
+    @company.update!(dynamic_delivery_enabled: true)
+    get driver_today_path(date: Date.current), as: :json
+    assert_not response.parsed_body.fetch("routes").first.fetch("stops").first.fetch("dynamic_catalog")["additional_products_enabled"]
+    payload = { payload_version: 2, stop_id: @stop.id, water_visit_version: version, status: "delivered",
+      water_delivered_20l: 1, water_delivered_12l: 2, payments: {} }
+    post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: payload }, as: :json
+    assert_equal "applied", response.parsed_body["status"], response.parsed_body.to_s
+    assert_equal 2100, @customer.water_account_entries.find_by!(kind: "sale").amount
+  end
+
+  test "la activación no está disponible para empresas de reparto general" do
+    general = Company.create!(name: "General", province_name: "Buenos Aires", business_type: "general_delivery")
+    assert_not general.dynamic_delivery_enabled?
+    general.dynamic_delivery_enabled = true
+    assert_not general.valid?
   end
 
   private

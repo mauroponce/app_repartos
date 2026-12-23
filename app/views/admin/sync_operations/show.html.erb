@@ -1,8 +1,11 @@
 <% rows = closure_rows(current_company.water_delivery?) %>
+<% rows = rows.reject { |row| row[1].start_with?("water_") } if @catalog_comparison %>
 <% left_payload = @confirmed&.payload || {} %>
 <% right_payload = @operation.payload || {} %>
 <% visible_keys = rows.map { |row| row[1].split('.').first }.uniq %>
 <% extra_keys = (left_payload.keys | right_payload.keys) - visible_keys %>
+<% protocol_keys = %w[payload_version product_lines container_returns water_delivered_20l water_delivered_12l water_pending_20l water_pending_12l water_returned_20l water_returned_12l] %>
+<% extra_keys -= protocol_keys if @catalog_comparison %>
 <% extra_differences = extra_keys.select { |key| left_payload[key] != right_payload[key] } %>
 <% left_payments, right_payments = left_payload["payments"], right_payload["payments"] %>
 <% payment_extra_difference = if left_payments.is_a?(Hash) && right_payments.is_a?(Hash)
@@ -12,9 +15,11 @@ else
 end %>
 <% differences = rows.select { |_, key, type| closure_comparable(closure_value(@confirmed, key), type) != closure_comparable(closure_value(@operation, key), type) } %>
 <% monetary_difference = differences.any? { |row| row[2] == :money } || payment_extra_difference %>
-<% different = differences.any? || extra_differences.any? || payment_extra_difference %>
+<% catalog_rows = @catalog_comparison ? @catalog_comparison[:products] + @catalog_comparison[:returns] : [] %>
+<% different = differences.any? || extra_differences.any? || payment_extra_difference || catalog_rows.any? { |row| row[:different] } %>
 <% required_keys = current_company.water_delivery? ? %w[status water_delivered_20l water_delivered_12l water_returned_20l water_returned_12l payments.cash payments.transfer] : %w[status collected_amount payment_method] %>
-<% incomplete = required_keys.any? { |key| closure_value(@confirmed, key).blank? || closure_value(@operation, key).blank? } %>
+<% required_keys -= %w[water_delivered_20l water_delivered_12l water_returned_20l water_returned_12l] if @catalog_comparison %>
+<% incomplete = required_keys.any? { |key| closure_value(@confirmed, key).blank? || closure_value(@operation, key).blank? } || catalog_rows.any? { |row| row[:incomplete] } || (@catalog_comparison && @catalog_comparison[:totals].values.any?(&:nil?)) %>
 <% back_path = admin_planning_path(date: @stop&.scheduled_date) %>
 <div class="mx-auto w-full max-w-[1100px] px-4 py-6 sm:px-6 space-y-4 text-sm">
   <%= link_to "← Volver a Repartos", back_path, class: "btn-link" %>
@@ -60,16 +65,17 @@ end %>
     <section class="rh-card p-5 space-y-4" aria-labelledby="catalog-comparison-title">
       <h2 id="catalog-comparison-title" class="text-base font-bold">Productos y envases declarados</h2>
       <p class="text-xs" style="color:var(--muted)">Se muestran los datos originales de cada operación. Los nombres son actuales; un precio ausente no se reconstruye.</p>
+      <p>Total declarado: confirmado <%= @catalog_comparison[:totals][:confirmed]&.to_s("F") || "sin información" %> · rechazado <%= @catalog_comparison[:totals][:rejected]&.to_s("F") || "sin información" %></p>
       <% [["Productos", @catalog_comparison[:products]], ["Envases devueltos", @catalog_comparison[:returns]]].each do |title, entries| %>
         <h3 class="font-semibold"><%= title %></h3>
         <% if entries.empty? %><p>Sin datos declarados.</p><% end %>
         <% entries.each do |entry| %>
           <div class="rounded-lg p-3" style="background:var(<%= entry[:different] ? '--amberbg' : '--secondary' %>)">
-            <p class="font-semibold"><%= entry[:name] %><%= " · Diferente" if entry[:different] %></p>
+            <p class="font-semibold"><%= entry[:name] %><%= " · Diferente" if entry[:different] %><%= " · Datos incompletos" if entry[:incomplete] %></p>
             <% [["Confirmado", entry[:confirmed]], ["Rechazado", entry[:rejected]]].each do |label, values| %>
               <p class="mt-1"><strong><%= label %>:</strong>
                 <% if values.nil? %>Sin informar
-                <% else %><%= values.map { |value| value.map { |key, data| "#{ { 'delivered_quantity' => 'Entregados', 'pending_quantity' => 'Pendientes', 'unit_price' => 'Precio', 'quantity' => 'Devueltos', 'dato_inválido' => 'Dato inválido' }.fetch(key, key) }: #{data.nil? ? 'sin informar' : data}" }.join(' · ') }.join(' / ') %><% end %>
+                <% else %><%= values.map { |value| value.map { |key, data| "#{ { 'name' => 'Nombre declarado', 'delivered_quantity' => 'Entregados', 'pending_quantity' => 'Pendientes', 'unit_price' => 'Precio', 'quantity' => 'Devueltos', 'dato_inválido' => 'Dato inválido' }.fetch(key, key) }: #{data.nil? ? 'sin informar' : data}" }.join(' · ') }.join(' / ') %><% end %>
               </p>
             <% end %>
           </div>

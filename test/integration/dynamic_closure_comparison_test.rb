@@ -47,6 +47,36 @@ class DynamicClosureComparisonTest < ActionDispatch::IntegrationTest
     assert_not_includes row[:name], "Nombre privado"
   end
 
+  test "representaciones numéricas equivalentes no se marcan como diferencias" do
+    left = Struct.new(:payload).new({ "product_lines" => [ { "product_id" => @product.id, "delivered_quantity" => 1,
+      "pending_quantity" => 0, "unit_price" => "1000.00" } ], "container_returns" => [ { "container_type_id" => @type.id, "quantity" => 1 } ] })
+    right = Struct.new(:payload).new({ "product_lines" => [ { "product_id" => @product.id.to_s, "delivered_quantity" => "1",
+      "pending_quantity" => "0", "unit_price" => "1000" } ], "container_returns" => [ { "container_type_id" => @type.id, "quantity" => "1" } ] })
+    result = DriverSync::ClosureComparison.call(company: @company, confirmed: left, rejected: right)
+    assert_not result[:products].sole[:different]
+    assert_not result[:returns].sole[:different]
+    assert_equal BigDecimal("1000"), result[:totals][:confirmed]
+  end
+
+  test "precio histórico ausente queda incompleto sin reconstruirse" do
+    left = Struct.new(:payload).new({ "water_delivered_20l" => 1, "water_pending_20l" => 0 })
+    right = Struct.new(:payload).new({ "product_lines" => [ { "product_id" => @product.id, "delivered_quantity" => 1,
+      "pending_quantity" => 0, "unit_price" => "1000" } ], "container_returns" => [] })
+    result = DriverSync::ClosureComparison.call(company: @company, confirmed: left, rejected: right)
+    assert_not result[:products].sole[:different]
+    assert result[:products].sole[:incomplete]
+    assert_nil result[:totals][:confirmed]
+  end
+
+  test "compara nombres declarados sin reconstruirlos del catálogo actual" do
+    left = Struct.new(:payload).new({ "product_lines" => [ { "product_id" => @product.id, "name" => "Nombre anterior", "delivered_quantity" => 1, "unit_price" => "1000" } ] })
+    right = Struct.new(:payload).new({ "product_lines" => [ { "product_id" => @product.id, "name" => "Otro nombre", "delivered_quantity" => 1, "unit_price" => "1000" } ] })
+    row = DriverSync::ClosureComparison.call(company: @company, confirmed: left, rejected: right)[:products].sole
+    assert row[:different]
+    assert_equal "Nombre anterior", row[:confirmed].sole["name"]
+    assert_equal "Otro nombre", row[:rejected].sole["name"]
+  end
+
   private
 
   def submit(payload)

@@ -111,7 +111,9 @@ class DriverWaterProductsTest < ApplicationSystemTestCase
       }).catch(error => done({ error: error.message }));
     JS
     assert_nil result["error"]
-    assert_equal result["before"], result["after"].except("pending")
+    assert_equal "delivered", result.dig("after", "status")
+    assert_equal "1500.00", result.dig("after", "account")
+    assert_equal result.dig("before", "delivered"), result.dig("after", "delivered")
     assert result["after"]["pending"]
     assert_equal 3, result.dig("payload", "product_lines", 0, "delivered_quantity")
     assert result["evidence"]

@@ -39,6 +39,7 @@ class Company < ApplicationRecord
 
   validates :name, :province_name, :time_zone, presence: true
   validates :business_type, inclusion: { in: BUSINESS_TYPES }
+  validates :dynamic_delivery_enabled, inclusion: { in: [ false ] }, unless: :water_delivery?
   validate :business_type_immutable, on: :update
   validates :default_departure_time, format: { with: /\A([01]\d|2[0-3]):[0-5]\d\z/, message: "debe tener formato HH:MM" }
   validates :default_service_minutes, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 240 }

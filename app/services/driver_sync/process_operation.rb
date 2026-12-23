@@ -3,8 +3,7 @@ module DriverSync
   class ProcessOperation
     Result = Struct.new(:operation, :idempotent_replay, keyword_init: true)
 
-    def initialize(user:, params:, allow_dynamic_products: false)
-      @allow_dynamic_products = allow_dynamic_products && Rails.env.test?
+    def initialize(user:, params:)
       @user = user
       @company = user.company
       @params = params.to_h.deep_stringify_keys
@@ -69,7 +68,7 @@ module DriverSync
       existing = @company.sync_operations.find_by!(operation_id: op_id)
       raise ArgumentError, "La operación pertenece a otro repartidor" if existing.user_id != @user.id
       Result.new(operation: existing, idempotent_replay: true)
-    rescue ActiveRecord::RecordInvalid, Water::RecordPayment::InvalidPayment, Water::RecordSale::InvalidSale, Water::ApplyClosure::Conflict => e
+    rescue ActiveRecord::RecordInvalid, ActiveRecord::RangeError, Water::RecordPayment::InvalidPayment, Water::RecordSale::InvalidSale, Water::ApplyClosure::Conflict => e
       rejected_op = @company.sync_operations.new(
         user: @user,
         operation_id: op_id,
@@ -77,10 +76,13 @@ module DriverSync
         payload: payload,
         client_recorded_at: client_time,
         processed_at: Time.current,
+        stop_id: @authorized_stop_id,
+        delivery_route_id: @authorized_route_id,
         status: "rejected",
-        error_message: (e.respond_to?(:record) ? e.record.errors.full_messages.to_sentence.presence : nil) || e.message
+        error_message: e.is_a?(ActiveRecord::RangeError) ? "Un importe o cantidad supera el límite permitido." :
+          ((e.respond_to?(:record) ? e.record.errors.full_messages.to_sentence.presence : nil) || e.message)
       )
-      rejected_op.save
+      rejected_op.save!
       Result.new(operation: rejected_op, idempotent_replay: false)
     end
 
@@ -152,7 +154,7 @@ module DriverSync
         .find_by(id: payload["stop_id"])
 
       unless stop
-        # Conservar la referencia para que administración pueda conciliar un cierre tardío.
+        # Una parada reasignada de la misma empresa sigue disponible para conciliación.
         candidate = @company.stops.find_by(id: payload["stop_id"])
         sync_op.stop = candidate
         sync_op.delivery_route = candidate&.delivery_route
@@ -171,6 +173,8 @@ module DriverSync
       route.lock!
       sync_op.stop = stop
       sync_op.delivery_route = route
+      @authorized_stop_id = stop.id
+      @authorized_route_id = route.id
 
       if stop.closed? || stop.status == "skipped"
         sync_op.status = "conflict"
@@ -298,7 +302,13 @@ module DriverSync
     end
 
     def apply_water_visit(sync_op, stop, route, payload, client_time, new_status, rescheduled_date)
-      dynamic = payload["payload_version"] == 3 && @allow_dynamic_products
+      required = DriverSync::DynamicDelivery.required_for_stop?(stop)
+      if required && payload["payload_version"] != 3
+        sync_op.status = "rejected"
+        sync_op.error_message = "Esta visita requiere el cierre dinámico. La operación queda disponible para revisión."
+        return
+      end
+      dynamic = payload["payload_version"] == 3 && required
       if payload["payload_version"] == 3 && !dynamic
         begin
           payload = DriverSync::CatalogClosureAdapter.call(stop: stop, payload: payload)
@@ -347,13 +357,14 @@ module DriverSync
       end
 
       stop.customer.lock!
-      if payload["water_visit_version"] != stop.water_visit_version
+      if payload["water_visit_version"] != stop.water_visit_version && !(dynamic && chained_customer_version?(stop, payload["water_visit_version"]))
         sync_op.status = "conflict"
         sync_op.error_message = "La visita o los datos del cliente cambiaron desde la última descarga. Pedí revisión a administración."
         return
       end
       closure_class = dynamic ? Water::DynamicClosure : Water::ApplyClosure
-      water_closure = closure_class.new(stop: stop, payload: payload, actor: @user, sync_operation: sync_op)
+      closure_options = dynamic ? { validated_visit_version: payload["water_visit_version"] } : {}
+      water_closure = closure_class.new(stop: stop, payload: payload, actor: @user, sync_operation: sync_op, **closure_options)
       begin
         water_closure.validate!
       rescue Water::ApplyClosure::Conflict => e
@@ -386,6 +397,10 @@ module DriverSync
         closed_by: @user
       )
       water_closure.apply!
+      if dynamic
+        sync_op.customer_version_from = customer_version_from(payload["water_visit_version"])
+        sync_op.customer_version_to = stop.customer.reload.updated_at
+      end
       Water::RecordSale.new(stop: stop, actor: @user).call
       payment_amounts.each do |method, amount|
         Water::RecordPayment.new(customer: stop.customer, stop: stop, actor: @user,
@@ -417,11 +432,29 @@ module DriverSync
       sync_op.status = "applied"
     end
 
+    def customer_version_from(version)
+      value = version.to_s.split(/:(?=\d{4}-\d{2}-\d{2}T)/, 2).last
+      Time.iso8601(value)
+    rescue ArgumentError, TypeError
+      nil
+    end
+
+    def chained_customer_version?(stop, version)
+      stop_part, customer_part = version.to_s.split(/:(?=\d{4}-\d{2}-\d{2}T)/, 2)
+      return false unless customer_part && stop_part == stop.updated_at.iso8601(6)
+      previous = customer_version_from(version)
+      return false unless previous
+      @company.sync_operations.joins(:stop).where(user: @user, action: "close_stop", status: "applied",
+        customer_version_from: previous, customer_version_to: stop.customer.updated_at,
+        stops: { customer_id: stop.customer_id }).exists?
+    end
+
     def create_water_retry!(stop, date:, pending_20l:, pending_12l:, dynamic: false, rescheduled: false)
       raise Water::RecordSale::InvalidSale, "El reintento debe tener una fecha posterior." unless date && date > stop.scheduled_date
 
       retry_stop = @company.stops.create!(
         scheduled_date: date, customer: stop.customer, status: "pending",
+        dynamic_delivery_mode_override: stop.dynamic_delivery_required?,
         water_demand_confirmed: true,
         water_planned_20l: pending_20l, water_planned_12l: pending_12l,
         water_unit_price_20l: stop.water_unit_price_20l,

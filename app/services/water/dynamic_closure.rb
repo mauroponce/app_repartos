@@ -1,7 +1,8 @@
 module Water
   class DynamicClosure
-    def initialize(stop:, payload:, actor:, sync_operation:)
+    def initialize(stop:, payload:, actor:, sync_operation:, validated_visit_version: nil)
       @stop, @payload, @actor, @sync_operation = stop, payload, actor, sync_operation
+      @validated_visit_version = validated_visit_version
     end
 
     def validate!
@@ -86,7 +87,7 @@ module Water
           sale_unit: product.sale_unit, planned_quantity: @stop.public_send("water_planned_#{suffix}"), unit_price: price,
           returnable_container_type: product.returnable_container_type, containers_per_unit: 1, container_snapshot_known: true, operational: true)
       end
-      snapshot = StopProductLines::SignedProductSnapshot.verify(token: item["snapshot_token"], stop: @stop, product: product, actor: @actor)
+      snapshot = StopProductLines::SignedProductSnapshot.verify(token: item["snapshot_token"], stop: @stop, product: product, actor: @actor, visit_version: @validated_visit_version)
       raise ApplyClosure::Conflict, "No se pudo verificar el precio y los envases del producto; pedí revisión." unless snapshot
       if snapshot["type_id"] && !@stop.company.returnable_container_types.exists?(id: snapshot["type_id"])
         raise ApplyClosure::Conflict, "El tipo de envase congelado ya no está disponible; pedí revisión."

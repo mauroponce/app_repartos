@@ -122,7 +122,7 @@ export const OfflineDB = {
   },
 
   async enqueueOperation(op) {
-    return withStore("operations", "readwrite", (s) => s.put(op))
+    return withStore("operations", "readwrite", (s) => s.add(op))
   },
 
   async enqueueClosure(op, evidences, revisingOperationId) {

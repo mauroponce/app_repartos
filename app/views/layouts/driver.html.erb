@@ -16,11 +16,15 @@
     <%= stylesheet_link_tag "tailwind", "data-turbo-track": "reload" %>
     <%= javascript_importmap_tags %>
     <script>
+      (function() {
       if ("serviceWorker" in navigator) {
-        window.addEventListener("load", function() {
+        const registerDriverWorker = function() {
           navigator.serviceWorker.register("<%= pwa_service_worker_path %>", { scope: "/" }).catch(function() {});
-        });
+        };
+        if (document.readyState === "complete") registerDriverWorker();
+        else window.addEventListener("load", registerDriverWorker, { once: true });
       }
+      })();
     </script>
   </head>
   <body class="min-h-dvh pb-20" style="background:var(--canvas);color:var(--text);">
