@@ -77,6 +77,7 @@ module Admin
               )
             end
             target_route.recalculate_estimates!
+            DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: target_route)
           end
           redirect_to admin_planning_path(date: @route.scheduled_date, route_id: target_route&.id), notice: "Ruta actualizada."
         else
@@ -128,7 +129,8 @@ module Admin
           return
         end
         new_vehicle = params.key?(:vehicle_id) ? current_company.vehicles.find_by(id: params[:vehicle_id]) : :keep
-        Planning::ReassignDriver.new(delivery_route: @route, new_driver: new_driver, new_vehicle: new_vehicle, actor: current_user).call
+        target_route = Planning::ReassignDriver.new(delivery_route: @route, new_driver: new_driver, new_vehicle: new_vehicle, actor: current_user).call
+        DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: target_route)
         redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
           notice: "Asignación actualizada."
       end

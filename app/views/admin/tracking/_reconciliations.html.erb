@@ -1,8 +1,9 @@
-<details class="rh-card overflow-x-auto">
-  <summary class="p-4 font-bold cursor-pointer">Rendición del día</summary>
+<% states = routes.map { |route| reconciliation_state(route) } %>
+<details id="tracking-reconciliations" class="rh-card overflow-x-auto">
+  <summary class="rh-reconciliation-summary"><strong>Rendición del día</strong><span><%= states.count("Rendida") + states.count("Requiere revisión") %> de <%= routes.size %> rendidas</span><% if states.count("Pendiente de rendición").positive? %><span><%= states.count("Pendiente de rendición") %> pendientes</span><% end %><% if states.count("Requiere revisión").positive? %><span style="color:var(--amber);"><%= states.count("Requiere revisión") %> requieren revisión</span><% end %></summary>
   <table class="rh-table min-w-[700px]"><thead><tr><th>Ruta / Repartidor</th><th>Visitas cerradas</th><th>Efectivo esperado</th><th>Estado de rendición</th><th>Acción</th></tr></thead><tbody>
     <% routes.each do |route| %>
-      <%= render "admin/tracking/reconciliation_row", route: route %>
+      <%= render "admin/tracking/reconciliation_row", route: route, context: local_assigns[:context] %>
     <% end %>
   </tbody></table>
   <div class="p-3"><%= link_to "Reporte por período", admin_reports_path, class: "btn-link" %></div>

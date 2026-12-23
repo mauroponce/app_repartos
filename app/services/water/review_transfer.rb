@@ -11,11 +11,13 @@ module Water
       raise InvalidReview, "Decisión inválida." unless %w[confirmed rejected].include?(@decision)
       raise InvalidReview, "Indicá el motivo del rechazo." if @decision == "rejected" && @reason.blank?
 
+      changed = false
       @payment.customer.with_lock do
         @payment.lock!
         return @payment if @payment.status == @decision
         raise InvalidReview, "La transferencia ya fue revisada." unless @payment.method == "transfer" && @payment.status == "pending"
 
+        changed = true
         @payment.update!(status: @decision, reviewed_by: @reviewer, reviewed_at: Time.current, review_reason: @reason)
         if @decision == "confirmed"
           @payment.create_account_entry!(
@@ -26,6 +28,10 @@ module Water
         end
         @payment
       end
+      if changed && @payment.stop&.delivery_route
+        DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: @payment.stop.delivery_route, stop: @payment.stop)
+      end
+      @payment
     end
   end
 end

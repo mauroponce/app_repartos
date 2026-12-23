@@ -2785,3 +2785,20 @@ a.rh-legend-chip:hover {
     flex-basis: 100%;
   }
 }
+
+.rh-tracking-width { width: calc(100% - 48px); max-width: 1460px; margin-inline: auto; }
+.rh-tracking-totals { padding-block: 10px; }
+.rh-tracking-stack { display: grid; gap: 10px; padding-bottom: 24px; }
+.rh-tracking-content { min-width: 0; }
+.rh-tracking-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.rh-tracking-filters input[type="search"] { width: min(360px, 100%); flex: 1 1 220px; }
+.rh-tracking-filters select { width: 205px; flex: 0 1 205px; }
+.rh-tracking-count { color: var(--muted); font-size: 12px; margin-left: auto; }
+.rh-reconciliation-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 14px; cursor: pointer; font-size: 12px; color: var(--muted); }
+.rh-reconciliation-summary strong { color: var(--text); font-size: 13px; }
+.rh-tracking-content .rh-table td, .rh-tracking-content .rh-table th { padding-block: 8px; }
+@media (max-width: 760px) {
+  .rh-tracking-width { width: calc(100% - 28px); }
+  .rh-tracking-filters input[type="search"] { flex-basis: 100%; }
+  .rh-tracking-count { margin-left: 0; }
+}

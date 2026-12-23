@@ -2,6 +2,18 @@ module DriverSync
   # Emite en un único mensaje Turbo Stream sobre Action Cable / Solid Cable
   # las actualizaciones en vivo de una ruta, los totales del día y su parada afectada.
   class BroadcastTrackingUpdate
+    def self.after_commit(delivery_route:, stop: nil)
+      return unless delivery_route
+
+      ActiveRecord.after_all_transactions_commit do
+        begin
+          new(delivery_route: delivery_route, stop: stop).call
+        rescue StandardError => e
+          Rails.logger.error("No se pudo actualizar el seguimiento en vivo: #{e.class}: #{e.message}")
+        end
+      end
+    end
+
     def initialize(delivery_route:, stop: nil)
       @delivery_route_id = delivery_route&.id
       @stop_id = stop&.id

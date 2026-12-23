@@ -88,7 +88,7 @@ class LiveTrackingBroadcastTest < ActionDispatch::IntegrationTest
       DriverSync::BroadcastTrackingUpdate.new(delivery_route: @route, stop: @stop1).call
     end
     assert_equal 1, messages.size
-    assert_includes messages.first.to_s, @customer1.display_name
+    assert_includes messages.first.to_s, "tracking-refresh-signal"
   end
 
   test "mapa y tabla conservan fecha y repartidor al cambiar de vista y reportar incidencia" do
@@ -156,7 +156,7 @@ class LiveTrackingBroadcastTest < ActionDispatch::IntegrationTest
     assert_equal 1, messages.size
     payload_html = messages.first.to_s
     assert_includes payload_html, "tracking-day-totals"
-    assert_includes payload_html, "tracking-stop-#{@stop1.id}"
+    assert_includes payload_html, "tracking-refresh-signal"
     assert_includes payload_html, "planning_status_delivery_route_#{@route.id}"
     assert_includes payload_html, "status_badge_stop_#{@stop1.id}"
     assert_includes payload_html, "closure_summary_stop_#{@stop1.id}"
@@ -164,7 +164,6 @@ class LiveTrackingBroadcastTest < ActionDispatch::IntegrationTest
     assert_includes payload_html, "1/2 (50%)"
     assert_includes payload_html, "Entregado"
     assert_includes payload_html, "$15.000"
-    assert_includes payload_html, "Recibió encargado"
 
     # 3. Replay idempotente NO vuelve a emitir broadcast
     assert_broadcasts(@stream_name, 0) do
@@ -235,7 +234,6 @@ class LiveTrackingBroadcastTest < ActionDispatch::IntegrationTest
     end
 
     assert_equal 1, messages.size
-    assert_includes messages.first.to_s, "Foto"
     assert_includes messages.first.to_s, "1 evidencia(s)"
 
     # Replay idempotente de la misma evidencia no emite broadcast

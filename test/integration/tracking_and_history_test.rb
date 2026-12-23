@@ -423,7 +423,7 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     sign_in_as(@admin_a)
     get admin_tracking_path(date: Date.yesterday, driver_id: @driver_a1.id)
     assert_response :success
-    routes.each { |route| assert_select "#reconciliation-route-#{route.id}", text: /En reparto/ }
+    routes.each { |route| assert_select "#reconciliation-route-#{route.id}", text: /Sin visitas/ }
     assert_select "a[href=?]", admin_planning_path(date: Date.yesterday, tab: "driver", driver_id: @driver_a1.id)
   end
 
@@ -437,13 +437,32 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     assert_includes response.body, @customer_a1.display_name
   end
 
+  test "tracking distinguishes route states and filters visits" do
+    draft = @company_a.delivery_routes.create!(scheduled_date: Date.yesterday, status: "draft", name: "Borrador")
+    published = @company_a.delivery_routes.create!(scheduled_date: Date.yesterday, status: "published", name: "Publicada")
+    @company_a.stops.create!(scheduled_date: Date.yesterday, delivery_route: draft, customer: @customer_a1, status: "pending")
+    @company_a.stops.create!(scheduled_date: Date.yesterday, delivery_route: published, customer: @customer_a2, status: "pending")
+    sign_in_as(@admin_a)
+    get admin_tracking_path(date: Date.yesterday, search: "Norte", visit_status: "pending")
+    assert_response :success
+    assert_select "#reconciliation-route-#{draft.id}", text: /Borrador/
+    assert_select "#reconciliation-route-#{published.id}", text: /Pendiente de inicio/
+    assert_select "#tracking-stops tr", count: 1
+    assert_includes response.body, "1 visita encontrada"
+  end
+
   test "report totals include routes beyond the first page" do
-    101.times { |i| @company_a.delivery_routes.create!(scheduled_date: Date.yesterday, status: "completed", name: "Ruta #{i}") }
+    101.times do |i|
+      route = @company_a.delivery_routes.create!(scheduled_date: Date.yesterday, status: "completed", name: "Ruta #{i}")
+      @company_a.stops.create!(scheduled_date: Date.yesterday, delivery_route: route, customer: @customer_a1, status: "delivered", collected_amount: 100, payment_method: "cash")
+    end
     sign_in_as(@admin_a)
     get admin_reports_path(from: Date.yesterday, to: Date.yesterday)
     assert_response :success
     assert_includes response.body, "101"
     assert_includes response.body, "Página 1 de 2"
+    assert_includes response.body, "10.100"
+    assert_select "tr[id^=history-route-]", count: 100
   end
 
   private

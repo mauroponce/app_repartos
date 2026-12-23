@@ -13,10 +13,6 @@
 <% end %>
 
 <% if stop %>
-  <%= turbo_stream.replace "tracking-stop-#{stop.id}" do %>
-    <%= render "admin/tracking/stop_row", route: route, stop: stop %>
-  <% end %>
-
   <%= turbo_stream.replace dom_id(stop, :status_badge) do %>
     <%= render "admin/planning/stop_status_badge", stop: stop %>
   <% end %>
@@ -36,6 +32,4 @@
   <% end %>
 <% end %>
 
-<%= turbo_stream.replace "reconciliation-route-#{route.id}" do %>
-  <%= render "admin/tracking/reconciliation_row", route: route %>
-<% end %>
+<%= turbo_stream.update "tracking-refresh-signal" do %><%= Time.current.to_f %><% end %>

@@ -162,7 +162,7 @@ module Incidents
         return Result.new(error: incident&.errors&.full_messages&.to_sentence.presence || "No se pudo guardar la incidencia.")
       end
 
-      DriverSync::BroadcastTrackingUpdate.new(delivery_route: route, stop: stop).call if @broadcast
+      DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: route, stop: stop) if @broadcast
       Result.new(incident: incident)
     rescue InvalidTransition => e
       Result.new(error: e.message)

@@ -22,6 +22,10 @@
     </div>
   <% elsif @can_confirm %>
     <%= form_with url: confirm_reconciliation_admin_delivery_route_path(@route), method: :post, data: { turbo_frame: "_top" }, class: "rh-card p-4 space-y-3" do |f| %>
+      <% if params[:return_to_tracking] == "1" %>
+        <%= hidden_field_tag :return_to_tracking, "1" %>
+        <% %w[date driver_id search visit_status].each do |key| %><%= hidden_field_tag key, params[key] if params[key].present? %><% end %>
+      <% end %>
       <h2 class="font-bold">Confirmar efectivo</h2>
       <label class="rh-field"><span>Efectivo contado (ARS)</span><%= f.number_field :counted_cash, min: 0, step: 0.01, required: true, class: "rh-input" %></label>
       <label class="rh-field"><span>Motivo si hay diferencia</span><%= f.text_area :reason, class: "rh-textarea" %></label>

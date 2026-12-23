@@ -36,6 +36,48 @@ class Water::AccountTest < ActiveSupport::TestCase
     assert_equal 3_000, @customer.water_payments.where(method: "cash", source: "driver").sum(:amount)
   end
 
+  test "transfer reviews broadcast after commit and survive delivery failures" do
+    %w[confirmed rejected].each do |decision|
+      transfer = Water::RecordPayment.new(customer: @customer, stop: @stop, actor: @driver,
+        amount: "100", method: "transfer", source: "driver").call
+      calls = []
+      broadcaster = Object.new
+      broadcaster.define_singleton_method(:call) { calls << :sent; raise "Cable caído" }
+      original_callback = ActiveRecord.method(:after_all_transactions_commit)
+      ActiveRecord.define_singleton_method(:after_all_transactions_commit) { |&block| block.call }
+      DriverSync::BroadcastTrackingUpdate.define_singleton_method(:new) { |**_args| broadcaster }
+      begin
+        Water::ReviewTransfer.new(payment: transfer, reviewer: @admin, decision: decision, reason: "No figura").call
+      ensure
+        ActiveRecord.define_singleton_method(:after_all_transactions_commit, original_callback)
+        DriverSync::BroadcastTrackingUpdate.singleton_class.remove_method(:new)
+      end
+      assert_equal decision, transfer.reload.status
+      assert_equal [ :sent ], calls
+      assert_equal(decision == "confirmed" ? 1 : 0, @customer.water_account_entries.where(payment: transfer).count)
+    end
+  end
+
+  test "broadcast failure does not undo a water incident" do
+    @stop.update!(status: "pending")
+    broadcaster = Object.new
+    broadcaster.define_singleton_method(:call) { raise "Cable caído" }
+    callback = ActiveRecord.method(:after_all_transactions_commit)
+    ActiveRecord.define_singleton_method(:after_all_transactions_commit) { |&block| block.call }
+    DriverSync::BroadcastTrackingUpdate.define_singleton_method(:new) { |**_args| broadcaster }
+    begin
+      result = Incidents::ReportWaterIncident.new(company: @company, actor: @admin, params: {
+        delivery_route_id: @stop.delivery_route_id, stop_id: @stop.id,
+        incident_cause_id: @company.incident_causes.find_by!(code: "absent").id
+      }).call
+      assert result.success?, result.error
+      assert result.incident.persisted?
+    ensure
+      ActiveRecord.define_singleton_method(:after_all_transactions_commit, callback)
+      DriverSync::BroadcastTrackingUpdate.singleton_class.remove_method(:new)
+    end
+  end
+
   test "advance leaves customer credit after smaller sale" do
     Water::RecordPayment.new(customer: @customer, actor: @admin,
       amount: 10_000, method: "cash", source: "office").call

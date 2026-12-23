@@ -26,6 +26,26 @@ class Incidents::IncidentWorkflowTest < ActiveSupport::TestCase
     )
   end
 
+  test "broadcast failure does not undo a reported incident" do
+    broadcaster = Object.new
+    broadcaster.define_singleton_method(:call) { raise ArgumentError, "Cable caído" }
+    callback = ActiveRecord.method(:after_all_transactions_commit)
+    ActiveRecord.define_singleton_method(:after_all_transactions_commit) { |&block| block.call }
+    DriverSync::BroadcastTrackingUpdate.define_singleton_method(:new) { |**_args| broadcaster }
+    begin
+      result = Incidents::ReportIncident.new(company: @company, actor: @admin, params: {
+        delivery_route_id: @route.id, stop_id: @stop.id, outcome: "not_delivered",
+        incident_cause_id: @company.incident_causes.find_by!(code: "closed").id
+      }).call
+      assert result.success?, result.error
+      assert result.incident.persisted?
+      assert_equal "not_delivered", @stop.reload.status
+    ensure
+      ActiveRecord.define_singleton_method(:after_all_transactions_commit, callback)
+      DriverSync::BroadcastTrackingUpdate.singleton_class.remove_method(:new)
+    end
+  end
+
   test "incident collection requires payment method" do
     cause = @company.incident_causes.find_by!(code: "short")
     result = Incidents::ReportIncident.new(company: @company, actor: @admin, params: {

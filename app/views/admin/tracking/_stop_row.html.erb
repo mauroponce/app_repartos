@@ -31,9 +31,11 @@
   </td>
   <td class="whitespace-nowrap"><%= stop_status_badge(stop.status) %></td>
   <% if stop.company.water_delivery? %>
-    <td><%= stop.water_delivered_20l %> × 20 L · <%= stop.water_delivered_12l %> × 12 L</td>
-    <td><%= stop.water_returned_20l %> × 20 L · <%= stop.water_returned_12l %> × 12 L</td>
-    <td><%= format_ars(stop.water_payments.select { |p| p.source == "driver" && p.status == "confirmed" }.sum(&:amount)) %></td>
+    <% delivered = [[stop.water_delivered_20l, "20 L"], [stop.water_delivered_12l, "12 L"]].select { |count, _| count.positive? } %>
+    <% returned = [[stop.water_returned_20l, "20 L"], [stop.water_returned_12l, "12 L"]].select { |count, _| count.positive? } %>
+    <td><%= stop.closed? && delivered.any? ? delivered.map { |count, size| "#{count} × #{size}" }.join(" · ") : "—" %></td>
+    <td><%= stop.closed? && returned.any? ? returned.map { |count, size| "#{count} × #{size}" }.join(" · ") : "—" %></td>
+    <td class="text-right whitespace-nowrap"><%= stop.closed? ? format_ars(stop.water_payments.select { |p| p.source == "driver" && p.status == "confirmed" }.sum(&:amount)) : "—" %></td>
   <% end %>
   <td class="text-[11.5px]"><details><summary class="cursor-pointer">Ver detalle</summary><%= render "admin/tracking/visit_detail", route: route, stop: stop %></details></td>
 </tr>

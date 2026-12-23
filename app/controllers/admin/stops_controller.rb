@@ -80,6 +80,7 @@ module Admin
         if save_with_scoped_associations(@stop, customer:, route: new_route)
           old_route&.recalculate_estimates!
           new_route&.recalculate_estimates! if new_route != old_route
+          DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: new_route || old_route)
           redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: @stop.delivery_route_id),
             notice: "Parada actualizada."
         else
@@ -118,6 +119,7 @@ module Admin
 
       old_route&.recalculate_estimates!
       new_route&.recalculate_estimates! if new_route != old_route
+      DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: new_route || old_route)
 
       tab = params[:tab].presence
       target_route_id = tab == "all" ? nil : (new_route&.id || old_route&.id)
@@ -164,6 +166,7 @@ module Admin
         end
       end
       affected_routes.uniq(&:id).each(&:recalculate_estimates!)
+      DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: target_route)
 
       redirect_to admin_planning_path(date: date, tab: "all"),
         notice: "Se asignaron #{stops.size} parada(s) a #{target_route.display_name}."
@@ -192,6 +195,7 @@ module Admin
         end
       end
       route&.recalculate_estimates!
+      DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: route)
       redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: route&.id)
     end
 
@@ -205,6 +209,7 @@ module Admin
         @stop.update!(delivery_route: nil, position: 0, status: "skipped")
       end
       old_route&.recalculate_estimates!
+      DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: old_route)
       redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: old_route&.id),
         notice: "Visita omitida para esta fecha."
     end
@@ -269,7 +274,7 @@ module Admin
           status: params[:status], delivered_20l: params[:water_delivered_20l],
           delivered_12l: params[:water_delivered_12l], returned_20l: params[:water_returned_20l],
           returned_12l: params[:water_returned_12l]).call
-        DriverSync::BroadcastTrackingUpdate.new(delivery_route: @stop.delivery_route, stop: @stop).call
+        DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: @stop.delivery_route, stop: @stop)
         redirect_to admin_tracking_path(date: @stop.scheduled_date), notice: "Corrección registrada con movimientos de envases y cuenta."
         return
       end
@@ -331,7 +336,7 @@ module Admin
           metadata: { stop_id: @stop.id, reason: reason, before: old, after: @stop.attributes.slice(*old.keys),
             support_access_id: Current.support_access&.id })
       end
-      DriverSync::BroadcastTrackingUpdate.new(delivery_route: route, stop: @stop).call
+      DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: route, stop: @stop)
       redirect_to admin_tracking_path(date: @stop.scheduled_date), notice: "Corrección registrada en el historial de la ruta."
     rescue ActiveRecord::RecordInvalid => e
       redirect_to correction_admin_stop_path(@stop), alert: e.record.errors.full_messages.to_sentence

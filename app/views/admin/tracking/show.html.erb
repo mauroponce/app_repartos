@@ -1,6 +1,7 @@
 <% content_for :title, "Repartos" %>
 
 <%= turbo_stream_from current_company.tracking_stream_key(@date) %>
+<div id="tracking-refresh-signal" hidden></div>
 
 <header class="rh-header">
   <div class="flex items-center gap-3 flex-wrap">
@@ -41,15 +42,13 @@
     <% end %>
     <%= link_to new_admin_incident_path(date: @date.iso8601, return_to: "tracking", driver_id: @driver_id),
           data: { turbo_frame: "drawer" },
-          class: "btn-primary text-[12.5px]" do %>
+          class: "btn-ghost text-[12.5px]" do %>
       <%= lucide_icon("Plus", size: 15) %> Reportar incidencia
     <% end %>
-    <%= link_to admin_planning_path(date: @date, tab: (@driver_id.present? ? "driver" : "all"), driver_id: @driver_id),
-          class: "btn-ghost text-[12.5px]" do %>
-      <%= lucide_icon("MapPin", size: 15) %>
-      Mapa
-    <% end %>
-    <span class="btn-ghost" aria-current="page">Tabla</span>
+    <nav class="rh-switch" aria-label="Vista de repartos">
+      <%= link_to "Mapa", admin_planning_path(date: @date, tab: (@driver_id.present? ? "driver" : "all"), driver_id: @driver_id), class: "rh-switch-btn" %>
+      <span class="rh-switch-btn is-active" aria-current="page">Tabla</span>
+    </nav>
   </div>
 </header>
 
@@ -63,8 +62,8 @@
 <% end %>
 
 <% if @routes.any? && @view != "map" %>
-  <nav class="rh-daytabs px-5" aria-label="Filtrar por repartidor">
-    <%= link_to admin_tracking_path(date: @date, view: @view),
+  <nav id="tracking-driver-tabs" class="rh-daytabs rh-tracking-width" aria-label="Filtrar por repartidor">
+    <%= link_to admin_tracking_path(date: @date, view: @view, search: @search, visit_status: @visit_status),
           class: "rh-daytab #{'is-active' if @driver_id.blank?}",
           aria: { current: (@driver_id.blank? ? "page" : nil) } do %>
       <span>Todos</span>
@@ -72,7 +71,7 @@
     <% end %>
     <% @drivers.each do |driver| %>
       <% route_count = @driver_stop_counts[driver.id] || 0 %>
-      <%= link_to admin_tracking_path(date: @date, driver_id: driver.id, view: @view),
+      <%= link_to admin_tracking_path(date: @date, driver_id: driver.id, view: @view, search: @search, visit_status: @visit_status),
             class: "rh-daytab #{'is-active' if @driver_id == driver.id.to_s}",
             aria: { current: (@driver_id == driver.id.to_s ? "page" : nil) } do %>
         <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:<%= driver.color %>;"></span>
@@ -84,10 +83,9 @@
 <% end %>
 
 <% if @routes.any? %>
-  <div class="px-5 py-3">
+  <div class="rh-tracking-width rh-tracking-totals">
     <%= render "admin/tracking/day_totals", day_totals: @day_totals,
           container_id: (@driver_id.present? ? "tracking-day-totals-driver-#{@driver_id}" : "tracking-day-totals") %>
-    <p class="text-[11.5px] mt-2" style="color:var(--muted);">Las entregas hechas sin señal aparecen pendientes hasta que el teléfono sincronice. Conciliá con el repartidor al cierre.</p>
   </div>
 <% end %>
 
@@ -187,14 +185,16 @@
     </div>
   </section>
 <% else %>
-  <div class="rh-page">
-    <div class="rh-page-stack">
-      <%= render "admin/tracking/reconciliations", routes: @routes %>
-      <%= form_with url: admin_tracking_path, method: :get, class: "flex flex-wrap gap-2" do %>
+  <div class="rh-tracking-width rh-tracking-content" data-controller="tracking-filters" data-action="turbo:before-stream-render@document->tracking-filters#stream">
+    <div class="rh-tracking-stack">
+      <%= render "admin/tracking/reconciliations", routes: @routes, context: { date: @date, driver_id: @driver_id, search: @search, visit_status: @visit_status } %>
+      <%= form_with url: admin_tracking_path, method: :get, class: "rh-tracking-filters", data: { tracking_filters_target: "form", action: "submit->tracking-filters#submit" } do %>
         <%= hidden_field_tag :date, @date %><%= hidden_field_tag :driver_id, @driver_id if @driver_id %>
-        <%= search_field_tag :search, @search, placeholder: "Buscar cliente o domicilio", class: "rh-input" %>
-        <%= select_tag :visit_status, options_for_select([["Todos los estados", ""]] + Stop::STATUS_LABELS.map { |key, label| [label, key] }, @visit_status), class: "rh-input" %>
-        <%= submit_tag "Filtrar", class: "btn-ghost" %>
+        <%= search_field_tag :search, @search, placeholder: "Buscar cliente o domicilio", aria: { label: "Buscar cliente o domicilio" }, class: "rh-input", data: { action: "input->tracking-filters#search" } %>
+        <%= select_tag :visit_status, options_for_select([["Todos los estados", ""]] + Stop::STATUS_LABELS.except("skipped").map { |key, label| [label, key] }, @visit_status), aria: { label: "Estado de visita" }, class: "rh-input", data: { action: "change->tracking-filters#change" } %>
+        <%= link_to "Limpiar filtros", admin_tracking_path(date: @date, driver_id: @driver_id), class: "btn-link", data: { tracking_filters_target: "clear" }, hidden: @search.blank? && @visit_status.blank? %>
+        <span id="tracking-count" class="rh-tracking-count"><%= @stop_rows.size %> <%= @stop_rows.size == 1 ? "visita encontrada" : "visitas encontradas" %></span>
+        <noscript><%= submit_tag "Filtrar", class: "btn-ghost" %></noscript>
       <% end %>
       <div class="rh-card overflow-x-auto">
         <table class="rh-table min-w-[900px]">
@@ -206,13 +206,14 @@
               <th>Repartidor</th>
               <th>Estado</th>
               <% if current_company.water_delivery? %><th>Bidones entregados</th><th>Vacíos retirados</th><th>Cobrado</th><% end %>
-              <th>Acciones</th>
+              <th>Detalle</th>
             </tr>
           </thead>
           <tbody id="tracking-stops">
             <% @stop_rows.each do |route, stop| %>
               <%= render "admin/tracking/stop_row", route: route, stop: stop %>
             <% end %>
+            <% if @stop_rows.empty? %><tr><td colspan="<%= current_company.water_delivery? ? 9 : 6 %>" class="text-center">No hay visitas que coincidan con los filtros.</td></tr><% end %>
           </tbody>
         </table>
       </div>

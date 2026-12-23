@@ -380,7 +380,8 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     get reconciliation_admin_delivery_route_path(route)
     assert_response :success
     assert_match(/Efectivo esperado:.*3\.000/m, response.body)
-    post confirm_reconciliation_admin_delivery_route_path(route), params: { counted_cash: 3000 }
+    post confirm_reconciliation_admin_delivery_route_path(route), params: { counted_cash: 3000, return_to_tracking: "1", date: Date.current.iso8601, driver_id: driver.id, search: "Cliente", visit_status: "delivered" }
+    assert_redirected_to admin_tracking_path(date: Date.current.iso8601, driver_id: driver.id, search: "Cliente", visit_status: "delivered")
     assert_equal 3000, route.reload.route_reconciliation.expected_cash
     assert_equal 3000, route.route_reconciliation.collected_total
     transfer = stop.water_payments.find_by!(method: "transfer")

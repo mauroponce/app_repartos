@@ -48,7 +48,7 @@ module Incidents
           description: "Incidencia ##{incident.id} en #{stop ? stop.customer.display_name : 'ruta'}",
           occurred_at: now, metadata: { incident_id: incident.id })
       end
-      DriverSync::BroadcastTrackingUpdate.new(delivery_route: route, stop: stop).call
+      DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: route, stop: stop)
       Result.new(incident: incident)
     rescue ActiveRecord::RecordInvalid => e
       Result.new(error: e.record.errors.full_messages.to_sentence.presence || "La visita cambió; actualizá la pantalla.")

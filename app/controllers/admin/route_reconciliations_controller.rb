@@ -65,10 +65,14 @@ module Admin
           collections_snapshot: RouteReconciliation.snapshot_for(stops),
           reason: reason.presence, confirmed_at: Time.current)
       end
-      DriverSync::BroadcastTrackingUpdate.new(delivery_route: @route).call
-      redirect_to reconciliation_admin_delivery_route_path(@route), notice: "Rendición confirmada."
+      DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: @route)
+      if params[:return_to_tracking] == "1"
+        redirect_to admin_tracking_path(params.permit(:date, :driver_id, :search, :visit_status).to_h), notice: "Rendición confirmada."
+      else
+        redirect_to reconciliation_admin_delivery_route_path(@route), notice: "Rendición confirmada."
+      end
     rescue ArgumentError, ActiveRecord::RecordInvalid => e
-      redirect_to reconciliation_admin_delivery_route_path(@route), alert: e.message
+      redirect_to reconciliation_admin_delivery_route_path(@route, params.permit(:date, :driver_id, :search, :visit_status, :return_to_tracking).to_h), alert: e.message
     end
 
     private
