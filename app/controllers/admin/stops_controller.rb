@@ -307,7 +307,8 @@ module Admin
       @submission = dynamic_correction_input
       @preview = dynamic_correction_service(@submission).preview
       load_dynamic_correction_review
-      if @review.nil? || @submission[:expected_version] != @stop.water_visit_version
+      if @review.nil? || @submission[:expected_version] != @stop.water_visit_version ||
+          (@review[:retry_version] && @submission[:expected_retry_version] != @review[:retry_version])
         @preview = nil
         @submission = nil
         flash.now[:alert] = "La visita cambió; revisá los datos actualizados antes de continuar."
@@ -408,7 +409,8 @@ module Admin
     def render_dynamic_correction_error(error)
       @submission = dynamic_correction_input
       load_dynamic_correction_review
-      if @submission[:expected_version] != @stop.water_visit_version
+      if @submission[:expected_version] != @stop.water_visit_version ||
+          (@review && @review[:retry_version] && @submission[:expected_retry_version] != @review[:retry_version])
         @submission = nil
         @correction_id = SecureRandom.uuid
       end
@@ -417,9 +419,17 @@ module Admin
     end
 
     def dynamic_correction_input
-      { correction_id: params[:correction_id], expected_version: params[:expected_version], reason: params[:reason], status: params[:status],
-        quantities: params[:quantities].is_a?(ActionController::Parameters) ? params[:quantities].to_unsafe_h : {},
-        returns: params[:returns].is_a?(ActionController::Parameters) ? params[:returns].to_unsafe_h : {} }
+      { correction_id: params[:correction_id], expected_version: params[:expected_version],
+        expected_retry_version: params[:expected_retry_version], reason: params[:reason], status: params[:status],
+        quantities: correction_quantity_map(:quantities), pending_quantities: correction_quantity_map(:pending_quantities),
+        returns: correction_quantity_map(:returns) }
+    end
+
+    def correction_quantity_map(name)
+      map = params[name]
+      return {} unless map.is_a?(ActionController::Parameters)
+
+      map.each_pair.to_h { |key, value| [ key, value.is_a?(String) ? value : nil ] }
     end
 
     def dynamic_correction_service(input)
@@ -437,6 +447,7 @@ module Admin
       @evidences = @stop.stop_evidences.includes(file_attachment: :blob)
       @container_types = current_company.returnable_container_types.index_by { |type| type.id.to_s }
       @review = Water::CorrectDynamicClosure.new(stop: @stop, actor: current_user).review
+      @retry_stop = current_company.stops.find_by(id: @review[:retry_stop_id]) if @review[:retry_stop_id]
       @correction_id = @submission&.fetch(:correction_id) || SecureRandom.uuid
       @correction_id = SecureRandom.uuid unless Water::CorrectDynamicClosure::UUID.match?(@correction_id.to_s)
     rescue Water::CorrectDynamicClosure::InvalidCorrection => e

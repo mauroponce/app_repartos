@@ -174,7 +174,114 @@ class WaterDynamicCorrectionReviewTest < ApplicationSystemTestCase
     assert_link "Foto", href: rails_blob_path(evidence.file, disposition: "inline")
   end
 
+  test "corrige una entrega parcial y conserva reintento, cobro y auditorías" do
+    setup_partial
+    visit correction_admin_stop_path(@partial)
+    assert_text "Se actualizará el reintento existente, sin crear otra visita"
+    assert_link "Ver reintento", href: edit_admin_stop_path(@retry)
+    assert_text "Precio histórico: $1.500,00"
+    assert_no_field "Resultado"
+    fill_in "Entregado corregido · Soda", with: 2
+    fill_in "Pendiente corregido · Soda", with: 3
+    preview
+    within "#correction-preview" do
+      assert_text "Venta efectiva anterior: $4.500,00"
+      assert_text "Venta corregida: $3.000,00"
+      assert_text "Diferencia de venta: -$1.500,00"
+      assert_text "Sifón: -1"
+      assert_text "Soda: 3 → 2"
+      assert_text "Soda: 2 → 3"
+    end
+    assert_text "Pendiente corregido: 3"
+    form = confirmation_payload
+    confirm
+    assert_text "Corrección registrada"
+    assert_text "Soda pendientes: 2 → 3"
+    assert_equal 3, @retry.reload.stop_product_lines.find_by!(product: @soda).planned_quantity
+    assert_equal 1500, @retry.stop_product_lines.find_by!(product: @soda).unit_price
+    assert_equal 400, @partial.water_payments.first!.amount
+    assert_equal "3 Soda", @incident.reload.pending_merchandise_summary
+    assert_equal 1, @incident.incident_events.where(kind: "note").count
+    assert_equal 200, replay_confirmation(form)
+    assert_equal 1, @partial.water_closure_corrections.count
+    assert_equal 1, @incident.incident_events.where(kind: "note").count
+    incompatible = form.merge("body" => form.fetch("body").sub(/pending_quantities%5B[^&]+%5D=3/, "pending_quantities%5B#{@soda.id}%5D=4"))
+    assert_equal 422, replay_confirmation(incompatible)
+    assert_equal 1, @partial.water_closure_corrections.count
+    products = StopProductLines::IntegrityAudit.call(company: @company)
+    %i[missing mismatched delivered_without_price sales_mismatches additional_unpriced].each { |key| assert_empty products.fetch(key), key.to_s }
+    ContainerBalances::IntegrityAudit.call(company: @company).each { |key, value| assert_empty value, key.to_s }
+  end
+
+  test "rechaza cambios concurrentes del reintento luego de la vista previa" do
+    setup_partial
+    visit correction_admin_stop_path(@partial)
+    fill_in "Entregado corregido · Soda", with: 2
+    fill_in "Pendiente corregido · Soda", with: 3
+    preview
+    @retry.update_column(:updated_at, 1.minute.from_now)
+    confirm
+    assert_text "El reintento cambió"
+    assert_no_text "Vista previa de la corrección"
+    assert_empty WaterClosureCorrection.where(stop: @partial)
+  end
+
+  test "bloquea reintentos publicados y realizados y cancelar todos los pendientes" do
+    setup_partial
+    visit correction_admin_stop_path(@partial)
+    fill_in "Pendiente corregido · Soda", with: 0
+    fill_in "Motivo de la corrección", with: "Recuento de mercadería"
+    click_button "Ver vista previa"
+    assert_text "El resultado no coincide"
+    fill_in "Pendiente corregido · Soda", with: 3
+    preview
+    route = @company.delivery_routes.create!(scheduled_date: @retry.scheduled_date, driver: @driver, status: "published")
+    @retry.update!(delivery_route: route)
+    confirm
+    assert_text "No se puede corregir esta visita"
+    visit correction_admin_stop_path(@partial)
+    assert_text "No se puede corregir esta visita"
+    assert_no_button "Ver vista previa"
+    @retry.update!(delivery_route: nil, status: "delivered")
+    visit correction_admin_stop_path(@partial)
+    assert_text "No se puede corregir esta visita"
+    assert_no_button "Ver vista previa"
+    assert_empty WaterClosureCorrection.where(stop: @partial)
+  end
+
   private
+
+  def setup_partial
+    @soda.update!(name: "Soda", price: 1500)
+    route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, status: "published")
+    @partial = @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: route,
+      water_unit_price_20l: 1000, water_unit_price_12l: 500)
+    StopProductLines::PrepareAdditional.call(@partial)
+    payload = { stop_id: @partial.id, payload_version: 3, water_visit_version: @partial.water_visit_version,
+      status: "partially_delivered", rescheduled_to_date: (Date.current + 1).iso8601, water_extra_confirmed: true,
+      payments: { cash: "400" }, product_lines: [ { product_id: @soda.id, delivered_quantity: 3,
+        pending_quantity: 2, unit_price: "1500" } ], container_returns: [] }
+    result = DriverSync::ProcessOperation.new(user: @driver, params: { operation_id: SecureRandom.uuid, action: "close_stop", payload: payload }).call
+    assert_equal "applied", result.operation.status, result.operation.error_message
+    @partial.reload
+    @incident = @partial.incidents.find_by!(outcome: "partial")
+    @retry = @incident.rescheduled_stop
+  end
+
+  def confirmation_payload
+    page.evaluate_script(<<~JS)
+      (() => { const form = document.querySelector('#correction-preview form');
+        return { url: form.action, body: new URLSearchParams(new FormData(form)).toString() }; })()
+    JS
+  end
+
+  def replay_confirmation(form)
+    page.evaluate_async_script(<<~JS, form)
+      const data = arguments[0], done = arguments[arguments.length - 1];
+      fetch(data.url, { method: 'POST', body: data.body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+        .then(response => done(response.status)).catch(error => done(error.message));
+    JS
+  end
 
   def preview
     fill_in "Motivo de la corrección", with: "Recuento de mercadería"

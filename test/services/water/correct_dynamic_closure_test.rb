@@ -225,6 +225,9 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
     assert_equal 1, @partial.water_closure_corrections.count
     assert_equal 1, @partial.water_account_entries.where(kind: "adjustment").count
     assert_equal 1, correction.water_container_movements.count
+    event = @incident.incident_events.find_by!(kind: "note")
+    assert_includes event.description, "Soda: 2 → 3"
+    assert_equal @admin.id, event.actor_id
   end
 
   test "rechaza reintento realizado o publicado y versiones modificadas" do
@@ -264,6 +267,17 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
     assert_equal 3, @partial.stop_product_lines.find_by!(product: @soda).delivered_quantity
     assert_equal 2, @retry.stop_product_lines.find_by!(product: @soda).planned_quantity
     assert_equal "2 Soda", @incident.reload.pending_merchandise_summary
+  end
+
+  test "revierte la corrección si falla el registro del evento" do
+    setup_partial
+    service = Water::CorrectDynamicClosure.new(**partial_args)
+    service.define_singleton_method(:record_retry_correction!) { |*| raise "Falla de auditoría" }
+    assert_raises(RuntimeError) { service.call }
+    assert_empty WaterClosureCorrection.where(stop: @partial)
+    assert_equal 2, @retry.reload.stop_product_lines.find_by!(product: @soda).planned_quantity
+    assert_equal "2 Soda", @incident.reload.pending_merchandise_summary
+    assert_empty @incident.incident_events.where(kind: "note")
   end
 
   private

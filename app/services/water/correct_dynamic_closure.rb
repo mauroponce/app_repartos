@@ -58,6 +58,7 @@ module Water
         apply_container_changes!(correction, before, after)
         apply_lines!(after)
         apply_retry!(after) if @retry
+        record_retry_correction!(correction, before, after) if @retry
         if difference.nonzero?
           @stop.water_account_entries.create!(company: @stop.company, customer: @stop.customer,
             actor: @actor, water_closure_correction: correction, kind: "adjustment", amount: difference, reason: @reason)
@@ -201,6 +202,21 @@ module Water
       @retry.touch
       summary = state.fetch("products").values.filter_map { |p| "#{p['pending_quantity']} #{p['name']}" if p.fetch("pending_quantity").positive? }.join(" y ")
       @incident.update!(pending_merchandise_summary: summary)
+    end
+
+    def record_retry_correction!(correction, before, after)
+      old_products = before.fetch("products")
+      new_products = after.fetch("products")
+      changes = old_products.filter_map do |id, product|
+        old_quantity = product.fetch("pending_quantity")
+        new_quantity = new_products.fetch(id).fetch("pending_quantity")
+        "#{product['name']}: #{old_quantity} → #{new_quantity}" if old_quantity != new_quantity
+      end
+      return if changes.empty?
+
+      @incident.incident_events.create!(company: @stop.company, actor: @actor, actor_name: @actor.name,
+        kind: "note", description: "Corrección ##{correction.id} del reintento ##{@retry.id}: #{changes.join(', ')}.",
+        occurred_at: Time.current)
     end
 
     def original_state!

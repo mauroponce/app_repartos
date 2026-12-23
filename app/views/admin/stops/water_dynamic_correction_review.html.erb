@@ -54,7 +54,19 @@
 
   <% if @review %>
     <% state = @review[:before] %>
+    <% partial = state["status"] == "partially_delivered" %>
     <% type_ids = (state["returns"].keys + state["products"].values.filter_map { |product| product["container_type_id"]&.to_s }).uniq.sort_by { |id| @container_types[id]&.name.to_s } %>
+    <% if @retry_stop %>
+      <section class="rh-card p-5 space-y-2" id="linked-retry">
+        <h2 class="font-semibold">Reintento vinculado</h2>
+        <p>Visita #<%= @retry_stop.id %> · <%= short_es_date(@retry_stop.scheduled_date) %> · <%= Stop::STATUS_LABELS.fetch(@retry_stop.status, @retry_stop.status) %></p>
+        <p>Se actualizará el reintento existente, sin crear otra visita.</p>
+        <%= link_to "Ver reintento", edit_admin_stop_path(@retry_stop), class: "btn-ghost" %>
+        <% state["products"].each do |id, product| %>
+          <p><%= product["name"] %> · Pendiente anterior: <%= product.fetch("pending_quantity", 0) %><% if @preview %> · Pendiente corregido: <%= @preview[:after]["products"].fetch(id).fetch("pending_quantity") %><% end %></p>
+        <% end %>
+      </section>
+    <% end %>
     <% unless @preview %>
     <section class="rh-card p-5 space-y-3">
       <h2 class="font-semibold">Corregir visita</h2>
@@ -62,6 +74,25 @@
       <%= form_with url: preview_correction_admin_stop_path(@stop), method: :post, class: "space-y-4", data: { turbo: false } do %>
         <%= hidden_field_tag :correction_id, @correction_id %>
         <%= hidden_field_tag :expected_version, @submission&.fetch(:expected_version) || @stop.water_visit_version %>
+        <% if partial %><%= hidden_field_tag :expected_retry_version, @submission&.fetch(:expected_retry_version) || @review[:retry_version] %><% end %>
+        <% if partial %>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead><tr><th>Producto</th><th>Entregado anterior</th><th>Entregado corregido</th><th>Pendiente anterior</th><th>Pendiente corregido</th></tr></thead>
+              <tbody>
+                <% state["products"].each do |id, product| %>
+                  <tr>
+                    <td><%= product["name"] %><br>Precio histórico: <%= number_to_currency(product["price"].to_d, unit: "$", separator: ",", delimiter: ".", precision: 2) %></td>
+                    <td><%= product["quantity"] %></td>
+                    <td><label><span class="sr-only">Entregado corregido · <%= product["name"] %></span><%= number_field_tag "quantities[#{id}]", @submission&.dig(:quantities, id) || product["quantity"], min: 0, max: 2147483647, step: 1, required: true, class: "rh-input", aria: { label: "Entregado corregido · #{product['name']}" } %></label></td>
+                    <td><%= product.fetch("pending_quantity") %></td>
+                    <td><label><span class="sr-only">Pendiente corregido · <%= product["name"] %></span><%= number_field_tag "pending_quantities[#{id}]", @submission&.dig(:pending_quantities, id) || product.fetch("pending_quantity"), min: 0, max: 2147483647, step: 1, required: true, class: "rh-input", aria: { label: "Pendiente corregido · #{product['name']}" } %></label></td>
+                  </tr>
+                <% end %>
+              </tbody>
+            </table>
+          </div>
+        <% else %>
         <div class="space-y-3">
           <% state["products"].each do |id, product| %>
             <div class="border-b pb-3" style="border-color:var(--stroke);">
@@ -71,6 +102,7 @@
             </div>
           <% end %>
         </div>
+        <% end %>
         <% if type_ids.any? %>
           <fieldset class="space-y-2"><legend class="font-semibold">Envases devueltos por tipo</legend>
             <% type_ids.each do |id| %>
@@ -79,7 +111,11 @@
             <% end %>
           </fieldset>
         <% end %>
-        <label class="rh-field"><span>Resultado</span><%= select_tag :status, options_for_select([["Entregado", "delivered"], ["Sin compra", "no_purchase"]], @submission&.fetch(:status) || state["status"]), class: "rh-input" %></label>
+        <% if partial %>
+          <p>Resultado: <strong>Entrega parcial</strong></p><%= hidden_field_tag :status, "partially_delivered" %>
+        <% else %>
+          <label class="rh-field"><span>Resultado</span><%= select_tag :status, options_for_select([["Entregado", "delivered"], ["Sin compra", "no_purchase"]], @submission&.fetch(:status) || state["status"]), class: "rh-input" %></label>
+        <% end %>
         <label class="rh-field"><span>Motivo de la corrección</span><%= text_area_tag :reason, @submission&.fetch(:reason), required: true, minlength: 10, rows: 2, class: "rh-input" %></label>
         <%= submit_tag "Ver vista previa", class: "btn-primary", data: { turbo_submits_with: "Calculando..." } %>
       <% end %>
@@ -96,6 +132,12 @@
         <% @preview[:before]["products"].each do |id, product| %>
           <p><%= product["name"] %>: <%= product["quantity"] %> → <%= @preview[:after]["products"].fetch(id)["quantity"] %> · Precio histórico: <%= number_to_currency(product["price"].to_d, unit: "$", separator: ",", delimiter: ".", precision: 2) %></p>
         <% end %>
+        <% if partial %>
+          <h3 class="font-semibold">Cantidades pendientes</h3>
+          <% @preview[:before]["products"].each do |id, product| %>
+            <p><%= product["name"] %>: <%= product.fetch("pending_quantity") %> → <%= @preview[:after]["products"].fetch(id).fetch("pending_quantity") %></p>
+          <% end %>
+        <% end %>
         <p>Resultado: <%= Stop::STATUS_LABELS.fetch(@preview[:before]["status"]) %> → <%= Stop::STATUS_LABELS.fetch(@preview[:after]["status"]) %></p>
         <h3 class="font-semibold">Diferencias de envases</h3>
         <% (@preview[:container_before].keys | @preview[:container_after].keys).sort.each do |id| %>
@@ -105,8 +147,9 @@
         <p class="text-sm">Es una vista previa. Al confirmar se validarán nuevamente la visita y los saldos. Los cobros existentes no se modifican automáticamente.</p>
         <%= link_to "Cambiar datos", correction_admin_stop_path(@stop), class: "btn-ghost" %>
         <%= form_with url: correct_admin_stop_path(@stop), method: :patch do %>
-          <% @submission.except(:quantities, :returns).each do |key, value| %><%= hidden_field_tag key, value %><% end %>
+          <% @submission.except(:quantities, :pending_quantities, :returns).each do |key, value| %><%= hidden_field_tag key, value %><% end %>
           <% @submission[:quantities].each do |id, value| %><%= hidden_field_tag "quantities[#{id}]", value %><% end %>
+          <% @submission[:pending_quantities].each do |id, value| %><%= hidden_field_tag "pending_quantities[#{id}]", value %><% end %>
           <% @submission[:returns].each do |id, value| %><%= hidden_field_tag "returns[#{id}]", value %><% end %>
           <%= submit_tag "Confirmar corrección", class: "btn-primary", data: { turbo_submits_with: "Registrando...", turbo_confirm: "¿Confirmás esta corrección?" } %>
         <% end %>
@@ -124,6 +167,7 @@
         <p>Resultado: <%= Stop::STATUS_LABELS.fetch(correction.before_state["status"], correction.before_state["status"]) %> → <%= Stop::STATUS_LABELS.fetch(correction.after_state["status"], correction.after_state["status"]) %></p>
         <% correction.before_state["products"].each do |id, product| %>
           <p><%= product["name"] %>: <%= product["quantity"] %> → <%= correction.after_state["products"].fetch(id)["quantity"] %></p>
+          <% if product.key?("pending_quantity") %><p><%= product["name"] %> pendientes: <%= product["pending_quantity"] %> → <%= correction.after_state["products"].fetch(id)["pending_quantity"] %></p><% end %>
         <% end %>
         <% (correction.before_state["returns"].keys | correction.after_state["returns"].keys).each do |id| %>
           <p>Devolución de <%= @container_types[id]&.name || "envase ##{id}" %>: <%= correction.before_state["returns"].fetch(id, 0) %> → <%= correction.after_state["returns"].fetch(id, 0) %></p>
