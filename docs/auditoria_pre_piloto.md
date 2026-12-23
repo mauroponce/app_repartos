@@ -1,5 +1,7 @@
 # Auditoría previa a demos y pilotos — RutaHoy
 
+> **Informe histórico:** refleja el estado observado al momento de la auditoría; sus hallazgos no describen necesariamente el estado actual. Consultá el [seguimiento actualizado](plan_pre_piloto.md) y la [visión vigente](product-vision.md).
+
 **Fecha:** 20/12/2026. **Alcance:** repositorio local, pruebas en PostgreSQL de test, configuración de despliegue y landing pública `https://rutahoy.com` consultada hoy. No se accedió a cuentas ni datos de producción. Las afirmaciones sobre producción, dispositivos reales y proveedores externos quedan expresamente sin verificar.
 
 ## 1. Resumen ejecutivo

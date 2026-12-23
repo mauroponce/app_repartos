@@ -5,7 +5,7 @@ Esta guía complementa [DEPLOYMENT.md](DEPLOYMENT.md) y [demo_comercial.md](demo
 ## Estado observado por SSH (21/12/2026)
 
 - Alias `rutahoy_production` accesible. VPS: Ubuntu **26.04.1 LTS**, x86_64, 1 CPU, 927 MiB de RAM, **sin swap**; disco de 19 GB con 17 GB libres.
-- Git 2.53.0, OpenSSH 10.2p1 y systemd 259. Ruby, PostgreSQL, Caddy y rclone no están instalados. No existen `/srv/rutahoy`, la base productiva, las unidades `rutahoy-*` ni respaldos; por lo tanto no hay migraciones aplicadas ni un esquema productivo que comparar. El repositorio tiene 19 migraciones que deberán ejecutarse en la instalación inicial, previa aprobación.
+- Git 2.53.0, OpenSSH 10.2p1 y systemd 259. Ruby, PostgreSQL, Caddy y rclone no están instalados. No existen `/srv/rutahoy`, la base productiva, las unidades `rutahoy-*` ni respaldos; por lo tanto no hay migraciones aplicadas ni un esquema productivo que comparar. La cantidad de migraciones corresponde a esa observación histórica; antes de instalar, revisar las migraciones del SHA aprobado.
 - `app.rutahoy.com` resuelve al VPS, pero el puerto 443 no responde. `/up` todavía no está disponible.
 - **Bloqueante:** `scripts/setup_server.sh` exige Ubuntu **24.04**. Elegir una imagen 24.04 para seguir el procedimiento probado, o validar y adaptar por separado el instalador para 26.04. No ejecutar el instalador actual en este VPS.
 
@@ -21,18 +21,22 @@ Esta guía complementa [DEPLOYMENT.md](DEPLOYMENT.md) y [demo_comercial.md](demo
 
 ## Checklist posterior al despliegue
 
+Todos los controles siguientes siguen pendientes hasta registrar evidencia de ejecución en el entorno y dispositivo correspondientes.
+
 Marcar cada punto con hora, operador, resultado y evidencia mínima (captura sin datos personales, ID ficticio o salida resumida). Un HTTP 200 en `/up` no reemplaza las comprobaciones siguientes.
 
 | Control | Prueba y criterio de aceptación |
 | --- | --- |
 | HTTPS | `curl -I https://app.rutahoy.com/up` da 200 con certificado válido; login y cookies funcionan por HTTPS. |
-| PostgreSQL, Solid Queue y Solid Cable | `psql ... SELECT 1` devuelve 1. Encolar `OperationalCheckJob` y ver ejecución en journal y `finished_at`. En dos sesiones, un cierre ficticio actualiza Seguimiento sin recarga; `wss://app.rutahoy.com/cable` conecta. |
-| Mapas y optimización | Planificar y Seguimiento cargan teselas PMTiles sin errores; pines visibles. Optimizar una ruta ficticia produce orden/estimaciones y permite ajuste manual; revisar ventanas horarias. |
+| PostgreSQL, Solid Queue y Solid Cable | `psql ... SELECT 1` devuelve 1. Encolar `OperationalCheckJob` y ver ejecución en journal y `finished_at`. En dos sesiones, un cierre ficticio actualiza Repartos / Tabla sin recarga; `wss://app.rutahoy.com/cable` conecta. |
+| Mapas y optimización | Repartos / Mapa carga teselas PMTiles sin errores; pines visibles y Tabla accesible. Optimizar una ruta ficticia produce orden/estimaciones y permite ajuste manual; revisar ventanas horarias. |
 | Importaciones CSV y XLSX | Subir planillas ficticias de clientes y entregas en ambos formatos, revisar filas inválidas/duplicadas, confirmar y comparar conteos; el job finaliza. Mantener los archivos originales de prueba. |
 | Evidencias R2 | Subir foto ficticia desde celular, abrirla como admin y comprobar que se recupera el mismo contenido; verificar bucket privado. |
 | Resultados | Exportar entregas vigentes y visitas/cobros del día. Verificar un remito manual, dos remitos en una parada sin repetir cobro y una reprogramación con cobros en dos fechas. |
 | Aislamiento | En una base aislada de ensayo, con dos empresas ficticias y usuarios separados, cada admin ve sólo sus clientes, rutas, importaciones y CSV; acceso cruzado directo debe rechazarse. No crear una segunda empresa en la base de la demo comercial sólo para esta prueba. |
 | PWA intermitente | Con la hoja ya abierta en un celular, cerrar una parada sin señal; la operación queda pendiente. Reconectar, esperar confirmación y verificar un solo cierre/cobro. Probar reintento y cambio de cuenta con cola pendiente. |
+| Agua y cobranzas | Probar cliente nuevo y existente, apertura de envases y cuenta conocida/desconocida, venta, retiro, parcial y sin compra. Comparar cuenta individual y Cobranzas; probar efectivo y transferencia combinados, confirmación y caja de ruta. |
+| Conciliación y recuperación | Reenviar el mismo UUID y verificar aplicación única; provocar segundo cierre con otro UUID, revisar y conciliar duplicado con motivo cuando corresponda. Verificar sesión, operación y evidencia pendiente o rechazada por separado; documentar rechazos no recuperables. |
 | Backup y restauración | Disparar backup, comprobar dump local y objeto en bucket R2 privado separado; verificar copia por descarga. Restaurar ese dump **en una base de ensayo vacía**, comparar conteos y probar lectura de evidencia. Revisar timer, retención y errores en journal. |
 | Recursos | Medir RAM, swap, disco y journal tras importar y optimizar; sin OOM, swap sostenido ni acumulación de jobs. |
 
@@ -41,8 +45,8 @@ Marcar cada punto con hora, operador, resultado y evidencia mínima (captura sin
 Usar una computadora con perfiles de navegador separados (admin y chofer) y un celular real con la PWA del chofer instalada. Registrar modelo de celular, navegador, red, hora, IDs de operaciones y capturas sin secretos. La empresa demo de [demo_comercial.md](demo_comercial.md) sólo se prepara **después** de aprobar el despliegue y cuando no haya empresas reales; `demo:prepare` se niega si las hay. No reiniciarla cuando existan clientes reales.
 
 1. **Preparación, 20–30 min:** crear/confirmar la demo, seleccionar 5–8 paradas pendientes de la ruta borrador y anotar conteos iniciales. Preparar un XLSX de clientes ficticios (nuevo, repetido y fila a revisar) y un CSV de entregas ficticias (dos remitos para una visita); cargar el remito manual desde «Parada puntual». Tomar un dump inicial. Iniciar sesión admin en computadora y chofer en celular; cargar la hoja de ruta antes de cortar señal.
-2. **Mañana, 20–30 min:** importar ambos archivos, revisar y confirmar sólo filas correctas. En Planificar, asignar chofer/vehículo, optimizar, mover una parada a mano y publicar. Verificar mapa, tiempos y ruta en el celular. Abrir navegación externa para una parada ficticia.
-3. **Reparto, 30–45 min:** cerrar una parada entregada con cobro y evidencia ficticia; otra como no entregada con motivo; otra con cobro parcial y reprogramación al día siguiente. Desconectar el celular antes de cerrar una cuarta parada, reconectar y confirmar que el cierre se aplica una vez. En el otro navegador comprobar Seguimiento en vivo y estado del job/cola.
+2. **Mañana, 20–30 min:** importar ambos archivos, revisar y confirmar sólo filas correctas. En Repartos / Mapa, asignar chofer/vehículo, optimizar, mover una parada a mano y publicar. Verificar mapa, tiempos y ruta en el celular. Abrir navegación externa para una parada ficticia.
+3. **Reparto, 30–45 min:** cerrar una parada entregada con cobro y evidencia ficticia; otra como no entregada con motivo; otra con cobro parcial y reprogramación al día siguiente. Desconectar el celular antes de cerrar una cuarta parada, reconectar y confirmar que el cierre se aplica una vez. En el otro navegador comprobar Repartos / Tabla y estado del job/cola.
 4. **Cierre, 20–30 min:** exportar entregas y visitas/cobros de la jornada; conciliar número de visitas, remitos y suma cobrada contra los cierres observados. Confirmar que el remito manual aparece y que una parada con varios remitos tiene un solo movimiento de cobro. Verificar que el cobro parcial figure hoy y el saldo pendiente en la visita de mañana, sin atribución ficticia por remito. Revisar incidencias, jobs fallidos y recursos.
 5. **Recuperación, 30–60 min:** ejecutar backup y comprobar copia externa. Descargarla y restaurarla en una base aislada; comparar conteos de empresas, clientes, entregas, visitas y operaciones con el registro previo. Confirmar recuperación de la evidencia ficticia desde R2. No restaurar sobre `rutahoy_production`.
 

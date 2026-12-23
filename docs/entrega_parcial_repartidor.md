@@ -1,7 +1,5 @@
-# Entrega parcial durante la jornada
+# Entrega parcial del repartidor
 
-La PWA del repartidor permite cerrar una visita como «Entrega parcial». El repartidor indica los bultos pendientes o describe la mercadería faltante, registra el cobro real y su medio de pago, y puede agregar observaciones, fotos, PDF y firma. La operación queda en la cola offline y, al sincronizar, cierra la visita como `partially_delivered` y crea una incidencia vinculada con el mismo `operation_id`.
+En `general_delivery`, la visita parcial registra bultos o descripción de mercadería pendiente. `Delivery` identifica cada entrega/remito y `DeliveryAttempt` conserva los intentos; si hay varios remitos, administración selecciona cuáles siguen pendientes al reprogramar. El cobro pertenece a la visita, no a un remito individual.
 
-Administración revisa la incidencia y, si corresponde, selecciona los remitos que pasan al reintento. Puede ajustar el saldo sugerido antes de confirmarlo. La sincronización no crea otra visita ni interpreta resultados individuales por remito. `DeliveryAttempt` conserva el vínculo histórico de cada remito cuando administración programa el reintento.
-
-Este procedimiento usa `Stop`, `Incident`, `Delivery` y `DeliveryAttempt` existentes. Las evidencias se sincronizan por separado, ligadas a la operación de cierre, y quedan visibles en la incidencia.
+En `water_delivery`, se registran bidones efectivamente entregados y cantidades pendientes confirmadas por formato, vacíos retirados y fecha del reintento. La venta se calcula con lo entregado y el precio de la visita; los pagos en efectivo y transferencia se registran por separado, con transferencia pendiente de revisión. El consumo habitual es estimado y no convierte automáticamente la diferencia en pedido confirmado. Ver [reparto de agua](water-delivery.md).

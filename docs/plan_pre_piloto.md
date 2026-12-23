@@ -1,6 +1,13 @@
 # Seguimiento previo a pilotos
 
-**Alcance autorizado:** fases 0–3. Las fases siguientes esperan aprobación. El informe base está en `docs/auditoria_pre_piloto.md`.
+El informe base es la [auditoría histórica](auditoria_pre_piloto.md). Las fases y cifras siguientes registran resultados históricos, no una certificación del estado actual. La [visión](product-vision.md) y la navegación del [README](../README.md) prevalecen para decisiones y pantallas vigentes.
+
+## Seguimiento vigente
+
+El código incorpora perfil de agua, saldos y envases conocidos o no confirmados, cuenta corriente, transferencias pendientes de revisión y conciliación administrativa de cierres duplicados. La Tabla integra seguimiento y rendición. Los resultados de pruebas históricas de abajo no cubren automáticamente esos avances; no se registra aquí ninguna nueva ejecución.
+
+Pendiente con evidencia por registrar: probar aperturas cero/desconocida, envases y cuenta corriente; efectivo y transferencias combinados y confirmación; reenvío del mismo UUID, segundo cierre, conciliación y evidencias; recuperación de sesión y offline en dispositivos reales. Siguen pendientes la planilla y localidades reales de la ciudad piloto, API, servidor y despliegue, backup externo/R2 y operación en producción. Ver [ensayo operativo](primer_piloto_operativo.md).
+
 
 | Hallazgo / fase | Estado | Archivos y solución | Pruebas / evidencia | Riesgo o validación pendiente |
 | --- | --- | --- | --- | --- |
@@ -38,11 +45,11 @@ El lote conserva sus filas normalizadas y el nombre del archivo para reintentar 
 
 **Verificación:** esquema migrado en `rutahoy_test_phase3_20261220`; suite completa en la imagen definitiva Ruby 3.4.13, Rails 8.1.4.1, `image_processing` 2.3.1: **123 casos, 1.094 aserciones, 0 fallos, 0 errores**. Brakeman 8.1.1: **0 errores y 0 advertencias**. Se probaron CSV/XLSX, encabezados y límites, revisión/corrección, doble importación concurrente, dos fechas de 150 entregas, varios remitos por parada, recurrencias, planificación automática de cinco rutas demo, hoja del repartidor, permisos y exportación con neutralización de fórmulas. El tramo de prueba que crea, confirma y reimporta 300 entregas tardó alrededor de **6–8 segundos** en contenedores locales; no es una medición de navegador, red o planilla real. Antes del primer piloto siguen pendientes la planilla anonimizada del cliente, la prueba de PWA en celular con señal intermitente, la imagen desplegada y el ensayo de backup/R2 fuera del VPS. No se desplegó a producción.
 
-## Revisión de cierre de Fase 3
+## Revisión de cierre de Fase 3 (histórica)
 
 - **Alcance:** se puede operar con ERP, Excel o remitos manuales. El catálogo de productos, el remito, los bultos y el importe no son obligatorios para una parada manual. En planillas, el código externo de entrega es opcional si cliente + fecha + remito identifican sin ambigüedad la fila; los bultos y el importe pueden quedar vacíos. Una visita sin código ni remito se carga como parada puntual. La importación de una entrega sin ambos identificadores requiere decidir primero una identidad persistente y una forma segura de conciliar reimportaciones; no se relajó esa restricción.
 - **Circuito diario:** Planificar reúne paradas manuales, recurrentes y derivadas de entregas. La bandeja lista sólo `Delivery`; el reparto y el cierre siempre operan sobre `Stop`. No existe alta manual de `Delivery`: la carga manual crea una parada. Los reintentos nuevos conservan las entregas originales y se muestran en la fecha de la visita vigente. Las reprogramaciones históricas sin vínculo explícito requieren conciliación.
-- **Resultados actuales:** `delivered`, `not_delivered` y `rescheduled` son resultados de la visita completa. Una entrega parcial no identifica qué remitos se entregaron. Un cobro menor al esperado registra sólo el importe efectivamente cobrado en la parada; no asigna saldo ni cobro a remitos. El CSV separa «Estado de la visita» de «Resultado por remito» (siempre «No registrado»), muestra el historial de visitas y emite cada cobro una sola vez. No usarlo para conciliación contable por remito sin revisión humana.
+- **Resultados observados en esa revisión:** `delivered`, `not_delivered` y `rescheduled` son resultados de la visita completa. Una entrega parcial no identifica qué remitos se entregaron. Un cobro menor al esperado registra sólo el importe efectivamente cobrado en la parada; no asigna saldo ni cobro a remitos. El CSV separa «Estado de la visita» de «Resultado por remito» (siempre «No registrado»), muestra el historial de visitas y emite cada cobro una sola vez. No usarlo para conciliación contable por remito sin revisión humana.
 - **Antes del piloto:** ensayar una planilla anonimizada real, conciliar reprogramaciones históricas indicadas por la consulta, probar flujo admin en navegador y PWA en celular con señal intermitente, confirmar APIs, imagen de despliegue y restauración de backup/R2. No hubo despliegue.
 
 ## Corrección de integridad: reintentos de entregas

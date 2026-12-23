@@ -1,10 +1,12 @@
 # RutaHoy v2 — Instrucciones del Proyecto
 
 ## Identidad y objetivo
-RutaHoy v2 es un SaaS multi-tenant en **Ruby on Rails 8.1** para planificación y ejecución diaria de repartos locales (alimentos, bebidas, panificados, insumos). Construido desde cero: sin deuda técnica, sin archivos huérfanos y arrancando siempre en **estado limpio/vacío**.
+RutaHoy v2 es un SaaS multi-tenant en **Ruby on Rails 8.1** para planificación y ejecución diaria de repartos locales. Su foco comercial prioritario son las distribuidoras de agua de Argentina; mantiene compatibilidad con `general_delivery`. Priorizá simplicidad, facilidad de uso, confiabilidad y bajo costo operativo. Las empresas empiezan en **estado limpio/vacío**.
 
 ## Visión funcional obligatoria
-Antes de diseñar modelos, pantallas o flujos nuevos, consultá `docs/product-vision.md`.
+[docs/product-vision.md](docs/product-vision.md) es la referencia principal de decisiones de producto. Antes de diseñar modelos, pantallas o flujos nuevos, consultala.
+La implementación inicial asistida es gratuita, con carga de clientes y configuración de rutas; hay 14 días de prueba. El modelo es recurrente, sin personalizaciones exclusivas que creen versiones diferentes, y busca automatizar progresivamente importación, capacitación, soporte y operación. Los planes de USD 30/40/75 mensuales cubren hasta 2/5/10 vehículos respectivamente e incluyen las mismas funciones; son decisiones comerciales, no facturación implementada.
+
 Si una propuesta de implementación agrega complejidad ajena al reparto diario de pymes (como gestión de stock, catálogo de SKUs o pasos innecesarios en el alta/reasignación), descartala o simplificala para alinearla con la visión funcional.
 
 ## Stack obligatorio (No sustituir)
@@ -13,7 +15,7 @@ Si una propuesta de implementación agrega complejidad ajena al reparto diario d
 - **Frontend Admin:** Hotwire (Turbo + Stimulus) + TailwindCSS, respetando la estética, paleta light/dark y densidad visual de `docs/mockups/` (sin copiar JS ni datos mock).
 - **Mapas:** MapLibre GL JS + Protomaps (`pmtiles://`) apuntando a `ENV["PMTILES_URL"]` (Cloudflare R2). **Prohibido usar Leaflet.**
 - **Geocodificación:** LocationIQ (`Forward Geocoding` bajo demanda con botón *"Buscar en el mapa"* y en batch con rate limiting). Sin autocompletado al tipear ni tabla `geocoded_addresses` separada.
-- **Normalización de importaciones:** `gemini-3.5-flash-lite` contra el catálogo de localidades de la provincia de la empresa.
+- **Normalización de importaciones:** integración opcional en la aplicación con `gemini-3.5-flash-lite` y fallback determinista contra el catálogo de localidades. La operación diaria no requiere IA; el script actual de despliegue exige `GEMINI_API_KEY` (ver `docs/DEPLOYMENT.md`).
 - **Ruteo:** Algoritmo propio en Ruby (*cluster-first* + Haversine × factor calle AMBA + ventanas horarias flexibles + `2-opt`). **Prohibido OSRM, VROOM o Photon.**
 - **PWA Repartidores:** Instalable, offline-first, con cierre de parada y sincronización idempotente mediante `operation_id` UUID.
 - **Despliegue:** producción en VPS único con Ruby, PostgreSQL, Caddy y systemd; Docker Compose sólo para desarrollo local.
@@ -25,12 +27,12 @@ Si una propuesta de implementación agrega complejidad ajena al reparto diario d
    - Campos: `calle`, `altura`, `localidad` (filtrada por provincia de la empresa), notas y horarios preferenciales opcionales.
    - Ubicación guardada directo en el cliente con estados `confirmed`, `needs_review` o `unlocated`. Si está `confirmed` manualmente, **nunca sobrescribir** coordenadas en reimportaciones.
    - Frecuencia: `weekly` (semanal), `biweekly` (quincenal) o `one_off` (puntual).
-4. **Importación por lotes:** Job en Solid Queue usando `gemini-3.5-flash-lite` + LocationIQ con rate limiting; deja registros en `confirmed`, `needs_review` o `unlocated`.
+4. **Importación por lotes:** Job en Solid Queue con normalización Gemini o local y LocationIQ con rate limiting; deja registros en `confirmed`, `needs_review` o `unlocated`.
 5. **Rutas y paradas flexibles:**
    - Planificación diaria, asignación/cambio rápido de Repartidor y vehículo, gestión de ausencias y reasignación de paradas entre rutas sin fricción.
    - Cada parada soporta campos opcionales sin catálogo de SKUs: `numero_remito`, `resumen_mercaderia` (texto libre), `bultos`, `peso_kg`, `monto_a_cobrar`, `notas`.
-6. **PWA del repartidor:** Listado de paradas del día, navegación externa (Google Maps / Waze), cierre (`delivered`, `not_delivered`, `rescheduled`), cobranza/observaciones y evidencia opcional (`photo` / `signature`).
-7. **Entregas importadas:** `Delivery` identifica cada entrega/remito y `Stop` representa la visita compartida; `DeliveryAttempt` conserva el vínculo histórico con cada visita. Hay exportación del estado vigente de entregas y exportación de visitas/cobros por jornada. El alcance funcional del MVP está cerrado.
+6. **PWA del repartidor:** Listado de paradas del día, navegación externa (Google Maps / Waze), cierre (`delivered`, `partially_delivered`, `not_delivered`, `rescheduled` y `no_purchase` sólo para agua), cobranza/observaciones y evidencia opcional (`photo` / `signature`).
+7. **Entregas importadas:** `Delivery` identifica cada entrega/remito y `Stop` representa la visita compartida; `DeliveryAttempt` conserva el vínculo histórico con cada visita. Hay exportación del estado vigente de entregas y exportación de visitas/cobros por jornada. Ver los circuitos vigentes en `docs/product-vision.md` y `docs/water-delivery.md`.
 
 ## Exclusiones estrictas (NUNCA implementar)
 - **NO** cargar automáticamente datos ficticios en cuentas reales, seeds de ejemplo por defecto, tours guiados ni checklists de onboarding. Se permite un escenario ficticio opcional, aislado y reproducible para ventas.

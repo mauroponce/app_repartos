@@ -45,7 +45,7 @@ sudo install -o rutahoy -g rutahoy -m 0644 /tmp/github_hosts /srv/rutahoy/.ssh/k
 sudo -iu rutahoy git clone --depth 1 --branch main git@github.com:mauroponce/app_repartos.git /srv/rutahoy/bootstrap
 ```
 
-Editar `/etc/rutahoy/rutahoy.env` como root (`sudoedit /etc/rutahoy/rutahoy.env`). Sustituir todos los `REEMPLAZAR` de [production.env.example](../ops/production.env.example), especialmente `RAILS_MASTER_KEY` del archivo local no versionado `config/master.key`, R2, LocationIQ, Gemini y `PMTILES_URL`. Usar una asignación `CLAVE='valor'` por línea, sin `export`, espacios alrededor de `=` ni comentarios al final. Las comillas simples permiten que **systemd y Bash lean el mismo valor**, incluso si una URL contiene `&` o un secreto contiene `$`; el valor no puede contener una comilla simple ni un salto de línea. El archivo debe seguir con `root:rutahoy` y modo `0640`:
+Editar `/etc/rutahoy/rutahoy.env` como root (`sudoedit /etc/rutahoy/rutahoy.env`). Sustituir todos los `REEMPLAZAR` de [production.env.example](../ops/production.env.example), especialmente `RAILS_MASTER_KEY` del archivo local no versionado `config/master.key`, R2, LocationIQ, Gemini y `PMTILES_URL`. Usar una asignación `CLAVE='valor'` por línea, sin `export`, espacios alrededor de `=` ni comentarios al final. Las comillas simples permiten que **systemd y Bash lean el mismo valor**, incluso si una URL contiene `&` o un secreto contiene `$`; el valor no puede contener una comilla simple ni un salto de línea. La aplicación usa fallback determinista si Gemini falla o no tiene clave y la operación diaria no requiere IA. Sin embargo, `scripts/deploy.sh` exige actualmente `GEMINI_API_KEY` no vacía; no se puede omitir en este procedimiento sin cambiar ese script. El archivo debe seguir con `root:rutahoy` y modo `0640`:
 
 ```bash
 sudo chown root:rutahoy /etc/rutahoy/rutahoy.env
@@ -200,8 +200,8 @@ Para trabajos fallidos, entrar a consola Rails como `rutahoy` con las variables 
 Comprobación operativa breve después de cada deploy, con la empresa demo y sin datos personales:
 
 1. **PostgreSQL y job real:** `sudo -iu rutahoy psql -d rutahoy_production -Atqc 'SELECT 1'` debe devolver `1`. En la consola Rails de producción, ejecutar `job = OperationalCheckJob.perform_later(SecureRandom.uuid); puts job.job_id`. Luego comprobar en `sudo journalctl -u rutahoy-jobs -n 50 --no-pager` la línea «Verificación de Solid Queue completada» y consultar `SolidQueue::Job.find_by(active_job_id: ID)&.finished_at` antes de la limpieza horaria. Un job encolado sin esa confirmación no valida el worker.
-2. **Caddy, HTTPS y Cable:** `curl -I https://app.rutahoy.com/up` debe devolver 200 con certificado válido. Con sesión de administración, abrir Seguimiento en dos navegadores y cerrar una parada ficticia en uno; el cambio debe aparecer en el otro sin recargar. En herramientas del navegador, verificar conexión `wss://app.rutahoy.com/cable` con respuesta 101 y mensajes recibidos.
-3. **Mapas y geocodificación:** abrir Planificar y Seguimiento, verificar en red que cargan teselas PMTiles sin error; en un cliente ficticio usar «Buscar en el mapa», confirmar respuesta LocationIQ y pin correcto. Registrar errores HTTP sin copiar claves.
+2. **Caddy, HTTPS y Cable:** `curl -I https://app.rutahoy.com/up` debe devolver 200 con certificado válido. Con sesión de administración, abrir Repartos / Tabla en dos navegadores y cerrar una parada ficticia en uno; el cambio debe aparecer en el otro sin recargar. En herramientas del navegador, verificar conexión `wss://app.rutahoy.com/cable` con respuesta 101 y mensajes recibidos.
+3. **Mapas y geocodificación:** abrir Repartos / Mapa y verificar en red que cargan teselas PMTiles sin error; en un cliente ficticio usar «Buscar en el mapa», confirmar respuesta LocationIQ y pin correcto. Registrar errores HTTP sin copiar claves.
 4. **Importación:** subir una planilla ficticia de clientes; comprobar que pasa de procesamiento a revisión, que las filas esperadas se confirman y que no hay jobs fallidos. Probar una entrega diaria ficticia por separado.
 5. **Evidencia R2:** desde la PWA subir una foto ficticia, abrirla desde administración y verificar que se descarga el mismo contenido. Confirmar que el bucket sigue privado; retirar la evidencia ficticia según el flujo normal de la demo.
 6. **Recursos:** `free -h`, `swapon --show`, `df -h /srv/rutahoy`, `systemd-cgtop` y `journalctl -k -g 'Out of memory|Killed process' -n 30 --no-pager`. Registrar memoria, swap y espacio libre después de importar y generar rutas.
@@ -248,9 +248,9 @@ Usar sólo cuentas y datos ficticios de la empresa demo. Registrar el resultado 
 
 1. **Autenticación y permisos:** entrar como superadmin, admin demo y repartidor en perfiles distintos; comprobar que cada rol ve sólo sus pantallas, salir y volver a entrar.
 2. **Importaciones Excel:** subir la planilla ficticia de clientes desde la UI, comprobar procesamiento por job, revisión de filas y confirmación; probar la importación diaria de entregas con la planilla de [demo_comercial.md](demo_comercial.md), revisar conteos y errores antes de confirmar.
-3. **Recorridos:** abrir Planificar, asignar cinco vehículos/repartidores, revisar pines y publicar una ruta borrador; comprobar que aparece en Seguimiento y en la cuenta del chofer correspondiente.
-4. **Repartidor y cobranzas:** en un navegador aparte, cerrar una parada pendiente como entregada con cobro ficticio; comprobar en Seguimiento e Historial el estado, importe y medio. Probar también una fallida con motivo.
-5. **Mapas:** cargar mapa de planificación y de seguimiento, confirmar que llegan las teselas de R2 y abrir el enlace de navegación de una parada. Los pines ficticios no validan direcciones reales.
+3. **Recorridos:** abrir Repartos / Mapa, asignar cinco vehículos/repartidores, revisar pines y publicar una ruta borrador; comprobar que aparece en Repartos / Tabla y en la cuenta del chofer correspondiente.
+4. **Repartidor y cobranzas:** en un navegador aparte, cerrar una parada pendiente como entregada con cobro ficticio; comprobar en Repartos / Tabla el estado, importe y medio. Probar también una fallida con motivo.
+5. **Mapas:** cargar mapa de planificación, confirmar que llegan las teselas de R2 y abrir el enlace de navegación de una parada. Los pines ficticios no validan direcciones reales.
 6. **R2:** subir una foto ficticia de evidencia desde la PWA, abrirla desde administración y confirmar que se guardó en el bucket privado. No usar imágenes personales.
 7. **Jobs y salud:** confirmar que `rutahoy-web`, `rutahoy-jobs`, `postgresql` y `caddy` siguen activos, que `/up` responde 200 y que no hay trabajos fallidos nuevos ni errores de LocationIQ, Gemini o R2 en el journal.
 
@@ -281,3 +281,6 @@ ORDER BY d.company_id, d.id;
 ```
 
 La segunda consulta enumera entregas con reprogramación histórica cuyo reintento no puede atribuirse inequívocamente. Conciliarlas con el cliente antes de usar el CSV como seguimiento de reintentos; no enlazarlas por coincidencia de cliente/fecha. Probar en la demo una visita con dos remitos, reprogramarla, reasignar el reintento, cerrarlo y exportar ambos días. Comprobar una sola entrega por código, visitas y cobros preservados, foto visible en la visita original y ningún nuevo trabajo fallido. Si se vuelve a un SHA anterior después de operar reintentos, verificar compatibilidad de datos: el código anterior no conoce los vínculos históricos.
+
+
+Antes de habilitar un piloto de agua, completar y registrar los controles de cuenta corriente, envases, transferencias, conciliación y recuperación offline del [checklist operativo](primer_piloto_operativo.md). Las verificaciones de servidor, producción y dispositivos no se consideran realizadas sin evidencia específica.

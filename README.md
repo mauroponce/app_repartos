@@ -1,6 +1,15 @@
 # RutaHoy v2
 
-SaaS multi-tenant en **Ruby on Rails 8.1** para la planificación y ejecución diaria de repartos locales (alimentos, bebidas, panificados, insumos).
+SaaS multi-tenant en **Ruby on Rails 8.1** para la planificación y ejecución diaria de repartos locales, con foco comercial en distribuidoras de agua de Argentina y soporte para reparto general. La [visión de producto](docs/product-vision.md) reúne las decisiones vigentes.
+
+## Navegación actual
+
+- **Repartos:** Repartos (Mapa y Tabla), Recurrentes e Incidencias. `/admin/repartos` es la planificación; `/admin/repartos/tabla` concentra seguimiento operativo, resultados y rendición del día.
+- **Clientes:** Clientes y, sólo para `water_delivery`, Cobranzas.
+- **Configuración:** Configuración, Repartidores y Vehículos.
+- **Analizar:** figura como «Próximamente», sin módulo activo.
+
+Por compatibilidad, `/admin/planificar` abre planificación y `/admin/seguimiento` abre la tabla; `/admin/rendiciones` redirige a la tabla, al reporte con fechas o a la rendición de la ruta indicada. `/admin/historial` redirige a la tabla o, con filtros de período o ruta, al reporte por período `/admin/repartos/reportes`. El reporte existe pero no es un módulo activo del menú; estas direcciones antiguas no son módulos independientes.
 
 ## Stack técnico
 
@@ -8,7 +17,7 @@ SaaS multi-tenant en **Ruby on Rails 8.1** para la planificación y ejecución d
 * **Jobs en segundo plano:** Solid Queue
 * **Frontend:** Hotwire (Turbo + Stimulus) + TailwindCSS
 * **Mapas y geocodificación:** MapLibre GL JS + PMTiles (Cloudflare R2) + LocationIQ
-* **Normalización de importaciones:** Gemini 3.5 Flash-Lite
+* **Normalización de importaciones:** Gemini 3.5 Flash-Lite opcional en la aplicación, con fallback determinista local
 * **PWA para repartidores:** Modo offline-first con sincronización idempotente
 
 ## Comandos principales (Docker)
@@ -48,13 +57,13 @@ Super Admin puede crear empresas de reparto general o de agua. Ambas nacen sin d
 docker compose up -d --force-recreate web
 ```
 
-## Variables de entorno requeridas
+## Variables de entorno y dependencias
 
 Configurá en `.env`:
 
 * `PMTILES_URL`: URL pública al archivo `.pmtiles` en Cloudflare R2
 * `LOCATIONIQ_API_KEY`: API key de LocationIQ (Forward Geocoding)
-* `GEMINI_API_KEY`: API key de Google AI Studio para `gemini-3.5-flash-lite`
+* `GEMINI_API_KEY`: habilita Gemini para normalizar importaciones; sin clave o ante fallas se usa normalización determinista local. La operación diaria no requiere IA. **El script actual de despliegue exige una clave no vacía**, aunque la aplicación pueda funcionar sin ella; ver [despliegue](docs/DEPLOYMENT.md).
 
 ### Archivos adjuntos de las visitas
 

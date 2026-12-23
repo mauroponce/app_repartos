@@ -3,16 +3,15 @@ name: driver-pwa
 description: Usar al desarrollar vistas móviles del repartidor, Service Worker, IndexedDB/localStorage offline o endpoints de cierre de parada.
 ---
 
-# PWA Offline-First para Repartidores
+# PWA del repartidor
 
-1. **Experiencia móvil:**
-   - Interfaz móvil limpia centrada en la ruta activa del día del Repartidor autenticado.
-   - Botones directos por parada para abrir navegación externa (`https://www.google.com/maps/dir/?api=1&destination=LAT,LON` y `https://waze.com/ul?ll=LAT,LON&navigate=yes`).
+Consultar [visión](../../../docs/product-vision.md) y [agua](../../../docs/water-delivery.md). Mantener aislamiento por empresa y repartidor en servidor y almacenamiento local; verificar identidad y asignación en cada mutación. No reutilizar datos de otra sesión. La cola antigua sin dueño verificable queda en cuarentena.
 
-2. **Cierre de parada y cola offline:**
-   - Estados de cierre: `delivered` (entregado), `not_delivered` (no entregado) y `rescheduled` (reprogramar).
-   - Campos de cierre: `collected_amount`, `driver_notes`, motivo si no entregó, y adjunto opcional (`photo` o `signature` vía Active Storage).
-   - Si no hay conexión, guardar la mutación en cola local (IndexedDB / localStorage) con un `operation_id` (UUID v4 generado en cliente) y reintentar automáticamente al recuperar conectividad (`online` event).
+## Cierre y sincronización
 
-3. **Idempotencia en backend:**
-   - El endpoint de cierre en Rails verifica `operation_id` antes de aplicar cambios: si ya fue procesado, devuelve `200 OK` con el estado actual sin duplicar cobros ni eventos.
+- Ambos perfiles admiten entregada, parcial, no entregada y reprogramada; sólo `water_delivery` admite sin compra. General usa bultos y mercadería pendiente; agua registra bidones entregados y pendientes confirmados por formato, vacíos retirados, venta y pagos en efectivo y/o transferencia. La transferencia espera revisión administrativa.
+- IndexedDB guarda la hoja y operaciones/evidencias para trabajar con la hoja abierta sin conexión. Cada operación lleva UUID `operation_id`. Reenviar el mismo ID del mismo repartidor devuelve el resultado previo sin volver a aplicar; un segundo cierre con otro ID puede entrar en conflicto si la parada ya fue cerrada.
+- **Pendiente:** guardada localmente sin confirmación; reconectar y sincronizar. **Rechazada:** requiere atención, no se aplica automáticamente. En general se puede intentar un nuevo cierre; en agua se necesita conexión, datos actuales y parada aún pendiente para revisarlo. No todos los rechazos son recuperables desde el teléfono.
+- **Conciliada:** administración puede marcar como duplicado un cierre rechazado o en conflicto únicamente si hay un cierre confirmado para esa parada, con motivo y vínculo al cierre aplicado. No se aplica el duplicado. Otros casos requieren revisión manual.
+- Las evidencias tienen su propia cola: pueden quedar pendientes o rechazadas incluso si la operación ya se resolvió. No suponer que conciliar un cierre resuelve o recupera los archivos; revisarlos por separado.
+- Si vence o cambia la sesión, recuperar conexión e iniciar sesión con la misma identidad antes de sincronizar. El cierre de sesión se bloquea mientras haya operaciones o evidencias pendientes/rechazadas. No borrar datos del navegador para resolver una cola sin investigar. Una recarga totalmente offline puede no abrir el HTML aunque los datos sigan guardados; validar en dispositivo real.

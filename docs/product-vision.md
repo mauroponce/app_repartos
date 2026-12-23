@@ -1,19 +1,32 @@
 # RutaHoy v2 — Visión Funcional y Perfil de Cliente
 
 ## 1. Cliente objetivo (ICP)
-Distribuidoras locales y regionales pymes (panificados, alimentos, bebidas, insumos comerciales/gastronómicos) que operan con una flota chica o mediana (1 a 15 vehiculos) y entregas recurrentes o diarias.
+El foco comercial prioritario son las distribuidoras de agua de Argentina, locales y regionales, con entregas recurrentes o diarias. El producto también debe mantener compatibilidad con empresas `general_delivery` de otros rubros.
 
 ### Cómo operan hoy y qué les duele
 - Hoy suelen depender de planillas, mensajes de WhatsApp, memoria del repartidor o sistemas viejos rígidos.
 - El mayor dolor no es solo "calcular una ruta más corta", sino **rearmar rápido cuando pasa algo**: falta un conductor, entra una entrega urgente, un cliente cambia de horario o un repartidor no puede terminar su zona.
 - Tampoco tienen tiempo para cargar catálogos complejos de SKUs, stock ni integraciones de ERP en el MVP.
 
+## Modelo comercial
+
+Ingreso recurrente mensual, con 14 días de prueba e implementación inicial asistida gratuita, que incluye carga inicial de clientes y configuración de rutas. Se busca automatizar progresivamente importaciones, capacitación, soporte y operación. No se ofrecen personalizaciones exclusivas que obliguen a mantener versiones diferentes.
+
+| Flota | Precio mensual |
+| --- | --- |
+| Hasta 2 vehículos | USD 30 |
+| Hasta 5 vehículos | USD 40 |
+| Hasta 10 vehículos | USD 75 |
+
+Todos los planes incluyen las mismas funcionalidades. Son decisiones comerciales, no una afirmación de que exista facturación o cobro de planes implementado.
+
 ## 2. Principios funcionales rectores
-1. **Cero fricción operativa:** Cargar una dirección, armar la ruta del día o reasignar paradas debe tomar segundos, no minutos.
-2. **Estado inicial limpio:** Sin datos de ejemplo ni demos cargados por defecto; el sistema refleja la operación real de la empresa desde el día cero.
-3. **Flexibilidad ante imprevistos:** Una parada puede moverse de ruta, reordenarse o pasar a otro conductor sin perder remito, carga ni cobranza.
-4. **Respaldo humano sobre el mapa:** La geocodificación automática ayuda, pero el encargado/operador siempre puede verificar y ajustar el pin a mano y confirmar (`confirmed`).
-5. **La calle manda:** Lo que pasa en el celular del repartidor (entregado, no entregado, reprogramado, cobro, nota) debe ser simple, rápido y resistente a cortes de señal.
+1. **Simplicidad, confiabilidad y bajo costo operativo:** evitar pantallas, módulos y pasos innecesarios.
+2. **Cero fricción operativa:** Cargar una dirección, armar la ruta del día o reasignar paradas debe tomar segundos, no minutos.
+3. **Estado inicial limpio:** Sin datos de ejemplo ni demos cargados por defecto; el sistema refleja la operación real de la empresa desde el día cero.
+4. **Flexibilidad ante imprevistos:** Una parada puede moverse de ruta, reordenarse o pasar a otro conductor sin perder remito, carga ni cobranza.
+5. **Respaldo humano sobre el mapa:** La geocodificación automática ayuda, pero el encargado/operador siempre puede verificar y ajustar el pin a mano y confirmar (`confirmed`).
+6. **La calle manda:** Lo que pasa en el celular del repartidor (entregado, no entregado, reprogramado, cobro, nota) debe ser simple, rápido y resistente a cortes de señal.
 
 ## 3. Capacidades funcionales clave (Qué SÍ debe hacer el producto)
 - **Empresa y base operativa:**
@@ -30,7 +43,7 @@ Distribuidoras locales y regionales pymes (panificados, alimentos, bebidas, insu
   - Reasignar paradas entre conductores/rutas cuando hay ausencias o desbalances de carga, recalculando tiempos/distancias estimadas.
   - Registrar en cada parada solo lo que importa para el reparto y la rendición: número de remito, resumen libre de mercadería, bultos/peso, monto a cobrar y notas.
 - **Ejecución del repartidor (PWA):**
-  - Ver las paradas ordenadas del día, abrir navegación externa (Google Maps / Waze) y cerrar cada parada (`entregado`, `no entregado`, `reprogramar`) con monto cobrado, motivo/observación y evidencia opcional.
+  - Ver las paradas ordenadas del día, abrir navegación externa (Google Maps / Waze) y cerrar cada parada (`entregado`, `parcial`, `no entregado`, `reprogramar` y, para agua, `sin compra`) con monto cobrado, motivo/observación y evidencia opcional.
   - Funcionar aunque haya señal intermitente y sincronizar sin duplicar operaciones al volver la conexión.
 
 ### Integridad de visitas y cobranzas
