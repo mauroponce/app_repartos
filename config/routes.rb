@@ -53,6 +53,7 @@ Rails.application.routes.draw do
     get "repartos/reportes", to: "history#index", as: :reports
     get "cuentas", to: "water_accounts#index", as: :water_accounts
     get "cuentas/exportar", to: "water_accounts#export_customers", as: :export_water_accounts
+    get "envases-agua/exportar", to: "water_accounts#export_containers", as: :export_water_containers
     get "cuentas/movimientos/exportar", to: "water_accounts#export_movements", as: :export_water_movements
     get "visitas-agua/exportar", to: "water_accounts#export_visits", as: :export_water_visits
     get "productos-agua/exportar", to: "water_accounts#export_products", as: :export_water_products

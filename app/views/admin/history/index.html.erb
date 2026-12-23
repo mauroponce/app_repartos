@@ -65,12 +65,15 @@
         <% if @product_sales.any? { |item| item[4].positive? } %>
           <p class="text-xs mt-1" style="color:var(--amber);">Hay entregas sin precio histórico: los totales monetarios del período están incompletos.</p>
         <% end %>
-        <%= form_with url: admin_export_water_products_path(format: :csv), method: :get, class: "flex flex-wrap items-end gap-2 mt-3" do %>
-          <label class="rh-field"><span>Desde</span><%= date_field_tag :from, @from_param || Date.current.iso8601, class: "rh-input" %></label>
-          <label class="rh-field"><span>Hasta</span><%= date_field_tag :to, @to_param || Date.current.iso8601, class: "rh-input" %></label>
-          <%= submit_tag "Exportar productos (CSV)", class: "btn-ghost" %>
+        <% if @from_date && @to_date && (@to_date - @from_date).to_i <= 92 %>
+          <%= form_with url: admin_export_water_products_path(format: :csv), method: :get, class: "mt-3" do %>
+            <%= hidden_field_tag :from, @from_param %><%= hidden_field_tag :to, @to_param %>
+            <%= hidden_field_tag :driver_id, @driver_id if @driver_id.present? %><%= hidden_field_tag :report_scope, "1" %>
+            <%= submit_tag "Exportar productos (CSV)", class: "btn-ghost" %>
+          <% end %>
+        <% else %>
+          <p class="text-xs mt-3">Para exportar estos resultados, filtrá un período completo de hasta 93 días.</p>
         <% end %>
-        <p class="text-xs mt-1" style="color:var(--muted);">La exportación incluye todas las rutas del período seleccionado, hasta 93 días.</p>
       </section>
     <% end %>
 
@@ -90,6 +93,9 @@
         </div>
         <div class="p-5">
           <%= render "route_detail", route: @selected_route, summary: @selected_route_summary %>
+          <% if current_company.water_delivery? %>
+            <%= link_to "Exportar productos de esta ruta (CSV)", admin_export_water_products_path(from: @selected_route.scheduled_date, to: @selected_route.scheduled_date, delivery_route_id: @selected_route.id, format: :csv), class: "btn-link" %>
+          <% end %>
         </div>
       </div>
     <% end %>
@@ -123,8 +129,8 @@
         </div>
 
         <div class="rh-card p-4">
-          <div class="text-[12px] font-medium" style="color:var(--muted);">Entregadas</div>
-          <div class="text-[20px] font-bold mt-0.5" style="color:var(--ok);"><%= @period_summary[:delivered] %></div>
+          <div class="text-[12px] font-medium" style="color:var(--muted);"><%= current_company.water_delivery? ? "Visitas atendidas" : "Entregadas" %></div>
+          <div class="text-[20px] font-bold mt-0.5" style="color:var(--ok);"><%= current_company.water_delivery? ? @period_summary[:attended] : @period_summary[:delivered] %></div>
         </div>
 
         <div class="rh-card p-4">
@@ -146,6 +152,7 @@
           <div class="text-[20px] font-bold mt-0.5" style="color:var(--ok);">
             <%= format_ars(@period_summary[:collected_total]) %>
           </div>
+          <% if current_company.water_delivery? %><div class="text-xs">Transferencias pendientes: <%= format_ars(@period_summary[:pending_transfers]) %></div><% end %>
           <% if @period_summary[:collected_by_method].any? %>
             <div class="flex flex-wrap gap-1 mt-1.5">
               <% @period_summary[:collected_by_method].each do |method_key, total| %>

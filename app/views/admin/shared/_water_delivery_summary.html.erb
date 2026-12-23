@@ -1,6 +1,6 @@
-<% quantities = [[stop.water_planned_20l, 20], [stop.water_planned_12l, 12]].filter_map { |quantity, size| "#{quantity} × #{size} L" if quantity.positive? } %>
-<% if quantities.any? %><span><strong>Entrega:</strong> <%= quantities.join(" · ") %></span><% end %>
-<% if quantities.any? && !stop.closed? %>
-  <% amount = stop.water_planned_20l * (stop.water_unit_price_20l || stop.company.water_price_20l).to_d + stop.water_planned_12l * (stop.water_unit_price_12l || stop.company.water_price_12l).to_d %>
-  <span class="block"><strong>A cobrar:</strong> <%= format_ars(amount) %></span>
+<% summary = Water::OperationalProductSummary.new([ stop ]) %>
+<% quantities = summary.planned.map { |item| "#{item[:quantity]} #{item[:name]} (#{water_product_unit(item[:unit])})" } %>
+<% if quantities.any? %>
+  <span><strong>Previsto:</strong> <%= quantities.join(" · ") %></span>
+  <% unless stop.closed? %><span class="block"><strong>Previsión:</strong> <%= summary.planned_value.nil? ? "importe desconocido" : format_ars(summary.planned_value) %></span><% end %>
 <% end %>

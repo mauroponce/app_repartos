@@ -24,7 +24,7 @@ module Admin
             { name: type&.name || "Envase sin identificar", delta: movements.sum(&:delta) }
           end.sort_by { |item| item[:name].downcase }
         @route_payments = current_company.water_payments.where(stop_id: stop_ids).order(:id).to_a
-        @sales_total = current_company.water_account_entries.where(stop_id: stop_ids, kind: %w[sale adjustment]).sum(:amount)
+        @sales_total = Water::OperationalProductSummary.new(@stops).delivered_value
         @totals = {
           "cash" => @route_payments.select { |p| p.method == "cash" && p.source == "driver" && p.status == "confirmed" }.sum(&:amount),
           "transfer_confirmed" => @route_payments.select { |p| p.method == "transfer" && p.source == "driver" && p.status == "confirmed" }.sum(&:amount),

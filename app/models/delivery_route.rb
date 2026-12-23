@@ -66,7 +66,7 @@ class DeliveryRoute < ApplicationRecord
       transfer_pending = payments.where(method: "transfer", status: "pending").sum(:amount)
       totals.merge!(water_delivery: true,
         no_purchase_stops: operational_stops.count { |s| s.status == "no_purchase" },
-        water_sales: operational_stops.sum(&:water_delivered_value),
+        water_sales: product_summary.delivered_value,
         water_planned_sales: product_summary.planned_value,
         water_products: product_summary.delivered,
         water_cash: cash, water_transfer_confirmed: transfer_confirmed,

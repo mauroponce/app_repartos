@@ -7,7 +7,7 @@
     <% if stop.closed? %>
       <% if delivered.any? %><div>Entregados: <%= delivered.map { |line| "#{line.delivered_quantity} × #{line.product_name} (#{water_product_unit(line.sale_unit)})" }.join(" · ") %></div><% end %>
       <% if pending.any? %><div>Pendientes: <%= pending.map { |line| "#{line.pending_quantity} × #{line.product_name} (#{water_product_unit(line.sale_unit)})" }.join(" · ") %></div><% end %>
-      <div>Venta confirmada: <%= water_amount(stop.water_delivered_value) %> · Vacíos 20 L: <%= stop.water_returned_20l %> · 12 L: <%= stop.water_returned_12l %></div>
+      <div>Venta confirmada: <%= water_amount(water_effective_sale(stop)) %> · Vacíos 20 L: <%= stop.water_returned_20l %> · 12 L: <%= stop.water_returned_12l %></div>
       <% stop.water_container_movements.each do |movement| %><div>Variación neta de <%= movement.returnable_container_type&.name || "envase sin identificar" %>: <%= movement.delta %></div><% end %>
     <% end %>
   </div>

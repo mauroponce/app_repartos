@@ -4,6 +4,21 @@ module Water
       @stops = stops.to_a
     end
 
+    def planned
+      grouped(:planned_quantity, @stops, planned: true)
+    end
+
+    def pending
+      grouped(:pending_quantity, @stops.select(&:closed?))
+    end
+
+    def delivered_value
+      items = lines(@stops.select(&:closed?)).select { |line| line.delivered_quantity.positive? }
+      return nil if items.any? { |line| line.unit_price.nil? }
+
+      items.sum(BigDecimal("0")) { |line| line.delivered_quantity * line.unit_price }
+    end
+
     def delivered
       grouped(:delivered_quantity, @stops.select(&:closed?))
     end
@@ -23,8 +38,13 @@ module Water
       stops.flat_map { |stop| stop.stop_product_lines.to_a.select(&:operational?) }
     end
 
-    def grouped(field, stops)
-      lines(stops).each_with_object({}) do |line, result|
+    def grouped(field, stops, planned: false)
+      selected = if planned
+        stops.flat_map { |stop| stop.stop_product_lines.select { |line| line.operational? || stop.dynamic_delivery_required? } }
+      else
+        lines(stops)
+      end
+      selected.each_with_object({}) do |line, result|
         quantity = line.public_send(field)
         next unless quantity.positive?
 

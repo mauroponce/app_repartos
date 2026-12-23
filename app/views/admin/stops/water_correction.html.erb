@@ -3,7 +3,7 @@
 <div class="rh-page"><div class="rh-page-stack max-w-2xl">
   <div class="rh-card p-5 text-[13px] space-y-1">
     <div>Visita #<%= @stop.id %> · <%= short_es_date(@stop.scheduled_date) %></div>
-    <div>Venta registrada: <strong><%= format_ars(@stop.water_delivered_value) %></strong></div>
+    <div>Venta registrada: <strong><%= water_amount(water_effective_sale(@stop)) %></strong></div>
     <div>Los pagos confirmados conservan su historial. Si la venta cambia, la diferencia se registra como ajuste de cuenta.</div>
   </div>
   <%= form_with url: correct_admin_stop_path(@stop), method: :patch, class: "rh-card p-5 space-y-4" do |f| %>

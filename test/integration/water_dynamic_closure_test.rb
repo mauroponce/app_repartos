@@ -115,6 +115,101 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_not response.successful?
   end
 
+  test "planificación muestra productos previstos con precios congelados y respeta el contrato de la visita" do
+    only_soda = @company.stops.create!(scheduled_date: Date.current, customer: @customer,
+      water_unit_price_20l: 5000, water_unit_price_12l: 3000)
+    StopProductLines::PrepareAdditional.call(only_soda)
+    @soda.update!(price: 9000, active: false)
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+    get admin_planning_path(date: Date.current)
+    assert_response :success
+    assert_includes response.body, "3 Soda (unidad)"
+    assert_includes response.body, "1 Pack descartable (pack)"
+    assert_includes response.body, "10.500"
+    only_soda.update_column(:dynamic_delivery_required, false)
+    summary = Water::OperationalProductSummary.new([ only_soda.reload ])
+    assert_empty summary.planned
+    assert_equal 0, summary.planned_value
+  end
+
+  test "exportaciones preservan alcance de reportes, cobros y saldos desconocidos" do
+    assert_equal "applied", close(base_payload).operation.status
+    other_driver = @company.users.create!(name: "Otro", email_address: "exports-driver@test.com", password: "password123", role: "driver")
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+    get admin_reports_path(from: Date.current, to: Date.current, driver_id: @driver.id)
+    assert_response :success
+    assert_includes response.body, 'name="driver_id"'
+    assert_includes response.body, "20.500"
+    get admin_export_water_products_path(from: Date.current, to: Date.current, driver_id: @driver.id, report_scope: 1, format: :csv)
+    rows = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
+    assert_equal BigDecimal("20500"), rows.sum { |row| BigDecimal(row["Subtotal ARS"]) }
+    get admin_export_water_products_path(from: Date.current, to: Date.current, driver_id: other_driver.id, report_scope: 1, format: :csv)
+    assert_empty CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
+    get admin_export_water_visits_path(from: Date.current, to: Date.current, delivery_route_id: @route.id, format: :csv)
+    visits = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
+    assert_equal 1, visits.size
+    assert_includes visits.first["Productos previstos"], "3 Soda"
+    assert_includes visits.first["Productos entregados"], "3 Soda"
+    assert_equal "15000.00", visits.first["Efectivo repartidor ARS"]
+    assert_equal "20500.00", visits.first["Venta real ARS"]
+    unknown_type = @company.returnable_container_types.create!(name: "Cajón")
+    get admin_export_water_containers_path(format: :csv)
+    containers = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
+    known = containers.find { |row| row["Tipo de envase"] == @type.name }
+    unknown = containers.find { |row| row["Tipo de envase"] == unknown_type.name }
+    assert_equal [ "3", "Conocido" ], [ known["Saldo"], known["Estado"] ]
+    assert_equal [ "", "Desconocido" ], [ unknown["Saldo"], unknown["Estado"] ]
+    foreign = Company.create!(name: "Ajena", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 1, water_price_12l: 1)
+    foreign_driver = foreign.users.create!(name: "Ajeno", email_address: "foreign-exports@test.com", password: "password123", role: "driver")
+    foreign.returnable_container_types.create!(name: "Envase ajeno")
+    get admin_export_water_containers_path(format: :csv)
+    assert_not_includes response.body, "Envase ajeno"
+    get admin_export_water_products_path(from: Date.current, to: Date.current, driver_id: foreign_driver.id, format: :csv)
+    assert_redirected_to admin_water_accounts_path
+  end
+
+  test "exportación de visitas no inventa precio histórico desconocido" do
+    assert_equal "applied", close(base_payload).operation.status
+    @stop.stop_product_lines.find_by!(product: @soda).update_columns(unit_price: nil)
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+    get admin_export_water_visits_path(from: Date.current, to: Date.current, format: :csv)
+    row = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true).first
+    assert_equal "", row["Venta real ARS"]
+    assert_equal "No", row["Venta completa"]
+    get reconciliation_admin_delivery_route_path(@route)
+    assert_response :success
+    assert_includes response.body, "Sin precio histórico"
+  end
+
+  test "reportes y CSV reflejan una corrección parcial sin duplicar ajustes" do
+    payload = base_payload.merge(status: "partially_delivered", rescheduled_to_date: (Date.current + 1).iso8601)
+    payload[:product_lines][1][:pending_quantity] = 2
+    assert_equal "applied", close(payload).operation.status
+    @stop.reload
+    retry_stop = @stop.incidents.find_by!(outcome: "partial").rescheduled_stop
+    Water::CorrectDynamicClosure.new(stop: @stop, actor: @admin, correction_id: SecureRandom.uuid,
+      expected_version: @stop.water_visit_version, expected_retry_version: retry_stop.water_visit_version,
+      reason: "Recuento de productos", status: "partially_delivered", quantities: { @water.id => 2, @soda.id => 2, @pack.id => 1 },
+      pending_quantities: { @water.id => 0, @soda.id => 3, @pack.id => 0 }, returns: {}).call
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+    get admin_reports_path(from: Date.current, to: Date.current, driver_id: @driver.id)
+    assert_response :success
+    assert_includes response.body, "19.000"
+    get admin_export_water_products_path(from: Date.current, to: Date.current, driver_id: @driver.id, report_scope: 1, format: :csv)
+    rows = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
+    assert_equal BigDecimal("19000"), rows.sum { |row| BigDecimal(row["Subtotal ARS"]) }
+    assert_equal "2", rows.find { |row| row["Producto"] == "Soda" }["Cantidad entregada"]
+    get reconciliation_admin_delivery_route_path(@route)
+    assert_response :success
+    assert_match(/Ventas reales:.*19\.000/m, response.body)
+    get admin_export_water_visits_path(from: Date.current, to: Date.current, delivery_route_id: @route.id, format: :csv)
+    visits = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
+    assert_equal 1, visits.size
+    assert_equal "19000.00", visits.first["Venta real ARS"]
+    assert_equal "15000.00", visits.first["Efectivo repartidor ARS"]
+    assert_includes visits.first["Productos pendientes"], "3 Soda"
+  end
+
   test "una visita manual prepara consumos y protege cambios de productos publicados" do
     post session_path, params: { email_address: @admin.email_address, password: "password123" }
     post admin_stops_path, params: { stop: { customer_id: @customer.id, scheduled_date: Date.current, water_planned_20l: 1 } }

@@ -211,6 +211,25 @@ module Admin
       send_data "\uFEFF#{csv}", filename: "cartera_agua_#{Date.current}.csv", type: "text/csv; charset=utf-8"
     end
 
+    def export_containers
+      customers = current_company.customers.order(:name, :id).to_a
+      types = current_company.returnable_container_types.order(:name, :id).to_a
+      balances = current_company.customer_container_balances.where(customer_id: customers.map(&:id))
+        .index_by { |balance| [ balance.customer_id, balance.returnable_container_type_id ] }
+      csv = CSV.generate(col_sep: ";", encoding: "UTF-8") do |out|
+        out << [ "Código cliente", "Cliente", "Tipo de envase", "Saldo", "Estado" ]
+        customers.each do |customer|
+          types.each do |type|
+            balance = balances[[ customer.id, type.id ]]
+            known = balance&.opening_known?
+            out << [ customer.external_code, customer.display_name, type.name, (balance.quantity if known),
+              known ? "Conocido" : "Desconocido" ].map { |value| safe_csv(value) }
+          end
+        end
+      end
+      send_data "\uFEFF#{csv}", filename: "envases_#{Date.current}.csv", type: "text/csv; charset=utf-8"
+    end
+
     def export_visits
       from = Date.iso8601(params[:from].presence || Date.current.iso8601)
       to = Date.iso8601(params[:to].presence || from.iso8601)
@@ -221,24 +240,29 @@ module Admin
         route = current_company.delivery_routes.find(params[:delivery_route_id])
         stops = stops.where(delivery_route_id: route.id)
       end
-      stops = stops.includes(:customer, :water_payments, delivery_route: :driver).order(:scheduled_date, :id)
+      stops = stops.includes(:customer, :water_payments, :stop_product_lines, delivery_route: :driver).order(:scheduled_date, :id)
       csv = CSV.generate(col_sep: ";", encoding: "UTF-8") do |out|
         out << [ "Fecha visita", "ID visita", "Código cliente", "Cliente", "Ruta", "Repartidor", "Resultado",
           "Previstos 20 L", "Previstos 12 L", "Entregados 20 L", "Entregados 12 L",
           "Vacíos retirados 20 L", "Vacíos retirados 12 L", "Pendientes confirmados 20 L", "Pendientes confirmados 12 L",
           "Venta real ARS", "Efectivo repartidor ARS", "Transferencia confirmada repartidor ARS",
-          "Transferencia a revisar repartidor ARS", "Pagos oficina vinculados ARS" ]
+          "Transferencia a revisar repartidor ARS", "Pagos oficina vinculados ARS",
+          "Productos previstos", "Productos entregados", "Productos pendientes", "Venta completa" ]
         stops.each do |stop|
           payments = stop.water_payments.to_a
+          products = Water::OperationalProductSummary.new([ stop ])
+          product_text = ->(items) { items.map { |item| "#{item[:quantity]} #{item[:name]} (#{Product::SALE_UNIT_LABELS.fetch(item[:unit], item[:unit])})" }.join(" · ") }
+          sale = products.delivered_value
           amount = ->(method, status, source) { decimal_csv(payments.select { |p| p.method == method && p.status == status && p.source == source }.sum(&:amount).to_d) }
           office = decimal_csv(payments.select { |p| p.source == "office" && p.status == "confirmed" }.sum(&:amount).to_d)
           out << [ stop.scheduled_date.iso8601, stop.id, stop.customer.external_code, stop.customer.display_name,
             stop.delivery_route&.display_name, stop.delivery_route&.driver&.name,
             Stop::STATUS_LABELS.fetch(stop.status), stop.water_planned_20l, stop.water_planned_12l,
             stop.water_delivered_20l, stop.water_delivered_12l, stop.water_returned_20l, stop.water_returned_12l,
-            stop.water_pending_20l, stop.water_pending_12l, decimal_csv(stop.water_delivered_value),
+            stop.water_pending_20l, stop.water_pending_12l, (decimal_csv(sale) unless sale.nil?),
             amount.call("cash", "confirmed", "driver"), amount.call("transfer", "confirmed", "driver"),
-            amount.call("transfer", "pending", "driver"), office ].map { |value| safe_csv(value) }
+            amount.call("transfer", "pending", "driver"), office, product_text.call(products.planned),
+            product_text.call(products.delivered), product_text.call(products.pending), sale.nil? ? "No" : "Sí" ].map { |value| safe_csv(value) }
         end
       end
       send_data "\uFEFF#{csv}", filename: "visitas_agua_#{from}_#{to}.csv", type: "text/csv; charset=utf-8"
@@ -255,6 +279,14 @@ module Admin
       if params[:delivery_route_id].present?
         route = current_company.delivery_routes.find(params[:delivery_route_id])
         stops = stops.where(delivery_route_id: route.id)
+      end
+      if params[:driver_id].present?
+        driver = current_company.drivers.find(params[:driver_id])
+        stops = stops.joins(:delivery_route).where(delivery_routes: { driver_id: driver.id })
+      end
+      if params[:report_scope] == "1"
+        routes = current_company.delivery_routes.active.where("scheduled_date < :today OR status = 'completed'", today: Date.current)
+        stops = stops.where(delivery_route_id: routes.select(:id))
       end
       lines = current_company.stop_product_lines.where(stop_id: stops.select(:id), operational: true)
         .where("delivered_quantity > 0").includes(stop: [ :customer, { delivery_route: :driver } ])

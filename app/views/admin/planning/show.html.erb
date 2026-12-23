@@ -99,7 +99,7 @@
 <div class="rh-summaryline">
   <span>
     <strong><%= @total_stops_count %></strong> <%= @total_stops_count == 1 ? "parada" : "paradas" %>
-    <% if current_company.water_delivery? %>· <strong><%= @total_water_planned %></strong> bidones previstos<% else %>· <strong><%= @total_packages_count %></strong> bultos<% end %>
+    <% if current_company.water_delivery? %>· Previsto: <%= @planned_products.map { |item| "#{item[:quantity]} #{item[:name]} (#{water_product_unit(item[:unit])})" }.join(" · ").presence || "sin productos" %><% else %>· <strong><%= @total_packages_count %></strong> bultos<% end %>
     <% if current_company.uses_remitos? && @total_deliveries_count.positive? %> · <strong><%= @total_deliveries_count %></strong> entregas importadas<% end %>
   </span>
   <span class="rh-stat-sep"></span>
@@ -243,7 +243,7 @@
                       <% if current_company.uses_remitos? && stop.deliveries.many? %>
                         <span class="pill pill-blue"><%= stop.deliveries.size %> entregas</span>
                       <% end %>
-                      <% if stop.water_planned_20l.positive? || stop.water_planned_12l.positive? || (current_company.water_delivery? && stop.closed?) %>
+                      <% if current_company.water_delivery? || stop.water_planned_20l.positive? || stop.water_planned_12l.positive? %>
                         <% if current_company.water_delivery? %>
                           <%= render "admin/planning/water_delivery_summary", stop: stop %>
                         <% else %>
@@ -474,7 +474,7 @@
                           <% if current_company.uses_remitos? && stop.deliveries.many? %>
                             <span class="pill pill-blue"><%= stop.deliveries.size %> entregas</span>
                           <% end %>
-                          <% if stop.water_planned_20l.positive? || stop.water_planned_12l.positive? || (current_company.water_delivery? && stop.closed?) %>
+                          <% if current_company.water_delivery? || stop.water_planned_20l.positive? || stop.water_planned_12l.positive? %>
                             <% if current_company.water_delivery? %>
                               <%= render "admin/planning/water_delivery_summary", stop: stop unless stop.closed? %>
                             <% else %>

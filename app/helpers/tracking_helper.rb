@@ -1,6 +1,12 @@
 module TrackingHelper
   def water_amount(amount)
+    return "Sin precio histórico" if amount.nil?
+
     number_to_currency(amount, unit: "$", separator: ",", delimiter: ".", precision: 2, strip_insignificant_zeros: true)
+  end
+
+  def water_effective_sale(stop)
+    Water::OperationalProductSummary.new([ stop ]).delivered_value
   end
 
   def water_product_unit(unit)

@@ -249,6 +249,29 @@ class WaterDynamicCorrectionReviewTest < ApplicationSystemTestCase
     assert_empty WaterClosureCorrection.where(stop: @partial)
   end
 
+  test "planificación muestra previsión de soda y precio congelado" do
+    soda_stop = @company.stops.create!(scheduled_date: Date.current, customer: @customer,
+      water_unit_price_20l: 1000, water_unit_price_12l: 500)
+    StopProductLines::PrepareAdditional.call(soda_stop)
+    @soda.update!(price: 1800)
+    visit admin_planning_path(date: Date.current)
+    assert_text "Soda nueva"
+    assert_text "Previsión"
+    assert_text "1.800"
+    assert_no_text "bidones previstos"
+  end
+
+  test "reportes mantienen el repartidor al exportar productos" do
+    visit admin_reports_path(from: Date.current, to: Date.current, driver_id: @driver.id)
+    assert_text "Visitas atendidas"
+    assert_text "Cobros confirmados en ruta"
+    assert_text "Transferencias pendientes"
+    assert_text "Ventas por producto"
+    form = find("form[action*='productos-agua/exportar']")
+    assert_equal @driver.id.to_s, form.find("input[name=driver_id]", visible: false).value
+    assert_equal "1", form.find("input[name=report_scope]", visible: false).value
+  end
+
   private
 
   def setup_partial

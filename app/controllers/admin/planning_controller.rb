@@ -17,7 +17,7 @@ module Admin
       @unassigned_stops = current_company.stops
         .for_date(@date)
         .unassigned
-        .includes(:deliveries, customer: [ :locality, :usual_driver ])
+        .includes(:deliveries, :stop_product_lines, customer: [ :locality, :usual_driver ])
         .order(:id)
         .to_a
 
@@ -83,7 +83,7 @@ module Admin
       @total_stops_count = all_day_stops.size
       @total_deliveries_count = current_company.uses_remitos? ? current_company.deliveries.for_visit_date(@date).count : 0
       @total_packages_count = all_day_stops.sum { |s| s.packages_count.to_i }
-      @total_water_planned = all_day_stops.sum { |s| s.water_planned_20l + s.water_planned_12l } if current_company.water_delivery?
+      @planned_products = Water::OperationalProductSummary.new(all_day_stops).planned if current_company.water_delivery?
       @located_stops_count = all_day_stops.count { |s| s.customer.located? }
       @review_stops_count = all_day_stops.count { |s| s.customer.location_status != "confirmed" }
       @pending_location_routes = @routes.select { |r| r.status == "draft" }.filter_map do |route|
@@ -187,7 +187,7 @@ module Admin
       current_company.delivery_routes
         .for_date(@date)
         .active
-        .includes(:driver, :vehicle, stops: [ { customer: :locality }, :stop_evidences, :deliveries ])
+        .includes(:driver, :vehicle, stops: [ { customer: :locality }, :stop_evidences, :deliveries, :stop_product_lines ])
         .order(:created_at, :id)
         .to_a
     end

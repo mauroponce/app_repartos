@@ -449,9 +449,9 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
       water_planned_20l: 2, water_delivered_20l: 1, water_returned_20l: 2, water_pending_20l_count: 1, water_unit_price_20l: 8000)
     get admin_planning_path(date: Date.current, route_id: route.id)
     assert_response :success
-    assert_match(/Entregados:.*1 × 20 L/m, response.body)
+    assert_match(/Entregados:.*1 Bidón de agua de 20 L/m, response.body)
     assert_match(/Vacíos retirados:.*2 × 20 L/m, response.body)
-    assert_match(/Pendiente:.*1 × 20 L/m, response.body)
+    assert_match(/Pendientes:.*1 Bidón de agua de 20 L/m, response.body)
     assert_match(/Venta:.*8\.000/m, response.body)
     assert_no_match(/Vacíos 2 \/ 0/, response.body)
   end
