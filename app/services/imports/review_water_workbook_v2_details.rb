@@ -4,8 +4,8 @@ module Imports
     MAX_INTEGER = 2_147_483_647
     MAX_AMOUNT = BigDecimal("9999999999.99")
 
-    def initialize(company:, parsed:, clients:, products:, containers:, errors:)
-      @company, @parsed, @errors = company, parsed, errors
+    def initialize(company:, parsed:, clients:, products:, containers:, errors:, reference_date:)
+      @company, @parsed, @errors, @reference_date = company, parsed, errors, reference_date
       @clients = clients.index_by { |row| row[:proposed][:external_code] }
       @products = products.index_by { |row| row[:proposed][:external_code] }
       @containers = containers.index_by { |row| row[:proposed][:external_code] }
@@ -14,6 +14,7 @@ module Imports
     def call
       @customers = @company.customers.includes(:customer_products, :customer_container_balances,
         :water_container_movements, :water_account_entries, :customer_schedules).index_by(&:id)
+      @opening_evidence = WaterWorkbookV2Opening.where(company_id: @company.id).index_by { |entry| [ entry.customer_id, entry.kind, entry.returnable_container_type_id ] }
       @drivers = @company.users.where(role: "driver").to_a
       @drivers_by_name = @drivers.select(&:active?).group_by { |driver| Locality.normalize_text(driver.name) }
       @drivers_by_id = @drivers.index_by(&:id)
@@ -42,6 +43,7 @@ module Imports
       proposed = { usual_quantity: data["Cantidad habitual"], special_price: data["Precio especial en ARS"] }
       refs = { customer_code: data["Código cliente"], customer_id: customer_row&.dig(:record_id),
         product_code: data["Código producto"], product_id: product_id }
+      refs[:updated_at] = record&.updated_at
       item = build("CONSUMOS_HABITUALES", row, record&.id, existing, proposed, refs)
       dependency(item, customer_row, "Código cliente", refs[:customer_code])
       dependency(item, product_row, "Código producto", refs[:product_code])
@@ -77,7 +79,8 @@ module Imports
       amount = debt.to_d - credit.to_d if specified
       existing = account_opening(customer)
       proposed = { amount: amount, known: (true if specified) }
-      refs = { customer_code: data["Código cliente"], customer_id: customer&.id }
+      refs = { customer_code: data["Código cliente"], customer_id: customer&.id,
+        entries: customer&.water_account_entries&.map { |entry| [ entry.id, entry.updated_at ] }&.sort_by(&:first) }
       item = build("CLIENTES", row, existing[:entry_id], existing, proposed, refs)
       dependency(item, customer_row, "Código cliente", refs[:customer_code])
       validate_amount(item, "Deuda inicial", debt)
@@ -98,6 +101,10 @@ module Imports
 
     def account_opening(customer)
       return { known: false, amount: nil, verifiable: false, entry_id: nil } unless customer
+      evidence = @opening_evidence[[ customer.id, "account", nil ]]
+      if evidence && customer.water_account_opening_known?
+        return { known: true, amount: evidence.amount, verifiable: true, entry_id: nil }
+      end
       entries = customer.water_account_entries.sort_by(&:id)
       openings = entries.select { |entry| entry.kind == "opening" }
       known = customer.water_account_opening_known?
@@ -116,7 +123,8 @@ module Imports
       existing = container_opening(customer, type_id, type_row&.dig(:effective, :historical_key))
       quantity = data["Cantidad inicial"]
       refs = { customer_code: data["Código cliente"], customer_id: customer&.id,
-        container_code: data["Código tipo de envase"], container_type_id: type_id }
+        container_code: data["Código tipo de envase"], container_type_id: type_id,
+        movements: customer&.water_container_movements&.select { |entry| entry.returnable_container_type_id == type_id }&.map { |entry| [ entry.id, entry.updated_at ] }&.sort_by(&:first) }
       item = build("ENVASES_INICIALES", row, existing[:balance_id], existing, { quantity: quantity, known: (true unless quantity.nil?) }, refs)
       dependency(item, customer_row, "Código cliente", refs[:customer_code])
       dependency(item, type_row, "Código tipo de envase", refs[:container_code])
@@ -141,6 +149,10 @@ module Imports
           [ customer.public_send("water_balance_#{suffix}"), customer.public_send("water_balance_#{suffix}_known") ]
       end
       known = balance&.opening_known? || false
+      evidence = @opening_evidence[[ customer.id, "container", type_id ]]
+      if known && evidence
+        return { known: true, quantity: evidence.quantity, verifiable: true, balance_id: balance.id, movement_id: initials.first&.id }
+      end
       no_activity = movements.empty? && known
       quantity = valid_initial ? initials.first.balance_after : (balance.quantity if no_activity)
       { known: known, quantity: quantity, verifiable: known && (valid_initial || no_activity),
@@ -169,7 +181,7 @@ module Imports
       item = build("RECORRIDOS", row, schedule&.id, existing, proposed, refs)
       dependency(item, customer_row, "Código cliente", refs[:customer_code])
       fail_item(item, "Día de entrega", weekday, "Hay varios recorridos para este cliente y día.") if matches.many?
-      if schedule && (!schedule.active? || (schedule.ends_on && (schedule.ends_on < Date.current || (anchor && anchor > schedule.ends_on))))
+      if schedule && (!schedule.active? || (schedule.ends_on && (schedule.ends_on < [ @reference_date, Date.current ].max || (anchor && anchor > schedule.ends_on))))
         fail_item(item, "Día de entrega", weekday, "El recorrido existente está inactivo o finalizado; revisalo manualmente.")
       end
       if raw_driver && !drivers.one?
@@ -181,6 +193,7 @@ module Imports
       end
       interval = item[:effective][:interval_weeks]
       fail_item(item, "Frecuencia", data["Frecuencia"], "Indicá una frecuencia semanal o quincenal.") unless [ 1, 2 ].include?(interval)
+      item[:effective][:starts_on] = @reference_date if schedule.nil? && interval == 1 && anchor.nil?
       if interval == 2 && !anchor && (!schedule || schedule.interval_weeks != 2 || schedule.starts_on.nil?)
         fail_item(item, "Fecha de próxima visita", anchor, "La frecuencia quincenal necesita una fecha explícita para determinar su fase.")
       end
@@ -203,6 +216,8 @@ module Imports
       end
       validate_integer(item, "Orden habitual", proposed[:usual_order], 1)
       item[:references][:driver_id] = driver_id
+      item[:references][:driver_updated_at] = @drivers_by_id[driver_id]&.updated_at
+      item[:references][:updated_at] = schedule&.updated_at
       finish(item)
     end
 
@@ -285,7 +300,7 @@ module Imports
         next unless (a[:item] || b[:item]) && a[:driver] && a[:order] &&
           [ a[:driver], a[:weekday], a[:order] ] == [ b[:driver], b[:weekday], b[:order] ]
         next unless RecurrenceOverlap.possible?(interval_a: a[:interval], start_a: a[:start], end_a: a[:end],
-          interval_b: b[:interval], start_b: b[:start], end_b: b[:end], weekday: a[:weekday])
+          interval_b: b[:interval], start_b: b[:start], end_b: b[:end], weekday: a[:weekday], as_of: @reference_date)
         [ a[:item], b[:item] ].compact.each do |item|
           fail_item(item, "Orden habitual", item[:effective][:usual_order], "El orden coincide con otro recorrido en una fecha posible.")
         end

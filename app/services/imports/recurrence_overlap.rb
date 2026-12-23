@@ -12,7 +12,7 @@ module Imports
     end
 
     # Semanal coincide con ambas fases; una fecha desconocida se trata como conflicto posible.
-    def possible?(interval_a:, start_a:, interval_b:, start_b:, end_a: nil, end_b: nil, weekday: nil)
+    def possible?(interval_a:, start_a:, interval_b:, start_b:, end_a: nil, end_b: nil, weekday: nil, as_of: Date.current)
       if interval_a == 2 && interval_b == 2 && start_a && start_b
         week_a = start_a - (start_a.cwday - 1)
         week_b = start_b - (start_b.cwday - 1)
@@ -20,7 +20,7 @@ module Imports
       end
       return true unless weekday
 
-      first = [ start_a, start_b, Date.current ].compact.max
+      first = [ start_a, start_b, as_of ].compact.max
       last = [ end_a, end_b ].compact.min
       first += (weekday - first.cwday) % 7
       first_week = first - (first.cwday - 1)

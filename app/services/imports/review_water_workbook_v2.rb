@@ -1,7 +1,7 @@
 module Imports
   # Revisión informativa integral; la confirmación sigue deshabilitada.
   class ReviewWaterWorkbookV2
-    Preview = Data.define(:clients, :products, :container_types, :consumptions, :monetary_openings, :container_openings, :routes, :warnings, :errors, :complete) do
+    Preview = Data.define(:clients, :products, :container_types, :consumptions, :monetary_openings, :container_openings, :routes, :warnings, :errors, :complete, :reference_date) do
       def partial? = !complete
       def complete? = complete
       def valid? = complete && errors.empty?
@@ -22,8 +22,9 @@ module Imports
     CONTAINER_FIELDS = { "Código tipo de envase" => :external_code, "Nombre" => :name, "Identidad histórica" => :historical_key }.freeze
     MAX_PRICE = BigDecimal("9999999999.99")
 
-    def initialize(company:, parsed:)
-      @company, @parsed = company, parsed
+    def initialize(company:, parsed:, reference_date: Date.current)
+      @company, @parsed, @reference_date = company, parsed, reference_date
+      raise ArgumentError, "La fecha de referencia debe ser válida." unless reference_date.instance_of?(Date)
     end
 
     def call
@@ -54,7 +55,7 @@ module Imports
       @container_rows = containers.group_by { |item| item[:proposed][:external_code] }
       products = @parsed.products.map { |row| review_product(row) }
       details = ReviewWaterWorkbookV2Details.new(company: @company, parsed: @parsed, clients: clients,
-        products: products, containers: containers, errors: @errors).call
+        products: products, containers: containers, errors: @errors, reference_date: @reference_date).call
       preview(clients, products, containers, details: details)
     end
 
@@ -64,7 +65,7 @@ module Imports
       Preview.new(clients: clients, products: products, container_types: containers,
         consumptions: details&.dig(:consumptions) || [], monetary_openings: details&.dig(:monetary_openings) || [],
         container_openings: details&.dig(:container_openings) || [], routes: details&.dig(:routes) || [],
-        warnings: @warnings, errors: @errors, complete: !details.nil?)
+        warnings: @warnings, errors: @errors, complete: !details.nil?, reference_date: @reference_date)
     end
 
     def review_customer(row)
@@ -250,7 +251,7 @@ module Imports
     def new_item(sheet, row, record, proposed, fields)
       existing = fields.to_h { |field| [ field, record&.public_send(field) ] }
       { sheet: sheet, row_number: row[:row_number], record_id: record&.id, existing: existing,
-        proposed: proposed, effective: effective(existing, proposed), references: {}, errors: [], warnings: [], action: nil,
+        proposed: proposed, effective: effective(existing, proposed), references: { updated_at: record&.updated_at }, errors: [], warnings: [], action: nil,
         explicit_code_binding: record.present? && record.external_code.nil? && proposed[:external_code].present? }
     end
 

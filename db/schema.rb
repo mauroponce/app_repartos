@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_130000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_140000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1068,6 +1068,43 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_130000) do
     t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'confirmed'::character varying, 'rejected'::character varying]::text[])", name: "water_payments_valid_status"
   end
 
+  create_table "water_workbook_v2_imports", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "actor_id", null: false
+    t.string "import_key", null: false
+    t.string "content_digest", null: false
+    t.string "review_digest", null: false
+    t.date "reference_date", null: false
+    t.integer "contract_version", default: 2, null: false
+    t.jsonb "summary", default: {}, null: false
+    t.datetime "confirmed_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["actor_id"], name: "index_water_workbook_v2_imports_on_actor_id"
+    t.index ["company_id", "id"], name: "index_water_workbook_v2_imports_on_company_id_and_id", unique: true
+    t.index ["company_id", "import_key"], name: "index_water_workbook_v2_imports_on_company_id_and_import_key", unique: true
+    t.index ["company_id"], name: "index_water_workbook_v2_imports_on_company_id"
+  end
+
+  create_table "water_workbook_v2_openings", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "customer_id", null: false
+    t.bigint "water_workbook_v2_import_id", null: false
+    t.bigint "returnable_container_type_id"
+    t.string "kind", null: false
+    t.decimal "amount", precision: 12, scale: 2
+    t.integer "quantity"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "customer_id", "returnable_container_type_id"], name: "index_water_v2_openings_container_unique", unique: true, where: "((kind)::text = 'container'::text)"
+    t.index ["company_id", "customer_id"], name: "index_water_v2_openings_account_unique", unique: true, where: "((kind)::text = 'account'::text)"
+    t.index ["company_id"], name: "index_water_workbook_v2_openings_on_company_id"
+    t.index ["customer_id"], name: "index_water_workbook_v2_openings_on_customer_id"
+    t.index ["returnable_container_type_id"], name: "index_water_v2_openings_on_type"
+    t.index ["water_workbook_v2_import_id"], name: "index_water_v2_openings_on_import"
+    t.check_constraint "kind::text = 'account'::text AND amount IS NOT NULL AND quantity IS NULL AND returnable_container_type_id IS NULL OR kind::text = 'container'::text AND amount IS NULL AND quantity IS NOT NULL AND quantity >= 0 AND returnable_container_type_id IS NOT NULL", name: "water_v2_openings_valid_values"
+  end
+
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "companies", "localities", column: "depot_locality_id"
@@ -1188,4 +1225,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_130000) do
   add_foreign_key "water_payments", "sync_operations"
   add_foreign_key "water_payments", "users", column: "actor_id"
   add_foreign_key "water_payments", "users", column: "reviewed_by_id"
+  add_foreign_key "water_workbook_v2_imports", "companies"
+  add_foreign_key "water_workbook_v2_imports", "users", column: "actor_id"
+  add_foreign_key "water_workbook_v2_openings", "companies"
+  add_foreign_key "water_workbook_v2_openings", "customers"
+  add_foreign_key "water_workbook_v2_openings", "customers", column: ["company_id", "customer_id"], primary_key: ["company_id", "id"], name: "fk_water_v2_openings_customer_company"
+  add_foreign_key "water_workbook_v2_openings", "returnable_container_types"
+  add_foreign_key "water_workbook_v2_openings", "returnable_container_types", column: ["company_id", "returnable_container_type_id"], primary_key: ["company_id", "id"], name: "fk_water_v2_openings_type_company"
+  add_foreign_key "water_workbook_v2_openings", "water_workbook_v2_imports"
+  add_foreign_key "water_workbook_v2_openings", "water_workbook_v2_imports", column: ["company_id", "water_workbook_v2_import_id"], primary_key: ["company_id", "id"], name: "fk_water_v2_openings_import_company"
 end

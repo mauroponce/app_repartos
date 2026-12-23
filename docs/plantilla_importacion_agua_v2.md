@@ -1,12 +1,12 @@
 # Plantilla de importación de agua V2
 
-La [plantilla XLSX V2](../app/assets/templates/plantilla_importacion_agua_v2.xlsx) define un intercambio para empresas `water_delivery`. Sus hojas de datos se entregan vacías. Esta etapa analiza el archivo y ofrece una revisión parcial de clientes, productos y envases contra la empresa: **no existe confirmación ni persistencia de V2**. El importador V1 conserva su plantilla y funcionamiento. No se habilita el catálogo dinámico para empresas de otros rubros.
+La [plantilla XLSX V2](../app/assets/templates/plantilla_importacion_agua_v2.xlsx) define un intercambio para empresas `water_delivery`. Sus hojas de datos se entregan vacías. El parser, la revisión integral y la confirmación interna transaccional están disponibles para V2; todavía no hay interfaz ni endpoint de confirmación. El importador V1 conserva su plantilla y funcionamiento. No se habilita el catálogo dinámico para empresas de otros rubros.
 
 ## Contrato general
 
 Las hojas deben aparecer en el orden indicado, con los encabezados exactos en la primera fila, sin columnas adicionales. `INSTRUCCIONES` debe indicar `2` en B1. Los códigos son **texto**, no números: `0007` y `7` son distintos. Todos los códigos son referencias internas del archivo, no identificadores de base de datos. No se relaciona ningún producto histórico por su nombre.
 
-Una celda vacía es información no proporcionada (`nil`); `0` es un valor informado igual a cero, `No` es falso y `Sí` es verdadero. No se deben inventar direcciones, precios, saldos, cantidades, fechas ni frecuencias. El parser exige sólo los identificadores de cada fila y el día de un recorrido; valida los demás campos cuando se informan. La futura revisión contra la empresa deberá exigir los datos necesarios para crear cada registro y, para uno existente, conservar el valor anterior de cada campo vacío. No se admiten fórmulas. Límite: archivo de 5 MB, contenido descomprimido de 50 MB, 1000 componentes ZIP, 10.000 filas de datos y 32 columnas por hoja, y 1000 caracteres por celda.
+Una celda vacía es información no proporcionada (`nil`); `0` es un valor informado igual a cero, `No` es falso y `Sí` es verdadero. No se deben inventar direcciones, precios, saldos, cantidades, fechas ni frecuencias. El parser exige sólo los identificadores de cada fila y el día de un recorrido; valida los demás campos cuando se informan. La revisión contra la empresa exige los datos necesarios para crear cada registro y, para uno existente, conservar el valor anterior de cada campo vacío. No se admiten fórmulas. Límite: archivo de 5 MB, contenido descomprimido de 50 MB, 1000 componentes ZIP, 10.000 filas de datos y 32 columnas por hoja, y 1000 caracteres por celda.
 
 Los importes son ARS no negativos, máximo 9999999999,99 y hasta dos decimales: `1500`, `1500,50`, `1500.50` o `1.500,50`. `1.234` es ambiguo y se rechaza. Las cantidades son enteros entre 0 y 2147483647, salvo los envases por unidad y el orden, que deben ser positivos.
 
@@ -38,9 +38,9 @@ Los importes son ARS no negativos, máximo 9999999999,99 y hasta dos decimales: 
 | Activo | `Sí` o `No`, o booleano nativo de Excel `TRUE` o `FALSE`, si se informa; necesario para crear. Los booleanos se rechazan en las demás columnas. |
 | Identidad histórica | Opcional: `water_20l` o `water_12l`, única por identidad. |
 
-Un producto nuevo con tipo y cantidad es retornable; si ambos están vacíos es descartable. Una configuración parcial queda sujeta a revisión contra la empresa y debe bloquearse si no puede resolverse. En un producto existente, ambos campos vacíos conservan la configuración; cuando se informa alguno, la futura revisión debe validar la configuración efectiva. No se puede eliminar la configuración con celdas vacías: el cambio de retornable a descartable debe realizarse por el circuito administrativo.
+Un producto nuevo con tipo y cantidad es retornable; si ambos están vacíos es descartable. Una configuración parcial queda sujeta a revisión contra la empresa y debe bloquearse si no puede resolverse. En un producto existente, ambos campos vacíos conservan la configuración; cuando se informa alguno, la revisión valida la configuración efectiva. No se puede eliminar la configuración con celdas vacías: el cambio de retornable a descartable debe realizarse por el circuito administrativo.
 
-Cada producto histórico debe usar `unit`, un envase por unidad y un tipo con la misma identidad histórica. El parser rechaza valores informados incompatibles; la futura revisión completará y validará los omitidos contra la empresa. Sus precios y estado dependen de la configuración de empresa. Estos datos no crean movimientos de envases.
+Cada producto histórico debe usar `unit`, un envase por unidad y un tipo con la misma identidad histórica. El parser rechaza valores informados incompatibles; la revisión completa y valida los omitidos contra la empresa. Sus precios y estado dependen de la configuración de empresa. Estos datos no crean movimientos de envases.
 
 ### TIPOS_DE_ENVASE
 
@@ -81,7 +81,7 @@ Para crear la configuración, al menos una de las dos últimas columnas debe est
 | Orden habitual | Entero positivo opcional; no puede coincidir con el de otro recorrido del mismo repartidor y día si sus recurrencias pueden coincidir. |
 | Franja horaria | Opcional: Mañana, Tarde, Sin horario, Cualquier horario, `HH:MM` o `HH:MM a HH:MM`. |
 
-No se admiten dos recorridos del mismo cliente y día. Dos recorridos quincenales en fases opuestas pueden compartir orden; uno semanal coincide con ambas fases. Si falta repartidor, frecuencia, fase u orden, la revisión contra la empresa deberá completar los valores existentes y comprobar posibles conflictos. Nunca se inventa la fecha.
+No se admiten dos recorridos del mismo cliente y día. Dos recorridos quincenales en fases opuestas pueden compartir orden; uno semanal coincide con ambas fases. Si falta repartidor, frecuencia, fase u orden, la revisión contra la empresa deberá completar los valores existentes y comprobar posibles conflictos. Una semanal nueva sin fecha utiliza la fecha de referencia de la revisión; esa misma fecha se conserva en la confirmación. Nunca se inventa una fase quincenal.
 
 ### INSTRUCCIONES
 
@@ -93,15 +93,25 @@ B1 contiene la versión `2`. La hoja entregada describe campos, obligatoriedad, 
 
 El parser no consulta ni modifica registros, no valida que localidades o repartidores existan en una empresa ni concilia precios históricos con su configuración. La revisión y confirmación V1 no deben recibir resultados V2.
 
-`Imports::ReviewWaterWorkbookV2.new(company: empresa, parsed: resultado).call` realiza una revisión integral sin escrituras. Devuelve `clients`, `products`, `container_types`, `consumptions`, `special_prices`, `monetary_openings`, `container_openings`, `routes`, `warnings` y `errors`. Cada fila indica `action` (`create`, `update`, `unchanged` o `conflict`), `record_id`, `existing`, `proposed`, `effective`, `references`, `errors` y `warnings`. Los precios especiales son una selección de los consumos, no registros adicionales. `complete?` indica que se revisaron todas las hojas; `valid?` además exige ausencia de errores. `confirmable?` siempre es falso: todavía falta la revalidación transaccional y la persistencia de V2. Los errores del parser impiden completar la revisión. Los clientes indican `address_changed`; no se geocodifica ni confirma ubicación.
+`Imports::ReviewWaterWorkbookV2.new(company: empresa, parsed: resultado).call` realiza una revisión integral sin escrituras. Devuelve `clients`, `products`, `container_types`, `consumptions`, `special_prices`, `monetary_openings`, `container_openings`, `routes`, `warnings` y `errors`. Cada fila indica `action` (`create`, `update`, `unchanged` o `conflict`), `record_id`, `existing`, `proposed`, `effective`, `references`, `errors` y `warnings`. Los precios especiales son una selección de los consumos, no registros adicionales. `complete?` indica que se revisaron todas las hojas; `valid?` además exige ausencia de errores. `confirmable?` sigue siendo falso para evitar habilitar la confirmación en interfaces existentes; el circuito interno usa una referencia de aprobación firmada. Los errores del parser impiden completar la revisión. Los clientes indican `address_changed`; no se geocodifica ni confirma ubicación.
 
 Los códigos externos se comparan como texto dentro de la empresa, incluidos los ceros iniciales. Se buscan posibles duplicados de clientes con o sin código y entre filas nuevas o actualizadas; una coincidencia ambigua bloquea la fila, sin vincular ni fusionar clientes. Los históricos de productos y envases se identifican por `historical_key`, nunca sólo por nombre; `explicit_code_binding` identifica una vinculación propuesta de un histórico sin código. Las referencias a registros nuevos se conservan por código y los conflictos se propagan a sus dependientes. Un producto descartable nuevo conserva el valor técnico predeterminado de `containers_per_unit`; esto no representa envases ni genera movimientos.
 
-Los consumos permiten informar sólo precio especial; al actualizar, un vacío conserva el valor anterior y cero es explícito. Las cantidades históricas se revisan junto con los campos legados del cliente. Para cada apertura monetaria y de envases se distingue desconocido, cero conocido y valor positivo; una apertura informada de un cliente existente debe coincidir con su apertura original verificable. La actividad posterior no reemplaza la apertura por el saldo corriente. Si no hay evidencia suficiente, se bloquea y requiere revisión manual. En particular, una cuenta con movimientos pero sin asiento de apertura no permite verificar automáticamente una apertura cero.
+Los consumos permiten informar sólo precio especial; al actualizar, un vacío conserva el valor anterior y cero es explícito. Las cantidades históricas se revisan junto con los campos legados del cliente. Para cada apertura monetaria y de envases se distingue desconocido, cero conocido y valor positivo; una apertura informada de un cliente existente debe coincidir con su apertura original verificable. La actividad posterior no reemplaza la apertura por el saldo corriente. Si no hay evidencia suficiente, se bloquea y requiere revisión manual. En particular, una cuenta con movimientos sin asiento de apertura ni evidencia de importación V2 no permite verificar automáticamente una apertura cero.
 
 Los recorridos se identifican por cliente y día. El repartidor debe ser activo, inequívoco y de la empresa; una recurrencia existente conserva los campos omitidos y no se reactiva automáticamente. Una quincenal nueva o un cambio que requiera fase nueva exige fecha explícita; una existente conserva su fase si se omite. Se comprueba el orden efectivo contra las filas y recurrencias existentes, considerando repartidor, día, inicio, fin y fase. Los recorridos ausentes no se eliminan.
 
-La revisión no crea ni modifica clientes, productos, consumos, saldos, movimientos, visitas ni recorridos. La confirmación V2 y la interfaz de importación siguen pendientes de una etapa posterior.
+La revisión no crea ni modifica registros. Para confirmar internamente, un administrador activo de la empresa o un Super Admin activo debe conservar el mismo resultado normalizado y ejecutar:
+
+```ruby
+approval = Imports::ApproveWaterWorkbookV2.new(company: company, parsed: parsed, actor: actor).call
+batch = Imports::CommitWaterWorkbookV2.new(company: company, parsed: parsed, actor: actor,
+  import_key: stable_import_id, approval_reference: approval.reference).call
+```
+
+La referencia firmada vincula empresa, operador, datos, fecha y revisión; la confirmación vuelve a revisar bajo bloqueos y rechaza cambios. El identificador identifica el intento: repetir la misma aprobación devuelve la auditoría anterior; datos o revisión distintos requieren otro identificador. Las aperturas nuevas incluyen evidencia persistente incluso cuando son cero, sin asientos financieros inválidos; las reimportaciones comparan la apertura original y conservan el saldo actual. No se reconstruye evidencia para aperturas históricas desconocidas. La auditoría registra al operador real; cuando es Super Admin, los movimientos de dominio conservan su actor vacío en vez de atribuirse a otro usuario. La migración `CreateWaterWorkbookV2Audits` crea las tablas de auditoría y evidencia separadas de V1.
+
+La operación es interna: no habilita endpoints ni interfaz de Super Admin, geocodificación, materialización de visitas, publicación de rutas o productos adicionales.
 
 ## Prompt reutilizable para ChatGPT
 
