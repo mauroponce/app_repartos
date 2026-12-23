@@ -85,7 +85,9 @@ module Admin
         stops = route.stops.reject { |stop| stop.status == "skipped" || (stop.customer.location_status == "confirmed" && stop.customer.located?) }
         [ route, stops.uniq(&:customer_id) ] if stops.any?
       end
-      @publishable_routes_count = @routes.count { |r| r.status == "draft" && r.driver_id.present? && r.stops.any? { |s| s.status != "skipped" } }
+      @publication_errors = Planning::PublicationReadiness.new(@routes.select { |route| route.status == "draft" }).errors_by_route
+      @publishable_routes_count = @publication_errors.count { |_, errors| errors.empty? }
+      @blocked_routes = @publication_errors.select { |_, errors| errors.any? }
 
       @map_payload = build_map_payload
     end
@@ -121,52 +123,31 @@ module Admin
 
     def publish_all
       date = parse_scheduled_date(params[:date])
-      draft_routes = current_company.delivery_routes
-        .for_date(date)
-        .where(status: "draft")
-        .where.not(driver_id: nil)
-        .includes(:stops)
-        .select { |r| r.stops.any? { |s| s.status != "skipped" } }
-
-      if draft_routes.empty?
-        redirect_to admin_planning_path(date: date),
-          alert: "No hay rutas en borrador con repartidor y paradas listas para publicar."
-        return
-      end
-
-      problems = []
+      published_count = 0
+      blocked_count = 0
       current_company.with_lock do
-        draft_routes.each(&:reload)
-        problems = draft_routes.filter_map do |route|
-          errors = route.publication_errors
-          "#{route.display_name}: #{errors.join(', ')}" if errors.any?
+        draft_routes = current_company.delivery_routes.for_date(date).where(status: "draft").includes(:stops).to_a
+        errors = Planning::PublicationReadiness.new(draft_routes).errors_by_route
+        ready = draft_routes.select { |route| errors[route].empty? }
+        blocked_count = draft_routes.size - ready.size
+        now = Time.current
+        ready.each do |route|
+          route.recalculate_estimates!
+          route.update!(status: "published", published_at: now)
+          route.record_event!(kind: "published",
+            description: "Ruta publicada para #{route.driver.name}#{route.vehicle ? " · #{route.vehicle.display_name}" : ''}",
+            actor: current_user, occurred_at: now)
         end
-        drivers = draft_routes.filter_map(&:driver_id)
-        vehicles = draft_routes.filter_map(&:vehicle_id)
-        problems << "Hay repartidores asignados a más de una ruta" if drivers.uniq.size != drivers.size
-        problems << "Hay vehículos asignados a más de una ruta" if vehicles.uniq.size != vehicles.size
-        if problems.empty?
-          now = Time.current
-          draft_routes.each do |route|
-            route.recalculate_estimates!
-            route.update!(status: "published", published_at: now)
-            route.record_event!(
-              kind: "published",
-              description: "Ruta publicada para #{route.driver.name}#{route.vehicle ? " · #{route.vehicle.display_name}" : ''}",
-              actor: current_user,
-              occurred_at: now
-            )
-          end
-        end
+        published_count = ready.size
       end
 
-      if problems.any?
-        redirect_to admin_planning_path(date: date), alert: problems.join(". ")
-        return
+      if published_count.zero?
+        redirect_to admin_planning_path(date: date), alert: "No hay rutas listas para publicar. Revisá los bloqueos indicados."
+      else
+        notice = "Se publicaron #{published_count} ruta(s) del día."
+        notice += " #{blocked_count} ruta(s) siguen bloqueadas." if blocked_count.positive?
+        redirect_to admin_planning_path(date: date), notice: notice
       end
-
-      redirect_to admin_planning_path(date: date),
-        notice: "Se publicaron #{draft_routes.size} ruta(s) del día."
     end
 
     private

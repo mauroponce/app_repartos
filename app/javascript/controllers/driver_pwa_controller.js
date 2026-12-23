@@ -2,6 +2,7 @@ import { Controller } from "@hotwired/stimulus"
 import { DirectUpload } from "@rails/activestorage"
 import { OfflineDB, generateUuid } from "lib/offline_db"
 import { compressImageFile } from "lib/image_compressor"
+import { syncStyledSelect } from "lib/styled_select"
 
 const MAX_EVIDENCE_FILE_SIZE = 10 * 1024 * 1024
 const ALLOWED_EVIDENCE_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"]
@@ -350,7 +351,10 @@ export default class extends Controller {
   }
 
   openCloseModal(event) {
-    const stopId = parseInt(event.currentTarget.dataset.stopId, 10)
+    this.openCloseModalForStop(parseInt(event.currentTarget.dataset.stopId, 10))
+  }
+
+  openCloseModalForStop(stopId) {
     const stop = this.findStop(stopId)
     if (!stop) return
 
@@ -360,6 +364,7 @@ export default class extends Controller {
     this.collectedAmountTarget.value = stop.collected_amount ?? ""
     this.paymentMethodTarget.value = stop.payment_method || ""
     this.failureReasonTarget.value = stop.failure_reason || "absent"
+    this.syncClosureSelects()
     this.rescheduleDateTarget.value = stop.rescheduled_to_date || ""
     this.pendingPackagesTarget.value = ""
     this.pendingMerchandiseTarget.value = ""
@@ -401,6 +406,12 @@ export default class extends Controller {
     )
     sigCtrl?.setupCanvas()
     sigCtrl?.clear()
+  }
+
+  syncClosureSelects() {
+    [this.statusInputTarget, this.paymentMethodTarget, this.failureReasonTarget].forEach((element) => {
+      if (element.tagName === "SELECT") syncStyledSelect(element)
+    })
   }
 
   closeModal() {
@@ -1042,11 +1053,12 @@ export default class extends Controller {
       this.showError("La visita ya cambió de estado. Pedí a administración que concilie este cierre.")
       return
     }
-    this.openCloseModal(event)
+    this.openCloseModalForStop(stopId)
     const payload = rejected.payload
     this.revisingOperationId = rejected.operation_id
     this.statusInputTarget.value = payload.status
     this.failureReasonTarget.value = payload.failure_reason || "absent"
+    this.syncClosureSelects()
     this.rescheduleDateTarget.value = payload.rescheduled_to_date || ""
     this.waterDelivered20Target.value = payload.water_delivered_20l || 0
     this.waterDelivered12Target.value = payload.water_delivered_12l || 0

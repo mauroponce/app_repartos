@@ -76,6 +76,22 @@ export default class extends Controller {
     this.map = null
   }
 
+  addressKey() {
+    return [this.streetTarget.value.trim(), this.hasStreetNumberTarget ? this.streetNumberTarget.value.trim() : "", this.localityTarget.value].join("|")
+  }
+
+  addressChanged() {
+    this.latTarget.value = ""
+    this.lonTarget.value = ""
+    if (this.hasConfirmedTarget) {
+      if (this.confirmedTarget.type === "hidden") this.confirmedTarget.value = "0"
+      else this.confirmedTarget.checked = false
+    }
+    this.pin?.remove()
+    this.pin = null
+    if (this.hasResultsTarget) this.resultsTarget.innerHTML = ""
+  }
+
   async search() {
     this.ensureMap()
     const street = this.streetTarget.value.trim()
@@ -87,6 +103,7 @@ export default class extends Controller {
       return
     }
 
+    const searchedAddress = this.addressKey()
     this.renderMessage("Consultando LocationIQ…")
 
     try {
@@ -102,6 +119,7 @@ export default class extends Controller {
       })
 
       const data = await res.json()
+      if (searchedAddress !== this.addressKey()) return
       if (!res.ok) {
         this.renderMessage(data.error || "No se pudo consultar LocationIQ.")
         return
@@ -128,6 +146,7 @@ export default class extends Controller {
         btn.style.borderColor = "var(--stroke)"
         btn.innerHTML = `<div class="font-semibold">${this.escape(cand.display_name)}</div><div style="color:var(--muted);">${this.escape(cand.match_detail)}</div>`
         btn.addEventListener("click", () => {
+          if (searchedAddress !== this.addressKey()) return
           this.placePin(cand.latitude, cand.longitude, true)
           this.map?.flyTo({ center: [cand.longitude, cand.latitude], zoom: 16 })
           this.resultsTarget.innerHTML = `<div class="text-[11.5px] font-medium" style="color:var(--ok);">Domicilio seleccionado. Guardá los cambios para confirmar la ubicación.</div>`

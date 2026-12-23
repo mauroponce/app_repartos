@@ -93,6 +93,24 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     assert_not_nil customer.location_confirmed_at
   end
 
+  test "la nueva dirección conserva sólo una ubicación confirmada para ella" do
+    sign_in_as(@admin_a)
+    customer = @company_a.customers.create!(name: "Ubicación", street: "Mitre", locality: @loc,
+      latitude: -34.75, longitude: -58.4, location_status: "confirmed", location_manually_confirmed: true)
+    patch admin_customer_path(customer), params: { confirm_location: "1", customer: { street: "Belgrano", latitude: -34.75, longitude: -58.4 } }
+    assert_equal "confirmed", customer.reload.location_status
+    assert_in_delta(-58.4, customer.longitude.to_f, 0.000001)
+    patch admin_customer_path(customer), params: { confirm_location: "1", customer: { street: "San Martín", latitude: -34.75, longitude: -58.41 } }
+    assert_equal "confirmed", customer.reload.location_status
+    assert_in_delta(-58.41, customer.longitude.to_f, 0.000001)
+    patch admin_customer_path(customer), params: { customer: { name: "Otro nombre" } }
+    assert_equal "confirmed", customer.reload.location_status
+    assert_in_delta(-58.41, customer.longitude.to_f, 0.000001)
+    patch admin_customer_path(customer), params: { customer: { street: "Sarmiento" } }
+    assert_nil customer.reload.coordinates
+    assert_equal "unlocated", customer.location_status
+  end
+
   test "customer form manages recurring per-day schedules and one-off visits" do
     sign_in_as(@admin_a)
 

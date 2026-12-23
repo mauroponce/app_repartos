@@ -2,6 +2,8 @@ class Customer < ApplicationRecord
   include TenantScoped
   include TimeWindowable
 
+  attr_accessor :location_confirmed_for_address
+
   LOCATION_STATUSES = %w[confirmed needs_review unlocated].freeze
   LOCATION_STATUS_LABELS = {
     "confirmed" => "Confirmada",
@@ -38,6 +40,7 @@ class Customer < ApplicationRecord
   validate :validate_water_usual_sizes
   before_validation :invalidate_changed_address
   before_validation :normalize_blank_water_name
+  after_save { self.location_confirmed_for_address = false }
 
   scope :active, -> { where(active: true) }
   scope :located, -> { where.not(latitude: nil, longitude: nil) }
@@ -114,7 +117,7 @@ class Customer < ApplicationRecord
 
   def invalidate_changed_address
     return if new_record? || !(will_save_change_to_street? || will_save_change_to_street_number? || will_save_change_to_locality_id?)
-    return if will_save_change_to_latitude? && will_save_change_to_longitude? && latitude.present? && longitude.present?
+    return if latitude.present? && longitude.present? && (location_confirmed_for_address || will_save_change_to_latitude? || will_save_change_to_longitude?)
     return unless latitude.present? || longitude.present?
 
     self.latitude = nil

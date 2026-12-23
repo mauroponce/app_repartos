@@ -465,6 +465,10 @@ class StyledSelect {
   }
 }
 
+export function syncStyledSelect(select) {
+  StyledSelect.instances.get(select)?.sync()
+}
+
 export function installStyledSelects() {
   if (window.__rhStyledSelectsInstalled) return
   window.__rhStyledSelectsInstalled = true

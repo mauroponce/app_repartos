@@ -413,6 +413,22 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_equal "0.0", stops.fetch(transfer_stop.id).fetch("account_balance")
   end
 
+  test "las tarjetas de planificación muestran cantidades reales y tamaños" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    driver = @company.users.create!(name: "Chofer tarjetas", email_address: "water-card@test.com", password: "Password123!", role: "driver")
+    customer = @company.customers.create!(name: "Cliente tarjetas", street: "Mitre", locality: locality)
+    route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "in_progress")
+    @company.stops.create!(scheduled_date: Date.current, customer: customer, delivery_route: route, status: "partially_delivered",
+      water_planned_20l: 2, water_delivered_20l: 1, water_returned_20l: 2, water_pending_20l_count: 1, water_unit_price_20l: 8000)
+    get admin_planning_path(date: Date.current, route_id: route.id)
+    assert_response :success
+    assert_match(/Entregados:.*1 × 20 L/m, response.body)
+    assert_match(/Vacíos retirados:.*2 × 20 L/m, response.body)
+    assert_match(/Pendiente:.*1 × 20 L/m, response.body)
+    assert_match(/Venta:.*8\.000/m, response.body)
+    assert_no_match(/Vacíos 2 \/ 0/, response.body)
+  end
+
   test "water reconciliation counts route cash and flags later transfer confirmation" do
     locality = Locality.find_by!(name: "Acceso Agua")
     customer = @company.customers.create!(name: "Cliente", street: "Mitre", locality: locality)

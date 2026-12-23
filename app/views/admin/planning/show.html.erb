@@ -47,13 +47,23 @@
       <%= button_to admin_auto_plan_path(date: @date), method: :post, class: "btn-primary" do %>
         <%= lucide_icon("Sparkles", size: 15) %> Armar rutas (<%= @unassigned_stops.size %>)
       <% end %>
-    <% elsif @publishable_routes_count.positive? %>
+    <% end %>
+    <% if @publishable_routes_count.positive? %>
       <%= button_to admin_publish_all_planning_path(date: @date), method: :post, class: "btn-primary" do %>
         <%= lucide_icon("Send", size: 15) %> Publicar rutas (<%= @publishable_routes_count %>)
       <% end %>
     <% end %>
   </div>
 </header>
+
+<% if @blocked_routes.any? %>
+  <section class="mx-5 mt-3 rh-card p-3 text-[12.5px]" style="background:var(--amberbg);color:var(--amber);" aria-label="Rutas bloqueadas">
+    <strong><%= @blocked_routes.size %> <%= @blocked_routes.size == 1 ? "ruta bloqueada" : "rutas bloqueadas" %></strong>
+    <% @blocked_routes.each do |route, errors| %>
+      <div><%= route.display_name %>: <%= errors.join(" · ") %> · <%= link_to "Ver ruta", admin_planning_path(date: @date, route_id: route.id), class: "btn-link" %></div>
+    <% end %>
+  </section>
+<% end %>
 
 <% if @pending_location_routes.any? %>
   <section class="mx-5 mt-3 rh-card p-3 text-[12.5px]" style="background:var(--amberbg);color:var(--amber);" aria-label="Ubicaciones pendientes de publicación">
@@ -224,9 +234,9 @@
                       <% if current_company.uses_remitos? && stop.deliveries.many? %>
                         <span class="pill pill-blue"><%= stop.deliveries.size %> entregas</span>
                       <% end %>
-                      <% if stop.water_planned_20l.positive? || stop.water_planned_12l.positive? %>
+                      <% if stop.water_planned_20l.positive? || stop.water_planned_12l.positive? || (current_company.water_delivery? && stop.closed?) %>
                         <% if current_company.water_delivery? %>
-                          <%= render "admin/shared/water_delivery_summary", stop: stop %>
+                          <%= render "admin/planning/water_delivery_summary", stop: stop %>
                         <% else %>
                           <span class="pill pill-blue">Agua: <%= stop.water_planned_20l %> × 20 L · <%= stop.water_planned_12l %> × 12 L</span>
                         <% end %>
@@ -455,9 +465,9 @@
                           <% if current_company.uses_remitos? && stop.deliveries.many? %>
                             <span class="pill pill-blue"><%= stop.deliveries.size %> entregas</span>
                           <% end %>
-                          <% if stop.water_planned_20l.positive? || stop.water_planned_12l.positive? %>
+                          <% if stop.water_planned_20l.positive? || stop.water_planned_12l.positive? || (current_company.water_delivery? && stop.closed?) %>
                             <% if current_company.water_delivery? %>
-                              <%= render "admin/shared/water_delivery_summary", stop: stop %>
+                              <%= render "admin/planning/water_delivery_summary", stop: stop unless stop.closed? %>
                             <% else %>
                               <span class="pill pill-blue">Agua: <%= stop.water_planned_20l %> × 20 L · <%= stop.water_planned_12l %> × 12 L</span>
                             <% end %>

@@ -1,0 +1,11 @@
+<% if stop.closed? %>
+  <% delivered = [[stop.water_delivered_20l, 20], [stop.water_delivered_12l, 12]].filter_map { |count, size| "#{count} × #{size} L" if count.positive? } %>
+  <% returned = [[stop.water_returned_20l, 20], [stop.water_returned_12l, 12]].filter_map { |count, size| "#{count} × #{size} L" if count.positive? } %>
+  <% pending = [[stop.water_pending_20l, 20], [stop.water_pending_12l, 12]].filter_map { |count, size| "#{count} × #{size} L" if count.positive? } %>
+  <% if delivered.any? %><span><strong>Entregados:</strong> <%= delivered.join(" · ") %></span><% end %>
+  <% if returned.any? %><span><strong>Vacíos retirados:</strong> <%= returned.join(" · ") %></span><% end %>
+  <% if pending.any? %><span><strong>Pendiente:</strong> <%= pending.join(" · ") %></span><% end %>
+  <span><strong>Venta:</strong> <%= format_ars(stop.water_delivered_value) %></span>
+<% else %>
+  <%= render "admin/shared/water_delivery_summary", stop: stop %>
+<% end %>

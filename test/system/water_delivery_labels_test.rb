@@ -1,6 +1,82 @@
 require "application_system_test_case"
 
 class WaterDeliveryLabelsTest < ApplicationSystemTestCase
+  test "selectores muestran el resultado correcto al cerrar dos visitas consecutivas" do
+    locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Selectores PWA")
+    company = Company.create!(name: "Agua selectores", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 8000, water_price_12l: 4000)
+    driver = company.users.create!(name: "Chofer", email_address: "selectors-driver@test.com", password: "password123", role: "driver")
+    route = company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
+    [ "Cliente parcial", "Cliente entregado" ].each do |name|
+      customer = company.customers.create!(name: name, street: "Mitre", locality: locality, water_account_opening_known: true)
+      company.stops.create!(customer: customer, delivery_route: route, scheduled_date: Date.current, water_planned_20l: 2, water_unit_price_20l: 8000)
+    end
+    visit login_path
+    fill_in "email_address", with: driver.email_address
+    fill_in "password", with: "password123"
+    click_button "Ingresar"
+    assert_current_path driver_today_path
+    within "article", text: "Cliente parcial" do
+      click_button "Cerrar parada"
+    end
+    within "dialog[open]" do
+      find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
+      find(".rh-cselect-option", text: "Entrega parcial").click
+      assert_equal "partially_delivered", find("[data-driver-pwa-target='statusInput']", visible: :all).value
+      assert_text "Entrega parcial"
+      find("[data-driver-pwa-target='waterDelivered20']").set("1")
+      find("[data-driver-pwa-target='waterPending20']").set("1")
+      page.execute_script("const input = document.querySelector('[data-driver-pwa-target=rescheduleDate]'); input.value = arguments[0]; input.dispatchEvent(new Event('change', { bubbles: true }));", (Date.current + 1.day).iso8601)
+      click_button "Guardar cierre"
+    end
+    within "article", text: "Cliente parcial" do
+      assert_text "Entrega parcial"
+    end
+    within "article", text: "Cliente entregado" do
+      click_button "Cerrar parada"
+    end
+    within "dialog[open]" do
+      select = find("[data-driver-pwa-target='statusInput']", visible: :all)
+      assert_equal "delivered", select.value
+      assert_equal "Entregado", select.sibling(".rh-cselect-trigger").text
+      click_button "Guardar cierre"
+    end
+    within "article", text: "Cliente entregado" do
+      assert_text "Entregado"
+    end
+  end
+
+  test "la revisión de un cierre rechazado sincroniza resultado y motivo visibles" do
+    locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Revisión PWA")
+    company = Company.create!(name: "Agua revisión", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 8000, water_price_12l: 4000)
+    driver = company.users.create!(name: "Chofer", email_address: "review-selectors@test.com", password: "password123", role: "driver")
+    customer = company.customers.create!(name: "Cliente revisión", street: "Mitre", locality: locality)
+    route = company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
+    stop = company.stops.create!(customer: customer, delivery_route: route, scheduled_date: Date.current, water_planned_20l: 1, water_unit_price_20l: 8000)
+    visit login_path
+    fill_in "email_address", with: driver.email_address
+    fill_in "password", with: "password123"
+    click_button "Ingresar"
+    assert_current_path driver_today_path
+    assert_text "Cliente revisión"
+    page.driver.browser.execute_async_script <<~JS, stop.id, SecureRandom.uuid
+      const done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => {
+        await OfflineDB.enqueueOperation({ operation_id: arguments[1], action_type: 'close_stop', sync_state: 'rejected', error_message: 'Revisar', created_at: Date.now(), payload: { stop_id: arguments[0], status: 'not_delivered', failure_reason: 'other', payments: {} } });
+        done();
+      }).catch(error => done(String(error)));
+    JS
+    visit driver_today_path
+    click_button "Revisar cierre"
+    within "dialog[open]" do
+      result = find("[data-driver-pwa-target='statusInput']", visible: :all)
+      reason = find("[data-driver-pwa-target='failureReason']", visible: :all)
+      assert_equal "not_delivered", result.value
+      assert_equal "No entregado", result.sibling(".rh-cselect-trigger").text
+      assert_equal "other", reason.value
+      assert_equal "Otro motivo", reason.sibling(".rh-cselect-trigger").text
+    end
+  end
+
   test "las visitas de agua distinguen venta realizada, saldo y transferencia pendiente" do
     locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Prueba PWA")
     company = Company.create!(name: "Agua PWA", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 5000, water_price_12l: 3000)

@@ -60,6 +60,17 @@ class CustomerTest < ActiveSupport::TestCase
     assert_not customer.location_manually_confirmed?
   end
 
+  test "la confirmación explícita sólo protege el domicilio de esa actualización" do
+    customer = @company.customers.create!(name: "Comercio", street: "Maipú", locality: @banfield,
+      latitude: -34.74, longitude: -58.39, location_status: "confirmed", location_manually_confirmed: true)
+    customer.location_confirmed_for_address = true
+    customer.update!(street: "Mitre")
+    assert customer.located?
+    customer.update!(street: "Belgrano")
+    assert_nil customer.reload.coordinates
+    assert_equal "unlocated", customer.location_status
+  end
+
   test "external code is unique within company but reusable in another company" do
     @company.customers.create!(name: "Local 1", street: "Maipú", locality: @banfield, external_code: "A-1")
     duplicate = @company.customers.new(name: "Local 2", street: "Mitre", locality: @banfield, external_code: "A-1")

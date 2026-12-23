@@ -38,6 +38,24 @@ class LocationAndCustomerNavigationTest < ApplicationSystemTestCase
     assert_in_delta(-34.74, @customer.latitude.to_f, 0.000001)
   end
 
+  test "cambiar la dirección después de seleccionar un domicilio invalida el pin" do
+    visit edit_admin_customer_path(@customer)
+    page.execute_script <<~JS
+      const originalFetch = window.fetch;
+      window.fetch = async (url, ...args) => String(url).includes("buscar-ubicacion") ? ({ ok: true, json: async () => ({ candidates: [{ display_name: 'Mitre 100, Banfield', match_detail: 'Exacta', latitude: -34.74, longitude: -58.40, location_status: 'confirmed' }] }) }) : originalFetch(url, ...args);
+    JS
+    click_button "Buscar en el mapa"
+    click_button "Mitre 100, Banfield"
+    assert_equal "1", find("input[name='confirm_location']", visible: :all).value
+    fill_in "customer[street]", with: "Belgrano"
+    assert_equal "0", find("input[name='confirm_location']", visible: :all).value
+    assert_equal "", find("input[name='customer[latitude]']", visible: :all).value
+    click_button "Guardar cambios"
+    assert_text "Cliente actualizado"
+    assert_nil @customer.reload.coordinates
+    assert_equal "unlocated", @customer.location_status
+  end
+
   test "cuenta y envases navegan fuera del frame incluso con filtro" do
     visit admin_customers_path(q: "Mitre")
     click_link "Cuenta:", match: :first

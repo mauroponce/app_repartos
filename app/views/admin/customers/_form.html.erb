@@ -51,11 +51,11 @@
     <div class="grid grid-cols-3 gap-2.5">
       <label class="rh-field col-span-2">
         <span>Calle</span>
-        <%= f.text_field :street, required: true, autofocus: current_company.water_delivery?, class: "rh-input", placeholder: "Ej. Av. Alsina", data: { location_picker_target: "street" } %>
+        <%= f.text_field :street, required: true, autofocus: current_company.water_delivery?, class: "rh-input", placeholder: "Ej. Av. Alsina", data: { location_picker_target: "street", action: "input->location-picker#addressChanged" } %>
       </label>
       <label class="rh-field">
         <span>Altura</span>
-        <%= f.text_field :street_number, class: "rh-input", placeholder: "420", data: { location_picker_target: "streetNumber" } %>
+        <%= f.text_field :street_number, class: "rh-input", placeholder: "420", data: { location_picker_target: "streetNumber", action: "input->location-picker#addressChanged" } %>
       </label>
     </div>
 
@@ -73,7 +73,7 @@
         <%= f.select :locality_id,
               options_for_select(@localities.map { |l| [ l.label, l.id ] }, customer.locality_id),
               { include_blank: "Elegir localidad…" },
-              required: true, class: "rh-select", data: { location_picker_target: "locality", locality_select_target: "locality" } %>
+              required: true, class: "rh-select", data: { location_picker_target: "locality", locality_select_target: "locality", action: "change->location-picker#addressChanged" } %>
       </label>
       <label class="rh-field">
         <span>Piso / Depto / Referencia</span>

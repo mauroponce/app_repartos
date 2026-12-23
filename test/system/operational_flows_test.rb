@@ -159,6 +159,37 @@ class OperationalFlowsTest < ApplicationSystemTestCase
     end
   end
 
+  test "los selectores de cobro y motivo vuelven al valor inicial al abrir otra visita" do
+    route = @company.delivery_routes.create!(scheduled_date: @date, driver: @driver, status: "published")
+    @company.stops.create!(customer: @customer, scheduled_date: @date, delivery_route: route)
+    login_as @driver
+    click_button "Cerrar parada"
+    within "dialog[open]" do
+      result = find("[data-driver-pwa-target='statusInput']", visible: :all)
+      result.sibling(".rh-cselect-trigger").click
+      find(".rh-cselect-option", text: "No entregado").click
+      reason = find("[data-driver-pwa-target='failureReason']", visible: :all)
+      reason.sibling(".rh-cselect-trigger").click
+      find(".rh-cselect-option", text: "Otro motivo").click
+      payment = find("[data-driver-pwa-target='paymentMethod']", visible: :all)
+      payment.sibling(".rh-cselect-trigger").click
+      find(".rh-cselect-option", text: "Transferencia").click
+      first("button[data-action='driver-pwa#closeModal']").click
+    end
+    click_button "Cerrar parada"
+    within "dialog[open]" do
+      result = find("[data-driver-pwa-target='statusInput']", visible: :all)
+      payment = find("[data-driver-pwa-target='paymentMethod']", visible: :all)
+      reason = find("[data-driver-pwa-target='failureReason']", visible: :all)
+      assert_equal "delivered", result.value
+      assert_equal "Entregado", result.sibling(".rh-cselect-trigger").text
+      assert_equal "", payment.value
+      assert_equal "Elegir medio", payment.sibling(".rh-cselect-trigger").text
+      assert_equal "absent", reason.value
+      assert_equal "Ausente / No atiende", reason.sibling(".rh-cselect-trigger", visible: :all).text(:all)
+    end
+  end
+
   private
 
   def login_as(user)

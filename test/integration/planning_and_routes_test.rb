@@ -68,6 +68,36 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
     assert_equal @driver.id, route.reload.driver_id
   end
 
+  test "publicar las rutas listas deja bloqueadas las que necesitan corrección" do
+    other_driver = @company.users.create!(name: "Otra repartidora", email_address: "other-#{SecureRandom.hex(5)}@example.test", password: "password123", role: "driver", active: true)
+    other_vehicle = @company.vehicles.create!(name: "Otro vehículo", vehicle_type: "van", status: "active")
+    pending_customer = @company.customers.create!(name: "Pendiente", street: "Mitre", locality: @locality, location_status: "unlocated")
+    ready = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, vehicle: @vehicle, status: "draft")
+    blocked = @company.delivery_routes.create!(scheduled_date: Date.current, driver: other_driver, vehicle: other_vehicle, status: "draft")
+    @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: ready, status: "pending")
+    @company.stops.create!(scheduled_date: Date.current, customer: pending_customer, delivery_route: blocked, status: "pending")
+    get admin_planning_path(date: Date.current)
+    assert_select "button", text: /Publicar rutas \(1\)/
+    assert_select "section[aria-label='Rutas bloqueadas']", text: /Otra repartidora.*Revisá ubicaciones sin confirmar/m
+    post admin_publish_all_planning_path(date: Date.current)
+    assert_equal "published", ready.reload.status
+    assert_equal "draft", blocked.reload.status
+  end
+
+  test "vehículo compartido bloquea la publicación conjunta de rutas válidas" do
+    other_driver = @company.users.create!(name: "Otra repartidora", email_address: "conflict-#{SecureRandom.hex(5)}@example.test", password: "password123", role: "driver", active: true)
+    routes = [ @driver, other_driver ].map do |driver|
+      route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, vehicle: @vehicle, status: "draft")
+      @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: route, status: "pending")
+      route
+    end
+    get admin_planning_path(date: Date.current)
+    assert_select "button", text: /Publicar rutas/, count: 0
+    assert_select "section[aria-label='Rutas bloqueadas']", text: /vehículo está asignado a otra ruta/
+    post admin_publish_all_planning_path(date: Date.current)
+    assert routes.all? { |route| route.reload.status == "draft" }
+  end
+
   test "consultar una jornada no modifica rutas de otras fechas ni jornadas históricas" do
     @driver.update!(active: false)
     yesterday = Date.current - 1

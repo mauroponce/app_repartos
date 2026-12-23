@@ -282,7 +282,8 @@ module Admin
     end
 
     def apply_location_flags(customer)
-      if customer.latitude.present? && customer.longitude.present? && params[:confirm_location] == "1"
+      customer.location_confirmed_for_address = params[:confirm_location] == "1"
+      if customer.latitude.present? && customer.longitude.present? && customer.location_confirmed_for_address
         customer.location_status = "confirmed"
         customer.location_manually_confirmed = true
         customer.location_confirmed_at ||= Time.current
