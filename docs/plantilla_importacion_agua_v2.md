@@ -1,6 +1,6 @@
 # Plantilla de importación de agua V2
 
-La [plantilla XLSX V2](../app/assets/templates/plantilla_importacion_agua_v2.xlsx) define un intercambio para empresas `water_delivery`. Sus hojas de datos se entregan vacías. Esta etapa sólo analiza y valida el archivo: **no existe confirmación ni persistencia de V2**. El importador V1 conserva su plantilla y funcionamiento. No se habilita el catálogo dinámico para empresas de otros rubros.
+La [plantilla XLSX V2](../app/assets/templates/plantilla_importacion_agua_v2.xlsx) define un intercambio para empresas `water_delivery`. Sus hojas de datos se entregan vacías. Esta etapa analiza el archivo y ofrece una revisión parcial de clientes, productos y envases contra la empresa: **no existe confirmación ni persistencia de V2**. El importador V1 conserva su plantilla y funcionamiento. No se habilita el catálogo dinámico para empresas de otros rubros.
 
 ## Contrato general
 
@@ -91,7 +91,13 @@ B1 contiene la versión `2`. La hoja entregada describe campos, obligatoriedad, 
 
 `Imports::ParseWaterWorkbookV2.new(io: archivo).call` devuelve `clients`, `products`, `container_types`, `usual_consumptions`, `opening_containers`, `routes` y `errors`. Las filas contienen `row_number` y `data` con los encabezados anteriores como claves; los clientes también conservan `routes`. Códigos son cadenas, cantidades enteros, importes `BigDecimal`, fechas `Date`, activo booleano y valores desconocidos `nil`. El resto de los textos de recorridos se conserva para su revisión. Cada error contiene `sheet`, `row`, `column`, `value` y `message`. Pueden devolverse datos parciales junto con errores: no deben utilizarse como importación confirmada.
 
-El parser no consulta ni modifica registros, no valida que localidades o repartidores existan en una empresa ni concilia precios históricos con su configuración. La revisión y persistencia V2 quedan pendientes, incluidos los controles de multitenencia y la creación de movimientos financieros y de envases. La revisión y confirmación V1 no deben recibir resultados V2.
+El parser no consulta ni modifica registros, no valida que localidades o repartidores existan en una empresa ni concilia precios históricos con su configuración. La revisión y confirmación V1 no deben recibir resultados V2.
+
+`Imports::ReviewWaterWorkbookV2.new(company: empresa, parsed: resultado).call` realiza una **revisión parcial, no confirmable** y sin escrituras. Devuelve `clients`, `products`, `container_types`, `warnings` y `errors`; cada fila incluye acción (`create`, `update`, `unchanged` o `conflict`), identificador resuelto, valores `existing`, `proposed` y `effective`, y errores. `partial?` siempre es verdadero y `confirmable?` siempre es falso. Los clientes indican `address_changed`, para que una futura confirmación aplique el circuito de cambios de domicilio; no se geocodifica ni confirma ubicación.
+
+Los códigos externos son opcionales en registros existentes y únicos dentro de cada empresa. Los códigos del archivo se comparan como texto, con ceros iniciales. Los históricos se identifican por `historical_key`; cuando aún no tienen código externo, `explicit_code_binding` marca la vinculación propuesta. Si el código y la identidad histórica discrepan, o si una creación podría duplicar un registro sin código, se informa un conflicto. Una coincidencia por nombre o domicilio nunca vincula registros automáticamente. Un valor vacío conserva el dato existente; cero y `false` son valores informados. Un tipo de envase nuevo del mismo archivo se representa por su código hasta que una etapa posterior pueda asignarle identificador.
+
+Esta revisión no verifica consumos, precios especiales, saldos, movimientos ni recorridos, y no crea ni modifica registros. Falta implementar la revisión completa, su revalidación transaccional y la persistencia; no debe utilizarse esta previsualización como autorización de importación.
 
 ## Prompt reutilizable para ChatGPT
 

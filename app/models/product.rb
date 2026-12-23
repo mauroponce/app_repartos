@@ -9,6 +9,8 @@ class Product < ApplicationRecord
   belongs_to :company
   belongs_to :returnable_container_type, optional: true
 
+  normalizes :external_code, with: ->(code) { code.to_s.strip.presence }
+  validates :external_code, uniqueness: { scope: :company_id }, allow_nil: true
   validates :name, presence: true
   validates :sale_unit, inclusion: { in: SALE_UNITS }
   validates :price, presence: true, if: -> { historical_key.blank? }

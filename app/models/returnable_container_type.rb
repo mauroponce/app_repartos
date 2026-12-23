@@ -5,6 +5,8 @@ class ReturnableContainerType < ApplicationRecord
   has_many :water_container_movements, dependent: :restrict_with_error
   has_many :stop_product_lines, dependent: :restrict_with_error
 
+  normalizes :external_code, with: ->(code) { code.to_s.strip.presence }
+  validates :external_code, uniqueness: { scope: :company_id }, allow_nil: true
   validates :name, presence: true
   validates :historical_key, inclusion: { in: Product::HISTORICAL_KEYS }, uniqueness: { scope: :company_id }, allow_nil: true
   validate :historical_identity_unchanged, on: :update

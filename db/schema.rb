@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_130000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -511,6 +511,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_120000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "containers_per_unit", default: 1, null: false
+    t.string "external_code"
+    t.index ["company_id", "external_code"], name: "index_products_on_company_and_external_code", unique: true, where: "(external_code IS NOT NULL)"
     t.index ["company_id", "historical_key"], name: "index_products_on_company_id_and_historical_key", unique: true
     t.index ["company_id", "id"], name: "index_products_on_company_id_and_id", unique: true
     t.index ["company_id", "position"], name: "index_products_on_company_id_and_position"
@@ -530,6 +532,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_120000) do
     t.string "historical_key"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "external_code"
+    t.index ["company_id", "external_code"], name: "index_container_types_on_company_and_external_code", unique: true, where: "(external_code IS NOT NULL)"
     t.index ["company_id", "historical_key"], name: "idx_on_company_id_historical_key_eabab5e565", unique: true
     t.index ["company_id", "id"], name: "index_returnable_container_types_on_company_id_and_id", unique: true
     t.index ["company_id"], name: "index_returnable_container_types_on_company_id"
