@@ -58,15 +58,6 @@ Rails.application.routes.draw do
       end
     end
 
-    resources :incident_causes, path: "causas", only: %i[index new create edit update] do
-      collection do
-        get :preview, path: "vista-previa"
-      end
-      member do
-        patch :toggle_active, path: "alternar-estado"
-        patch :move, path: "mover"
-      end
-    end
 
     resources :delivery_routes, path: "rutas", only: %i[create update destroy] do
       member do

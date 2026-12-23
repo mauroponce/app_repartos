@@ -6,7 +6,7 @@ module NavigationHelper
         label: "Repartos",
         icon: "Route",
         path: admin_planning_path,
-        controllers: %w[planning recurring delivery_routes stops tracking incidents incident_causes history route_reconciliations],
+        controllers: %w[planning recurring delivery_routes stops tracking incidents history route_reconciliations],
         items: [
           { label: "Repartos", path: admin_planning_path, icon: "Route", controllers: %w[planning tracking delivery_routes stops route_reconciliations] },
           { label: "Recurrentes", path: admin_recurring_path, icon: "Calendar", controllers: %w[recurring] },
@@ -18,21 +18,18 @@ module NavigationHelper
             badge_count: open_incidents_nav_badge[:count],
             badge_tone: open_incidents_nav_badge[:tone]
           },
-          { label: "Causas", path: admin_incident_causes_path, icon: "ListChecks", controllers: %w[incident_causes] },
           { label: "Historial", path: admin_history_path, icon: "History", controllers: %w[history] }
         ]
       },
       {
         key: :fleet,
-        label: "Flota y Clientes",
+        label: "Clientes",
         icon: "Truck",
         path: admin_customers_path,
-        controllers: %w[customers customer_imports water_accounts drivers driver_absences vehicles],
+        controllers: %w[customers customer_imports water_accounts],
         items: [
           { label: "Clientes", path: admin_customers_path, icon: "Store", controllers: %w[customers customer_imports] },
-          *(current_company&.water_delivery? ? [ { label: "Cobranzas", path: admin_water_accounts_path, icon: "Wallet", controllers: %w[water_accounts] } ] : []),
-          { label: "Repartidores", path: admin_drivers_path, icon: "Users", controllers: %w[drivers driver_absences] },
-          { label: "Vehículos", path: admin_vehicles_path, icon: "Truck", controllers: %w[vehicles] }
+          *(current_company&.water_delivery? ? [ { label: "Cobranzas", path: admin_water_accounts_path, icon: "Wallet", controllers: %w[water_accounts] } ] : [])
         ]
       },
       {
@@ -40,8 +37,12 @@ module NavigationHelper
         label: "Configuración",
         icon: "Settings",
         path: admin_settings_path,
-        controllers: %w[settings],
-        items: []
+        controllers: %w[settings drivers driver_absences vehicles],
+        items: [
+          { label: "Configuración", path: admin_settings_path, icon: "Settings", controllers: %w[settings] },
+          { label: "Repartidores", path: admin_drivers_path, icon: "Users", controllers: %w[drivers driver_absences] },
+          { label: "Vehículos", path: admin_vehicles_path, icon: "Truck", controllers: %w[vehicles] }
+        ]
       },
       {
         key: :analyze,

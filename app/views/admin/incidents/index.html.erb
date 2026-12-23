@@ -38,16 +38,19 @@
 
     <div class="ix-pane">
       <%# ---- Barra de filtros ---- %>
-      <%= form_with url: admin_incidents_path, method: :get, class: "ix-filters" do %>
+      <%= form_with url: admin_incidents_path, method: :get,
+            class: "ix-filters",
+            data: { controller: "incidents-filter" } do %>
         <% if @status_filter != "all" %>
           <%= hidden_field_tag :status, @status_filter %>
         <% end %>
 
-        <label class="ix-finder">
+        <label class="ix-finder max-w-[360px]">
           <%= lucide_icon("Search", size: 17) %>
           <%= search_field_tag :q, @q,
                 placeholder: "Buscar cliente, causa, repartidor o #número",
-                "aria-label": "Buscar incidencias" %>
+                "aria-label": "Buscar incidencias",
+                data: { incidents_filter_target: "query", action: "input->incidents-filter#search" } %>
         </label>
 
         <label class="rh-field min-w-[180px]">
@@ -59,7 +62,7 @@
                 class: "rh-select min-h-[40px] py-1.5 text-[13px]" %>
         </label>
 
-        <label class="rh-field min-w-[180px]">
+        <label class="rh-field min-w-[280px]">
           <span style="color:var(--muted);">Causa</span>
           <%= select_tag :cause_id,
                 options_from_collection_for_select(@causes, :id, :name, @cause_id),
@@ -76,7 +79,6 @@
         </label>
 
         <div class="flex items-center gap-1.5">
-          <%= submit_tag "Buscar", class: "btn-ghost min-h-[40px]" %>
           <% if @filters_active || @status_filter != "all" %>
             <%= link_to "Limpiar", admin_incidents_path, class: "btn-link min-h-[40px]" %>
           <% end %>
@@ -158,11 +160,6 @@
 
     <div class="ix-bottom">
       <span>Se conserva quién cargó cada reporte y qué repartidor tenía asignada la ruta en ese momento.</span>
-      <div class="flex items-center gap-3">
-        <%= link_to admin_incident_causes_path, class: "btn-link text-[12.5px]" do %>
-          <%= lucide_icon("ListChecks", size: 15) %> Administrar causas
-        <% end %>
-      </div>
     </div>
   </div>
 </div>
