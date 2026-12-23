@@ -219,6 +219,29 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     assert_nil customer.reload.street_number
   end
 
+  test "calle numerada con altura s/n se conserva en alta y reimportación" do
+    [ "Ruta 3", "Calle 25" ].each_with_index do |street, index|
+      batch = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+      row = batch.rows.create!(company: @company, row_number: index + 2, normalized_external_code: "N-#{index}",
+        normalized_name: "Casa #{index}", normalized_street: street, locality: @banfield,
+        raw_data: { "Calle" => street, "Altura" => "s/n", "Localidad" => "Banfield" })
+      Imports::AddressNormalizer.new(company: @company).normalize_rows([ row ])
+      Imports::CommitImport.new(batch).call
+      customer = @company.customers.find_by!(external_code: "N-#{index}")
+      assert_equal street, customer.street
+      assert_nil customer.street_number
+      customer.update!(street_number: "100")
+      batch2 = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+      row2 = batch2.rows.create!(company: @company, row_number: index + 2, normalized_external_code: customer.external_code,
+        normalized_name: customer.name, normalized_street: street, locality: @banfield,
+        raw_data: { "Calle" => street, "Altura" => "s/n", "Localidad" => "Banfield" })
+      Imports::AddressNormalizer.new(company: @company).normalize_rows([ row2 ])
+      Imports::CommitImport.new(batch2).call
+      assert_equal street, customer.reload.street
+      assert_nil customer.street_number
+    end
+  end
+
   test "duplicate external codes in one import require explicit resolution" do
     import = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
     2.times do |index|

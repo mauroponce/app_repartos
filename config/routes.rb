@@ -102,6 +102,7 @@ Rails.application.routes.draw do
     end
 
     resources :customer_imports, path: "importaciones", only: %i[index new create show] do
+      collection { get :template, path: "plantilla" }
       member do
         post :commit, path: "confirmar"
         patch :update_row, path: "actualizar-fila"

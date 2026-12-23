@@ -13,6 +13,14 @@ class Imports::ParseSpreadsheetTest < ActiveSupport::TestCase
   end
   SAMPLE_XLSX_PATH = Rails.root.join("docs/samples/clientes_importacion_rutahoy.xlsx")
 
+  test "calle y altura separadas conservan números del nombre con altura s/n o vacía" do
+    csv = "Calle;Altura;Nombre\nRuta 3;s/n;Uno\nCalle 25;;Dos\n"
+    rows = Imports::ParseSpreadsheet.new(io: StringIO.new(csv), filename: "clientes.csv").call
+    assert_equal [ [ "Ruta 3", nil ], [ "Calle 25", nil ] ], rows.map { |r| r[:extracted].values_at(:street, :street_number) }
+    legacy = Imports::ParseSpreadsheet.new(io: StringIO.new("Dirección;Nombre\nMitre 123;Uno\n"), filename: "clientes.csv").call
+    assert_equal [ "Mitre", "123" ], legacy.first[:extracted].values_at(:street, :street_number)
+  end
+
   test "rechaza una hoja Recorridos que todavía no puede procesar" do
     Tempfile.create([ "clientes_con_recorridos", ".xlsx" ]) do |file|
       file.binmode
@@ -26,6 +34,14 @@ class Imports::ParseSpreadsheetTest < ActiveSupport::TestCase
         error = assert_raises(ArgumentError) { Imports::ParseSpreadsheet.new(io: input, filename: "clientes.xlsx").call }
         assert_match(/Recorridos/, error.message)
       end
+    end
+  end
+
+  test "el lector alternativo tampoco acepta hojas de recorridos" do
+    template = Rails.root.join("app/assets/templates/plantilla_importacion_agua.xlsx")
+    File.open(template, "rb") do |input|
+      parser = Imports::ParseSpreadsheet.new(io: input, filename: "clientes.xlsx")
+      assert_raises(ArgumentError) { parser.send(:parse_xlsx_xml_fallback, input) }
     end
   end
 

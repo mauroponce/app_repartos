@@ -105,7 +105,7 @@ module Imports
       result[:street_number] = nil if result[:street_number].to_s.match?(/\As\/n\z/i)
 
       # Si street incluye "s/n" al final (ej: "Calle Falsa s/n")
-      if result[:street].present? && result[:street_number].blank?
+      if result[:street].present? && result[:street_number].blank? && !mapping.key?(:street_number)
         if (sn = result[:street].match(/\A(.+?)\s+s\/n\s*\z/i))
           result[:street] = sn[1].strip
         elsif (m = result[:street].match(/\A(.+?)\s+(\d{1,6})\s*\z/))
@@ -180,6 +180,13 @@ module Imports
     def parse_xlsx_xml_fallback(io)
       rows = []
       Zip::File.open_buffer(io) do |zip|
+        workbook_entry = zip.find_entry("xl/workbook.xml")
+        if workbook_entry
+          doc = REXML::Document.new(workbook_entry.get_input_stream.read)
+          if doc.elements.to_a("//sheets/sheet").any? { |sheet| Locality.normalize_text(sheet.attributes["name"]) == "recorridos" }
+            raise ArgumentError, "Todavía no se pueden importar archivos con hoja Recorridos."
+          end
+        end
         shared_strings = extract_shared_strings(zip)
         sheet_entry = first_worksheet_entry(zip)
         return [] unless sheet_entry

@@ -24,6 +24,13 @@
         </p>
       </div>
 
+      <% if current_company.water_delivery? %>
+        <div>
+          <%= link_to "Descargar plantilla de agua", template_admin_customer_imports_path, class: "btn-ghost" %>
+          <p class="text-[12px] mt-2" style="color:var(--muted);">La plantilla sirve para preparar los datos. La importación de archivos con recorridos todavía no está habilitada.</p>
+        </div>
+      <% end %>
+
       <div class="p-4 rounded-xl text-[12.5px] space-y-1.5" style="background:var(--blue);color:var(--link);">
         <div><strong>Revisión de datos:</strong> las localidades se cotejan con el catálogo de <%= current_company.service_area_label %>.</div>
         <div><strong>Ubicaciones:</strong> se buscan los domicilios para revisarlos antes de confirmar la incorporación.</div>

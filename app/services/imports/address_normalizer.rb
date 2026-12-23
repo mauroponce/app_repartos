@@ -38,7 +38,7 @@ module Imports
       street = row.normalized_street.presence || extracted[:street]
       street_num = row.normalized_street_number.presence || extracted[:street_number]
       street_num = nil if street_num.to_s.match?(/\As\/n\z/i)
-      if street.present? && street_num.blank?
+      if street.present? && street_num.blank? && !extracted.key?(:street_number)
         if (sn = street.match(/\A(.+?)\s+s\/n\s*\z/i))
           street = sn[1].strip
         elsif (m = street.match(/\A(.+?)\s+(\d{1,6})\s*\z/))

@@ -6,6 +6,15 @@ module Admin
       @imports = current_company.customer_imports.includes(:uploaded_by).order(created_at: :desc)
     end
 
+    def template
+      return head :not_found unless current_company.water_delivery?
+
+      send_file Rails.root.join("app/assets/templates/plantilla_importacion_agua.xlsx"),
+        filename: "plantilla_importacion_agua.xlsx",
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        disposition: "attachment"
+    end
+
     def new
       @import = current_company.customer_imports.new
     end
