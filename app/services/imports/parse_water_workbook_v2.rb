@@ -85,6 +85,13 @@ module Imports
         headers.each_with_index do |field, index|
           raw = sheet.cell(row[:row_number], index + 1)
           row[:data][field] = nil if raw.is_a?(String) && raw.strip.empty?
+          if raw == true || raw == false
+            unless name == "PRODUCTOS" && field == "Activo"
+              error(name, row[:row_number], field, raw, "No se admite un valor booleano en este campo.")
+              row[:data][field] = nil
+            end
+            next
+          end
           next unless field.start_with?("Código ") && raw.present?
           unless raw.is_a?(String)
             error(name, row[:row_number], field, raw, "Cargá el código como texto para conservar sus ceros iniciales.")
@@ -95,6 +102,31 @@ module Imports
         end
       end
       rows
+    end
+
+    # El parser V1 usa blank?, que considera false una celda vacía.
+    def read_sheet(workbook, name, headers)
+      unless workbook.sheets.include?(name)
+        error(name, 1, "Hoja", nil, "Falta la hoja #{name}.")
+        return []
+      end
+      sheet = workbook.sheet(name)
+      actual = sheet.row(1).map { |value| value.to_s.strip }
+      if actual != headers
+        [ actual.size, headers.size ].max.times do |index|
+          next if actual[index] == headers[index]
+          error(name, 1, headers[index] || "Columna #{index + 1}", actual[index], "Encabezado incorrecto o fuera de orden.")
+        end
+        return []
+      end
+      return [] if sheet.last_row.nil? || sheet.last_row < 2
+
+      (2..sheet.last_row).filter_map do |number|
+        values = headers.each_index.map { |index| sheet.cell(number, index + 1) }
+        next if values.all? { |value| value.nil? || (value.is_a?(String) && value.strip.empty?) }
+
+        { row_number: number, data: headers.zip(values).to_h, routes: [] }
+      end
     end
 
     def valid_size?(sheet, name)
@@ -158,11 +190,15 @@ module Imports
         historical(row, sheet)
         amount(row, sheet, "Precio en ARS")
         raw_active = data["Activo"]
-        active = Locality.normalize_text(raw_active)
-        if raw_active.present? && !%w[si no].include?(active)
-          error(sheet, row[:row_number], "Activo", raw_active, "Usá Sí o No.")
+        if raw_active == true || raw_active == false
+          data["Activo"] = raw_active
+        else
+          active = Locality.normalize_text(raw_active)
+          if raw_active.present? && !%w[si no].include?(active)
+            error(sheet, row[:row_number], "Activo", raw_active, "Usá Sí o No.")
+          end
+          data["Activo"] = { "si" => true, "no" => false }[active]
         end
-        data["Activo"] = { "si" => true, "no" => false }[active]
         container = reference(row, sheet, "Código tipo de envase", containers, "TIPOS_DE_ENVASE", required: false)
         raw_count = data["Envases por unidad de venta"]
         data["Envases por unidad de venta"] = integer(row, sheet, "Envases por unidad de venta", minimum: 1)

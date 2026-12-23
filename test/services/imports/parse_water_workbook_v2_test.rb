@@ -158,6 +158,33 @@ class Imports::ParseWaterWorkbookV2Test < ActiveSupport::TestCase
     end
   end
 
+  test "interpreta booleanos nativos sólo en Activo y rechaza ambos valores en otras columnas" do
+    sheets = {
+      "CLIENTES" => [ [ "0001", false, true, nil, nil, nil, nil, nil, false, true ], [ false ] ],
+      "TIPOS_DE_ENVASE" => [ [ "E" ], [ false ] ],
+      "PRODUCTOS" => [ [ "P1", nil, nil, false, "E", true, false ], [ "P2", nil, nil, true, false, false, true ], [ false ] ],
+      "CONSUMOS_HABITUALES" => [ [ "0001", "P1", false, true ] ],
+      "ENVASES_INICIALES" => [ [ "0001", "E", false ] ],
+      "RECORRIDOS" => [ [ "0001", false, "Lunes", false, false, false, false ] ]
+    }
+    with_sheets(sheets) do |path|
+      result = parse(path)
+      assert_equal false, result.products.first[:data]["Activo"]
+      assert_equal true, result.products.second[:data]["Activo"]
+      [ [ "CLIENTES", 2, "Nombre", false ], [ "CLIENTES", 2, "Teléfono", true ],
+        [ "CLIENTES", 2, "Deuda inicial", false ], [ "CLIENTES", 3, "Código cliente", false ],
+        [ "TIPOS_DE_ENVASE", 3, "Código tipo de envase", false ], [ "PRODUCTOS", 2, "Precio en ARS", false ],
+        [ "PRODUCTOS", 2, "Envases por unidad de venta", true ], [ "PRODUCTOS", 3, "Código tipo de envase", false ],
+        [ "PRODUCTOS", 4, "Código producto", false ], [ "CONSUMOS_HABITUALES", 2, "Cantidad habitual", false ],
+        [ "CONSUMOS_HABITUALES", 2, "Precio especial en ARS", true ], [ "ENVASES_INICIALES", 2, "Cantidad inicial", false ],
+        [ "RECORRIDOS", 2, "Repartidor", false ], [ "RECORRIDOS", 2, "Frecuencia", false ],
+        [ "RECORRIDOS", 2, "Fecha de próxima visita", false ], [ "RECORRIDOS", 2, "Orden habitual", false ],
+        [ "RECORRIDOS", 2, "Franja horaria", false ] ].each do |location|
+        assert result.errors.any? { |error| error.values_at(:sheet, :row, :column, :value) == location && error[:message].include?("booleano") }, location.inspect
+      end
+    end
+  end
+
   test "rechaza valores históricos explícitamente incompatibles" do
     sheets = { "TIPOS_DE_ENVASE" => [ [ "E", "Otro", "water_12l" ] ],
       "PRODUCTOS" => [ [ "P", nil, "pack", nil, "E", 2, nil, "water_20l" ] ] }
@@ -222,7 +249,9 @@ class Imports::ParseWaterWorkbookV2Test < ActiveSupport::TestCase
       cells = row.each_with_index.filter_map do |value, column|
         next if value.nil?
         ref = "#{('A'.ord + column).chr}#{index + 1}"
-        if numeric && value.is_a?(Numeric)
+        if value == true || value == false
+          "<c r=\"#{ref}\" t=\"b\"><v>#{value ? 1 : 0}</v></c>"
+        elsif numeric && value.is_a?(Numeric)
           "<c r=\"#{ref}\"><v>#{value}</v></c>"
         else
           "<c r=\"#{ref}\" t=\"inlineStr\"><is><t>#{CGI.escapeHTML(value.to_s)}</t></is></c>"
