@@ -184,13 +184,32 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_equal @customer.id, manual.reload.customer_id
   end
 
-  test "la previsión no suma productos preparados no operativos ni inventa precios" do
+  test "la previsión incluye productos dinámicos con precios congelados sin inventar precios" do
+    @soda.update!(price: 9999)
     summary = Water::OperationalProductSummary.new([ @stop ])
-    assert_equal BigDecimal("10000"), summary.planned_value
+    assert_equal BigDecimal("20500"), summary.planned_value
     assert_empty summary.delivered
+    @stop.update_column(:dynamic_delivery_required, false)
+    assert_equal BigDecimal("10000"), Water::OperationalProductSummary.new([ @stop.reload ]).planned_value
     unknown = @company.stops.create!(scheduled_date: Date.current, customer: @customer, water_planned_20l: 1,
       water_unit_price_20l: nil, water_unit_price_12l: 3000)
     assert_nil Water::OperationalProductSummary.new([ unknown ]).planned_value
+  end
+
+  test "historial y detalle distinguen precios desconocidos y precios cero" do
+    assert_equal "applied", close(base_payload).operation.status
+    @stop.update_column(:water_unit_price_20l, nil)
+    @stop.stop_product_lines.find_by!(product: @water).update_columns(unit_price: nil)
+    @stop.stop_product_lines.find_by!(product: @soda).update_columns(unit_price: 0)
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+
+    get admin_reports_path(from: Date.current, to: Date.current, route_id: @route.id)
+    assert_response :success
+    assert_includes response.body, "importe incompleto"
+    assert_includes response.body, "Sin precio histórico"
+    assert_match(/Venta del período:.*6\.000/m, response.body)
+    assert_match(/Venta real.*6\.000.*importe incompleto/m, response.body)
+    assert_match(/Soda.*?0/m, response.body)
   end
 
   test "parcial crea reintento con datos congelados sin vender pendientes" do
@@ -295,7 +314,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_equal before, [ @customer.reload.water_balance_20l, @stop.water_account_entries.count, @stop.water_container_movements.count ]
   end
 
-  test "administración puede revisar una visita dinámica sin habilitar ajustes incompletos" do
+  test "administración revisa una visita dinámica y rechaza ajustes incompletos" do
     operation = close(base_payload).operation
     assert_equal "applied", operation.status
     original_payload = operation.payload.deep_dup
@@ -304,15 +323,15 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
 
     get correction_admin_stop_path(@stop)
     assert_response :success
-    assert_select "h2", text: "Productos registrados"
-    assert_select "div", text: "Soda"
-    assert_select "div", text: "Pack descartable"
+    assert_select "h2", text: "Cierre original"
+    assert_includes response.body, "Soda"
+    assert_includes response.body, "Pack descartable"
+    assert_select "form[action=?]", preview_correction_admin_stop_path(@stop), count: 1
     assert_select "form[action=?]", correct_admin_stop_path(@stop), count: 0
-    assert_includes response.body, "corrección administrativa de estas visitas todavía no está disponible"
 
     patch correct_admin_stop_path(@stop), params: { reason: "Recuento de entrega", status: "delivered",
       water_delivered_20l: 1, water_delivered_12l: 0, water_returned_20l: 0, water_returned_12l: 0 }
-    assert_redirected_to correction_admin_stop_path(@stop)
+    assert_response :unprocessable_entity
     assert_equal counts, [ @stop.water_account_entries.count, @stop.water_container_movements.count, @stop.water_payments.count ]
     assert_equal original_payload, operation.reload.payload
     assert_equal 20500, @stop.reload.water_delivered_value
@@ -331,6 +350,27 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     post session_path, params: { email_address: other_admin.email_address, password: "password123" }
     get correction_admin_stop_path(@stop)
     assert_response :not_found
+    post preview_correction_admin_stop_path(@stop)
+    assert_response :not_found
+    patch correct_admin_stop_path(@stop)
+    assert_response :not_found
+  end
+
+  test "la vista previa no modifica datos y una confirmación manipulada no agrega productos" do
+    assert_equal "applied", close(base_payload).operation.status
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+    submission = { correction_id: SecureRandom.uuid, expected_version: @stop.reload.water_visit_version,
+      reason: "Corrección administrativa", status: "delivered",
+      quantities: { @water.id => 1, @soda.id => 3, @pack.id => 1 }, returns: { @type.id => 0 } }
+    post preview_correction_admin_stop_path(@stop), params: submission
+    assert_response :success
+    assert_includes response.body, "Vista previa de la corrección"
+    assert_empty @stop.water_closure_corrections
+    submission[:quantities][999999] = 1
+    patch correct_admin_stop_path(@stop), params: submission
+    assert_response :unprocessable_entity
+    assert_empty @stop.water_closure_corrections
+    assert_equal 20500, @stop.reload.water_delivered_value
   end
 
   test "devoluciones de tipos distintos sin venta no generan deuda" do

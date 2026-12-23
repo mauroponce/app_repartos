@@ -3,6 +3,7 @@ class WaterAccountEntry < ApplicationRecord
 
   belongs_to :customer
   belongs_to :stop, optional: true
+  belongs_to :water_closure_correction, optional: true
   belongs_to :payment, class_name: "WaterPayment", optional: true
   belongs_to :actor, class_name: "User", optional: true
 
@@ -36,6 +37,9 @@ class WaterAccountEntry < ApplicationRecord
   end
 
   def same_company
+    if water_closure_correction && (water_closure_correction.company_id != company_id || water_closure_correction.stop_id != stop_id)
+      errors.add(:water_closure_correction, "debe corresponder a la empresa y a la visita")
+    end
     errors.add(:customer, "debe pertenecer a la empresa") if customer && customer.company_id != company_id
     errors.add(:stop, "debe pertenecer al cliente") if stop && (stop.company_id != company_id || stop.customer_id != customer_id)
     errors.add(:payment, "debe pertenecer al cliente") if payment && (payment.company_id != company_id || payment.customer_id != customer_id)

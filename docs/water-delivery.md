@@ -27,3 +27,11 @@ En la ficha del cliente se muestran los tipos configurados, su saldo o la indica
 El historial agrupa las cantidades efectivamente entregadas de líneas operativas por producto, nombre y unidad congelados en la visita; no utiliza el precio vigente del catálogo. El período del historial corresponde a la fecha programada de las rutas incluidas. Las líneas sin precio se indican como incompletas. Los ajustes de cuenta sin asignación a una línea no se distribuyen entre productos.
 
 La exportación «productos» cubre un máximo de 93 días según la fecha programada de visita y contiene una fila por producto entregado, con precio y subtotal congelados. El archivo de visitas y cobros sigue disponible por separado, por lo que sus totales no se repiten por cada producto. Los textos potencialmente interpretables como fórmulas de planilla se neutralizan. La exportación del historial incluye todas las rutas del período seleccionado, independientemente del filtro de repartidor.
+
+## Correcciones administrativas dinámicas
+
+Desde la revisión de la visita, administración puede modificar cantidades entregadas y devoluciones de envases, revisar una vista previa y confirmar con un motivo. La pantalla conserva el cierre original, las evidencias y el historial de correcciones; los cobros no se modifican. Los importes y envases de la vista previa se validan nuevamente al confirmar.
+
+El servicio interno `Water::CorrectDynamicClosure` corrige únicamente cierres dinámicos entregados o sin compra, sin reintentos vinculados. Requiere el cierre original completo y verificable, versión vigente, administrador de la empresa, motivo y clave de corrección. Sólo acepta productos presentes en ese cierre y conserva precios y configuración de envases congelados. Las correcciones de parciales, reprogramaciones y cadenas de reintentos quedan pendientes y la pantalla explica el bloqueo.
+
+El servicio recibe `stop`, `actor`, `correction_id` UUID, `expected_version`, `reason`, `status`, `quantities` (producto → cantidad) y `returns` (tipo de envase → cantidad). Se deben incluir todos los productos del cierre y las devoluciones previamente registradas. Una repetición idéntica de la solicitud devuelve la misma corrección; reutilizar la clave con otros datos se rechaza.

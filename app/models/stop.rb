@@ -39,6 +39,7 @@ class Stop < ApplicationRecord
   has_many :attempted_deliveries, through: :delivery_attempts, source: :delivery
   has_many :sync_operations, dependent: :nullify
   has_many :incidents, -> { order(reported_at: :desc, id: :desc) }, dependent: :nullify
+  has_many :water_closure_corrections, dependent: :restrict_with_error
   has_many :water_container_movements, dependent: :restrict_with_error
   has_many :water_account_entries, dependent: :restrict_with_error
   has_many :water_payments, dependent: :restrict_with_error

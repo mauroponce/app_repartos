@@ -49,7 +49,7 @@
     <% if current_company.water_delivery? %>
       <section class="rh-card p-5">
         <h2 class="font-bold">Ventas por producto</h2>
-        <p class="text-sm mt-1">Venta del período: <strong><%= water_amount(@period_summary[:sales_total]) %></strong></p>
+        <p class="text-sm mt-1">Venta del período: <strong><%= @period_summary[:sales_total].nil? ? "Sin precio histórico" : water_amount(@period_summary[:sales_total]) %></strong><%= " (importe incompleto)" if @product_sales.any? { |item| item[4].positive? } %></p>
         <p class="text-xs mt-1" style="color:var(--muted);">Cantidades entregadas y precios congelados en las visitas del período filtrado. Los nombres y unidades corresponden a cada visita.</p>
         <% if @product_sales.empty? %>
           <p class="text-sm mt-3">No hay productos entregados para estos filtros.</p>
@@ -57,7 +57,7 @@
           <div class="overflow-x-auto mt-3"><table class="w-full text-sm text-left">
             <thead><tr><th>Producto</th><th>Unidad</th><th>Cantidad</th><th>Importe</th></tr></thead>
             <tbody><% @product_sales.each do |name, unit, quantity, total, missing_prices| %>
-              <tr><td><%= name %></td><td><%= water_product_unit(unit) %></td><td><%= quantity %></td><td><%= missing_prices.positive? ? "Precio incompleto" : water_amount(total) %></td></tr>
+              <tr><td><%= name %></td><td><%= water_product_unit(unit) %></td><td><%= quantity %></td><td><%= total.nil? ? "Sin precio histórico" : water_amount(total) %><%= " (importe incompleto)" if missing_prices.positive? && total.present? %></td></tr>
             <% end %></tbody>
           </table></div>
         <% end %>

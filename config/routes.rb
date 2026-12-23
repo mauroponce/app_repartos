@@ -93,6 +93,7 @@ Rails.application.routes.draw do
       member do
         patch :assign, path: "asignar"
         get :correction, path: "corregir"
+        post :preview_correction, path: "corregir/vista-previa"
         patch :correct, path: "corregir"
         patch :move, path: "mover"
         patch :skip, path: "omitir"

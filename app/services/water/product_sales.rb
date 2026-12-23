@@ -9,7 +9,8 @@ module Water
     end
 
     def total
-      @lines.sum(Arel.sql("delivered_quantity * COALESCE(unit_price, 0)"))
+      total, count = @lines.pick(Arel.sql("SUM(delivered_quantity * unit_price)"), Arel.sql("COUNT(*)"))
+      count.zero? ? BigDecimal("0") : total
     end
 
     def grouped

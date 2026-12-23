@@ -9,7 +9,9 @@ module Water
     end
 
     def planned_value
-      items = lines(@stops).select { |line| line.planned_quantity.positive? }
+      items = @stops.flat_map do |stop|
+        stop.stop_product_lines.select { |line| line.operational? || stop.dynamic_delivery_required? }
+      end.select { |line| line.planned_quantity.positive? }
       return nil if items.any? { |line| line.unit_price.nil? }
 
       items.sum(BigDecimal("0")) { |line| line.planned_quantity * line.unit_price }

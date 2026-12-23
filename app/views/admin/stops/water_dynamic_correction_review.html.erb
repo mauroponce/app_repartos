@@ -2,27 +2,139 @@
 <header class="rh-header"><h1>Revisar visita · <%= @stop.customer.display_name %></h1><%= link_to "Volver", admin_tracking_path(date: @stop.scheduled_date), class: "btn-ghost" %></header>
 <div class="rh-page"><div class="rh-page-stack max-w-2xl">
   <div class="rh-card p-5 space-y-2">
-    <p class="font-semibold">Esta visita incluye productos o envases dinámicos.</p>
-    <p>La corrección administrativa de estas visitas todavía no está disponible. No se modificaron la venta, los pagos ni los envases.</p>
     <p>Visita #<%= @stop.id %> · <%= short_es_date(@stop.scheduled_date) %> · <%= Stop::STATUS_LABELS.fetch(@stop.status, @stop.status) %></p>
-    <p>Movimiento de venta original: <strong><%= @original_sale ? number_to_currency(@original_sale.amount, unit: "$", separator: ",", delimiter: ".", precision: 2) : "sin registro" %></strong></p>
+    <p>Los cobros existentes no se modifican automáticamente.</p>
+    <% if @review_error.present? %>
+      <p role="alert" class="font-semibold" style="color:var(--amber);">No se puede corregir esta visita: <%= @review_error %></p>
+    <% end %>
   </div>
-  <div class="rh-card p-5 space-y-3">
-    <h2 class="font-semibold">Productos registrados</h2>
-    <% @product_lines.each do |line| %>
-      <div class="border-b pb-2" style="border-color:var(--stroke);">
-        <div class="font-semibold"><%= line.product_name %></div>
-        <div>Entregados: <%= line.delivered_quantity %> · Pendientes: <%= line.pending_quantity %></div>
-        <div>Precio histórico: <%= line.unit_price.nil? ? "sin configurar" : number_to_currency(line.unit_price, unit: "$", separator: ",", delimiter: ".", precision: 2) %></div>
-        <div>Envase: <%= line.container_snapshot_known? ? (line.returnable_container_type&.name || "descartable") : "configuración desconocida" %><%= " · #{line.containers_per_unit} por unidad" if line.containers_per_unit.present? %></div>
+
+  <section class="rh-card p-5 space-y-3">
+    <h2 class="font-semibold">Cierre original</h2>
+    <p>Venta original: <strong><%= @original_sale ? number_to_currency(@original_sale.amount, unit: "$", separator: ",", delimiter: ".", precision: 2) : "sin movimiento de venta" %></strong></p>
+    <% if @review %>
+      <p>Resultado: <%= Stop::STATUS_LABELS.fetch(@review[:original]["status"]) %></p>
+      <% @review[:original]["products"].each_value do |product| %>
+        <div><%= product["name"] %> · <%= product["quantity"] %> entregados · Precio histórico: <%= number_to_currency(product["price"].to_d, unit: "$", separator: ",", delimiter: ".", precision: 2) %></div>
+      <% end %>
+      <% @review[:original]["returns"].each do |id, quantity| %>
+        <div>Devolución de <%= @container_types[id]&.name || "envase ##{id}" %>: <%= quantity %></div>
+      <% end %>
+    <% else %>
+      <p>No se pudo verificar el detalle completo del cierre original.</p>
+      <% if @original_payload.is_a?(Hash) && @original_payload["product_lines"].is_a?(Array) %>
+        <p class="font-semibold">Datos originales sin verificar</p>
+        <p>Resultado informado: <%= Stop::STATUS_LABELS.fetch(@original_payload["status"], @original_payload["status"]) %></p>
+        <% @original_payload["product_lines"].each do |item| %>
+          <% next unless item.is_a?(Hash) %>
+          <% line = @product_lines.find { |entry| entry.product_id.to_s == item["product_id"].to_s } %>
+          <div><%= line&.product_name || "Producto ##{item['product_id']}" %> · Entregados: <%= item["delivered_quantity"] %> · Precio informado: <%= item["unit_price"].presence || "desconocido" %></div>
+        <% end %>
+        <% if @original_payload["container_returns"].is_a?(Array) %>
+          <% @original_payload["container_returns"].each do |item| %>
+            <% next unless item.is_a?(Hash) %>
+            <div>Devolución de <%= @container_types[item["container_type_id"].to_s]&.name || "envase ##{item['container_type_id']}" %>: <%= item["quantity"] %></div>
+          <% end %>
+        <% end %>
+      <% end %>
+      <p class="font-semibold">Productos actuales</p>
+      <% @product_lines.each do |line| %>
+        <div><%= line.product_name %> · Entregados actuales: <%= line.delivered_quantity %> · Precio histórico: <%= line.unit_price.nil? ? "desconocido" : number_to_currency(line.unit_price, unit: "$", separator: ",", delimiter: ".", precision: 2) %></div>
+      <% end %>
+    <% end %>
+    <% if @evidences.any? %>
+      <h3 class="font-semibold">Evidencias originales</h3>
+      <% @evidences.each do |evidence| %>
+        <% if evidence.file.attached? %>
+          <%= link_to(evidence.kind == "photo" ? "Foto" : (evidence.kind == "signature" ? "Firma" : evidence.file.filename.to_s), rails_blob_path(evidence.file, disposition: "inline"), target: "_blank", rel: "noopener", class: "pill pill-blue") %>
+        <% end %>
+      <% end %>
+    <% end %>
+  </section>
+
+  <% if @review %>
+    <% state = @review[:before] %>
+    <% type_ids = (state["returns"].keys + state["products"].values.filter_map { |product| product["container_type_id"]&.to_s }).uniq.sort_by { |id| @container_types[id]&.name.to_s } %>
+    <% unless @preview %>
+    <section class="rh-card p-5 space-y-3">
+      <h2 class="font-semibold">Corregir visita</h2>
+      <p class="text-sm">Revisá los valores y generá una vista previa antes de confirmar.</p>
+      <%= form_with url: preview_correction_admin_stop_path(@stop), method: :post, class: "space-y-4", data: { turbo: false } do %>
+        <%= hidden_field_tag :correction_id, @correction_id %>
+        <%= hidden_field_tag :expected_version, @submission&.fetch(:expected_version) || @stop.water_visit_version %>
+        <div class="space-y-3">
+          <% state["products"].each do |id, product| %>
+            <div class="border-b pb-3" style="border-color:var(--stroke);">
+              <div class="font-semibold"><%= product["name"] %></div>
+              <div>Precio histórico: <%= number_to_currency(product["price"].to_d, unit: "$", separator: ",", delimiter: ".", precision: 2) %> · Cantidad anterior: <%= product["quantity"] %></div>
+              <label class="rh-field"><span>Cantidad corregida · <%= product["name"] %></span><%= number_field_tag "quantities[#{id}]", @submission&.dig(:quantities, id) || product["quantity"], min: 0, max: 2147483647, step: 1, required: true, class: "rh-input" %></label>
+            </div>
+          <% end %>
+        </div>
+        <% if type_ids.any? %>
+          <fieldset class="space-y-2"><legend class="font-semibold">Envases devueltos por tipo</legend>
+            <% type_ids.each do |id| %>
+              <% name = @container_types[id]&.name || "Envase ##{id}" %>
+              <label class="rh-field"><span>Devolución corregida · <%= name %> (anterior: <%= state["returns"].fetch(id, 0) %>)</span><%= number_field_tag "returns[#{id}]", @submission&.dig(:returns, id) || state["returns"].fetch(id, 0), min: 0, max: 2147483647, step: 1, required: true, class: "rh-input" %></label>
+            <% end %>
+          </fieldset>
+        <% end %>
+        <label class="rh-field"><span>Resultado</span><%= select_tag :status, options_for_select([["Entregado", "delivered"], ["Sin compra", "no_purchase"]], @submission&.fetch(:status) || state["status"]), class: "rh-input" %></label>
+        <label class="rh-field"><span>Motivo de la corrección</span><%= text_area_tag :reason, @submission&.fetch(:reason), required: true, minlength: 10, rows: 2, class: "rh-input" %></label>
+        <%= submit_tag "Ver vista previa", class: "btn-primary", data: { turbo_submits_with: "Calculando..." } %>
+      <% end %>
+    </section>
+    <% end %>
+
+    <% if @preview %>
+      <section class="rh-card p-5 space-y-3" id="correction-preview">
+        <h2 class="font-semibold">Vista previa de la corrección</h2>
+        <p>Venta efectiva anterior: <strong><%= number_to_currency(@preview[:sale_before], unit: "$", separator: ",", delimiter: ".", precision: 2) %></strong></p>
+        <p>Venta corregida: <strong><%= number_to_currency(@preview[:sale_after], unit: "$", separator: ",", delimiter: ".", precision: 2) %></strong></p>
+        <p>Diferencia de venta: <strong><%= number_to_currency(@preview[:difference], unit: "$", separator: ",", delimiter: ".", precision: 2) %></strong></p>
+        <h3 class="font-semibold">Cantidades entregadas</h3>
+        <% @preview[:before]["products"].each do |id, product| %>
+          <p><%= product["name"] %>: <%= product["quantity"] %> → <%= @preview[:after]["products"].fetch(id)["quantity"] %> · Precio histórico: <%= number_to_currency(product["price"].to_d, unit: "$", separator: ",", delimiter: ".", precision: 2) %></p>
+        <% end %>
+        <p>Resultado: <%= Stop::STATUS_LABELS.fetch(@preview[:before]["status"]) %> → <%= Stop::STATUS_LABELS.fetch(@preview[:after]["status"]) %></p>
+        <h3 class="font-semibold">Diferencias de envases</h3>
+        <% (@preview[:container_before].keys | @preview[:container_after].keys).sort.each do |id| %>
+          <% delta = @preview[:container_after].fetch(id, 0) - @preview[:container_before].fetch(id, 0) %>
+          <p><%= @container_types[id]&.name || "Envase ##{id}" %>: <%= delta.positive? ? "+#{delta}" : delta %></p>
+        <% end %>
+        <p class="text-sm">Es una vista previa. Al confirmar se validarán nuevamente la visita y los saldos. Los cobros existentes no se modifican automáticamente.</p>
+        <%= link_to "Cambiar datos", correction_admin_stop_path(@stop), class: "btn-ghost" %>
+        <%= form_with url: correct_admin_stop_path(@stop), method: :patch do %>
+          <% @submission.except(:quantities, :returns).each do |key, value| %><%= hidden_field_tag key, value %><% end %>
+          <% @submission[:quantities].each do |id, value| %><%= hidden_field_tag "quantities[#{id}]", value %><% end %>
+          <% @submission[:returns].each do |id, value| %><%= hidden_field_tag "returns[#{id}]", value %><% end %>
+          <%= submit_tag "Confirmar corrección", class: "btn-primary", data: { turbo_submits_with: "Registrando...", turbo_confirm: "¿Confirmás esta corrección?" } %>
+        <% end %>
+      </section>
+    <% end %>
+  <% end %>
+
+  <section class="rh-card p-5 space-y-3">
+    <h2 class="font-semibold">Correcciones administrativas</h2>
+    <% if @corrections.empty? %><p>Sin correcciones registradas.</p><% end %>
+    <% @corrections.each do |correction| %>
+      <div class="border-b pb-3 space-y-1" style="border-color:var(--stroke);">
+        <p><strong><%= l(correction.created_at, format: :short) %> · <%= correction.actor.name %></strong></p>
+        <p>Motivo: <%= correction.reason %></p>
+        <p>Resultado: <%= Stop::STATUS_LABELS.fetch(correction.before_state["status"], correction.before_state["status"]) %> → <%= Stop::STATUS_LABELS.fetch(correction.after_state["status"], correction.after_state["status"]) %></p>
+        <% correction.before_state["products"].each do |id, product| %>
+          <p><%= product["name"] %>: <%= product["quantity"] %> → <%= correction.after_state["products"].fetch(id)["quantity"] %></p>
+        <% end %>
+        <% (correction.before_state["returns"].keys | correction.after_state["returns"].keys).each do |id| %>
+          <p>Devolución de <%= @container_types[id]&.name || "envase ##{id}" %>: <%= correction.before_state["returns"].fetch(id, 0) %> → <%= correction.after_state["returns"].fetch(id, 0) %></p>
+        <% end %>
+        <p>Diferencia de venta: <%= number_to_currency(correction.sale_difference, unit: "$", separator: ",", delimiter: ".", precision: 2) %></p>
+        <% correction.water_container_movements.each do |movement| %><p>Ajuste de <%= movement.returnable_container_type&.name %>: <%= movement.delta.positive? ? "+#{movement.delta}" : movement.delta %></p><% end %>
       </div>
     <% end %>
-  </div>
-  <div class="rh-card p-5 space-y-2">
-    <h2 class="font-semibold">Movimientos de envases</h2>
+  </section>
+  <section class="rh-card p-5 space-y-2"><h2 class="font-semibold">Movimientos de envases</h2>
     <% if @container_movements.empty? %><p>Sin movimientos registrados para esta visita.</p><% end %>
-    <% @container_movements.each do |movement| %>
-      <div><%= movement.returnable_container_type&.name || "#{movement.size_liters} L" %>: <%= movement.delta %> · <%= movement.reason %></div>
-    <% end %>
-  </div>
+    <% @container_movements.each do |movement| %><div><%= movement.returnable_container_type&.name || "#{movement.size_liters} L" %>: <%= movement.delta %> · <%= movement.reason %></div><% end %>
+  </section>
 </div></div>

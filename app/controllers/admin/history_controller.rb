@@ -137,7 +137,6 @@ module Admin
           rescheduled: operational.count { |s| s.status == "rescheduled" },
           pending: operational.count { |s| s.status == "pending" },
           amount_to_collect: operational.sum { |s| s.amount_to_collect.to_d },
-          sales_total: operational.sum(&:water_delivered_value),
           collected_total: by_method["cash"] + by_method["transfer"],
           collected_by_method: by_method.select { |_, total| total.positive? }
         }

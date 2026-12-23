@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_070000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -965,6 +965,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_070000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.uuid "office_request_id"
+    t.bigint "water_closure_correction_id"
     t.index ["actor_id"], name: "index_water_account_entries_on_actor_id"
     t.index ["company_id", "customer_id", "id"], name: "index_water_account_entries_on_customer_order"
     t.index ["company_id"], name: "index_water_account_entries_on_company_id"
@@ -975,8 +976,30 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_070000) do
     t.index ["payment_id"], name: "index_water_account_entries_on_payment_id"
     t.index ["stop_id"], name: "index_water_account_entries_on_sale_stop", unique: true, where: "((kind)::text = 'sale'::text)"
     t.index ["stop_id"], name: "index_water_account_entries_on_stop_id"
+    t.index ["water_closure_correction_id"], name: "index_water_entries_on_closure_correction"
+    t.index ["water_closure_correction_id"], name: "index_water_entries_unique_closure_correction", unique: true, where: "(water_closure_correction_id IS NOT NULL)"
     t.check_constraint "amount <> 0::numeric", name: "water_account_entries_nonzero_amount"
     t.check_constraint "kind::text = ANY (ARRAY['opening'::character varying, 'sale'::character varying, 'payment'::character varying, 'adjustment'::character varying, 'reversal'::character varying]::text[])", name: "water_account_entries_valid_kind"
+  end
+
+  create_table "water_closure_corrections", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "stop_id", null: false
+    t.bigint "actor_id", null: false
+    t.bigint "sync_operation_id", null: false
+    t.uuid "correction_id", null: false
+    t.text "reason", null: false
+    t.jsonb "request_data", null: false
+    t.jsonb "before_state", null: false
+    t.jsonb "after_state", null: false
+    t.decimal "sale_difference", precision: 14, scale: 2, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["actor_id"], name: "index_water_closure_corrections_on_actor_id"
+    t.index ["company_id", "correction_id"], name: "idx_on_company_id_correction_id_bcf5ca0265", unique: true
+    t.index ["company_id"], name: "index_water_closure_corrections_on_company_id"
+    t.index ["stop_id"], name: "index_water_closure_corrections_on_stop_id"
+    t.index ["sync_operation_id"], name: "index_water_closure_corrections_on_sync_operation_id"
   end
 
   create_table "water_container_movements", force: :cascade do |t|
@@ -994,6 +1017,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_070000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.bigint "returnable_container_type_id"
+    t.bigint "water_closure_correction_id"
     t.index ["actor_id"], name: "index_water_container_movements_on_actor_id"
     t.index ["company_id", "customer_id", "returnable_container_type_id", "id"], name: "index_water_movements_customer_type"
     t.index ["company_id", "customer_id", "size_liters", "id"], name: "index_water_movements_on_customer_size"
@@ -1003,6 +1027,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_070000) do
     t.index ["sync_operation_id", "returnable_container_type_id"], name: "index_water_movements_operation_type", unique: true, where: "((sync_operation_id IS NOT NULL) AND (returnable_container_type_id IS NOT NULL))"
     t.index ["sync_operation_id", "size_liters"], name: "index_water_movements_on_operation_size", unique: true, where: "(sync_operation_id IS NOT NULL)"
     t.index ["sync_operation_id"], name: "index_water_container_movements_on_sync_operation_id"
+    t.index ["water_closure_correction_id", "returnable_container_type_id"], name: "index_water_movements_unique_correction_type", unique: true, where: "(water_closure_correction_id IS NOT NULL)"
+    t.index ["water_closure_correction_id"], name: "index_water_movements_on_closure_correction"
     t.check_constraint "(size_liters IS NOT NULL AND (size_liters = ANY (ARRAY[12, 20])) OR size_liters IS NULL AND returnable_container_type_id IS NOT NULL) AND balance_before >= 0 AND balance_after >= 0 AND balance_after = (balance_before + delta)", name: "water_movements_valid_balance"
   end
 
@@ -1139,13 +1165,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_070000) do
   add_foreign_key "water_account_entries", "customers"
   add_foreign_key "water_account_entries", "stops"
   add_foreign_key "water_account_entries", "users", column: "actor_id"
+  add_foreign_key "water_account_entries", "water_closure_corrections"
   add_foreign_key "water_account_entries", "water_payments", column: "payment_id"
+  add_foreign_key "water_closure_corrections", "companies"
+  add_foreign_key "water_closure_corrections", "stops"
+  add_foreign_key "water_closure_corrections", "sync_operations"
+  add_foreign_key "water_closure_corrections", "users", column: "actor_id"
   add_foreign_key "water_container_movements", "companies"
   add_foreign_key "water_container_movements", "customers"
   add_foreign_key "water_container_movements", "returnable_container_types", column: ["company_id", "returnable_container_type_id"], primary_key: ["company_id", "id"], name: "fk_water_movements_type_company"
   add_foreign_key "water_container_movements", "stops"
   add_foreign_key "water_container_movements", "sync_operations"
   add_foreign_key "water_container_movements", "users", column: "actor_id"
+  add_foreign_key "water_container_movements", "water_closure_corrections"
   add_foreign_key "water_payments", "companies"
   add_foreign_key "water_payments", "customers"
   add_foreign_key "water_payments", "stops"

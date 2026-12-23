@@ -4,7 +4,7 @@ module Water
 
     def self.dynamic?(stop)
       stop.company.water_delivery? &&
-        (stop.stop_product_lines.joins(:product).where(operational: true, products: { historical_key: nil }).exists? ||
+        (stop.dynamic_delivery_required? || stop.stop_product_lines.joins(:product).where(operational: true, products: { historical_key: nil }).exists? ||
           stop.water_container_movements.where(size_liters: nil).exists?)
     end
 

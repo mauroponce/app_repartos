@@ -100,7 +100,10 @@
                 <% if current_company.water_delivery? %>
                   <span>Entregados <%= stop.water_delivered_20l %> × 20 L · <%= stop.water_delivered_12l %> × 12 L</span>
                   <span>Vacíos <%= stop.water_returned_20l %> / <%= stop.water_returned_12l %></span>
-                  <span>Venta real <strong><%= format_ars(stop.water_delivered_value) %></strong></span>
+                  <% sale_lines = stop.stop_product_lines.select { |line| line.operational? && line.delivered_quantity.positive? } %>
+                  <% priced_lines = sale_lines.select { |line| !line.unit_price.nil? } %>
+                  <% known_sale = priced_lines.sum(BigDecimal("0")) { |line| line.delivered_quantity * line.unit_price } %>
+                  <span>Venta real <strong><%= sale_lines.any? && priced_lines.empty? ? "Sin precio histórico" : format_ars(known_sale) %></strong><%= " (importe incompleto)" if priced_lines.size < sale_lines.size %></span>
                   <span>Efectivo <%= format_ars(stop.water_payments.select { |p| p.method == "cash" && p.source == "driver" }.sum(&:amount)) %></span>
                   <span>Transferencia confirmada <%= format_ars(stop.water_payments.select { |p| p.method == "transfer" && p.status == "confirmed" && p.source == "driver" }.sum(&:amount)) %></span>
                   <span>Transferencia a revisar <%= format_ars(stop.water_payments.select { |p| p.method == "transfer" && p.status == "pending" && p.source == "driver" }.sum(&:amount)) %></span>

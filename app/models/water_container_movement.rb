@@ -3,6 +3,7 @@ class WaterContainerMovement < ApplicationRecord
 
   belongs_to :customer
   belongs_to :stop, optional: true
+  belongs_to :water_closure_correction, optional: true
   belongs_to :sync_operation, optional: true
   belongs_to :actor, class_name: "User", optional: true
   belongs_to :returnable_container_type, optional: true
@@ -44,6 +45,9 @@ class WaterContainerMovement < ApplicationRecord
   end
 
   def same_company
+    if water_closure_correction && (water_closure_correction.company_id != company_id || water_closure_correction.stop_id != stop_id)
+      errors.add(:water_closure_correction, "debe corresponder a la empresa y a la visita")
+    end
     errors.add(:customer, "debe pertenecer a la misma empresa") if customer && customer.company_id != company_id
     errors.add(:stop, "debe pertenecer a la misma empresa") if stop && stop.company_id != company_id
     errors.add(:stop, "debe pertenecer al cliente") if stop && customer && stop.customer_id != customer.id

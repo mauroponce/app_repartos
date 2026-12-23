@@ -1,6 +1,6 @@
 module Admin
   class StopsController < BaseController
-    before_action :set_stop, only: %i[edit update destroy assign move skip restore correction correct]
+    before_action :set_stop, only: %i[edit update destroy assign move skip restore correction preview_correction correct]
     before_action :reject_generic_stop_fields!, only: %i[create update]
 
     def new
@@ -280,15 +280,13 @@ module Admin
 
     def correction
       if current_company.water_delivery?
-        if later_attempt?(@stop)
+        if Water::CorrectClosure.dynamic?(@stop)
+          load_dynamic_correction_review
+          render :water_dynamic_correction_review
+        elsif later_attempt?(@stop)
           redirect_to admin_tracking_path(date: @stop.scheduled_date), alert: "La visita tiene un reintento vinculado; concilialo antes de corregir."
         elsif !@stop.closed?
           redirect_to admin_tracking_path(date: @stop.scheduled_date), alert: "La visita todavía no tiene un cierre."
-        elsif Water::CorrectClosure.dynamic?(@stop)
-          @product_lines = @stop.stop_product_lines.where(operational: true).includes(:returnable_container_type).order(:id)
-          @container_movements = @stop.water_container_movements.includes(:returnable_container_type).order(:id)
-          @original_sale = @stop.water_account_entries.find_by(kind: "sale")
-          render :water_dynamic_correction_review
         else
           render :water_correction
         end
@@ -303,8 +301,30 @@ module Admin
       end
     end
 
+    def preview_correction
+      return head :not_found unless current_company.water_delivery? && Water::CorrectClosure.dynamic?(@stop)
+
+      @submission = dynamic_correction_input
+      @preview = dynamic_correction_service(@submission).preview
+      load_dynamic_correction_review
+      if @review.nil? || @submission[:expected_version] != @stop.water_visit_version
+        @preview = nil
+        @submission = nil
+        flash.now[:alert] = "La visita cambió; revisá los datos actualizados antes de continuar."
+      end
+      render :water_dynamic_correction_review
+    rescue Water::CorrectDynamicClosure::InvalidCorrection => e
+      render_dynamic_correction_error(e)
+    end
+
     def correct
       if current_company.water_delivery?
+        if Water::CorrectClosure.dynamic?(@stop)
+          dynamic_correction_service(dynamic_correction_input).call
+          DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: @stop.delivery_route, stop: @stop)
+          redirect_to correction_admin_stop_path(@stop), notice: "Corrección registrada. Los cobros no se modificaron."
+          return
+        end
         Water::CorrectProfileClosure.new(stop: @stop, actor: current_user, reason: params[:reason],
           status: params[:status], delivered_20l: params[:water_delivered_20l],
           delivered_12l: params[:water_delivered_12l], returned_20l: params[:water_returned_20l],
@@ -379,9 +399,49 @@ module Admin
       redirect_to correction_admin_stop_path(@stop), alert: e.message
     rescue Water::CorrectProfileClosure::InvalidCorrection => e
       redirect_to correction_admin_stop_path(@stop), alert: e.message
+    rescue Water::CorrectDynamicClosure::InvalidCorrection => e
+      render_dynamic_correction_error(e)
     end
 
     private
+
+    def render_dynamic_correction_error(error)
+      @submission = dynamic_correction_input
+      load_dynamic_correction_review
+      if @submission[:expected_version] != @stop.water_visit_version
+        @submission = nil
+        @correction_id = SecureRandom.uuid
+      end
+      flash.now[:alert] = error.message
+      render :water_dynamic_correction_review, status: :unprocessable_entity
+    end
+
+    def dynamic_correction_input
+      { correction_id: params[:correction_id], expected_version: params[:expected_version], reason: params[:reason], status: params[:status],
+        quantities: params[:quantities].is_a?(ActionController::Parameters) ? params[:quantities].to_unsafe_h : {},
+        returns: params[:returns].is_a?(ActionController::Parameters) ? params[:returns].to_unsafe_h : {} }
+    end
+
+    def dynamic_correction_service(input)
+      Water::CorrectDynamicClosure.new(stop: @stop, actor: current_user, **input)
+    end
+
+    def load_dynamic_correction_review
+      @stop.reload
+      @product_lines = @stop.stop_product_lines.where(operational: true).includes(:returnable_container_type).order(:id)
+      @container_movements = @stop.water_container_movements.includes(:returnable_container_type).order(:id)
+      @original_sale = @stop.water_account_entries.find_by(kind: "sale")
+      operations = @stop.sync_operations.where(action: "close_stop", status: "applied").to_a
+      @original_payload = operations.first.payload if operations.one?
+      @corrections = @stop.water_closure_corrections.includes(:actor, water_container_movements: :returnable_container_type).order(:id)
+      @evidences = @stop.stop_evidences.includes(file_attachment: :blob)
+      @container_types = current_company.returnable_container_types.index_by { |type| type.id.to_s }
+      @review = Water::CorrectDynamicClosure.new(stop: @stop, actor: current_user).review
+      @correction_id = @submission&.fetch(:correction_id) || SecureRandom.uuid
+      @correction_id = SecureRandom.uuid unless Water::CorrectDynamicClosure::UUID.match?(@correction_id.to_s)
+    rescue Water::CorrectDynamicClosure::InvalidCorrection => e
+      @review_error = e.message
+    end
 
     def new_prepared_product(stop, route)
       id = params[:new_product_id].to_s

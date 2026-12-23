@@ -1,40 +1,188 @@
 require "application_system_test_case"
 
 class WaterDynamicCorrectionReviewTest < ApplicationSystemTestCase
-  test "administración revisa productos y movimientos sin poder modificar el cierre dinámico" do
+  setup do
     locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Revisión")
-    company = Company.create!(name: "Agua revisión", province_name: "Buenos Aires", business_type: "water_delivery",
+    @company = Company.create!(name: "Agua revisión", province_name: "Buenos Aires", business_type: "water_delivery",
       dynamic_delivery_enabled: true, water_price_20l: 1000, water_price_12l: 500)
-    admin = company.users.create!(name: "Admin", email_address: "review-admin@test.com", password: "password123", role: "admin")
-    driver = company.users.create!(name: "Chofer", email_address: "review-driver@test.com", password: "password123", role: "driver")
-    customer = company.customers.create!(name: "Cliente revisión", street: "Mitre", locality: locality, water_account_opening_known: true)
-    route = company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
-    product = company.products.create!(name: "Producto descartable", price: 700)
-    customer.customer_products.create!(company: company, product: product, usual_quantity: 1)
-    stop = company.stops.create!(scheduled_date: Date.current, customer: customer, delivery_route: route,
+    @admin = @company.users.create!(name: "Admin", email_address: "review-admin@test.com", password: "password123", role: "admin")
+    @driver = @company.users.create!(name: "Chofer", email_address: "review-driver@test.com", password: "password123", role: "driver")
+    @customer = @company.customers.create!(name: "Cliente revisión", street: "Mitre", locality: locality, water_account_opening_known: true)
+    @route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, status: "published")
+    @type = @company.returnable_container_types.create!(name: "Sifón")
+    @soda = @company.products.create!(name: "Soda", price: 700, returnable_container_type: @type)
+    @customer.customer_products.create!(company: @company, product: @soda, usual_quantity: 2)
+    Water::AdjustBalance.new(customer: @customer, container_type: @type, new_balance: 0, actor: @admin, reason: "Apertura", kind: "initial").call
+    @stop = @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: @route,
       water_planned_20l: 1, water_unit_price_20l: 1000, water_unit_price_12l: 500)
-    StopProductLines::PrepareAdditional.call(stop)
-    water = company.products.find_by!(historical_key: "water_20l")
-    result = DriverSync::ProcessOperation.new(user: driver, params: { operation_id: SecureRandom.uuid, action: "close_stop",
-      payload: { stop_id: stop.id, payload_version: 3, water_visit_version: stop.water_visit_version, status: "delivered",
-        payments: { cash: "0" }, product_lines: [
-          { product_id: water.id, delivered_quantity: 1, pending_quantity: 0, unit_price: "1000" },
-          { product_id: product.id, delivered_quantity: 1, pending_quantity: 0, unit_price: "700" }
-        ], container_returns: [] } }).call
+    StopProductLines::PrepareAdditional.call(@stop)
+    @water = @company.products.find_by!(historical_key: "water_20l")
+    result = DriverSync::ProcessOperation.new(user: @driver, params: { operation_id: SecureRandom.uuid, action: "close_stop",
+      payload: { stop_id: @stop.id, payload_version: 3, water_visit_version: @stop.water_visit_version, status: "delivered",
+        water_extra_confirmed: true, payments: { cash: "400" }, product_lines: [
+          { product_id: @water.id, delivered_quantity: 1, pending_quantity: 0, unit_price: "1000" },
+          { product_id: @soda.id, delivered_quantity: 2, pending_quantity: 0, unit_price: "700" }
+        ], container_returns: [ { container_type_id: @type.id, quantity: 1 } ] } }).call
     assert_equal "applied", result.operation.status, result.operation.error_message
-    product.update!(name: "Nombre actualizado", price: 900)
-
+    @operation = result.operation
+    @soda.update!(name: "Soda nueva", price: 900)
     visit login_path
-    fill_in "email_address", with: admin.email_address
+    fill_in "email_address", with: @admin.email_address
     fill_in "password", with: "password123"
     click_button "Ingresar"
     assert_current_path admin_planning_path, wait: 20
-    visit correction_admin_stop_path(stop)
-    assert_text "Producto descartable"
-    assert_no_text "Nombre actualizado"
+  end
+
+  test "corrige venta mixta y mantiene cobros en cuenta, repartos y rendición" do
+    visit correction_admin_stop_path(@stop)
     assert_text "Precio histórico: $700,00"
-    assert_text "todavía no está disponible"
-    assert_no_button "Registrar corrección"
-    assert_equal 1700, stop.reload.water_delivered_value
+    assert_no_text "Soda nueva"
+    fill_in "Cantidad corregida · Soda", with: 3
+    preview
+    within "#correction-preview" do
+      assert_text "Venta efectiva anterior: $2.400,00"
+      assert_text "Venta corregida: $3.100,00"
+      assert_text "Diferencia de venta: $700,00"
+      assert_text "Sifón: +1"
+    end
+    confirm
+    assert_text "Corrección registrada"
+    assert_text "Correcciones administrativas"
+    assert_text "Soda: 2 → 3"
+    assert_equal 400, @stop.water_payments.first!.amount
+    assert_equal 2700, @customer.reload.water_account_balance
+    visit admin_water_account_path(@customer)
+    assert_text "+$700"
+    visit admin_tracking_path(date: Date.current)
+    within "#tracking-stop-#{@stop.id}" do
+      assert_text "Soda"
+      assert_text "3"
+    end
+    visit reconciliation_admin_delivery_route_path(@route)
+    assert_text "Soda: 3"
+    assert_text "Efectivo esperado"
+    assert_text "400"
+  end
+
+  test "corrige devolución agrupada por envase" do
+    visit correction_admin_stop_path(@stop)
+    fill_in "Devolución corregida · Sifón (anterior: 1)", with: 2
+    preview
+    within "#correction-preview" do
+      assert_text "Diferencia de venta: $0,00"
+      assert_text "Sifón: -1"
+    end
+    confirm
+    assert_text "Devolución de Sifón: 1 → 2"
+    assert_equal 0, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+  end
+
+  test "permite cambiar el resultado a sin compra sin modificar el cobro" do
+    visit correction_admin_stop_path(@stop)
+    fill_in "Cantidad corregida · Bidón de agua de 20 L", with: 0
+    fill_in "Cantidad corregida · Soda", with: 0
+    fill_in "Devolución corregida · Sifón (anterior: 1)", with: 0
+    select "Sin compra", from: "Resultado"
+    preview
+    within "#correction-preview" do
+      assert_text "Venta corregida: $0,00"
+      assert_text "Visitado sin compra"
+    end
+    confirm
+    assert_text "Corrección registrada"
+    assert_equal "no_purchase", @stop.reload.status
+    assert_equal 400, @stop.water_payments.first!.amount
+  end
+
+  test "repetir la confirmación no duplica movimientos" do
+    visit correction_admin_stop_path(@stop)
+    fill_in "Cantidad corregida · Soda", with: 3
+    preview
+    form = page.evaluate_script(<<~JS)
+      (() => { const form = document.querySelector('#correction-preview form');
+        return { url: form.action, body: new URLSearchParams(new FormData(form)).toString() }; })()
+    JS
+    confirm
+    assert_text "Corrección registrada"
+    result = page.evaluate_async_script(<<~JS, form)
+      const data = arguments[0], done = arguments[arguments.length - 1];
+      fetch(data.url, { method: 'POST', body: data.body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+        .then(response => done(response.status)).catch(error => done(error.message));
+    JS
+    assert_equal 200, result
+    assert_equal 1, @stop.water_closure_corrections.count
+    assert_equal 1, @stop.water_account_entries.where(kind: "adjustment").count
+  end
+
+  test "registra dos correcciones sucesivas desde el estado vigente" do
+    visit correction_admin_stop_path(@stop)
+    fill_in "Cantidad corregida · Soda", with: 3
+    preview
+    confirm
+    assert_text "Corrección registrada"
+    assert_text "Cantidad anterior: 3"
+    fill_in "Cantidad corregida · Soda", with: 4
+    preview
+    within "#correction-preview" do
+      assert_text "Venta efectiva anterior: $3.100,00"
+      assert_text "Diferencia de venta: $700,00"
+    end
+    confirm
+    assert_text "Soda: 3 → 4"
+    assert_equal 2, @stop.water_closure_corrections.count
+  end
+
+  test "rechaza una versión cambiada antes de confirmar" do
+    visit correction_admin_stop_path(@stop)
+    fill_in "Cantidad corregida · Soda", with: 3
+    preview
+    @stop.update_column(:updated_at, 1.minute.from_now)
+    confirm
+    assert_text "La visita cambió"
+    assert_empty @stop.water_closure_corrections
+  end
+
+  test "muestra el error de saldo y no aplica cambios parciales" do
+    visit correction_admin_stop_path(@stop)
+    fill_in "Devolución corregida · Sifón (anterior: 1)", with: 99
+    preview
+    confirm
+    assert_text "saldo inválido"
+    assert_field "Devolución corregida · Sifón (anterior: 1)", with: "99"
+    assert_empty @stop.water_closure_corrections
+    assert_equal 1, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+    assert_equal 400, @stop.water_payments.first!.amount
+  end
+
+  test "una visita con reintento queda en revisión" do
+    retry_stop = @company.stops.create!(scheduled_date: Date.current + 1, customer: @customer)
+    @company.incidents.create!(delivery_route: @route, stop: @stop, rescheduled_stop: retry_stop,
+      reported_at: Time.current, scheduled_date: Date.current, status: "in_progress", outcome: "partial",
+      category: "visit", cause_name: "Reintento", reported_by_name: @driver.name, reported_by_role: "driver", driver_name: @driver.name)
+    visit correction_admin_stop_path(@stop)
+    assert_text "reintento vinculado"
+    assert_no_button "Ver vista previa"
+    assert_empty @stop.water_closure_corrections
+  end
+
+  test "conserva acceso a las evidencias originales" do
+    evidence = @stop.stop_evidences.new(company: @company, uploaded_by: @driver, kind: "photo",
+      operation_id: @operation.operation_id, evidence_uuid: SecureRandom.uuid)
+    evidence.file.attach(io: StringIO.new("imagen"), filename: "original.png", content_type: "image/png")
+    evidence.save!
+    visit correction_admin_stop_path(@stop)
+    assert_link "Foto", href: rails_blob_path(evidence.file, disposition: "inline")
+  end
+
+  private
+
+  def preview
+    fill_in "Motivo de la corrección", with: "Recuento de mercadería"
+    click_button "Ver vista previa"
+    assert_text "Vista previa de la corrección"
+  end
+
+  def confirm
+    accept_confirm { click_button "Confirmar corrección" }
   end
 end
