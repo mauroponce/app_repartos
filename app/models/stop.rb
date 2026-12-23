@@ -32,6 +32,7 @@ class Stop < ApplicationRecord
   belongs_to :customer
   belongs_to :customer_schedule, optional: true
   belongs_to :closed_by, class_name: "User", optional: true
+  has_many :stop_product_lines, dependent: :destroy
   has_many :stop_evidences, dependent: :destroy
   has_many :deliveries, dependent: :restrict_with_error
   has_many :delivery_attempts, dependent: :restrict_with_error
@@ -60,8 +61,10 @@ class Stop < ApplicationRecord
   validate :no_purchase_requires_water_profile
   validate :water_plan_uses_enabled_sizes
   validate :legacy_water_delivery_within_plan
+  validate :frozen_water_prices, on: :update
   validates :water_plan_source, inclusion: { in: %w[manual automatic] }
   before_update :mark_manually_changed_water_plan
+  after_save :sync_legacy_product_lines
 
   scope :for_date, ->(date) { where(scheduled_date: date) }
   scope :unassigned, -> { where(delivery_route_id: nil).where.not(status: "skipped") }
@@ -93,6 +96,8 @@ class Stop < ApplicationRecord
   end
 
   def water_delivered_value
+    return StopProductLines::SaleTotal.for_stop(self) if persisted? && company&.water_delivery?
+
     water_delivered_20l * water_unit_price_20l.to_d + water_delivered_12l * water_unit_price_12l.to_d
   end
 
@@ -142,12 +147,23 @@ class Stop < ApplicationRecord
 
   private
 
+  def sync_legacy_product_lines
+    StopProductLines::LegacyAdapter.sync!(self)
+  end
+
   def mark_manually_changed_water_plan
     return unless company&.water_delivery? && water_plan_source == "automatic" && !@syncing_automatic_water_plan
 
     tracked = %w[water_planned_20l water_planned_12l water_unit_price_20l water_unit_price_12l
       amount_to_collect notes time_window_mode preferred_time window_start window_end]
     self.water_plan_source = "manual" if tracked.any? { |field| will_save_change_to_attribute?(field) }
+  end
+
+  def frozen_water_prices
+    return unless company&.water_delivery?
+    return unless will_save_change_to_water_unit_price_20l? || will_save_change_to_water_unit_price_12l?
+
+    errors.add(:base, "Los precios de una visita ya creada no se pueden modificar")
   end
 
   def no_purchase_requires_water_profile

@@ -113,12 +113,17 @@ module Admin
 
     def water_balance
       raise ActiveRecord::RecordNotFound unless water_history_available?
-      @movements = @customer.water_container_movements.includes(:actor, :stop).order(created_at: :desc, id: :desc).limit(100)
+      @container_types = current_company.returnable_container_types.order(:name).to_a if current_company.water_delivery?
+      @container_balances = @customer.customer_container_balances.index_by(&:returnable_container_type_id) if current_company.water_delivery?
+      scope = @customer.water_container_movements.includes(:actor, :stop, :returnable_container_type)
+      scope = scope.where(returnable_container_type_id: current_company.returnable_container_types.find(params[:container_type_id]).id) if current_company.water_delivery? && params[:container_type_id].present?
+      @movements = scope.order(created_at: :desc, id: :desc).limit(100)
     end
 
     def correct_water_balance
       raise ActiveRecord::RecordNotFound unless water_history_available?
-      Water::AdjustBalance.new(customer: @customer, size_liters: params[:size_liters],
+      type = current_company.returnable_container_types.find(params[:container_type_id]) if current_company.water_delivery? && params[:container_type_id].present?
+      Water::AdjustBalance.new(customer: @customer, size_liters: params[:size_liters], container_type: type,
         new_balance: params[:new_balance], actor: current_user, reason: params[:reason]).call
       redirect_to water_balance_admin_customer_path(@customer), notice: "Corrección de envases registrada."
     rescue Water::AdjustBalance::InvalidAdjustment => e
@@ -199,6 +204,7 @@ module Admin
       @province = @service_provinces.include?(selected) ? selected : current_company.province_name
       @localities = Locality.for_province(@province)
       @drivers = current_company.drivers.order(active: :desc, name: :asc)
+      @catalog_products = current_company.products.order(:position, :name).to_a if current_company.water_delivery?
     end
 
     def customer_params
@@ -341,6 +347,16 @@ module Admin
       ActiveRecord::Base.transaction do
         unless customer.save && sync_schedules(customer, mode)
           raise ActiveRecord::Rollback
+        end
+        if params[:customer_products_present] == "1"
+          begin
+            raise CustomerProducts::UpdateConfiguration::InvalidInput, "La configuración sólo está disponible para reparto de agua." unless current_company.water_delivery?
+            rows = params.permit(usual_products: [ :product_id, :quantity ], special_prices: [ :product_id, :price ])
+            CustomerProducts::UpdateConfiguration.call(customer: customer, usual_rows: rows[:usual_products], price_rows: rows[:special_prices])
+          rescue CustomerProducts::UpdateConfiguration::InvalidInput, ActiveRecord::RecordInvalid => e
+            customer.errors.add(:base, e.message)
+            raise ActiveRecord::Rollback
+          end
         end
         saved = true
       end

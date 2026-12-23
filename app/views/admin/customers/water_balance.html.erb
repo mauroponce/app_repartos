@@ -1,14 +1,27 @@
 <% content_for :title, "Envases de #{@customer.display_name}" %>
 <header class="rh-header"><h1>Envases de <%= @customer.display_name %></h1><%= link_to "Volver a clientes", admin_customers_path, class: "btn-ghost" %></header>
 <div class="rh-page"><div class="rh-page-stack max-w-3xl">
-  <div class="grid grid-cols-2 gap-3">
-    <div class="rh-card p-4"><div class="text-[12px]" style="color:var(--muted);">20 L en poder</div><strong class="text-[22px]"><%= @customer.water_balance_20l_known? ? @customer.water_balance_20l : "Pendiente de confirmar" %></strong></div>
-    <div class="rh-card p-4"><div class="text-[12px]" style="color:var(--muted);">12 L en poder</div><strong class="text-[22px]"><%= @customer.water_balance_12l_known? ? @customer.water_balance_12l : "Pendiente de confirmar" %></strong></div>
-  </div>
+  <% if current_company.water_delivery? %>
+    <div class="grid grid-cols-2 gap-3">
+      <% @container_types.each do |type| %>
+        <% balance = @container_balances[type.id] %>
+        <div class="rh-card p-4"><div class="text-[12px]" style="color:var(--muted);"><%= type.name %> en poder</div><strong class="text-[22px]"><%= balance&.opening_known? ? balance.quantity : "Pendiente de confirmar" %></strong></div>
+      <% end %>
+    </div>
+  <% else %>
+    <div class="grid grid-cols-2 gap-3">
+      <div class="rh-card p-4"><div class="text-[12px]" style="color:var(--muted);">20 L en poder</div><strong class="text-[22px]"><%= @customer.water_balance_20l_known? ? @customer.water_balance_20l : "Pendiente de confirmar" %></strong></div>
+      <div class="rh-card p-4"><div class="text-[12px]" style="color:var(--muted);">12 L en poder</div><strong class="text-[22px]"><%= @customer.water_balance_12l_known? ? @customer.water_balance_12l : "Pendiente de confirmar" %></strong></div>
+    </div>
+  <% end %>
   <%= form_with url: correct_water_balance_admin_customer_path(@customer), method: :patch, class: "rh-card p-4 space-y-3" do |f| %>
     <h2 class="font-bold">Confirmar o corregir envases en poder</h2>
     <div class="grid grid-cols-2 gap-3">
-      <label class="rh-field"><span>Tamaño</span><%= f.select :size_liters, [["20 L", 20], ["12 L", 12]], {}, class: "rh-select" %></label>
+      <% if current_company.water_delivery? %>
+        <label class="rh-field"><span>Tipo de envase</span><%= f.select :container_type_id, @container_types.map { |type| [ type.name, type.id ] }, {}, class: "rh-select" %></label>
+      <% else %>
+        <label class="rh-field"><span>Tamaño</span><%= f.select :size_liters, [["20 L", 20], ["12 L", 12]], {}, class: "rh-select" %></label>
+      <% end %>
       <label class="rh-field"><span>Nuevo saldo</span><%= f.number_field :new_balance, min: 0, step: 1, required: true, class: "rh-input" %></label>
     </div>
     <label class="rh-field"><span>Motivo</span><%= f.text_area :reason, minlength: 10, required: true, class: "rh-textarea" %></label>
@@ -16,9 +29,15 @@
   <% end %>
   <div class="rh-card overflow-hidden">
     <div class="p-4 font-bold">Movimientos</div>
-    <table class="rh-table"><thead><tr><th>Fecha</th><th>Tamaño</th><th>Movimiento</th><th>Saldo</th><th>Origen</th></tr></thead><tbody>
+    <% if current_company.water_delivery? %>
+      <%= form_with url: water_balance_admin_customer_path(@customer), method: :get, class: "px-4 pb-3 flex gap-2" do |f| %>
+        <%= f.select :container_type_id, @container_types.map { |type| [ type.name, type.id ] }, { include_blank: "Todos los envases", selected: params[:container_type_id] }, class: "rh-select", aria: { label: "Filtrar envases" } %>
+        <%= f.submit "Filtrar", class: "btn-ghost" %>
+      <% end %>
+    <% end %>
+    <table class="rh-table"><thead><tr><th>Fecha</th><th>Envase</th><th>Movimiento</th><th>Saldo</th><th>Origen</th></tr></thead><tbody>
       <% @movements.each do |movement| %>
-        <tr><td><%= l(movement.created_at, format: :short) %></td><td><%= movement.size_liters %> L</td><td><%= movement.delta.positive? ? "+#{movement.delta}" : movement.delta %></td><td><%= movement.balance_before %> → <%= movement.balance_after %></td><td><%= movement.stop ? "Visita ##{movement.stop_id}" : movement.kind == "initial" ? "Saldo inicial" : "Corrección" %><% if movement.actor %> · <%= movement.actor.name %><% end %><% if movement.reason.present? %><div class="text-[11px]"><%= movement.reason %></div><% end %></td></tr>
+        <tr><td><%= l(movement.created_at, format: :short) %></td><td><%= movement.returnable_container_type&.name || "#{movement.size_liters} L" %></td><td><%= movement.delta.positive? ? "+#{movement.delta}" : movement.delta %></td><td><%= movement.balance_before %> → <%= movement.balance_after %></td><td><%= movement.stop ? "Visita ##{movement.stop_id}" : movement.kind == "initial" ? "Saldo inicial" : "Corrección" %><% if movement.actor %> · <%= movement.actor.name %><% end %><% if movement.reason.present? %><div class="text-[11px]"><%= movement.reason %></div><% end %></td></tr>
       <% end %>
     </tbody></table>
   </div>

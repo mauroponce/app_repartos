@@ -32,7 +32,7 @@ export default class extends Controller {
     "failureBox", "failureReason", "partialBox", "pendingPackages", "pendingMerchandise", "rescheduleBox", "rescheduleDate",
     "collectedAmount", "paymentMethod", "collectionException", "collectionExceptionConfirm", "collectionExceptionReason", "receiverName", "driverNotes", "attachmentsInput",
     "waterBox", "waterBalances", "waterPending", "waterDelivered20", "waterDelivered12", "waterReturned20", "waterReturned12",
-    "waterPartialBox", "waterPending20", "waterPending12", "genericCollectionBox", "waterAccountSummary", "waterCash", "waterTransfer", "waterTransferReference", "waterOverpaymentReason", "waterOverpaymentConfirm"
+    "waterAddProduct", "waterSaleTotal", "waterPartialBox", "waterPending20", "waterPending12", "genericCollectionBox", "waterAccountSummary", "waterCash", "waterTransfer", "waterTransferReference", "waterOverpaymentReason", "waterOverpaymentConfirm"
   ]
   static values = {
     companyId: Number,
@@ -172,6 +172,15 @@ export default class extends Controller {
       }
       if (op.action_type === "close_stop") {
         const p = op.payload
+        // Este editor sólo entiende el contrato histórico. Conservar el cierre dinámico
+        // pendiente sin proyectarlo como una venta de cero ni habilitar otro cierre.
+        if (snapshot.business_type === "water_delivery" && (p.payload_version === 3 || Array.isArray(p.product_lines))) {
+          snapshot.routes.forEach((route) => {
+            const stop = route.stops.find((item) => Number(item.id) === Number(p.stop_id))
+            if (stop) stop.pending_sync = true
+          })
+          return
+        }
         if (snapshot.business_type === "water_delivery") this.applyLocalWaterOperation(snapshot, p)
         snapshot.routes.forEach((r) => {
           const stop = r.stops.find((s) => s.id === p.stop_id)
@@ -394,6 +403,7 @@ export default class extends Controller {
       this.waterDelivered12Target.value = stop.water_delivered_12l || stop.water_planned_12l || 0
       this.waterReturned20Target.value = stop.water_returned_20l || 0
       this.waterReturned12Target.value = stop.water_returned_12l || 0
+      if (this.isWaterDelivery()) this.renderWaterProducts(stop)
       this.updateWaterPending()
     }
     this.collectionExceptionConfirmTarget.checked = false
@@ -442,6 +452,59 @@ export default class extends Controller {
     this.updateWaterPending()
   }
 
+  renderWaterProducts(stop) {
+    if (!this.hasWaterAddProductTarget) return
+    const products = stop.dynamic_catalog?.products || []
+    let addable = 0
+    for (const size of [20, 12]) {
+      const row = this.waterBoxTarget.querySelector(`[data-water-product-row="${size}"]`)
+      const addButton = this.waterBoxTarget.querySelector(`[data-water-add-size="${size}"]`)
+      if (!row || !addButton) continue
+      const product = products.find((entry) => entry.historical_key === `water_${size}l` && entry.available_for_delivery)
+      const planned = Number(stop[`water_planned_${size}l`] || 0)
+      const delivered = Number(this[`waterDelivered${size}Target`].value || 0)
+      const name = product?.name || `Bidón de ${size} L`
+      const price = product ? product.unit_price : stop[`water_unit_price_${size}l`]
+      row.querySelector(`[data-water-product-name="${size}"]`).textContent = name
+      row.querySelector(`[data-water-product-info="${size}"]`).textContent = `Previstos: ${planned} · ${price == null ? "Precio sin configurar" : `$${Number(price).toLocaleString("es-AR")} por unidad`}`
+      row.hidden = planned === 0 && delivered === 0
+      addButton.hidden = !row.hidden
+      addButton.textContent = name
+      if (row.hidden) addable += 1
+    }
+    this.waterAddProductTarget.hidden = addable === 0
+    this.waterAddProductTarget.open = false
+  }
+
+  addWaterProduct(event) {
+    const size = event.currentTarget.dataset.waterAddSize
+    const row = this.waterBoxTarget.querySelector(`[data-water-product-row="${size}"]`)
+    if (!row) return
+    row.hidden = false
+    event.currentTarget.hidden = true
+    this.waterAddProductTarget.open = false
+    this.waterAddProductTarget.hidden = !this.waterAddProductTarget.querySelector("[data-water-add-size]:not([hidden])")
+    this[`waterDelivered${size}Target`].focus()
+  }
+
+  changeWaterQuantity(event) {
+    const input = this[`${event.currentTarget.dataset.waterInput}Target`]
+    const value = Number(input.value || 0)
+    input.value = Math.max(0, (Number.isSafeInteger(value) ? value : 0) + Number(event.currentTarget.dataset.waterDelta))
+    this.updateWaterPending()
+  }
+
+  updateWaterBalances(stop) {
+    const parts = [20, 12].map((size) => {
+      if (stop[`water_balance_${size}l_known`] !== true) return `${size} L: saldo desconocido`
+      const before = Number(stop[`water_balance_${size}l`] || 0)
+      const delivered = Number(this[`waterDelivered${size}Target`].value || 0)
+      const returned = Number(this[`waterReturned${size}Target`].value || 0)
+      return `${size} L: ${before} antes · ${before + delivered - returned} después`
+    })
+    this.waterBalancesTarget.textContent = parts.join(" · ")
+  }
+
   updateWaterPending() {
     if (this.waterBoxTarget.hidden) return
     const stop = this.findStop(Number(this.stopIdTarget.value))
@@ -451,13 +514,21 @@ export default class extends Controller {
     this.waterPendingTarget.textContent = this.isWaterDelivery()
       ? `Diferencia respecto de lo habitual: ${pending20} de 20 L · ${pending12} de 12 L. Sólo anotá pendientes si quedaron confirmados.`
       : `Pendientes: ${pending20} de 20 L · ${pending12} de 12 L`
-    if (this.isWaterDelivery()) this.updateWaterAccountSummary()
+    if (this.isWaterDelivery()) {
+      this.updateWaterBalances(stop)
+      this.updateWaterAccountSummary()
+    }
   }
 
   updateWaterAccountSummary() {
     const stop = this.findStop(Number(this.stopIdTarget.value))
     if (!stop || !this.isWaterDelivery()) return
     try {
+      if ([20, 12].some((size) => Number(this[`waterDelivered${size}Target`].value || 0) > 0 && stop[`water_unit_price_${size}l`] == null)) {
+        this.waterAccountSummaryTarget.textContent = "Falta el precio de un producto para calcular la venta."
+        if (this.hasWaterSaleTotalTarget) this.waterSaleTotalTarget.textContent = "Venta: sin precio"
+        return
+      }
       const previous = moneyToCents(stop.account_balance || 0)
       const sale = BigInt(this.waterDelivered20Target.value || 0) * moneyToCents(stop.water_unit_price_20l || 0) +
         BigInt(this.waterDelivered12Target.value || 0) * moneyToCents(stop.water_unit_price_12l || 0)
@@ -466,6 +537,7 @@ export default class extends Controller {
       const due = previous + sale
       const remaining = due - cash
       const ars = (cents) => `$${Number(centsToMoney(cents)).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      if (this.hasWaterSaleTotalTarget) this.waterSaleTotalTarget.textContent = `Venta: ${ars(sale)}`
       const previousLabel = previous < 0n ? "Saldo a favor anterior" : "Deuda anterior"
       const lines = [
         `${previousLabel}: ${stop.account_opening_known !== true ? "pendiente de confirmar" : ars(previous < 0n ? -previous : previous)}`,
@@ -480,6 +552,7 @@ export default class extends Controller {
       this.waterAccountSummaryTarget.textContent = lines.join("\n")
     } catch (_error) {
       this.waterAccountSummaryTarget.textContent = "Revisá los importes para calcular el saldo."
+      if (this.hasWaterSaleTotalTarget) this.waterSaleTotalTarget.textContent = "Venta: revisar"
     }
   }
 
@@ -544,7 +617,20 @@ export default class extends Controller {
 
   async submitClosure(event) {
     event.preventDefault()
+    if (!this.isWaterDelivery()) return this.performClosure()
+    if (this.closureSubmitting) return
+    this.closureSubmitting = true
+    const button = event.currentTarget.querySelector('[type="submit"]')
+    if (button) button.disabled = true
+    try {
+      await this.performClosure()
+    } finally {
+      this.closureSubmitting = false
+      if (button) button.disabled = false
+    }
+  }
 
+  async performClosure() {
     const stopId = parseInt(this.stopIdTarget.value, 10)
     const status = this.statusInputTarget.value
     const waterProfile = this.isWaterDelivery()
@@ -744,13 +830,19 @@ export default class extends Controller {
         deliveredTarget.focus()
         return false
       }
+      if (waterProfile && delivered > 0 && stop[`water_unit_price_${size}l`] == null) {
+        this.showError(`Falta el precio de ${size} L. Pedí revisión a administración.`)
+        return false
+      }
       if (waterProfile && delivered > 0 && !this.snapshot.water_sizes.includes(size)) {
         this.showError(`El formato de ${size} L no está habilitado para venta.`)
         return false
       }
       if (waterProfile && delivered > planned) extra = true
       if (returned > balance + delivered) {
-        this.showError(`Revisá los vacíos de ${size} L: el cliente tiene ${balance} y recibe ${delivered}.`)
+        const unknown = waterProfile && stop[`water_balance_${size}l_known`] !== true
+        this.showError(unknown ? `El saldo inicial de ${size} L es desconocido. Pedí revisión antes de registrar esa devolución.` :
+          `Revisá los vacíos de ${size} L: el cliente tiene ${balance} y recibe ${delivered}.`)
         returnedTarget.focus()
         return false
       }
@@ -1095,6 +1187,10 @@ export default class extends Controller {
       op.action_type === "close_stop" && op.sync_state === "rejected" && Number(op.payload.stop_id) === stopId
     )
     if (!rejected) return
+    if (rejected.payload?.payload_version === 3 || Array.isArray(rejected.payload?.product_lines)) {
+      this.showError("Este cierre contiene productos que esta versión no puede editar. Pedí revisión a administración; los datos y evidencias siguen guardados.")
+      return
+    }
     await this.loadRoutes()
     const stop = this.findStop(stopId)
     if (!stop || stop.status !== "pending") {
@@ -1121,6 +1217,7 @@ export default class extends Controller {
     this.waterOverpaymentReasonTarget.value = payload.overpayment_reason || ""
     this.driverNotesTarget.value = payload.driver_notes || ""
     this.receiverNameTarget.value = payload.receiver_name || ""
+    this.renderWaterProducts(stop)
     this.toggleClosureFields()
   }
 

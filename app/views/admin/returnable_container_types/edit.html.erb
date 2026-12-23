@@ -1,0 +1,7 @@
+<% content_for :title, "Editar envase" %>
+<header class="rh-header"><h1>Editar envase</h1></header>
+<div class="rh-page"><%= form_with model: [:admin, @container], class: "rh-card p-5 space-y-4" do |f| %>
+  <% if @container.errors.any? %><p style="color:var(--amber)"><%= @container.errors.full_messages.to_sentence %></p><% end %>
+  <label class="rh-field"><span>Nombre del envase</span><%= f.text_field :name, required: true, class: "rh-input" %></label>
+  <div class="flex gap-2"><%= f.submit "Guardar envase", class: "btn-primary" %><%= link_to "Cancelar", admin_returnable_container_types_path, class: "btn-ghost" %></div>
+<% end %></div>

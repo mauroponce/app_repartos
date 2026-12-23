@@ -1,0 +1,26 @@
+<%
+  submitted = params[:customer_products_present] == "1"
+  configurations = customer.persisted? ? customer.customer_products.includes(:product).to_a : []
+  usual_rows = submitted ? Array(params[:usual_products]).map { |row| row.to_unsafe_h } : configurations.filter_map { |entry| { "product_id" => entry.product_id.to_s, "quantity" => entry.usual_quantity } unless entry.usual_quantity.nil? }
+  price_rows = submitted ? Array(params[:special_prices]).map { |row| row.to_unsafe_h } : configurations.filter_map { |entry| { "product_id" => entry.product_id.to_s, "price" => entry.special_price.to_s("F") } unless entry.special_price.nil? }
+%>
+<div data-controller="customer-products" class="space-y-4">
+  <%= hidden_field_tag :customer_products_present, "1" %>
+  <section class="pt-3 border-t space-y-2" style="border-color:var(--stroke);">
+    <h3 class="font-bold text-[13px]">Consumo habitual</h3>
+    <p class="text-[12px]" style="color:var(--muted);">Es una previsión, no una venta. Los productos adicionales todavía no se incluyen en el reparto.</p>
+    <div data-customer-products-target="usualRows" class="space-y-2">
+      <% usual_rows.each do |row| %><%= render "admin/customers/customer_product_row", type: :usual, row: row %><% end %>
+    </div>
+    <button type="button" class="btn-ghost" data-action="customer-products#addUsual">+ Agregar producto</button>
+    <template data-customer-products-target="usualTemplate"><%= render "admin/customers/customer_product_row", type: :usual, row: {} %></template>
+  </section>
+  <details class="pt-3 border-t" style="border-color:var(--stroke);" <%= "open" if price_rows.any? %>>
+    <summary class="font-bold text-[13px] cursor-pointer">Precios especiales</summary>
+    <div class="space-y-2 mt-2" data-customer-products-target="priceRows">
+      <% price_rows.each do |row| %><%= render "admin/customers/customer_product_row", type: :price, row: row %><% end %>
+    </div>
+    <button type="button" class="btn-ghost mt-2" data-action="customer-products#addPrice">+ Agregar precio especial</button>
+    <template data-customer-products-target="priceTemplate"><%= render "admin/customers/customer_product_row", type: :price, row: {} %></template>
+  </details>
+</div>

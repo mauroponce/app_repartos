@@ -56,6 +56,28 @@ end %>
     </table></div>
   </section>
 
+  <% if @catalog_comparison %>
+    <section class="rh-card p-5 space-y-4" aria-labelledby="catalog-comparison-title">
+      <h2 id="catalog-comparison-title" class="text-base font-bold">Productos y envases declarados</h2>
+      <p class="text-xs" style="color:var(--muted)">Se muestran los datos originales de cada operación. Los nombres son actuales; un precio ausente no se reconstruye.</p>
+      <% [["Productos", @catalog_comparison[:products]], ["Envases devueltos", @catalog_comparison[:returns]]].each do |title, entries| %>
+        <h3 class="font-semibold"><%= title %></h3>
+        <% if entries.empty? %><p>Sin datos declarados.</p><% end %>
+        <% entries.each do |entry| %>
+          <div class="rounded-lg p-3" style="background:var(<%= entry[:different] ? '--amberbg' : '--secondary' %>)">
+            <p class="font-semibold"><%= entry[:name] %><%= " · Diferente" if entry[:different] %></p>
+            <% [["Confirmado", entry[:confirmed]], ["Rechazado", entry[:rejected]]].each do |label, values| %>
+              <p class="mt-1"><strong><%= label %>:</strong>
+                <% if values.nil? %>Sin informar
+                <% else %><%= values.map { |value| value.map { |key, data| "#{ { 'delivered_quantity' => 'Entregados', 'pending_quantity' => 'Pendientes', 'unit_price' => 'Precio', 'quantity' => 'Devueltos', 'dato_inválido' => 'Dato inválido' }.fetch(key, key) }: #{data.nil? ? 'sin informar' : data}" }.join(' · ') }.join(' / ') %><% end %>
+              </p>
+            <% end %>
+          </div>
+        <% end %>
+      <% end %>
+    </section>
+  <% end %>
+
   <section class="rh-card p-5" aria-labelledby="evidence-title">
     <h2 id="evidence-title" class="text-base font-bold">Evidencias</h2>
     <p class="mt-1 text-xs" style="color:var(--muted)">Las evidencias guardadas en el teléfono podrían llegar después de esta revisión.</p>

@@ -6,6 +6,9 @@ module Admin
       @stop = operation_stop
       @confirmed = confirmed_operation(@stop)
       @evidences = @operation.sync_operation_evidences.with_attached_file
+      if current_company.water_delivery? && [ @confirmed, @operation ].compact.any? { |op| op.payload.key?("product_lines") || op.payload.key?("container_returns") }
+        @catalog_comparison = DriverSync::ClosureComparison.call(company: current_company, confirmed: @confirmed, rejected: @operation)
+      end
     end
 
     def resolve

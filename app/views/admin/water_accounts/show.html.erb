@@ -52,6 +52,10 @@
         <div class="wa-containers">
           <div><strong><%= @customer.water_balance_20l_known? ? @customer.water_balance_20l : "—" %></strong><span>de 20 L</span></div>
           <div><strong><%= @customer.water_balance_12l_known? ? @customer.water_balance_12l : "—" %></strong><span>de 12 L</span></div>
+          <% @customer.customer_container_balances.includes(:returnable_container_type).each do |balance| %>
+            <% next if balance.returnable_container_type.historical_key.present? %>
+            <div><strong><%= balance.opening_known? ? balance.quantity : "—" %></strong><span><%= balance.returnable_container_type.name %></span></div>
+          <% end %>
         </div>
         <div class="wa-small">Envases en poder del cliente</div>
       </div>

@@ -1,0 +1,12 @@
+<% content_for :title, "Tipos de envase" %>
+<header class="rh-header"><h1>Tipos de envase retornable</h1><%= link_to "Volver a productos", admin_products_path, class: "btn-ghost" %></header>
+<div class="rh-page"><div class="rh-page-stack">
+  <%= form_with model: [:admin, @container], class: "rh-card p-4 flex flex-wrap items-end gap-3" do |f| %>
+    <% if @container.errors.any? %><p style="color:var(--amber)"><%= @container.errors.full_messages.to_sentence %></p><% end %>
+    <label class="rh-field"><span>Nombre del envase</span><%= f.text_field :name, required: true, class: "rh-input" %></label>
+    <%= f.submit "Crear envase", class: "btn-primary" %>
+  <% end %>
+  <div class="rh-card"><table class="rh-table"><thead><tr><th>Envase</th><th>Acción</th></tr></thead><tbody>
+    <% @containers.each do |container| %><tr><td><%= container.name %></td><td><%= link_to "Editar", edit_admin_returnable_container_type_path(container), class: "underline" %></td></tr><% end %>
+  </tbody></table></div>
+</div></div>

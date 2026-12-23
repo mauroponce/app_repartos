@@ -13,6 +13,8 @@ class Customer < ApplicationRecord
 
   belongs_to :locality
   belongs_to :usual_driver, class_name: "User", optional: true
+  has_many :customer_container_balances, dependent: :destroy
+  has_many :customer_products, dependent: :destroy
   has_many :customer_schedules, dependent: :destroy
   has_many :stops, dependent: :restrict_with_error
   has_many :deliveries, dependent: :restrict_with_error
@@ -41,6 +43,8 @@ class Customer < ApplicationRecord
   before_validation :invalidate_changed_address
   before_validation :normalize_blank_water_name
   after_save { self.location_confirmed_for_address = false }
+  after_save :sync_legacy_container_balances, if: -> { company&.water_delivery? }
+  after_save :sync_legacy_water_quantities, if: -> { company&.water_delivery? }
 
   scope :active, -> { where(active: true) }
   scope :located, -> { where.not(latitude: nil, longitude: nil) }
@@ -110,6 +114,14 @@ class Customer < ApplicationRecord
   end
 
   private
+
+  def sync_legacy_container_balances
+    ContainerBalances::LegacyProjection.sync!(self)
+  end
+
+  def sync_legacy_water_quantities
+    CustomerProducts::LegacyQuantities.sync!(self)
+  end
 
   def normalize_blank_water_name
     self.name = "" if company&.water_delivery? && name.nil?

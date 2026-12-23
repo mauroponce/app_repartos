@@ -9,7 +9,7 @@ Al dar de alta un cliente nuevo o incorporar uno ya existente en la distribuidor
 ## Jornada
 
 - En Recurrentes se organiza la frecuencia; en Repartos / Mapa se preparan y asignan visitas, se revisan pines, repartidor y vehículo y se publica la ruta. El consumo habitual es una estimación; una cantidad confirmada representa un pedido confirmado.
-- La PWA registra bidones efectivamente entregados y vacíos retirados por formato. La venta usa solamente lo entregado y el precio fijado en la visita. Una visita sin compra puede registrar retiro o pago de deuda sin generar venta ni reintento automático.
+- La PWA registra bidones efectivamente entregados y vacíos retirados por formato. Las líneas de visita conservan el precio fijado y la venta usa solamente lo entregado. Los productos adicionales pueden quedar preparados internamente, pero todavía no se incluyen en la previsión operativa ni se pueden cerrar desde la PWA. Una visita sin compra puede registrar retiro o pago de deuda sin generar venta ni reintento automático.
 - Una entrega parcial requiere cantidades pendientes expresamente confirmadas y fecha de reprogramación. También se pueden registrar no entrega y reprogramación. Las visitas y cobros anteriores conservan su historia.
 - Se admite efectivo, transferencia o ambos. El efectivo se acredita; la transferencia queda pendiente hasta revisión administrativa. Una transferencia pendiente no reduce la deuda confirmada. Ante posible duplicación de un cobro, se pide confirmación y motivo.
 - Clientes / Cobranzas prioriza clientes con deuda; permite búsqueda, filtros y orden, registro de pagos y exportaciones de clientes, movimientos y visitas. Cada cliente tiene una cuenta corriente simplificada con movimientos y apertura; pagos de oficina no integran la caja del repartidor.
@@ -17,3 +17,7 @@ Al dar de alta un cliente nuevo o incorporar uno ya existente en la distribuidor
 - Ante dos cierres con distintos identificadores, administración revisa el conflicto y puede conciliarlo como duplicado sólo si existe un cierre confirmado, dejando motivo. Ver [sincronización](../.agents/skills/driver-pwa/SKILL.md).
 
 Los pagos conservan fecha de operación, sincronización o carga y revisión. Las exportaciones de movimientos filtran por fecha efectiva y distinguen la fecha del asiento. Un ajuste de cuenta con motivo no es un movimiento de caja ni modifica un pago confirmado.
+
+## Envases por tipo
+
+En la ficha del cliente se muestran los tipos configurados, su saldo o la indicación de apertura desconocida; el historial se puede filtrar por tipo. Administración puede registrar la apertura o ajustar el saldo con motivo, sin generar deuda. El saldo representa envases en poder del cliente: entrega menos devolución explícita; no se permiten saldos negativos. Los bidones de 20 y 12 L conservan la compatibilidad con la PWA y el importador actuales. Los tipos adicionales y los factores de conversión se configuran en el catálogo, pero todavía no están habilitados para el cierre de reparto. Los detalles de migración, fuentes de verdad y auditoría están en [catálogo de productos](product-catalog.md#envases-retornables-dinámicos).

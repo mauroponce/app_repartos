@@ -12,6 +12,9 @@ module DriverSync
     def call
       op_id = @params["operation_id"].to_s.strip
       raise ArgumentError, "operation_id es obligatorio" if op_id.blank?
+      if @params["payload"].is_a?(Hash) && @params["payload"]["payload_version"] == 3 && !op_id.match?(/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i)
+        raise ArgumentError, "operation_id debe ser un UUID válido"
+      end
 
       existing = @company.sync_operations.find_by(operation_id: op_id)
       if existing
@@ -65,7 +68,7 @@ module DriverSync
       existing = @company.sync_operations.find_by!(operation_id: op_id)
       raise ArgumentError, "La operación pertenece a otro repartidor" if existing.user_id != @user.id
       Result.new(operation: existing, idempotent_replay: true)
-    rescue ActiveRecord::RecordInvalid, Water::RecordPayment::InvalidPayment, Water::RecordSale::InvalidSale => e
+    rescue ActiveRecord::RecordInvalid, Water::RecordPayment::InvalidPayment, Water::RecordSale::InvalidSale, Water::ApplyClosure::Conflict => e
       rejected_op = @company.sync_operations.new(
         user: @user,
         operation_id: op_id,
@@ -294,6 +297,23 @@ module DriverSync
     end
 
     def apply_water_visit(sync_op, stop, route, payload, client_time, new_status, rescheduled_date)
+      if payload["payload_version"] == 3
+        begin
+          payload = DriverSync::CatalogClosureAdapter.call(stop: stop, payload: payload)
+        rescue DriverSync::CatalogClosureAdapter::PriceConflict => e
+          sync_op.status = "conflict"
+          sync_op.error_message = e.message
+          return
+        rescue DriverSync::CatalogClosureAdapter::InvalidPayload => e
+          sync_op.status = "rejected"
+          sync_op.error_message = e.message
+          return
+        end
+      elsif payload.key?("product_lines") || payload.key?("container_returns")
+        sync_op.status = "rejected"
+        sync_op.error_message = "La versión de cierre dinámico es inválida."
+        return
+      end
       unless payload["payload_version"].to_i == 2
         sync_op.status = "rejected"
         sync_op.error_message = "Actualizá la aplicación para cerrar visitas de agua. La operación queda disponible para revisión."
@@ -339,9 +359,7 @@ module DriverSync
         return
       end
 
-      sale_value = Water::ApplyClosure::SIZES.sum do |_size, suffix|
-        Integer(payload["water_delivered_#{suffix}"].presence || 0) * stop.public_send("water_unit_price_#{suffix}").to_d
-      end
+      sale_value = water_closure.sale_value
       confirmed_due = [ stop.customer.water_account_balance + sale_value, 0.to_d ].max
       projected_due = [ confirmed_due - stop.customer.water_pending_transfers, 0.to_d ].max
       if payment_amounts.sum(&:last) > projected_due &&

@@ -107,6 +107,38 @@
           </div>
         <% end %>
 
+        <% if current_company.water_delivery? %>
+          <div data-driver-pwa-target="waterBox" hidden class="rh-card p-3 space-y-3">
+            <div class="font-bold text-[13px]">Productos entregados</div>
+            <% [20, 12].each do |size| %>
+              <% if current_company.water_sizes.include?(size) %>
+                <div data-water-product-row="<%= size %>" class="rounded-xl border p-3 space-y-2" style="border-color:var(--stroke);">
+                  <div class="font-semibold" data-water-product-name="<%= size %>">Bidón de <%= size %> L</div>
+                  <div class="text-[12px]" style="color:var(--muted);" data-water-product-info="<%= size %>"></div>
+                  <div class="flex items-center gap-2">
+                    <button type="button" class="btn-ghost min-h-[44px] min-w-[44px]" aria-label="Disminuir entregados <%= size %> L" data-water-input="waterDelivered<%= size %>" data-water-delta="-1" data-action="driver-pwa#changeWaterQuantity">−</button>
+                    <input aria-label="Entregados <%= size %> L" type="number" min="0" step="1" inputmode="numeric" class="rh-input text-center" data-driver-pwa-target="waterDelivered<%= size %>" data-action="input->driver-pwa#updateWaterPending">
+                    <button type="button" class="btn-ghost min-h-[44px] min-w-[44px]" aria-label="Aumentar entregados <%= size %> L" data-water-input="waterDelivered<%= size %>" data-water-delta="1" data-action="driver-pwa#changeWaterQuantity">+</button>
+                  </div>
+                </div>
+              <% else %><input type="hidden" value="0" data-driver-pwa-target="waterDelivered<%= size %>"><% end %>
+            <% end %>
+            <details data-driver-pwa-target="waterAddProduct" hidden>
+              <summary class="btn-ghost min-h-[44px] cursor-pointer">+ Agregar producto</summary>
+              <% current_company.water_sizes.each do |size| %>
+                <button type="button" class="btn-ghost w-full min-h-[44px]" data-water-add-size="<%= size %>" data-action="driver-pwa#addWaterProduct">Bidón de <%= size %> L</button>
+              <% end %>
+            </details>
+            <div class="font-bold text-[13px]">Envases devueltos</div>
+            <p class="text-[12px] m-0" data-driver-pwa-target="waterBalances" aria-live="polite"></p>
+            <% [20, 12].each do |size| %>
+              <label class="rh-field"><span><%= size %> L vacíos retirados</span>
+                <input type="number" min="0" step="1" inputmode="numeric" class="rh-input" data-driver-pwa-target="waterReturned<%= size %>" data-action="input->driver-pwa#updateWaterPending">
+              </label>
+            <% end %>
+            <p class="text-[12px] m-0" data-driver-pwa-target="waterPending" style="color:var(--muted);"></p>
+          </div>
+        <% else %>
         <div data-driver-pwa-target="waterBox" hidden class="rh-card p-3 space-y-3">
           <div class="font-bold text-[13px]">Bidones y envases</div>
           <p class="text-[12px] m-0" data-driver-pwa-target="waterBalances"></p>
@@ -118,6 +150,8 @@
           </div>
           <p class="text-[12px] m-0" data-driver-pwa-target="waterPending" style="color:var(--muted);"></p>
         </div>
+
+        <% end %>
 
         <div data-driver-pwa-target="rescheduleBox" hidden>
           <label class="rh-field">
@@ -203,7 +237,8 @@
         </div>
       </div>
 
-      <div class="px-5 py-3.5 border-t flex justify-end gap-2" style="border-color:var(--stroke);">
+      <div class="px-5 py-3.5 border-t flex <%= "flex-wrap" if current_company.water_delivery? %> justify-end gap-2" style="border-color:var(--stroke);">
+        <% if current_company.water_delivery? %><span class="w-full text-[12px] font-semibold" data-driver-pwa-target="waterSaleTotal" aria-live="polite"></span><% end %>
         <button type="button" class="btn-ghost" data-action="driver-pwa#closeModal">Cancelar</button>
         <button type="submit" class="btn-primary flex-1">Guardar cierre</button>
       </div>

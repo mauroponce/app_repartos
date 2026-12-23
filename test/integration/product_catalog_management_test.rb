@@ -1,0 +1,150 @@
+require "test_helper"
+
+class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
+  setup do
+    @locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Catálogo")
+    @company = Company.create!(name: "Agua", province_name: "Buenos Aires", business_type: "water_delivery",
+      water_price_20l: "1000.50", water_price_12l: "800.00")
+    @other = Company.create!(name: "Otra", province_name: "Buenos Aires", business_type: "water_delivery",
+      water_price_20l: 100, water_price_12l: 80)
+    @admin = @company.users.create!(name: "Admin", email_address: "catalog-admin@test.com", password: "password123", role: "admin")
+    sign_in(@admin)
+  end
+
+  test "create edit toggle and create a shared container" do
+    post admin_products_path, params: { product: { name: "Soda", price: "150.50", sale_unit: "pack", position: 3, active: true }, new_container_name: "Sifón" }
+    assert_redirected_to admin_products_path
+    product = @company.products.find_by!(name: "Soda")
+    assert_equal "Sifón", product.returnable_container_type.name
+    assert_equal BigDecimal("150.50"), product.price
+    patch admin_product_path(product), params: { product: { name: "Soda grande", price: "175.25", sale_unit: "crate", position: 1, active: true, returnable_container_type_id: product.returnable_container_type_id } }
+    assert_redirected_to admin_products_path
+    assert_equal BigDecimal("175.25"), product.reload.price
+    patch toggle_admin_product_path(product)
+    assert_not product.reload.active?
+    patch toggle_admin_product_path(product)
+    assert product.reload.active?
+    post admin_products_path, params: { product: { name: "Soda chica", price: "100", sale_unit: "unit", position: 0, active: true, returnable_container_type_id: product.returnable_container_type_id } }
+    assert_equal 2, product.returnable_container_type.products.count
+  end
+
+  test "historical prices update company and preserve existing visits while new planning uses price" do
+    customer = @company.customers.create!(name: "Cliente", street: "Mitre", locality: @locality, water_usual_20l: 1)
+    old_stop = @company.stops.create!(customer: customer, scheduled_date: Date.current, water_unit_price_20l: 1000.50)
+    date = Date.current + 1.day
+    @company.customer_schedules.create!(customer: customer, weekday: date.cwday, interval_weeks: 1, starts_on: date)
+    product = @company.products.find_by!(historical_key: "water_20l")
+    patch admin_product_path(product), params: { product: { name: product.name, price: "2000.25", position: 0 } }
+    assert_redirected_to admin_products_path
+    assert_equal BigDecimal("2000.25"), @company.reload.water_price_20l
+    assert_equal BigDecimal("2000.25"), product.reload.price
+    assert_equal BigDecimal("1000.50"), old_stop.reload.water_unit_price_20l
+    Planning::MaterializeDayStops.new(company: @company, scheduled_date: date).call
+    assert_equal BigDecimal("2000.25"), @company.stops.find_by!(scheduled_date: date).water_unit_price_20l
+  end
+
+  test "bulk preview and confirmation round decimals atomically and reject stale or invalid values" do
+    first = @company.products.find_by!(historical_key: "water_20l")
+    second = @company.products.create!(name: "Soda", price: 10, sale_unit: "unit")
+    post preview_prices_admin_products_path, params: { product_ids: [ first.id, second.id ], prices: { first.id => "1000.50", second.id => "10.01" }, percentage: "12.50" }
+    assert_response :success
+    assert_select "input[name='changes[#{second.id}][new_price]'][value='11.26']"
+    patch update_prices_admin_products_path, params: { changes: { first.id => { old_price: "1000.50", new_price: "1125.56" }, second.id => { old_price: "10", new_price: "11.26" } } }
+    assert_redirected_to admin_products_path
+    assert_equal BigDecimal("1125.56"), @company.reload.water_price_20l
+    assert_equal BigDecimal("1125.56"), first.reload.price
+    assert_equal BigDecimal("11.26"), second.reload.price
+    patch update_prices_admin_products_path, params: { changes: { first.id => { old_price: "1125.56", new_price: "1300" }, second.id => { old_price: "10", new_price: "12" } } }
+    assert_redirected_to prices_admin_products_path
+    assert_equal BigDecimal("1125.56"), @company.reload.water_price_20l
+    assert_equal BigDecimal("11.26"), second.reload.price
+    post preview_prices_admin_products_path, params: { product_ids: [ first.id ], prices: { first.id => "100" }, percentage: "-2" }
+    assert_redirected_to prices_admin_products_path
+    patch update_prices_admin_products_path, params: { changes: { first.id => { old_price: "1125.56", new_price: "-1" } } }
+    assert_redirected_to prices_admin_products_path
+    assert_equal BigDecimal("1125.56"), first.reload.price
+  end
+
+  test "settings and both historical products share prices" do
+    patch admin_settings_path, params: { company: { water_price_20l: "1350.25", water_price_12l: "900.75" } }
+    assert_redirected_to admin_settings_path
+    assert_equal BigDecimal("1350.25"), @company.products.find_by!(historical_key: "water_20l").price
+    assert_equal BigDecimal("900.75"), @company.products.find_by!(historical_key: "water_12l").price
+    historical = @company.products.find_by!(historical_key: "water_12l")
+    patch admin_product_path(historical), params: { product: { name: historical.name, price: "950.55", position: 1 } }
+    assert_redirected_to admin_products_path
+    assert_equal BigDecimal("950.55"), @company.reload.water_price_12l
+    assert_equal BigDecimal("950.55"), historical.reload.price
+  end
+
+  test "reject invalid amounts without creating a product or a container" do
+    post admin_products_path, params: { product: { name: "Soda", price: "-1", sale_unit: "unit", position: 0 }, new_container_name: "Sifón" }
+    assert_response :unprocessable_entity
+    assert_not @company.products.exists?(name: "Soda")
+    assert_not @company.returnable_container_types.exists?(name: "Sifón")
+    post admin_products_path, params: { product: { name: "Soda", price: "", sale_unit: "unit", position: 0 } }
+    assert_response :unprocessable_entity
+    post admin_products_path, params: { product: { name: "Soda", price: "1.001", sale_unit: "unit", position: 0 } }
+    assert_response :unprocessable_entity
+    post preview_prices_admin_products_path, params: { product_ids: [ @company.products.first.id ], prices: { @company.products.first.id => "2" }, percentage: "no" }
+    assert_redirected_to prices_admin_products_path
+  end
+
+  test "container management and filters remain company scoped" do
+    post admin_returnable_container_types_path, params: { returnable_container_type: { name: "Sifón" } }
+    container = @company.returnable_container_types.find_by!(name: "Sifón")
+    patch admin_returnable_container_type_path(container), params: { returnable_container_type: { name: "Retornable" } }
+    assert_equal "Retornable", container.reload.name
+    @company.products.create!(name: "Soda", price: 100, active: false)
+    get admin_products_path, params: { q: "Soda", status: "inactive" }
+    assert_response :success
+    assert_select "td", text: "Soda"
+    assert_select "td", text: "Bidón de agua de 20 L", count: 0
+  end
+
+  test "restrict foreign products containers and historical changes" do
+    foreign = @other.products.first
+    get edit_admin_product_path(foreign)
+    assert_response :not_found
+    patch admin_product_path(foreign), params: { product: { name: "Invadido", price: 1 } }
+    assert_response :not_found
+    patch update_prices_admin_products_path, params: { changes: { foreign.id => { old_price: foreign.price, new_price: 1 } } }
+    assert_response :not_found
+    post admin_products_path, params: { product: { name: "Invadido", price: 1, returnable_container_type_id: @other.returnable_container_types.first.id } }
+    assert_response :not_found
+    historical = @company.products.find_by!(historical_key: "water_20l")
+    patch admin_product_path(historical), params: { product: { name: historical.name, price: 1, active: false } }
+    assert_response :unprocessable_entity
+    patch toggle_admin_product_path(historical)
+    assert historical.reload.active?
+    assert_equal BigDecimal("1000.50"), @company.reload.water_price_20l
+    get edit_admin_returnable_container_type_path(@other.returnable_container_types.first)
+    assert_response :not_found
+  end
+
+  test "other profiles and drivers cannot access catalog" do
+    general = Company.create!(name: "General", province_name: "Buenos Aires")
+    admin = general.users.create!(name: "General", email_address: "catalog-general@test.com", password: "password123", role: "admin")
+    sign_in(admin)
+    get admin_products_path
+    assert_response :not_found
+    get admin_returnable_container_types_path
+    assert_response :not_found
+    get admin_settings_path
+    assert_select "a", text: "Productos y precios", count: 0
+    driver = @company.users.create!(name: "Chofer", email_address: "catalog-driver@test.com", password: "password123", role: "driver")
+    sign_in(driver)
+    get admin_products_path
+    assert_response :redirect
+    post admin_products_path, params: { product: { name: "Soda", price: 10 } }
+    assert_response :redirect
+    assert_not @company.products.exists?(name: "Soda")
+  end
+
+  private
+
+  def sign_in(user)
+    delete session_path if cookies[:session_id].present?
+    post session_path, params: { email_address: user.email_address, password: "password123" }
+  end
+end

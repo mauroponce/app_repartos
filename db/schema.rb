@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_010000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_050100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -75,6 +75,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_010000) do
     t.check_constraint "water_price_20l >= 0::numeric AND water_price_12l >= 0::numeric AND (business_type::text = 'water_delivery'::text AND water_enabled AND (water_20l_enabled OR water_12l_enabled) AND (NOT water_20l_enabled OR water_price_20l IS NOT NULL) AND (NOT water_12l_enabled OR water_price_12l IS NOT NULL) OR business_type::text = 'general_delivery'::text AND (NOT water_enabled OR water_price_20l IS NOT NULL AND water_price_12l IS NOT NULL))", name: "companies_valid_water_prices"
   end
 
+  create_table "customer_container_balances", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "customer_id", null: false
+    t.bigint "returnable_container_type_id", null: false
+    t.integer "quantity", default: 0, null: false
+    t.boolean "opening_known", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "customer_id", "returnable_container_type_id"], name: "index_customer_container_balances_unique", unique: true
+    t.index ["company_id", "returnable_container_type_id"], name: "index_customer_container_balances_type"
+    t.index ["company_id"], name: "index_customer_container_balances_on_company_id"
+    t.check_constraint "quantity >= 0", name: "container_balances_nonnegative"
+  end
+
   create_table "customer_import_rows", force: :cascade do |t|
     t.bigint "company_id", null: false
     t.bigint "customer_import_id", null: false
@@ -132,6 +146,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_010000) do
     t.index ["company_id"], name: "index_customer_imports_on_company_id"
     t.index ["uploaded_by_id"], name: "index_customer_imports_on_uploaded_by_id"
     t.check_constraint "status::text = ANY (ARRAY['pending'::character varying::text, 'normalizing'::character varying::text, 'geocoding'::character varying::text, 'ready_for_review'::character varying::text, 'committing'::character varying::text, 'completed'::character varying::text, 'failed'::character varying::text])", name: "customer_imports_valid_status"
+  end
+
+  create_table "customer_products", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "customer_id", null: false
+    t.bigint "product_id", null: false
+    t.integer "usual_quantity"
+    t.decimal "special_price", precision: 12, scale: 2
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "customer_id", "product_id"], name: "index_customer_products_unique", unique: true
+    t.index ["company_id", "product_id"], name: "index_customer_products_on_company_id_and_product_id"
+    t.index ["company_id"], name: "index_customer_products_on_company_id"
+    t.check_constraint "special_price IS NULL OR special_price >= 0::numeric", name: "customer_products_nonnegative_price"
+    t.check_constraint "usual_quantity IS NOT NULL OR special_price IS NOT NULL", name: "customer_products_not_empty"
+    t.check_constraint "usual_quantity IS NULL OR usual_quantity >= 0", name: "customer_products_nonnegative_quantity"
   end
 
   create_table "customer_schedules", force: :cascade do |t|
@@ -195,6 +225,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_010000) do
     t.boolean "water_balance_12l_known", default: true, null: false
     t.index ["company_id", "active", "name"], name: "index_customers_on_company_id_and_active_and_name"
     t.index ["company_id", "external_code"], name: "index_customers_on_company_and_external_code", unique: true, where: "(external_code IS NOT NULL)"
+    t.index ["company_id", "id"], name: "index_customers_on_company_id_and_id", unique: true
     t.index ["company_id", "location_status"], name: "index_customers_on_company_id_and_location_status"
     t.index ["company_id", "usual_driver_id"], name: "index_customers_on_company_id_and_usual_driver_id"
     t.index ["company_id"], name: "index_customers_on_company_id"
@@ -466,6 +497,44 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_010000) do
     t.index ["key_digest"], name: "index_login_throttles_on_key_digest", unique: true
   end
 
+  create_table "products", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "returnable_container_type_id"
+    t.string "name", null: false
+    t.decimal "price", precision: 12, scale: 2
+    t.string "sale_unit", default: "unit", null: false
+    t.boolean "active", default: true, null: false
+    t.integer "position", default: 0, null: false
+    t.string "historical_key"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.integer "containers_per_unit", default: 1, null: false
+    t.index ["company_id", "historical_key"], name: "index_products_on_company_id_and_historical_key", unique: true
+    t.index ["company_id", "id"], name: "index_products_on_company_id_and_id", unique: true
+    t.index ["company_id", "position"], name: "index_products_on_company_id_and_position"
+    t.index ["company_id", "returnable_container_type_id"], name: "index_products_on_company_and_container_type"
+    t.index ["company_id"], name: "index_products_on_company_id"
+    t.check_constraint "\"position\" >= 0", name: "products_nonnegative_position"
+    t.check_constraint "containers_per_unit > 0", name: "products_positive_container_factor"
+    t.check_constraint "historical_key IS NULL OR (historical_key::text = ANY (ARRAY['water_20l'::character varying, 'water_12l'::character varying]::text[]))", name: "products_valid_historical_key"
+    t.check_constraint "length(TRIM(BOTH FROM name)) > 0", name: "products_name_present"
+    t.check_constraint "price IS NULL OR price >= 0::numeric", name: "products_nonnegative_price"
+    t.check_constraint "sale_unit::text = ANY (ARRAY['unit'::character varying, 'pack'::character varying, 'crate'::character varying]::text[])", name: "products_valid_sale_unit"
+  end
+
+  create_table "returnable_container_types", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.string "name", null: false
+    t.string "historical_key"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "historical_key"], name: "idx_on_company_id_historical_key_eabab5e565", unique: true
+    t.index ["company_id", "id"], name: "index_returnable_container_types_on_company_id_and_id", unique: true
+    t.index ["company_id"], name: "index_returnable_container_types_on_company_id"
+    t.check_constraint "historical_key IS NULL OR (historical_key::text = ANY (ARRAY['water_20l'::character varying, 'water_12l'::character varying]::text[]))", name: "container_types_valid_historical_key"
+    t.check_constraint "length(TRIM(BOTH FROM name)) > 0", name: "container_types_name_present"
+  end
+
   create_table "route_reconciliations", force: :cascade do |t|
     t.bigint "company_id", null: false
     t.bigint "delivery_route_id", null: false
@@ -680,6 +749,33 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_010000) do
     t.check_constraint "kind::text = ANY (ARRAY['photo'::character varying, 'signature'::character varying, 'attachment'::character varying]::text[])", name: "stop_evidences_valid_kind"
   end
 
+  create_table "stop_product_lines", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "stop_id", null: false
+    t.bigint "product_id", null: false
+    t.string "product_name", null: false
+    t.string "sale_unit", null: false
+    t.integer "planned_quantity", default: 0, null: false
+    t.integer "delivered_quantity", default: 0, null: false
+    t.integer "pending_quantity", default: 0, null: false
+    t.decimal "unit_price", precision: 12, scale: 2
+    t.boolean "operational", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.bigint "returnable_container_type_id"
+    t.integer "containers_per_unit"
+    t.boolean "container_snapshot_known", default: false, null: false
+    t.index ["company_id", "product_id"], name: "index_stop_product_lines_on_company_id_and_product_id"
+    t.index ["company_id", "stop_id", "product_id"], name: "index_stop_product_lines_unique", unique: true
+    t.index ["company_id"], name: "index_stop_product_lines_on_company_id"
+    t.check_constraint "NOT container_snapshot_known OR returnable_container_type_id IS NULL AND containers_per_unit IS NULL OR returnable_container_type_id IS NOT NULL AND containers_per_unit IS NOT NULL AND containers_per_unit > 0", name: "stop_lines_valid_container_snapshot"
+    t.check_constraint "length(TRIM(BOTH FROM product_name)) > 0", name: "stop_product_lines_name_present"
+    t.check_constraint "operational OR delivered_quantity = 0 AND pending_quantity = 0", name: "stop_product_lines_prepared_not_delivered"
+    t.check_constraint "planned_quantity >= 0 AND delivered_quantity >= 0 AND pending_quantity >= 0", name: "stop_product_lines_nonnegative_quantities"
+    t.check_constraint "sale_unit::text = ANY (ARRAY['unit'::character varying, 'pack'::character varying, 'crate'::character varying]::text[])", name: "stop_product_lines_valid_unit"
+    t.check_constraint "unit_price IS NULL OR unit_price >= 0::numeric", name: "stop_product_lines_nonnegative_price"
+  end
+
   create_table "stops", force: :cascade do |t|
     t.bigint "company_id", null: false
     t.date "scheduled_date", null: false
@@ -726,6 +822,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_010000) do
     t.integer "water_pending_12l_count", default: 0, null: false
     t.string "water_plan_source", default: "manual", null: false
     t.index ["closed_by_id"], name: "index_stops_on_closed_by_id"
+    t.index ["company_id", "id"], name: "index_stops_on_company_id_and_id", unique: true
     t.index ["company_id", "scheduled_date", "customer_schedule_id"], name: "index_stops_unique_daily_schedule", unique: true, where: "(customer_schedule_id IS NOT NULL)"
     t.index ["company_id", "scheduled_date", "delivery_route_id"], name: "idx_on_company_id_scheduled_date_delivery_route_id_31b4899cef"
     t.index ["company_id"], name: "index_stops_on_company_id"
@@ -882,7 +979,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_010000) do
     t.bigint "stop_id"
     t.bigint "sync_operation_id"
     t.bigint "actor_id"
-    t.integer "size_liters", null: false
+    t.integer "size_liters"
     t.string "kind", null: false
     t.integer "delta", null: false
     t.integer "balance_before", null: false
@@ -890,14 +987,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_010000) do
     t.text "reason"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "returnable_container_type_id"
     t.index ["actor_id"], name: "index_water_container_movements_on_actor_id"
+    t.index ["company_id", "customer_id", "returnable_container_type_id", "id"], name: "index_water_movements_customer_type"
     t.index ["company_id", "customer_id", "size_liters", "id"], name: "index_water_movements_on_customer_size"
     t.index ["company_id"], name: "index_water_container_movements_on_company_id"
     t.index ["customer_id"], name: "index_water_container_movements_on_customer_id"
     t.index ["stop_id"], name: "index_water_container_movements_on_stop_id"
+    t.index ["sync_operation_id", "returnable_container_type_id"], name: "index_water_movements_operation_type", unique: true, where: "((sync_operation_id IS NOT NULL) AND (returnable_container_type_id IS NOT NULL))"
     t.index ["sync_operation_id", "size_liters"], name: "index_water_movements_on_operation_size", unique: true, where: "(sync_operation_id IS NOT NULL)"
     t.index ["sync_operation_id"], name: "index_water_container_movements_on_sync_operation_id"
-    t.check_constraint "(size_liters = ANY (ARRAY[12, 20])) AND balance_after >= 0 AND balance_after = (balance_before + delta)", name: "water_movements_valid_balance"
+    t.check_constraint "(size_liters IS NOT NULL AND (size_liters = ANY (ARRAY[12, 20])) OR size_liters IS NULL AND returnable_container_type_id IS NOT NULL) AND balance_before >= 0 AND balance_after >= 0 AND balance_after = (balance_before + delta)", name: "water_movements_valid_balance"
   end
 
   create_table "water_payments", force: :cascade do |t|
@@ -935,12 +1035,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_010000) do
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "companies", "localities", column: "depot_locality_id"
+  add_foreign_key "customer_container_balances", "companies"
+  add_foreign_key "customer_container_balances", "customers", column: ["company_id", "customer_id"], primary_key: ["company_id", "id"], name: "fk_container_balances_customer_company"
+  add_foreign_key "customer_container_balances", "returnable_container_types", column: ["company_id", "returnable_container_type_id"], primary_key: ["company_id", "id"], name: "fk_container_balances_type_company"
   add_foreign_key "customer_import_rows", "companies"
   add_foreign_key "customer_import_rows", "customer_imports"
   add_foreign_key "customer_import_rows", "customers"
   add_foreign_key "customer_import_rows", "localities"
   add_foreign_key "customer_imports", "companies"
   add_foreign_key "customer_imports", "users", column: "uploaded_by_id"
+  add_foreign_key "customer_products", "companies"
+  add_foreign_key "customer_products", "customers", column: ["company_id", "customer_id"], primary_key: ["company_id", "id"], name: "fk_customer_products_customer_company"
+  add_foreign_key "customer_products", "products", column: ["company_id", "product_id"], primary_key: ["company_id", "id"], name: "fk_customer_products_product_company"
   add_foreign_key "customer_schedules", "companies"
   add_foreign_key "customer_schedules", "customers"
   add_foreign_key "customer_schedules", "users", column: "usual_driver_id"
@@ -981,6 +1087,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_010000) do
   add_foreign_key "incidents", "users", column: "driver_id"
   add_foreign_key "incidents", "users", column: "reported_by_id"
   add_foreign_key "incidents", "vehicles"
+  add_foreign_key "products", "companies"
+  add_foreign_key "products", "returnable_container_types", column: ["company_id", "returnable_container_type_id"], primary_key: ["company_id", "id"], name: "fk_products_container_type_company"
+  add_foreign_key "returnable_container_types", "companies"
   add_foreign_key "route_reconciliations", "companies"
   add_foreign_key "route_reconciliations", "delivery_routes"
   add_foreign_key "route_reconciliations", "users", column: "confirmed_by_id"
@@ -996,6 +1105,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_010000) do
   add_foreign_key "stop_evidences", "companies"
   add_foreign_key "stop_evidences", "stops"
   add_foreign_key "stop_evidences", "users", column: "uploaded_by_id"
+  add_foreign_key "stop_product_lines", "companies"
+  add_foreign_key "stop_product_lines", "products", column: ["company_id", "product_id"], primary_key: ["company_id", "id"], name: "fk_stop_product_lines_product_company"
+  add_foreign_key "stop_product_lines", "returnable_container_types", column: ["company_id", "returnable_container_type_id"], primary_key: ["company_id", "id"], name: "fk_stop_lines_container_type_company"
+  add_foreign_key "stop_product_lines", "stops", column: ["company_id", "stop_id"], primary_key: ["company_id", "id"], name: "fk_stop_product_lines_stop_company"
   add_foreign_key "stops", "companies"
   add_foreign_key "stops", "customer_schedules"
   add_foreign_key "stops", "customers"
@@ -1023,6 +1136,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_010000) do
   add_foreign_key "water_account_entries", "water_payments", column: "payment_id"
   add_foreign_key "water_container_movements", "companies"
   add_foreign_key "water_container_movements", "customers"
+  add_foreign_key "water_container_movements", "returnable_container_types", column: ["company_id", "returnable_container_type_id"], primary_key: ["company_id", "id"], name: "fk_water_movements_type_company"
   add_foreign_key "water_container_movements", "stops"
   add_foreign_key "water_container_movements", "sync_operations"
   add_foreign_key "water_container_movements", "users", column: "actor_id"

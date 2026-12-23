@@ -1,0 +1,100 @@
+module Admin
+  class ProductsController < BaseController
+    before_action :require_water_profile!
+    before_action :set_product, only: %i[edit update toggle]
+
+    def index
+      @products = current_company.products.includes(:returnable_container_type).order(active: :desc, position: :asc, name: :asc)
+      @products = @products.where("products.name ILIKE ?", "%#{ActiveRecord::Base.sanitize_sql_like(params[:q].to_s.strip)}%") if params[:q].present?
+      @products = @products.where(active: params[:status] == "active") if %w[active inactive].include?(params[:status])
+    end
+
+    def new
+      @product = current_company.products.new
+      load_containers
+    end
+
+    def create
+      @product = current_company.products.new
+      persist_product(:new)
+    end
+
+    def edit
+      load_containers
+    end
+
+    def update
+      persist_product(:edit)
+    end
+
+    def toggle
+      return redirect_to admin_products_path, alert: "Los bidones históricos se habilitan desde Configuración." if @product.historical_key.present?
+
+      @product.update!(active: !@product.active?)
+      redirect_to admin_products_path, notice: "Estado actualizado."
+    end
+
+    def prices
+      @products = current_company.products.order(active: :desc, position: :asc, name: :asc)
+    end
+
+    def preview_prices
+      selected = Array(params[:product_ids]).map(&:to_s).uniq
+      raise Products::UpdateCatalog::InvalidInput, "Seleccioná al menos un producto." if selected.empty?
+      products = current_company.products.where(id: selected).index_by { |product| product.id.to_s }
+      raise ActiveRecord::RecordNotFound unless products.size == selected.size
+
+      percentage = Products::UpdateCatalog.percentage(params[:percentage])
+      @changes = selected.map do |id|
+        product = products.fetch(id)
+        price = Products::UpdateCatalog.money(params.dig(:prices, id))
+        price = (price * (1 + percentage / 100)).round(2, BigDecimal::ROUND_HALF_UP) if percentage
+        raise Products::UpdateCatalog::InvalidInput, "El precio supera el máximo permitido." if price > Products::UpdateCatalog::MAX_PRICE
+        { product: product, old_price: product.price, new_price: price }
+      end
+      render :preview_prices
+    rescue Products::UpdateCatalog::InvalidInput => e
+      redirect_to prices_admin_products_path, alert: e.message
+    end
+
+    def update_prices
+      changes = params.require(:changes).permit!.to_h.transform_values do |values|
+        { old_price: values["old_price"], new_price: values["new_price"] }
+      end
+      Products::UpdateCatalog.update_prices!(company: current_company, changes: changes)
+      redirect_to admin_products_path, notice: "Precios actualizados."
+    rescue Products::UpdateCatalog::InvalidInput, ActiveRecord::RecordInvalid, KeyError => e
+      redirect_to prices_admin_products_path, alert: e.message
+    end
+
+    private
+
+    def set_product
+      @product = current_company.products.find(params[:id])
+    end
+
+    def load_containers
+      @containers = current_company.returnable_container_types.order(:name)
+    end
+
+    def product_params
+      params.require(:product).permit(:name, :price, :sale_unit, :returnable_container_type_id, :containers_per_unit, :position, :active)
+    end
+
+    def persist_product(template)
+      attrs = product_params
+      if @product.historical_key.present?
+        forbidden = attrs.slice(:sale_unit, :returnable_container_type_id, :containers_per_unit, :active)
+        raise Products::UpdateCatalog::InvalidInput, "Los bidones históricos se configuran desde la empresa." if forbidden.present? || params[:new_container_name].present?
+      elsif attrs[:returnable_container_type_id].present?
+        current_company.returnable_container_types.find(attrs[:returnable_container_type_id])
+      end
+      Products::UpdateCatalog.save_product!(company: current_company, product: @product, attributes: attrs, container_name: params[:new_container_name].to_s.strip)
+      redirect_to admin_products_path, notice: "Producto guardado."
+    rescue Products::UpdateCatalog::InvalidInput, ActiveRecord::RecordInvalid => e
+      @product.errors.add(:base, e.message) if @product.errors.empty?
+      load_containers
+      render template, status: :unprocessable_entity
+    end
+  end
+end

@@ -48,9 +48,39 @@ module Water
       end
     end
 
+    def sale_value
+      @calculation.sale_value
+    end
+
     def apply!
       return unless @stop.company.water_enabled?
 
+      Stop.transaction do
+        if @stop.company.water_delivery?
+          apply_water_delivery!
+        else
+          apply_legacy_general!
+        end
+      end
+    rescue ContainerBalances::ApplyVisit::InvalidVisit => e
+      raise Conflict, e.message
+    end
+
+    def apply_water_delivery!
+      attributes = {}
+      @quantities.each do |size, (delivered, returned)|
+        suffix = SIZES.fetch(size)
+        attributes["water_delivered_#{suffix}"] = delivered
+        attributes["water_returned_#{suffix}"] = returned
+        attributes["water_pending_#{suffix}_count"] = @pending.fetch(size)
+      end
+      @stop.update!(attributes)
+      types = @stop.company.returnable_container_types.where(historical_key: Product::HISTORICAL_KEYS).index_by(&:historical_key)
+      returns = @quantities.to_h { |size, (_, returned)| [ types.fetch("water_#{size}l").id, returned ] }
+      ContainerBalances::ApplyVisit.call(stop: @stop, returns: returns, actor: @actor, sync_operation: @sync_operation)
+    end
+
+    def apply_legacy_general!
       @quantities.each do |size, (delivered, returned)|
         suffix = SIZES.fetch(size)
         before = @stop.customer.public_send("water_balance_#{suffix}")
@@ -66,9 +96,6 @@ module Water
           reason: "Entregados: #{delivered}; retirados: #{returned}"
         )
       end
-      if @stop.company.water_delivery?
-        @stop.update!(water_pending_20l_count: @pending.fetch(20), water_pending_12l_count: @pending.fetch(12))
-      end
     end
 
     private
@@ -76,35 +103,31 @@ module Water
     def validate_water_delivery!
       status = @payload["status"]
       @pending = SIZES.to_h { |size, suffix| [ size, integer!("water_pending_#{suffix}") ] }
-      delivered_total = @quantities.values.sum(&:first)
-      pending_total = @pending.values.sum
-      if status == "no_purchase" && delivered_total.positive?
-        raise Conflict, "Una visita sin compra no puede tener bidones entregados."
+      begin
+        lines = StopProductLines::SaleTotal.verify!(@stop).index_by { |line| line.product.historical_key }
+      rescue StopProductLines::SaleTotal::InconsistentLines => e
+        raise Conflict, e.message
       end
-      if %w[not_delivered rescheduled].include?(status) && delivered_total.positive?
-        raise Conflict, "Si entregaste bidones, elegí Entregado o Entrega parcial."
-      end
-      if status == "delivered" && delivered_total.zero?
-        raise Conflict, "Si no hubo compra, elegí Visitado sin compra."
-      end
-      if status == "partially_delivered" && (delivered_total.zero? || pending_total.zero?)
-        raise Conflict, "Indicá bidones entregados y pendientes confirmados para una entrega parcial."
-      end
-      if status != "partially_delivered" && pending_total.positive?
-        raise Conflict, "Los bidones pendientes sólo corresponden a una entrega parcial."
+      @calculation = StopProductLines::ClosureCalculation.new(
+        status: status, extra_confirmed: @payload["water_extra_confirmed"] == true,
+        items: SIZES.map do |size, suffix|
+          StopProductLines::ClosureCalculation::Item.new(
+            product_id: lines["water_#{suffix}"]&.product_id, label: "#{size} L", planned_quantity: @stop.public_send("water_planned_#{suffix}"),
+            delivered_quantity: @quantities.fetch(size).first, pending_quantity: @pending.fetch(size),
+            unit_price: lines["water_#{suffix}"]&.unit_price || @stop.public_send("water_unit_price_#{suffix}")
+          )
+        end
+      )
+      begin
+        @calculation.validate!
+      rescue StopProductLines::ClosureCalculation::InvalidClosure => e
+        raise Conflict, e.message
       end
 
       SIZES.each do |size, suffix|
         delivered, returned = @quantities.fetch(size)
-        planned = @stop.public_send("water_planned_#{suffix}")
         if delivered.positive? && !@stop.company.water_sizes.include?(size)
           raise Conflict, "El formato de #{size} L no está habilitado para venta."
-        end
-        if delivered.positive? && @stop.public_send("water_unit_price_#{suffix}").nil?
-          raise Conflict, "Falta el precio de #{size} L de esta visita."
-        end
-        if delivered > planned && @payload["water_extra_confirmed"] != true
-          raise Conflict, "Confirmá los bidones extra de #{size} L."
         end
         available = @stop.customer.public_send("water_balance_#{suffix}") + delivered
         if returned > available

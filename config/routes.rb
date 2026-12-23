@@ -27,6 +27,15 @@ Rails.application.routes.draw do
   # Panel Administración de Empresa (multi-tenant)
   namespace :admin, path: "admin", path_names: { new: "nuevo", edit: "editar" } do
     get "repartos", to: "planning#show", as: :planning
+    resources :products, path: "productos", only: %i[index new create edit update] do
+      patch :toggle, on: :member
+      collection do
+        get :prices, path: "precios"
+        post :preview_prices, path: "precios/revisar"
+        patch :update_prices, path: "precios"
+      end
+    end
+    resources :returnable_container_types, path: "tipos-envase", only: %i[index create edit update]
     resources :sync_operations, path: "operaciones-repartidor", only: %i[show] do
       patch :resolve, on: :member, path: "conciliar"
     end

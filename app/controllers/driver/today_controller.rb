@@ -15,7 +15,10 @@ module Driver
         .order(:departure_time, :id)
 
       if current_company.water_delivery?
-        customer_ids = @routes.flat_map(&:stops).map(&:customer_id).uniq
+        stops = @routes.flat_map(&:stops)
+        ActiveRecord::Associations::Preloader.new(records: stops, associations: :stop_product_lines).call
+        @catalog_snapshot = DriverSync::CatalogSnapshot.new(company: current_company, stops: stops)
+        customer_ids = stops.map(&:customer_id).uniq
         @account_balances = current_company.water_account_entries.where(customer_id: customer_ids).group(:customer_id).sum(:amount)
         @pending_transfers = current_company.water_payments.where(customer_id: customer_ids,
           method: "transfer", status: "pending").group(:customer_id).sum(:amount)
@@ -90,6 +93,7 @@ module Driver
                 water_balance_20l_known: stop.customer.water_balance_20l_known?,
                 water_balance_12l_known: stop.customer.water_balance_12l_known?,
                 **(current_company.water_delivery? ? {
+                  dynamic_catalog: @catalog_snapshot.for_stop(stop),
                   water_unit_price_20l: stop.water_unit_price_20l&.to_s("F"),
                   water_unit_price_12l: stop.water_unit_price_12l&.to_s("F"),
                   water_pending_20l: stop.water_pending_20l,

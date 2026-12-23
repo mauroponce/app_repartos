@@ -12,6 +12,19 @@
       await OfflineDB.saveSnapshot("2026-12-20", { secret: "empresa 1" })
       await OfflineDB.enqueueOperation({ operation_id: "operation-one", action_type: "close_stop", created_at: Date.now() })
       result = { ok: true }
+    } else if (action === "duplicate") {
+      const original = { operation_id: "fixed-operation", action_type: "close_stop", payload: { quantity: 2 } }
+      await OfflineDB.enqueueClosure(original, [{ evidence_uuid: "evidence-one", operation_id: original.operation_id }])
+      let rejected = false
+      try { await OfflineDB.enqueueClosure({ ...original, payload: { quantity: 9 } }, [{ evidence_uuid: "evidence-two", operation_id: original.operation_id }]) } catch (_) { rejected = true }
+      let evidenceRejected = false
+      try { await OfflineDB.enqueueClosure({ operation_id: "another-operation", action_type: "close_stop" }, [{ evidence_uuid: "evidence-one", operation_id: "another-operation" }]) } catch (_) { evidenceRejected = true }
+      const operations = await OfflineDB.listOperations()
+      const operation = operations.find((entry) => entry.operation_id === original.operation_id)
+      const evidence = await OfflineDB.listEvidences()
+      result = { rejected, evidenceRejected, rolledBack: !operations.some((entry) => entry.operation_id === "another-operation"), quantity: operation?.payload?.quantity, evidences: evidence.length }
+      await OfflineDB.removeOperation(original.operation_id)
+      await OfflineDB.removeEvidence("evidence-one")
     } else if (action === "clear") {
       await OfflineDB.removeOperation("operation-one")
       await OfflineDB.clearIdentity()

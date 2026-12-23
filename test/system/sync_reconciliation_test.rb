@@ -104,15 +104,16 @@ class SyncReconciliationTest < ApplicationSystemTestCase
       click_button "Ingresar"
       assert_current_path driver_today_path
       assert_text "Sincronización automática activa"
-      page.evaluate_async_script <<~JS, duplicate, payload.stringify_keys
+      enqueue_result = page.evaluate_async_script <<~JS, duplicate, payload.stringify_keys
         const done = arguments[arguments.length - 1];
-        import('lib/offline_db').then(async ({ OfflineDB }) => {
+        import('lib/offline_db').then(async ({ OfflineDB, generateUuid }) => {
           await OfflineDB.enqueueClosure({ operation_id: arguments[0], action_type: 'close_stop', payload: arguments[1], created_at: Date.now() },
-            [{ evidence_uuid: crypto.randomUUID(), operation_id: arguments[0], stop_id: arguments[1].stop_id, kind: 'attachment', filename: 'duplicado.pdf', blob: new Blob(['%PDF prueba'], { type: 'application/pdf' }), created_at: Date.now() }]);
+            [{ evidence_uuid: generateUuid(), operation_id: arguments[0], stop_id: arguments[1].stop_id, kind: 'attachment', filename: 'duplicado.pdf', blob: new Blob(['%PDF prueba'], { type: 'application/pdf' }), created_at: Date.now() }]);
           window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller="driver-pwa"]'), 'driver-pwa').syncNow();
-          done();
+          done('ok');
         }).catch(e => done(e.message));
       JS
+      assert_equal "ok", enqueue_result
       assert_text "Atención (1)", wait: 20
     end
 

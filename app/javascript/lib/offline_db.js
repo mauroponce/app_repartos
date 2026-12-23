@@ -131,8 +131,8 @@ export const OfflineDB = {
       const tx = db.transaction(["operations", "evidences"], "readwrite")
       const operations = tx.objectStore("operations")
       const attachments = tx.objectStore("evidences")
-      operations.put(op)
-      evidences.forEach((evidence) => attachments.put(evidence))
+      operations.add(op)
+      evidences.forEach((evidence) => attachments.add(evidence))
       if (revisingOperationId) {
         const old = operations.get(revisingOperationId)
         old.onsuccess = () => {

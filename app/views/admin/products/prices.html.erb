@@ -1,0 +1,21 @@
+<% content_for :title, "Actualizar precios" %>
+<header class="rh-header"><h1>Actualizar precios</h1></header>
+<div class="rh-page"><div class="rh-page-stack">
+  <%= form_with url: preview_prices_admin_products_path, method: :post, data: { turbo: false } do %>
+    <div class="rh-card overflow-x-auto"><table class="rh-table">
+      <thead><tr><th>Seleccionar</th><th>Producto</th><th>Precio anterior</th><th>Nuevo precio (ARS)</th></tr></thead>
+      <tbody><% @products.each do |product| %><tr>
+        <td><%= check_box_tag "product_ids[]", product.id, false, aria: { label: "Seleccionar #{product.name}" } %></td>
+        <td><%= product.name %></td>
+        <td><%= product.price.nil? ? "Sin configurar" : number_to_currency(product.price, unit: "$", separator: ",", delimiter: ".", precision: 2) %></td>
+        <td><%= number_field_tag "prices[#{product.id}]", product.price, min: 0, step: 0.01, class: "rh-input", aria: { label: "Nuevo precio #{product.name}" } %></td>
+      </tr><% end %></tbody>
+    </table></div>
+    <div class="flex flex-wrap items-end gap-3 mt-4">
+      <label class="rh-field"><span>Aumento porcentual opcional</span><%= number_field_tag :percentage, nil, min: 0, max: 10000, step: 0.01, class: "rh-input" %></label>
+      <%= submit_tag "Revisar cambios", class: "btn-primary" %>
+      <%= link_to "Cancelar", admin_products_path, class: "btn-ghost" %>
+    </div>
+    <p class="text-[13px] mt-2" style="color:var(--muted)">El porcentaje se aplica sobre los precios ingresados de los productos seleccionados.</p>
+  <% end %>
+</div></div>

@@ -1,0 +1,21 @@
+<%
+  selected_id = row["product_id"].to_s
+  choices = @catalog_products.select { |product| product.active? || product.id.to_s == selected_id }
+  selected = @catalog_products.find { |product| product.id.to_s == selected_id }
+  field_prefix = type == :usual ? "usual_products" : "special_prices"
+%>
+<div class="flex flex-wrap items-end gap-2" data-customer-products-target="row">
+  <label class="rh-field flex-1"><span>Producto</span>
+    <select name="<%= field_prefix %>[][product_id]" class="rh-input" required data-action="change->customer-products#updatePrice">
+      <option value="">Seleccionar producto</option>
+      <% choices.each do |product| %><option value="<%= product.id %>" data-price="<%= product.price.nil? ? 'Sin configurar' : number_to_currency(product.price, unit: '$', separator: ',', delimiter: '.', precision: 2) %>" <%= "selected" if product.id.to_s == selected_id %>><%= product.name %><%= " (inactivo)" unless product.active? %></option><% end %>
+    </select>
+  </label>
+  <% if type == :usual %>
+    <label class="rh-field"><span>Cantidad habitual</span><%= number_field_tag "#{field_prefix}[][quantity]", row["quantity"], min: 0, step: 1, required: true, class: "rh-input", style: "width:7rem", readonly: selected && !selected.active? %></label>
+  <% else %>
+    <span class="text-[12px] pb-2">General: <span data-customer-products-target="generalPrice"><%= selected&.price.nil? ? "Sin configurar" : number_to_currency(selected.price, unit: "$", separator: ",", delimiter: ".", precision: 2) %></span></span>
+    <label class="rh-field"><span>Precio especial (ARS)</span><%= number_field_tag "#{field_prefix}[][price]", row["price"], min: 0, step: 0.01, required: true, class: "rh-input", style: "width:8rem", readonly: selected && !selected.active? %></label>
+  <% end %>
+  <button type="button" class="btn-ghost" data-action="customer-products#remove" aria-label="<%= type == :usual ? 'Quitar producto' : 'Quitar precio especial' %>">Quitar</button>
+</div>

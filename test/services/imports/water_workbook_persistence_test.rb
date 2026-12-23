@@ -34,6 +34,23 @@ class Imports::WaterWorkbookPersistenceTest < ActiveSupport::TestCase
     end
   end
 
+  test "importación conserva sincronizada la cantidad habitual" do
+    row = client("1", "Casa")
+    row[:data]["Bidones habituales 20 L"] = 3
+    parsed = build_parsed([ row ], [])
+    commit(parsed)
+    customer = @company.customers.find_by!(external_code: "1")
+    entry = customer.customer_products.joins(:product).find_by!(products: { historical_key: "water_20l" })
+    assert_equal 3, entry.usual_quantity
+    entry.update!(special_price: 0)
+    row[:data]["Bidones habituales 20 L"] = 1
+    commit(parsed)
+    assert_equal 1, customer.reload.water_usual_20l
+    assert_equal 1, entry.reload.usual_quantity
+    assert_equal 0, entry.special_price
+    assert_equal 1, customer.customer_products.count
+  end
+
   test "rechaza localidad y repartidores ajenos, inactivos y ambiguos" do
     other = Company.create!(name: "Otra", province_name: "Buenos Aires")
     other.users.create!(name: "Ajeno", email_address: "ajeno@test.local", password: "password123", role: "driver", active: true)

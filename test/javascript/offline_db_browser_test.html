@@ -21,16 +21,17 @@
 
   try {
     const first = await probe(1, 1, "write")
+    const duplicate = await probe(1, 1, "duplicate")
     const other = await probe(1, 2, "read")
     const otherCompany = await probe(2, 1, "read")
     const same = await probe(1, 1, "read")
     const cleared = await probe(1, 1, "clear")
     const after = await probe(1, 1, "read")
-    const valid = first.ok && other.snapshot === null && other.operations === 0 &&
+    const valid = first.ok && duplicate.rejected && duplicate.evidenceRejected && duplicate.rolledBack && duplicate.quantity === 2 && duplicate.evidences === 1 && other.snapshot === null && other.operations === 0 &&
       otherCompany.snapshot === null && otherCompany.operations === 0 &&
       same.snapshot?.secret === "empresa 1" && same.operations === 1 && cleared.ok &&
       after.snapshot === null && after.operations === 0
-    document.querySelector("#result").textContent = valid ? "PASS: aislamiento y limpieza de IndexedDB" : `FAIL: ${JSON.stringify({ first, other, otherCompany, same, cleared, after })}`
+    document.querySelector("#result").textContent = valid ? "PASS: aislamiento y limpieza de IndexedDB" : `FAIL: ${JSON.stringify({ first, duplicate, other, otherCompany, same, cleared, after })}`
   } catch (error) {
     document.querySelector("#result").textContent = `FAIL: ${error.message}`
   }

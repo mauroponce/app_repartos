@@ -446,8 +446,13 @@ module Admin
     def apply_water_prices(stop)
       return unless current_company.water_enabled?
 
-      stop.water_unit_price_20l ||= current_company.water_price_20l
-      stop.water_unit_price_12l ||= current_company.water_price_12l
+      customer = current_company.customers.find_by(id: stop.customer_id) if stop.new_record? && current_company.water_delivery?
+      price_20l = customer ? CustomerProducts::PriceResolver.historical(customer: customer, size: 20) : current_company.water_price_20l
+      price_12l = customer ? CustomerProducts::PriceResolver.historical(customer: customer, size: 12) : current_company.water_price_12l
+      if stop.new_record? || !current_company.water_delivery?
+        stop.water_unit_price_20l ||= price_20l
+        stop.water_unit_price_12l ||= price_12l
+      end
       if stop.water_planned_20l.positive? || stop.water_planned_12l.positive?
         stop.amount_to_collect = stop.water_planned_20l * stop.water_unit_price_20l.to_d +
           stop.water_planned_12l * stop.water_unit_price_12l.to_d

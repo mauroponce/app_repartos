@@ -7,6 +7,11 @@ class Company < ApplicationRecord
   before_validation :ensure_buenos_aires_time_zone
   before_validation :activate_water_delivery, if: :new_record?
 
+  has_many :customer_container_balances, dependent: :delete_all
+  has_many :stop_product_lines, dependent: :delete_all
+  has_many :customer_products, dependent: :delete_all
+  has_many :products, dependent: :delete_all
+  has_many :returnable_container_types, dependent: :destroy
   has_many :users, dependent: :destroy
   has_many :vehicles, dependent: :destroy
   has_many :driver_absences, dependent: :destroy
@@ -29,6 +34,8 @@ class Company < ApplicationRecord
   has_many :route_reconciliations, dependent: :destroy
 
   after_create :seed_default_incident_causes!
+  after_create :seed_historical_catalog!, if: :water_delivery?
+  after_update :sync_historical_catalog!, if: :water_delivery?
 
   validates :name, :province_name, :time_zone, presence: true
   validates :business_type, inclusion: { in: BUSINESS_TYPES }
@@ -172,6 +179,17 @@ class Company < ApplicationRecord
 
   def ensure_buenos_aires_time_zone
     self.time_zone = BUENOS_AIRES_TIME_ZONE
+  end
+
+  def seed_historical_catalog!
+    Products::HistoricalCatalog.seed!(self)
+  end
+
+  def sync_historical_catalog!
+    return unless saved_change_to_water_price_20l? || saved_change_to_water_price_12l? ||
+      saved_change_to_water_20l_enabled? || saved_change_to_water_12l_enabled?
+
+    Products::HistoricalCatalog.sync!(self)
   end
 
   def seed_default_incident_causes!

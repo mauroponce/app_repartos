@@ -11,7 +11,7 @@ module Planning
         .for_weekday(@date.cwday)
         .joins(:customer)
         .where(customers: { active: true })
-        .includes(:customer)
+        .includes(customer: :customer_products)
 
       existing_schedule_ids = @company.stops
         .for_date(@date)
@@ -19,34 +19,43 @@ module Planning
         .pluck(:customer_schedule_id)
         .to_set
 
+      historical_products = @company.water_delivery? ? @company.products.where(historical_key: Product::HISTORICAL_KEYS).index_by(&:historical_key) : {}
       created_stops = []
       schedules.each do |schedule|
         next if existing_schedule_ids.include?(schedule.id)
         next unless schedule.occurs_on?(@date)
 
         customer = schedule.customer
-        created_stops << @company.stops.create!(
-          scheduled_date: @date,
-          customer: customer,
-          customer_schedule: schedule,
-          status: "pending",
-          packages_count: @company.water_delivery? ? nil : customer.default_packages_count,
-          weight_kg: @company.water_delivery? ? nil : customer.default_weight_kg,
-          water_plan_source: @company.water_delivery? ? "automatic" : "manual",
-          water_planned_20l: @company.water_sizes.include?(20) ? customer.water_usual_20l : 0,
-          water_planned_12l: @company.water_sizes.include?(12) ? customer.water_usual_12l : 0,
-          water_unit_price_20l: @company.water_enabled? ? @company.water_price_20l : nil,
-          water_unit_price_12l: @company.water_enabled? ? @company.water_price_12l : nil,
-          amount_to_collect: @company.water_enabled? ?
-            ((@company.water_sizes.include?(20) ? customer.water_usual_20l : 0) * @company.water_price_20l.to_d +
-             (@company.water_sizes.include?(12) ? customer.water_usual_12l : 0) * @company.water_price_12l.to_d) : nil,
-          notes: customer.notes,
-          time_window_mode: schedule.effective_time_window_mode,
-          preferred_time: schedule.effective_preferred_time,
-          window_start: schedule.effective_window_start,
-          window_end: schedule.effective_window_end
-        )
+        price_20l = @company.water_delivery? ? CustomerProducts::PriceResolver.historical(customer: customer, size: 20, products: historical_products) : @company.water_price_20l
+        price_12l = @company.water_delivery? ? CustomerProducts::PriceResolver.historical(customer: customer, size: 12, products: historical_products) : @company.water_price_12l
+        stop = nil
+        Stop.transaction do
+          stop = @company.stops.create!(
+            scheduled_date: @date,
+            customer: customer,
+            customer_schedule: schedule,
+            status: "pending",
+            packages_count: @company.water_delivery? ? nil : customer.default_packages_count,
+            weight_kg: @company.water_delivery? ? nil : customer.default_weight_kg,
+            water_plan_source: @company.water_delivery? ? "automatic" : "manual",
+            water_planned_20l: @company.water_sizes.include?(20) ? customer.water_usual_20l : 0,
+            water_planned_12l: @company.water_sizes.include?(12) ? customer.water_usual_12l : 0,
+            water_unit_price_20l: @company.water_enabled? ? price_20l : nil,
+            water_unit_price_12l: @company.water_enabled? ? price_12l : nil,
+            amount_to_collect: @company.water_enabled? ?
+              ((@company.water_sizes.include?(20) ? customer.water_usual_20l : 0) * price_20l.to_d +
+               (@company.water_sizes.include?(12) ? customer.water_usual_12l : 0) * price_12l.to_d) : nil,
+            notes: customer.notes,
+            time_window_mode: schedule.effective_time_window_mode,
+            preferred_time: schedule.effective_preferred_time,
+            window_start: schedule.effective_window_start,
+            window_end: schedule.effective_window_end
+          )
+          StopProductLines::PrepareAdditional.call(stop)
+        end
+        created_stops << stop
       rescue ActiveRecord::RecordNotUnique
+        raise unless @company.stops.for_date(@date).exists?(customer_schedule_id: schedule.id)
         next
       end
 

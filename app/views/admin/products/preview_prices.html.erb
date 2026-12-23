@@ -1,0 +1,13 @@
+<% content_for :title, "Revisar precios" %>
+<header class="rh-header"><h1>Revisar precios</h1></header>
+<div class="rh-page"><%= form_with url: update_prices_admin_products_path, method: :patch do %>
+  <div class="rh-card overflow-x-auto"><table class="rh-table"><thead><tr><th>Producto</th><th>Precio anterior</th><th>Precio nuevo</th></tr></thead>
+    <tbody><% @changes.each do |change| %><tr>
+      <td><%= change[:product].name %></td>
+      <td><%= change[:old_price].nil? ? "Sin configurar" : number_to_currency(change[:old_price], unit: "$", separator: ",", delimiter: ".", precision: 2) %></td>
+      <td><%= number_to_currency(change[:new_price], unit: "$", separator: ",", delimiter: ".", precision: 2) %>
+        <%= hidden_field_tag "changes[#{change[:product].id}][old_price]", change[:old_price]&.to_s("F") %>
+        <%= hidden_field_tag "changes[#{change[:product].id}][new_price]", change[:new_price].to_s("F") %></td>
+    </tr><% end %></tbody></table></div>
+  <div class="flex gap-2 mt-4"><%= submit_tag "Confirmar cambios", class: "btn-primary" %><%= link_to "Volver", prices_admin_products_path, class: "btn-ghost" %></div>
+<% end %></div>

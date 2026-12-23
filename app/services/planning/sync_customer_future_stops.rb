@@ -77,9 +77,9 @@ module Planning
       stop.sync_automatic_water_plan!(
         water_planned_20l: planned_20l,
         water_planned_12l: planned_12l,
-        water_unit_price_20l: company.water_price_20l,
-        water_unit_price_12l: company.water_price_12l,
-        amount_to_collect: planned_20l * company.water_price_20l.to_d + planned_12l * company.water_price_12l.to_d,
+        water_unit_price_20l: stop.water_unit_price_20l,
+        water_unit_price_12l: stop.water_unit_price_12l,
+        amount_to_collect: planned_20l * stop.water_unit_price_20l.to_d + planned_12l * stop.water_unit_price_12l.to_d,
         notes: @customer.notes,
         time_window_mode: schedule.effective_time_window_mode,
         preferred_time: schedule.effective_preferred_time,

@@ -29,6 +29,8 @@ module Water
           actor: @actor, kind: "sale", amount: amount
         )
       end
+    rescue StopProductLines::SaleTotal::InconsistentLines => e
+      raise InvalidSale, e.message
     end
   end
 end

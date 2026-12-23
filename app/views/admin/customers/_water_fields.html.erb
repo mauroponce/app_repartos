@@ -9,21 +9,7 @@
   </fieldset>
 <% end %>
 
-<section class="pt-3 border-t space-y-2" style="border-color:var(--stroke);">
-  <h3 class="font-bold text-[13px]">Consumo habitual por visita</h3>
-  <p class="text-[12px]" style="color:var(--muted);">Estas cantidades son estimaciones para planificar el reparto y la carga del vehículo. No representan ventas ni entregas confirmadas.</p>
-  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-    <% current_company.water_sizes.each do |size| %>
-      <label class="rh-field"><span>Bidones de <%= size %> L</span>
-        <span class="inline-flex items-stretch gap-1">
-          <button type="button" class="btn-ghost px-3" aria-label="Restar bidón de <%= size %> L" data-action="water-customer#decrement">−</button>
-          <%= f.number_field "water_usual_#{size}l", min: 0, step: 1, class: "rh-input text-center", style: "width:4.5rem", data: { water_counter: true } %>
-          <button type="button" class="btn-ghost px-3" aria-label="Sumar bidón de <%= size %> L" data-action="water-customer#increment">+</button>
-        </span>
-      </label>
-    <% end %>
-  </div>
-</section>
+<%= render "admin/customers/customer_products", customer: customer %>
 
 <% if customer.new_record? %>
   <div data-water-customer-target="existing" <%= "hidden" unless incorporation == "existing" %> class="space-y-4">
