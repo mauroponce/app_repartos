@@ -78,6 +78,13 @@ class CustomerImportsFlowTest < ActionDispatch::IntegrationTest
     assert_equal 15, import.rows.count
     assert_equal "Panadería La Espiga de Oro", import.rows.find_by!(row_number: 2).raw_data["Nombre / Razon Social"]
 
+    # El archivo histórico no trae fecha de ciclo; se incorpora explícitamente para este ensayo.
+    import.rows.each do |row|
+      next unless row.raw_data["Frecuencia"] == "Quincenal"
+
+      row.update!(raw_data: row.raw_data.merge("Fecha próxima visita" => "2026-01-07"))
+    end
+
     # Ejecuta el job con cliente LocationIQ stubbeado
     fake_client = Object.new
     fake_client.define_singleton_method(:configured?) { true }

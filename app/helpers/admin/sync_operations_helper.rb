@@ -18,7 +18,7 @@ module Admin::SyncOperationsHelper
   end
 
   def closure_value(operation, key)
-    key.split('.').reduce(operation&.payload) { |value, part| value.is_a?(Hash) ? value[part] : nil }
+    key.split(".").reduce(operation&.payload) { |value, part| value.is_a?(Hash) ? value[part] : nil }
   end
 
   def closure_comparable(value, type)

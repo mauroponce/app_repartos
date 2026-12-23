@@ -29,6 +29,92 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     assert_equal 3, customer.water_container_movements.count
   end
 
+
+  test "reimportación sin datos opcionales conserva fase, días, horario y domicilio" do
+    customer = @company.customers.create!(name: "Casa", external_code: "001", street: "Mitre", street_number: "5", locality: @banfield,
+      address_details: "Piso 2", notes: "Llamar", latitude: -34.74, longitude: -58.39, location_status: "confirmed", location_manually_confirmed: true)
+    schedule = customer.customer_schedules.create!(company: @company, weekday: 3, interval_weeks: 2,
+      starts_on: Date.new(2026, 1, 7), time_window_mode: "morning")
+    batch = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+    row = batch.rows.create!(company: @company, row_number: 2, normalized_external_code: "001", normalized_name: "Casa", normalized_street: "Mitre", locality: @banfield,
+      raw_data: { "Localidad" => "Banfield", "Días de entrega" => "", "Frecuencia" => "", "Franja horaria" => "" })
+    Imports::AddressNormalizer.new(company: @company).normalize_rows([ row ])
+    Imports::CommitImport.new(batch).call
+    assert_equal [ 2, Date.new(2026, 1, 7), "morning", true ], schedule.reload.attributes.values_at("interval_weeks", "starts_on", "time_window_mode", "active")
+    assert_equal [ "5", "Piso 2", "Llamar" ], customer.reload.attributes.values_at("street_number", "address_details", "notes")
+    assert customer.location_manually_confirmed?
+    assert_in_delta(-34.74, customer.latitude.to_f, 0.0001)
+  end
+
+
+  test "días explícitos sin frecuencia ni horario conservan los valores y no eliminan otros días" do
+    customer = @company.customers.create!(name: "Casa", external_code: "001", street: "Mitre", locality: @banfield)
+    monday = customer.customer_schedules.create!(company: @company, weekday: 1, interval_weeks: 2,
+      starts_on: Date.new(2026, 1, 5), time_window_mode: "morning")
+    wednesday = customer.customer_schedules.create!(company: @company, weekday: 3, interval_weeks: 2,
+      starts_on: Date.new(2026, 1, 7), time_window_mode: "afternoon")
+    batch = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+    row = batch.rows.create!(company: @company, row_number: 2, normalized_external_code: "001", normalized_name: "Casa", normalized_street: "Mitre", locality: @banfield,
+      raw_data: { "Días de entrega" => "lunes" })
+    Imports::AddressNormalizer.new(company: @company).normalize_rows([ row ])
+    Imports::CommitImport.new(batch).call
+    assert_equal [ 2, Date.new(2026, 1, 5), "morning", true ], monday.reload.attributes.values_at("interval_weeks", "starts_on", "time_window_mode", "active")
+    assert_equal [ 2, Date.new(2026, 1, 7), "afternoon", true ], wednesday.reload.attributes.values_at("interval_weeks", "starts_on", "time_window_mode", "active")
+  end
+
+  test "lote pendiente del normalizador anterior exige una nueva revisión" do
+    batch = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+    batch.rows.create!(company: @company, row_number: 2, normalized_name: "Casa", normalized_street: "Mitre", locality: @banfield,
+      raw_data: { "_parsed" => { "weekdays" => [], "interval_weeks" => 1, "time_window_mode" => "any" } })
+    error = assert_raises(ArgumentError) { Imports::CommitImport.new(batch).call }
+    assert_match(/volvé a cargar/, error.message)
+    assert_equal 0, @company.customers.count
+  end
+
+
+  test "código de otra empresa no vincula clientes y rechaza repartidor ajeno" do
+    other = Company.create!(name: "Otra", province_name: "Buenos Aires")
+    other_customer = other.customers.create!(name: "Otro", external_code: "001", street: "Mitre", locality: @banfield)
+    driver = other.users.create!(name: "Ajeno", email_address: "ajeno-commit@test.com", password: "password123", role: "driver", active: true)
+    batch = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+    row = batch.rows.create!(company: @company, row_number: 2, normalized_external_code: "001", normalized_name: "Casa", normalized_street: "Mitre", locality: @banfield,
+      raw_data: { "_normalizer_version" => 1, "_parsed" => { "usual_driver_id" => driver.id } })
+    assert_raises(ArgumentError) { Imports::CommitImport.new(batch).call }
+    row.update!(raw_data: { "_normalizer_version" => 1, "_parsed" => {} })
+    Imports::CommitImport.new(batch.reload).call
+    assert_equal "Otro", other_customer.reload.name
+    assert_equal "Casa", @company.customers.find_by!(external_code: "001").name
+    assert_not_equal other_customer.id, row.reload.customer_id
+  end
+
+  test "nueva recurrencia quincenal necesita fecha y aplica su fase explícita" do
+    batch = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+    row = batch.rows.create!(company: @company, row_number: 2, normalized_name: "Casa", normalized_street: "Mitre", locality: @banfield,
+      raw_data: { "Días de entrega" => "miércoles", "Frecuencia" => "quincenal" })
+    normalizer = Imports::AddressNormalizer.new(company: @company)
+    normalizer.normalize_rows([ row ])
+    assert_raises(ArgumentError) { Imports::CommitImport.new(batch).call }
+    assert_equal 0, @company.customers.count
+    row.update!(raw_data: row.raw_data.merge("Fecha próxima visita" => "2026-01-07"))
+    normalizer.normalize_rows([ row ])
+    Imports::CommitImport.new(batch.reload).call
+    schedule = @company.customers.reload.sole.customer_schedules.sole
+    assert schedule.occurs_on?(Date.new(2026, 1, 7))
+    assert_not schedule.occurs_on?(Date.new(2026, 1, 14))
+    assert schedule.occurs_on?(Date.new(2026, 1, 21))
+  end
+
+  test "errores en filas incluidas bloquean el lote y las excluidas no" do
+    batch = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+    row = batch.rows.create!(company: @company, row_number: 2, normalized_name: "Casa", normalized_street: "Mitre", locality: @banfield,
+      raw_data: { "Frecuencia" => "cada 12 días" })
+    Imports::AddressNormalizer.new(company: @company).normalize_rows([ row ])
+    assert_raises(ArgumentError) { Imports::CommitImport.new(batch).call }
+    row.update!(excluded: true)
+    Imports::CommitImport.new(batch.reload).call
+    assert_empty @company.customers
+  end
+
   test "parses CSV with semicolon or comma and commits while protecting manually confirmed coordinates" do
     existing = @company.customers.create!(
       name: "Almacén Don Pepe",
@@ -94,7 +180,7 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     assert_equal "Mitre", customer.street
   end
 
-  test "reimport by code clears an old street number and pin when the new address has no number" do
+  test "reimport by code preserves street number and pin when omitted" do
     customer = @company.customers.create!(name: "Sucursal", street: "Maipú", street_number: "100",
       locality: @banfield, external_code: "EXT-8", latitude: -34.74, longitude: -58.39,
       location_status: "confirmed", location_manually_confirmed: true)
@@ -106,10 +192,10 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     Imports::CommitImport.new(import).call
 
     customer.reload
-    assert_nil customer.street_number
-    assert_nil customer.latitude
-    assert_equal "unlocated", customer.location_status
-    assert_not customer.location_manually_confirmed?
+    assert_equal "100", customer.street_number
+    assert_in_delta(-34.74, customer.latitude.to_f, 0.0001)
+    assert_equal "confirmed", customer.location_status
+    assert customer.location_manually_confirmed?
   end
 
   test "duplicate external codes in one import require explicit resolution" do
@@ -162,6 +248,7 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
       manually_confirmed: false,
       raw_data: {
         "Codigo" => "C-001",
+        "_normalizer_version" => 1,
         "_parsed" => {
           "weekdays" => [ 1, 4 ],
           "interval_weeks" => 1,
@@ -185,9 +272,11 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
       manually_confirmed: true,
       raw_data: {
         "Codigo" => "C-003",
+        "_normalizer_version" => 1,
         "_parsed" => {
           "weekdays" => [ 3 ],
           "interval_weeks" => 2,
+          "next_visit" => "2026-01-07",
           "time_window_mode" => "window",
           "window_start" => "08:00",
           "window_end" => "12:00",
@@ -216,8 +305,8 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     assert_in_delta(-58.4012345, locked.longitude.to_f, 0.000001)
     assert_equal "confirmed", locked.location_status
     assert_equal true, locked.location_manually_confirmed?
-    assert_equal [ 1, 4 ], locked.customer_schedules.where(active: true).order(:weekday).pluck(:weekday)
-    assert_equal [ "morning", "morning" ], locked.customer_schedules.where(active: true).pluck(:time_window_mode)
+    assert_equal [ 1, 3, 4 ], locked.customer_schedules.where(active: true).order(:weekday).pluck(:weekday)
+    assert_equal [ "morning", "morning" ], locked.customer_schedules.where(weekday: [ 1, 4 ]).order(:weekday).pluck(:time_window_mode)
     assert_equal locked.id, r1.reload.customer_id
 
     sol = @company.customers.find_by!(name: "Autoservicio El Sol")

@@ -36,6 +36,20 @@ class Imports::WaterOpeningTest < ActiveSupport::TestCase
     assert_equal 6000, customer.water_account_balance
   end
 
+
+  test "reimportación conserva apertura y envases confirmados sin movimientos repetidos" do
+    first = make_import(debt: 6000)
+    first.rows.sole.update!(water_initial_20l: 3, water_initial_12l: 0)
+    Imports::CommitImport.new(first).call
+    customer = @company.customers.find_by!(external_code: "0007")
+    second = make_import(debt: 6000)
+    second.rows.sole.update!(water_initial_20l: 8, water_initial_12l: 4)
+    Imports::CommitImport.new(second).call
+    assert_equal [ 3, 0 ], [ customer.reload.water_balance_20l, customer.water_balance_12l ]
+    assert_equal 1, customer.water_container_movements.count
+    assert_equal 1, customer.water_account_entries.where(kind: "opening").count
+  end
+
   test "changed opening cannot overwrite customer history" do
     Imports::CommitImport.new(make_import(debt: 6000)).call
     changed = make_import(debt: 5000)

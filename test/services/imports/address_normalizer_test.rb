@@ -68,4 +68,47 @@ class Imports::AddressNormalizerTest < ActiveSupport::TestCase
     assert_equal @driver_juan.id, row_city.raw_data.dig("_parsed", "usual_driver_id")
     assert_equal @palermo, row_partido.reload.locality
   end
+  test "rechaza valores inválidos sin completar los campos ausentes" do
+    @row1.update!(raw_data: { "Frecuencia" => "cada 12 días", "Días de entrega" => "Lunes y feriado", "Franja horaria" => "mañana o tarde" })
+    Imports::AddressNormalizer.new(company: @company).normalize_rows([ @row1 ])
+    data = @row1.reload.raw_data
+    assert_equal 3, data.fetch("_validation_errors").size
+    assert_empty data.fetch("_parsed")
+  end
+
+  test "requiere resolución cuando hay repartidores con el mismo nombre normalizado" do
+    @company.users.create!(name: "JUAN PEREZ", email_address: "juan2@import.test", password: "password123", role: "driver", active: true)
+    @row1.update!(raw_data: { "Repartidor habitual" => "Juan Pérez" })
+    Imports::AddressNormalizer.new(company: @company).normalize_rows([ @row1 ])
+    assert_nil @row1.reload.raw_data.dig("_parsed", "usual_driver_id")
+    assert_match(/ambiguo/, @row1.raw_data.fetch("_validation_errors").join)
+  end
+
+  test "acepta fecha explícita y conserva notas históricas" do
+    @row1.update!(gemini_notes: "Nota histórica", raw_data: { "Fecha próxima visita" => "07/01/2026", "Frecuencia" => "quincenal", "Días de entrega" => "miércoles" })
+    Imports::AddressNormalizer.new(company: @company).normalize_rows([ @row1 ])
+    assert_equal "2026-01-07", @row1.reload.raw_data.dig("_parsed", "next_visit")
+    assert_equal [ 3 ], @row1.raw_data.dig("_parsed", "weekdays")
+    assert_equal "Nota histórica", @row1.gemini_notes
+  end
+  test "normaliza sin realizar consultas HTTP aunque exista una clave antigua" do
+    original = ENV["GEMINI_API_KEY"]
+    ENV["GEMINI_API_KEY"] = "clave-obsoleta"
+    original_http_new = Net::HTTP.method(:new)
+    Net::HTTP.define_singleton_method(:new) { |*| raise "No se deben hacer consultas HTTP" }
+    Imports::AddressNormalizer.new(company: @company).normalize_rows([ @row1 ])
+    assert_equal @palermo, @row1.reload.locality
+  ensure
+    ENV["GEMINI_API_KEY"] = original
+    Net::HTTP.define_singleton_method(:new, original_http_new) if original_http_new
+  end
+
+  test "no reconoce repartidores de otra empresa" do
+    other = Company.create!(name: "Otra empresa", province_name: "Buenos Aires")
+    other.users.create!(name: "Carlos Ajeno", email_address: "ajeno@import.test", password: "password123", role: "driver", active: true)
+    @row1.update!(raw_data: { "Repartidor habitual" => "Carlos Ajeno" })
+    Imports::AddressNormalizer.new(company: @company).normalize_rows([ @row1 ])
+    assert_nil @row1.reload.raw_data.dig("_parsed", "usual_driver_id")
+    assert_match(/Repartidor/, @row1.raw_data.fetch("_validation_errors").join)
+  end
 end

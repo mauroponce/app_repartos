@@ -1,7 +1,7 @@
 <%
   active_filter = local_assigns[:status_filter].to_s
   stage_badge = case import.status
-  when "normalizing" then "Etapa 1 de 2 · Normalización IA"
+  when "normalizing" then "Etapa 1 de 2 · Validación de datos"
   when "geocoding" then "Etapa 2 de 2 · Geocodificación LocationIQ"
   when "pending" then "En cola de procesamiento"
   when "committing" then "Confirmando clientes"

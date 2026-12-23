@@ -18,6 +18,7 @@ module Imports
       usual_driver: %w[repartidor repartidor_habitual chofer chofer_habitual driver],
       weekdays: %w[dias dias_de_entrega dias_visita dias_de_visita dias_reparto],
       frequency: %w[frecuencia periodicidad recurrencia frequency],
+      next_visit: %w[fecha_de_proxima_visita fecha_proxima_visita proxima_visita next_visit],
       time_window: %w[franja_horaria horario ventana_horaria franja hora_entrega],
       packages_count: %w[bultos bultos_habituales cantidad_bultos paquetes],
       water_initial_20l: %w[saldo_inicial_20l envases_iniciales_20l saldo_bidones_20l],

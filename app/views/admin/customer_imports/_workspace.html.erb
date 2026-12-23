@@ -97,7 +97,7 @@
                 <%
                   parsed = row.raw_data.is_a?(Hash) && row.raw_data["_parsed"].is_a?(Hash) ? row.raw_data["_parsed"] : {}
                   weekdays = Array(parsed["weekdays"]).map { |d| CustomerSchedule::WEEKDAY_SHORT[d.to_i] }.compact
-                  freq_label = parsed["interval_weeks"].to_i == 2 ? "Quincenal" : (weekdays.any? ? "Semanal" : nil)
+                  freq_label = { 1 => "Semanal", 2 => "Quincenal" }[parsed["interval_weeks"]]
                   tw_label = case parsed["time_window_mode"]
                   when "morning" then "Mañana"
                   when "afternoon" then "Tarde"
@@ -130,6 +130,12 @@
                     <% end %>
                     <% if row.gemini_notes.present? %>
                       <div class="text-[11px] mt-0.5" style="color:var(--muted);"><%= row.gemini_notes %></div>
+                    <% end %>
+                    <% Array(row.raw_data["_review_warnings"]).each do |warning| %>
+                      <div class="text-[11px] mt-0.5" style="color:var(--amber);"><%= warning %></div>
+                    <% end %>
+                    <% Array(row.raw_data["_validation_errors"]).each do |error| %>
+                      <div class="text-[11px] mt-0.5" style="color:var(--danger);"><%= error %></div>
                     <% end %>
                     <% if row.raw_data["_water_import_error"].present? %>
                       <div class="text-[11px] mt-0.5" style="color:var(--danger);"><%= row.raw_data["_water_import_error"] %></div>

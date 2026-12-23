@@ -33,7 +33,7 @@ module Imports
       raw_loc = extract_raw_value(row, :locality)
       loc = row.locality || Locality.find_in_province(@provinces, raw_loc)
       extracted = extract_all_raw_fields(row)
-      parsed = build_deterministic_parsed(row, extracted)
+      parsed, errors = build_deterministic_parsed(extracted)
 
       street = row.normalized_street.presence || extracted[:street]
       street_num = row.normalized_street_number.presence || extracted[:street_number]
@@ -46,6 +46,11 @@ module Imports
         end
       end
 
+      warnings = []
+      if parsed["interval_weeks"] == 2 && parsed["next_visit"].blank?
+        warnings << "Revisá el ciclo quincenal: las nuevas recurrencias necesitan fecha de próxima visita."
+      end
+
       row.update!(
         normalized_name: row.normalized_name.presence || extracted[:name],
         normalized_phone: row.normalized_phone.presence || extracted[:phone],
@@ -53,72 +58,79 @@ module Imports
         normalized_street_number: street_num,
         normalized_address_details: row.normalized_address_details.presence || extracted[:address_details],
         locality: loc,
-        gemini_notes: loc ? nil : "Localidad sin coincidencia (o ambigua) en #{@scope_label}",
-        raw_data: row.raw_data.except("_parsed").merge("_parsed" => parsed)
+        raw_data: row.raw_data.except("_parsed", "_validation_errors").merge("_parsed" => parsed, "_validation_errors" => errors, "_review_warnings" => warnings, "_normalizer_version" => 1)
       )
     end
 
-    def build_deterministic_parsed(row, extracted = extract_all_raw_fields(row))
-      weekdays = parse_weekdays(extracted[:weekdays])
-      interval_weeks = parse_interval_weeks(extracted[:frequency])
-      tw = parse_time_window(extracted[:time_window])
-      packages = extracted[:packages_count].to_s.strip.match?(/\A\d+\z/) ? extracted[:packages_count].to_i : nil
-      driver_id = match_driver_id(extracted[:usual_driver])
-
-      {
-        "weekdays" => weekdays,
-        "interval_weeks" => interval_weeks,
-        "time_window_mode" => tw[:mode],
-        "preferred_time" => tw[:preferred_time],
-        "window_start" => tw[:window_start],
-        "window_end" => tw[:window_end],
-        "default_packages_count" => packages,
-        "notes" => extracted[:notes],
-        "usual_driver_id" => driver_id
-      }
+    def build_deterministic_parsed(extracted)
+      parsed = {}
+      errors = []
+      if extracted[:weekdays].present?
+        days = parse_weekdays(extracted[:weekdays])
+        days ? parsed["weekdays"] = days : errors << "Días de entrega inválidos: #{extracted[:weekdays]}."
+      end
+      if extracted[:frequency].present?
+        interval = { "semanal" => 1, "1" => 1, "quincenal" => 2, "2" => 2 }[Locality.normalize_text(extracted[:frequency])]
+        interval ? parsed["interval_weeks"] = interval : errors << "Frecuencia inválida: #{extracted[:frequency]}."
+      end
+      if extracted[:time_window].present?
+        window = parse_time_window(extracted[:time_window])
+        if window
+          parsed.merge!(window.stringify_keys)
+        else
+          errors << "Franja horaria inválida: #{extracted[:time_window]}."
+        end
+      end
+      if extracted[:next_visit].present?
+        date = parse_next_visit(extracted[:next_visit])
+        date ? parsed["next_visit"] = date.iso8601 : errors << "Fecha de próxima visita inválida: #{extracted[:next_visit]}."
+      end
+      if extracted[:packages_count].present?
+        count = extracted[:packages_count].to_s.strip
+        count.match?(/\A\d+\z/) ? parsed["default_packages_count"] = count.to_i : errors << "Cantidad habitual inválida: #{count}."
+      end
+      if extracted[:usual_driver].present?
+        driver_id = match_driver_id(extracted[:usual_driver])
+        driver_id ? parsed["usual_driver_id"] = driver_id : errors << "Repartidor inexistente, inactivo o ambiguo: #{extracted[:usual_driver]}."
+      end
+      parsed["notes"] = extracted[:notes] if extracted[:notes].present?
+      [ parsed, errors ]
     end
 
     def parse_weekdays(raw_text)
-      return [] if raw_text.blank?
-
       norm = Locality.normalize_text(raw_text)
-      days = []
-      WEEKDAY_TOKENS.each do |regex, day_num|
-        days << day_num if norm.match?(regex)
-      end
-      days.uniq.sort
-    end
-
-    def parse_interval_weeks(raw_text)
-      norm = Locality.normalize_text(raw_text.to_s)
-      norm.include?("quincenal") || norm.include?("2") ? 2 : 1
+      days = WEEKDAY_TOKENS.filter_map { |regex, day| day if norm.match?(regex) }
+      remainder = WEEKDAY_TOKENS.keys.reduce(norm) { |text, regex| text.gsub(regex, " ") }
+      remainder = remainder.gsub(/\b(y|e)\b|[,;\/\s]+/, "")
+      days.any? && remainder.blank? ? days.uniq.sort : nil
     end
 
     def parse_time_window(raw_text)
-      default = { mode: "any", preferred_time: nil, window_start: nil, window_end: nil }
-      return default if raw_text.blank?
+      text = raw_text.to_s.strip
+      norm = Locality.normalize_text(text)
+      mode = { "manana" => "morning", "tarde" => "afternoon", "sin horario" => "any", "cualquier horario" => "any" }[norm]
+      return { time_window_mode: mode } if mode
 
-      norm = Locality.normalize_text(raw_text)
-      if (m = raw_text.to_s.match(/(\d{1,2}:\d{2})\s*(?:a|-|hasta|–)\s*(\d{1,2}:\d{2})/i))
-        ws = valid_hhmm(m[1])
-        we = valid_hhmm(m[2])
-        if ws && we && we > ws
-          return { mode: "window", preferred_time: nil, window_start: ws, window_end: we }
-        end
+      if (match = text.match(/\A(\d{1,2}:\d{2})\s*(?:a|-|hasta|–)\s*(\d{1,2}:\d{2})\z/i))
+        first = valid_hhmm(match[1])
+        last = valid_hhmm(match[2])
+        return { time_window_mode: "window", window_start: first, window_end: last } if first && last && last > first
+      elsif (time = valid_hhmm(text))
+        return { time_window_mode: "preferred", preferred_time: time }
       end
+      nil
+    end
 
-      if (m = raw_text.to_s.strip.match(/\A(\d{1,2}:\d{2})\z/))
-        pt = valid_hhmm(m[1])
-        return { mode: "preferred", preferred_time: pt, window_start: nil, window_end: nil } if pt
+    def parse_next_visit(value)
+      text = value.to_s.strip
+      format = if text.match?(/\A\d{4}-\d{2}-\d{2}\z/)
+        "%Y-%m-%d"
+      elsif text.match?(/\A\d{2}\/\d{2}\/\d{4}\z/)
+        "%d/%m/%Y"
       end
-
-      if norm.include?("manana")
-        { mode: "morning", preferred_time: nil, window_start: nil, window_end: nil }
-      elsif norm.include?("tarde")
-        { mode: "afternoon", preferred_time: nil, window_start: nil, window_end: nil }
-      else
-        default
-      end
+      Date.strptime(text, format) if format
+    rescue Date::Error
+      nil
     end
 
     def valid_hhmm(val)
@@ -138,8 +150,9 @@ module Imports
       target = Locality.normalize_text(raw_driver)
       return nil if target.blank?
 
-      exact = @active_drivers.find { |d| Locality.normalize_text(d.name) == target }
-      return exact.id if exact
+      exact = @active_drivers.select { |d| Locality.normalize_text(d.name) == target }
+      return exact.first.id if exact.one?
+      return nil if exact.many?
 
       prefix_matches = @active_drivers.select do |d|
         norm_name = Locality.normalize_text(d.name)

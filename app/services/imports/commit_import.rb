@@ -25,6 +25,14 @@ module Imports
         if @import.rows.included_rows.any? { |row| row.raw_data["_water_import_error"].present? }
           raise ArgumentError, "Corregí o excluí las filas con saldos iniciales inválidos."
         end
+        legacy_row = @import.rows.included_rows.detect { |row| row.raw_data["_parsed"].is_a?(Hash) && row.raw_data["_normalizer_version"] != 1 }
+        if legacy_row
+          raise ArgumentError, "Fila #{legacy_row.row_number}: volvé a cargar el archivo para revisar los datos con las validaciones actuales."
+        end
+        invalid_row = @import.rows.included_rows.detect { |row| Array(row.raw_data["_validation_errors"]).any? }
+        if invalid_row
+          raise ArgumentError, "Fila #{invalid_row.row_number}: #{Array(invalid_row.raw_data['_validation_errors']).join(' ')} Excluí la fila o corregí el archivo."
+        end
         load_existing_customers!
         ensure_unique_import_codes!
         load_active_drivers!
@@ -48,13 +56,16 @@ module Imports
           parsed = extract_parsed_metadata(row)
           row_notes = extract_notes(row, parsed)
           driver_id = valid_driver_id(parsed["usual_driver_id"])
+          if parsed["usual_driver_id"].present? && driver_id.nil?
+            raise ArgumentError, "Fila #{row.row_number}: el repartidor ya no está activo o no pertenece a la empresa."
+          end
           packages_count = valid_packages_count(parsed["default_packages_count"])
           weekdays = extract_weekdays(parsed)
-          interval_weeks = parsed["interval_weeks"].to_i == 2 ? 2 : 1
           tw = extract_time_window(parsed)
 
           customer = find_existing_customer(row)
 
+          customer_previously_new = customer.nil?
           if customer
             was_manually_confirmed = customer.location_manually_confirmed?
             previous_identity_key = identity_key(customer.locality_id, customer.name, customer.street, customer.street_number)
@@ -65,10 +76,10 @@ module Imports
               external_code: row.normalized_external_code.presence || customer.external_code,
               phone: row.normalized_phone.presence || customer.phone,
               street: row.normalized_street,
-              street_number: row.normalized_street_number.presence,
+              street_number: row.normalized_street_number.presence || customer.street_number,
               address_details: row.normalized_address_details.presence || customer.address_details,
               locality: row.locality,
-              notes: customer.notes.presence || row_notes,
+              notes: row_notes.presence || customer.notes,
               usual_driver_id: driver_id || customer.usual_driver_id,
               default_packages_count: packages_count || customer.default_packages_count
             )
@@ -77,7 +88,7 @@ module Imports
               customer.water_usual_12l = row.water_usual_12l unless row.water_usual_12l.nil?
             end
 
-            apply_customer_time_window_attributes(customer, weekdays: weekdays, tw: tw, has_parsed: parsed.present?)
+            apply_customer_time_window_attributes(customer, weekdays: weekdays, tw: tw, has_parsed: parsed.key?("time_window_mode") && !customer.customer_schedules.active.exists?)
             address_changed = customer.street_changed? || customer.street_number_changed? || customer.locality_id_changed?
             customer.save!
             @customers_by_identity[previous_identity_key].reject! { |item| item.id == customer.id }
@@ -104,7 +115,7 @@ module Imports
               )
             end
 
-            sync_customer_schedules!(customer, weekdays: weekdays, interval_weeks: interval_weeks, tw: tw) if parsed.key?("weekdays")
+            sync_customer_schedules!(customer, parsed: parsed, weekdays: weekdays, tw: tw)
             updated += 1
           else
             customer_attrs = {
@@ -130,19 +141,21 @@ module Imports
             }
 
             customer = @company.customers.new(customer_attrs)
-            apply_customer_time_window_attributes(customer, weekdays: weekdays, tw: tw, has_parsed: true)
+            apply_customer_time_window_attributes(customer, weekdays: weekdays, tw: tw, has_parsed: parsed.key?("time_window_mode"))
             customer.save!
             index_customer(customer)
 
-            sync_customer_schedules!(customer, weekdays: weekdays, interval_weeks: interval_weeks, tw: tw) if weekdays.any?
+            sync_customer_schedules!(customer, parsed: parsed, weekdays: weekdays, tw: tw)
             created += 1
           end
 
           row.update!(customer: customer)
-          apply_water_opening!(customer, row) if @company.water_delivery?
+          apply_water_opening!(customer, row, new_customer: customer_previously_new) if @company.water_delivery?
           if @company.water_enabled? && !customer.water_container_movements.where.not(kind: "initial").exists?
             { 20 => row.water_initial_20l, 12 => row.water_initial_12l }.each do |size, balance|
               next if balance.nil?
+              next if customer.water_container_movements.where(size_liters: size, kind: "initial").exists?
+              next unless customer_previously_new
 
               Water::AdjustBalance.new(customer: customer, size_liters: size, new_balance: balance,
                 actor: @import.uploaded_by, reason: "Saldo inicial de importación ##{@import.id}", kind: "initial").call
@@ -168,7 +181,7 @@ module Imports
 
     private
 
-    def apply_water_opening!(customer, row)
+    def apply_water_opening!(customer, row, new_customer:)
       return if row.water_opening_debt.nil? && row.water_opening_credit.nil?
 
       amount = row.water_opening_debt.to_d - row.water_opening_credit.to_d
@@ -178,6 +191,9 @@ module Imports
           raise ArgumentError, "Fila #{row.row_number}: la apertura difiere de la ya confirmada; registrá un ajuste justificado."
         end
         return
+      end
+      unless new_customer
+        raise ArgumentError, "Fila #{row.row_number}: la apertura desconocida de un cliente existente requiere revisión manual."
       end
       if customer.water_account_entries.exists?
         raise ArgumentError, "Fila #{row.row_number}: el cliente ya tiene movimientos; revisá la apertura manualmente."
@@ -319,28 +335,38 @@ module Imports
       end
     end
 
-    def sync_customer_schedules!(customer, weekdays:, interval_weeks:, tw:)
-      existing_by_day = customer.customer_schedules.index_by(&:weekday)
+    def sync_customer_schedules!(customer, parsed:, weekdays:, tw:)
+      return unless weekdays.any? || parsed.key?("interval_weeks") || parsed.key?("time_window_mode") || parsed.key?("next_visit")
 
-      weekdays.each do |day|
-        sched = existing_by_day[day] || customer.customer_schedules.new(
-          company: @company,
-          weekday: day,
-          starts_on: Date.current
-        )
-        sched.interval_weeks = interval_weeks
+      existing_by_day = customer.customer_schedules.index_by(&:weekday)
+      days = weekdays.any? ? weekdays : existing_by_day.values.select(&:active?).map(&:weekday)
+      if days.empty? && (parsed.key?("interval_weeks") || parsed.key?("next_visit"))
+        raise ArgumentError, "Indicá los días de entrega para configurar la recurrencia."
+      end
+      anchor = parsed["next_visit"].present? ? Date.iso8601(parsed["next_visit"]) : nil
+      days.each do |day|
+        sched = existing_by_day[day] || customer.customer_schedules.new(company: @company, weekday: day)
+        if !sched.persisted? && parsed["interval_weeks"].blank? && existing_by_day.values.any? { |existing| existing.active? && existing.interval_weeks == 2 }
+          raise ArgumentError, "Indicá la frecuencia y próxima visita para agregar un día a una recurrencia quincenal."
+        end
+        interval = parsed["interval_weeks"] || (sched.persisted? ? sched.interval_weeks : 1)
+        if interval == 2 && anchor.nil? && (!sched.persisted? || sched.interval_weeks != 2)
+          raise ArgumentError, "La recurrencia quincenal necesita una fecha de próxima visita para determinar el ciclo."
+        end
+        sched.interval_weeks = interval
+        if anchor
+          sched.starts_on = anchor.beginning_of_week + (day - 1).days
+          sched.starts_on += (interval * 7).days if sched.starts_on < anchor
+        end
         sched.starts_on ||= Date.current
-        sched.time_window_mode = tw[:mode]
-        sched.preferred_time = tw[:preferred_time]
-        sched.window_start = tw[:window_start]
-        sched.window_end = tw[:window_end]
+        if parsed.key?("time_window_mode")
+          sched.time_window_mode = tw[:mode]
+          sched.preferred_time = tw[:preferred_time]
+          sched.window_start = tw[:window_start]
+          sched.window_end = tw[:window_end]
+        end
         sched.active = true
         sched.save!
-      end
-
-      (existing_by_day.keys - weekdays).each do |removed_day|
-        sched = existing_by_day[removed_day]
-        sched.update!(active: false) if sched.active?
       end
     end
   end
