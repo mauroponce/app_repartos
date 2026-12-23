@@ -7,10 +7,11 @@ module Water
     MAX_ID = 9_223_372_036_854_775_807
     UUID = /\A[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/i
 
-    def initialize(stop:, actor:, correction_id: nil, expected_version: nil, reason: nil, status: nil, quantities: nil, returns: nil)
+    def initialize(stop:, actor:, correction_id: nil, expected_version: nil, reason: nil, status: nil, quantities: nil, returns: nil, pending_quantities: nil, expected_retry_version: nil)
       @stop, @actor, @correction_id, @version = stop, actor, correction_id.to_s, expected_version.to_s
       @reason, @status = reason.to_s.strip, status.to_s
       @quantities, @returns = quantities, returns
+      @pending_quantities, @retry_version = pending_quantities, expected_retry_version.to_s
     end
 
     def review
@@ -20,7 +21,8 @@ module Water
         @stop.customer.lock!
         authorize_actor!
         original, before = verified_states!
-        { original: original, before: before, sale_before: sale_value(before), container_before: totals(before) }
+        { original: original, before: before, sale_before: sale_value(before), container_before: totals(before),
+          retry_stop_id: @retry&.id, retry_version: @retry&.water_visit_version }
       end
     end
 
@@ -55,6 +57,7 @@ module Water
           request_data: request, before_state: before, after_state: after, sale_difference: difference)
         apply_container_changes!(correction, before, after)
         apply_lines!(after)
+        apply_retry!(after) if @retry
         if difference.nonzero?
           @stop.water_account_entries.create!(company: @stop.company, customer: @stop.customer,
             actor: @actor, water_closure_correction: correction, kind: "adjustment", amount: difference, reason: @reason)
@@ -79,13 +82,18 @@ module Water
       authorize_actor!
       raise InvalidCorrection, "Indicá un motivo de al menos 10 caracteres." if @reason.length < 10
       raise InvalidCorrection, "Identificador de corrección inválido." unless UUID.match?(@correction_id)
-      raise InvalidCorrection, "Estado de corrección inválido." unless %w[delivered no_purchase].include?(@status)
+      raise InvalidCorrection, "Estado de corrección inválido." unless %w[delivered no_purchase partially_delivered].include?(@status)
     end
 
     def normalized_request!
       authorize!
-      { "version" => @version, "reason" => @reason, "status" => @status,
+      request = { "version" => @version, "reason" => @reason, "status" => @status,
         "quantities" => normalize_map(@quantities), "returns" => normalize_map(@returns) }
+      if @status == "partially_delivered"
+        request["retry_version"] = @retry_version
+        request["pending_quantities"] = normalize_map(@pending_quantities)
+      end
+      request
     end
 
     def verified_states!
@@ -93,12 +101,16 @@ module Water
       operation, original = original_state!
       before = effective_history!(operation, original)
       verify_effective!(before)
+      verify_retry!(before) if @retry
       [ original, before, operation ]
     end
 
     def prepare!(request)
       raise InvalidCorrection, "La visita cambió; volvé a consultar su versión." unless @stop.water_visit_version == @version
       original, before, operation = verified_states!
+      if @retry && (@retry_version.empty? || @retry.water_visit_version != @retry_version)
+        raise InvalidCorrection, "El reintento cambió; volvé a consultar su versión."
+      end
       after = corrected_state(before, request)
       old_sale = sale_value(before)
       new_sale = sale_value(after)
@@ -121,14 +133,74 @@ module Water
     end
 
     def validate_visit!
-      unless %w[delivered no_purchase].include?(@stop.status) && @stop.dynamic_delivery_required? && @stop.rescheduled_to_date.nil?
+      unless %w[delivered no_purchase partially_delivered].include?(@stop.status) && @stop.dynamic_delivery_required? && (@stop.status == "partially_delivered" || @stop.rescheduled_to_date.nil?)
         raise InvalidCorrection, "Sólo se pueden corregir cierres dinámicos entregados o sin compra, sin reprogramación."
       end
       moved_delivery = @stop.delivery_attempts.includes(delivery: :stop).any? { |attempt| attempt.delivery.stop_id != @stop.id }
-      if moved_delivery || @stop.incidents.where.not(rescheduled_stop_id: nil).exists? ||
+      linked = @stop.incidents.where.not(rescheduled_stop_id: nil).to_a
+      if @stop.status == "partially_delivered" && linked.one?
+        @incident = linked.first
+        @incident.lock!
+        @retry = @stop.company.stops.lock.find(@incident.rescheduled_stop_id)
+        @retry.delivery_route&.lock!
+      end
+      if moved_delivery || (@stop.status == "partially_delivered" ? @retry.nil? : linked.any?) ||
           @stop.company.incidents.where(rescheduled_stop_id: @stop.id).exists?
         raise InvalidCorrection, "La visita tiene un reintento vinculado; concilialo antes de corregir."
       end
+    end
+
+    def verify_retry!(state)
+      unless @incident.outcome == "partial" && @stop.rescheduled_to_date == @retry.scheduled_date && @retry.customer_id == @stop.customer_id && @retry.status == "pending" &&
+          (@retry.delivery_route.nil? || @retry.delivery_route.status == "draft") &&
+          @retry.sync_operations.where(action: "close_stop", status: "applied").none? &&
+          @retry.water_account_entries.none? && @retry.water_payments.none? && @retry.collected_amount.to_d.zero? &&
+          @retry.rescheduled_to_date.nil? && @retry.water_container_movements.none? &&
+          @retry.incidents.where.not(rescheduled_stop_id: nil).none? && @retry.delivery_attempts.none? &&
+          @stop.company.incidents.where(rescheduled_stop_id: @retry.id).count == 1
+        raise InvalidCorrection, "El reintento ya no está disponible para corregir."
+      end
+      unless @retry.water_visit_version == @retry_version || @retry_version.empty?
+        raise InvalidCorrection, "El reintento cambió; volvé a consultar su versión."
+      end
+      lines = @retry.stop_product_lines.includes(:product).index_by(&:product_id)
+      state.fetch("products").each do |id, product|
+        line = lines[id.to_i]
+        pending = product.fetch("pending_quantity")
+        next if line.nil? && pending.zero?
+        unless line && line.planned_quantity == pending && line.delivered_quantity.zero? && line.pending_quantity.zero? &&
+            line.unit_price&.to_s("F") == product["price"] && line.returnable_container_type_id == product["container_type_id"] &&
+            line.containers_per_unit == product["containers_per_unit"] && line.container_snapshot_known? &&
+            line.product_name == product["name"] && line.sale_unit == product["unit"]
+          raise InvalidCorrection, "Los productos del reintento no coinciden con la visita."
+        end
+      end
+      if lines.values.any? { |line| line.planned_quantity.positive? && !state["products"].key?(line.product_id.to_s) }
+        raise InvalidCorrection, "El reintento contiene productos ajenos al cierre."
+      end
+    end
+
+    def apply_retry!(state)
+      attrs = {}
+      [ 20, 12 ].each do |size|
+        product = @stop.company.products.find_by!(historical_key: "water_#{size}l")
+        attrs["water_planned_#{size}l"] = state.fetch("products").dig(product.id.to_s, "pending_quantity") || 0
+      end
+      @retry.update!(attrs)
+      state.fetch("products").each do |id, product|
+        source = @stop.stop_product_lines.find_by!(product_id: id)
+        next if source.product.historical_key.present?
+        line = @retry.stop_product_lines.find_or_initialize_by(product_id: id)
+        if line.new_record?
+          line.assign_attributes(company: @stop.company, product_name: product["name"], sale_unit: product["unit"],
+            unit_price: product["price"], returnable_container_type_id: product["container_type_id"],
+            containers_per_unit: product["containers_per_unit"], container_snapshot_known: true, operational: false)
+        end
+        line.update!(planned_quantity: product.fetch("pending_quantity"))
+      end
+      @retry.touch
+      summary = state.fetch("products").values.filter_map { |p| "#{p['pending_quantity']} #{p['name']}" if p.fetch("pending_quantity").positive? }.join(" y ")
+      @incident.update!(pending_merchandise_summary: summary)
     end
 
     def original_state!
@@ -136,7 +208,7 @@ module Water
       raise InvalidCorrection, "No se pudo identificar el cierre original." unless operations.one?
       operation = operations.first
       payload = operation.payload
-      unless payload.is_a?(Hash) && payload["payload_version"].to_i == 3 && %w[delivered no_purchase].include?(payload["status"]) &&
+      unless payload.is_a?(Hash) && payload["payload_version"].to_i == 3 && %w[delivered no_purchase partially_delivered].include?(payload["status"]) &&
           payload["product_lines"].is_a?(Array) && payload["container_returns"].is_a?(Array)
         raise InvalidCorrection, "El cierre original no tiene productos y devoluciones verificables."
       end
@@ -150,7 +222,7 @@ module Water
         delivered = quantity(item.fetch("delivered_quantity"))
         pending = quantity(item.fetch("pending_quantity"))
         unless line&.operational? && line.container_snapshot_known? && line.unit_price && price.finite? &&
-            price == line.unit_price && pending.zero? && !products.key?(id.to_s)
+            price == line.unit_price && (payload["status"] == "partially_delivered" || pending.zero?) && !products.key?(id.to_s)
           raise InvalidCorrection, "Los productos o precios del cierre original no coinciden con la visita."
         end
         if line.returnable_container_type_id.nil? != line.containers_per_unit.nil? ||
@@ -161,6 +233,7 @@ module Water
         products[id.to_s] = { "quantity" => delivered, "price" => price.to_s("F"),
           "line_id" => line.id, "container_type_id" => line.returnable_container_type_id,
           "containers_per_unit" => line.containers_per_unit, "name" => line.product_name, "unit" => line.sale_unit }
+        products[id.to_s]["pending_quantity"] = pending if payload["status"] == "partially_delivered"
       end
       returns = {}
       payload["container_returns"].each do |item|
@@ -248,11 +321,11 @@ module Water
         line = lines[id.to_i]
         actual = line && [ line.id, line.delivered_quantity, line.pending_quantity, line.unit_price&.to_s("F"),
           line.returnable_container_type_id, line.containers_per_unit, line.product_name, line.sale_unit ]
-        expected = [ product["line_id"], product["quantity"], 0, product["price"], product["container_type_id"],
+        expected = [ product["line_id"], product["quantity"], product.fetch("pending_quantity", 0), product["price"], product["container_type_id"],
           product["containers_per_unit"], product["name"], product["unit"] ]
         raise InvalidCorrection, "Las líneas vigentes no coinciden con el historial." unless line&.operational? && actual == expected
       end
-      if lines.values.any? { |line| line.operational? && (line.pending_quantity.positive? || line.delivered_quantity.positive? && !state["products"].key?(line.product_id.to_s)) }
+      if lines.values.any? { |line| line.operational? && ((line.pending_quantity.positive? || line.delivered_quantity.positive?) && !state["products"].key?(line.product_id.to_s)) }
         raise InvalidCorrection, "La visita contiene productos ajenos al cierre original."
       end
       [ 20, 12 ].each do |size|
@@ -275,7 +348,17 @@ module Water
       unless (request["returns"].keys - allowed_types).empty? && (before.fetch("returns").keys - request["returns"].keys).empty?
         raise InvalidCorrection, "Indicá las devoluciones existentes y sólo envases del cierre."
       end
-      products.each { |id, product| product["quantity"] = request["quantities"].fetch(id) }
+      if before["status"] == "partially_delivered"
+        unless @status == "partially_delivered" && request["pending_quantities"].keys.sort == products.keys.sort
+          raise InvalidCorrection, "La visita debe seguir parcial y tener cantidades pendientes por producto."
+        end
+      elsif @status == "partially_delivered"
+        raise InvalidCorrection, "No se puede cambiar el resultado a entrega parcial."
+      end
+      products.each do |id, product|
+        product["quantity"] = request["quantities"].fetch(id)
+        product["pending_quantity"] = request["pending_quantities"].fetch(id) if @retry
+      end
       result = { "status" => @status, "products" => products, "returns" => request["returns"] }
       check_outcome!(result)
       totals(result)
@@ -284,7 +367,9 @@ module Water
 
     def check_outcome!(state)
       delivered = state.fetch("products").values.sum { |p| p.fetch("quantity") }
-      if state["status"] == "delivered" && delivered.zero? || state["status"] == "no_purchase" && delivered.positive?
+      pending = state.fetch("products").values.sum { |p| p.fetch("pending_quantity", 0) }
+      if state["status"] == "delivered" && delivered.zero? || state["status"] == "no_purchase" && delivered.positive? ||
+          state["status"] == "partially_delivered" && (delivered.zero? || pending.zero?)
         raise InvalidCorrection, "El resultado no coincide con las cantidades entregadas."
       end
     end
@@ -325,6 +410,7 @@ module Water
       attributes = { status: state.fetch("status"), failure_reason: nil }
       [ 20, 12 ].each do |size|
         product = @stop.company.products.find_by!(historical_key: "water_#{size}l")
+        attributes["water_pending_#{size}l_count"] = state.fetch("products").dig(product.id.to_s, "pending_quantity") || 0
         attributes["water_delivered_#{size}l"] = state.fetch("products").dig(product.id.to_s, "quantity") || 0
         attributes["water_returned_#{size}l"] = state.fetch("returns").fetch(product.returnable_container_type_id.to_s, 0)
       end
@@ -333,7 +419,7 @@ module Water
         line = @stop.stop_product_lines.includes(:product).find_by!(product_id: id)
         next if line.product.historical_key.present?
         line.dynamic_closure_write = true
-        line.update!(delivered_quantity: product.fetch("quantity"))
+        line.update!(delivered_quantity: product.fetch("quantity"), pending_quantity: product.fetch("pending_quantity", 0))
       end
     end
   end

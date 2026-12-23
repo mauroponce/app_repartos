@@ -201,7 +201,94 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
     assert_integrity
   end
 
+  test "corrige entrega parcial y actualiza el mismo reintento sin duplicar" do
+    setup_partial
+    payment = @partial.water_payments.first!
+    args = partial_args
+    correction = Water::CorrectDynamicClosure.new(**args).call
+    assert_equal(-1500, correction.sale_difference)
+    assert_equal(-1, correction.water_container_movements.first!.delta)
+    assert_equal 3, @retry.stop_product_lines.find_by!(product: @soda).planned_quantity
+    assert_equal 1500, @retry.stop_product_lines.find_by!(product: @soda).unit_price
+    assert_equal Date.current + 1, @retry.reload.scheduled_date
+    assert_equal @retry.id, @incident.reload.rescheduled_stop_id
+    assert_equal 1000, payment.reload.amount
+    assert_equal "partially_delivered", @partial.reload.status
+    assert_equal 3, @partial.stop_product_lines.find_by!(product: @soda).pending_quantity
+    assert_equal "3 Soda", @incident.reload.pending_merchandise_summary
+    assert_equal 2, correction.after_state["products"][@soda.id.to_s]["quantity"]
+    assert_equal 3, correction.after_state["products"][@soda.id.to_s]["pending_quantity"]
+    assert_equal correction.id, Water::CorrectDynamicClosure.new(**args).call.id
+    assert_raises(Water::CorrectDynamicClosure::InvalidCorrection) do
+      Water::CorrectDynamicClosure.new(**args.merge(pending_quantities: { @soda.id => 4 })).call
+    end
+    assert_equal 1, @partial.water_closure_corrections.count
+    assert_equal 1, @partial.water_account_entries.where(kind: "adjustment").count
+    assert_equal 1, correction.water_container_movements.count
+  end
+
+  test "rechaza reintento realizado o publicado y versiones modificadas" do
+    setup_partial
+    args = partial_args
+    assert_raises(Water::CorrectDynamicClosure::InvalidCorrection) do
+      Water::CorrectDynamicClosure.new(**args.merge(pending_quantities: { @soda.id => 0 })).call
+    end
+    assert_raises(Water::CorrectDynamicClosure::InvalidCorrection) do
+      Water::CorrectDynamicClosure.new(**args.merge(status: "delivered")).call
+    end
+    @retry.update!(status: "delivered")
+    assert_raises(Water::CorrectDynamicClosure::InvalidCorrection) { Water::CorrectDynamicClosure.new(**args).call }
+    @retry.update!(status: "pending")
+    route = @company.delivery_routes.create!(scheduled_date: @retry.scheduled_date, status: "published", driver: @driver)
+    @retry.update!(delivery_route: route)
+    assert_raises(Water::CorrectDynamicClosure::InvalidCorrection) { Water::CorrectDynamicClosure.new(**partial_args).call }
+    @retry.update!(delivery_route: nil)
+    stale = partial_args
+    @retry.touch
+    assert_raises(Water::CorrectDynamicClosure::InvalidCorrection) { Water::CorrectDynamicClosure.new(**stale).call }
+    stale = partial_args
+    @partial.touch
+    assert_raises(Water::CorrectDynamicClosure::InvalidCorrection) { Water::CorrectDynamicClosure.new(**stale).call }
+    assert_empty @partial.water_closure_corrections
+  end
+
+  test "revierte cambios parciales ante falla y rechaza empresa ajena" do
+    setup_partial
+    other = Company.create!(name: "Otra parcial", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 1, water_price_12l: 1)
+    foreign = other.users.create!(name: "Ajeno", email_address: "parcial-ajeno@test.com", password: "password123", role: "admin")
+    assert_raises(Water::CorrectDynamicClosure::InvalidCorrection) { Water::CorrectDynamicClosure.new(**partial_args.merge(actor: foreign)).call }
+    service = Water::CorrectDynamicClosure.new(**partial_args)
+    service.define_singleton_method(:apply_retry!) { |_| raise "Falla simulada" }
+    assert_raises(RuntimeError) { service.call }
+    assert_empty WaterClosureCorrection.where(stop: @partial)
+    assert_equal 3, @partial.stop_product_lines.find_by!(product: @soda).delivered_quantity
+    assert_equal 2, @retry.stop_product_lines.find_by!(product: @soda).planned_quantity
+    assert_equal "2 Soda", @incident.reload.pending_merchandise_summary
+  end
+
   private
+
+  def setup_partial
+    route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, status: "published")
+    @partial = @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: route,
+      water_unit_price_20l: 5000, water_unit_price_12l: 3000)
+    StopProductLines::PrepareAdditional.call(@partial)
+    payload = { stop_id: @partial.id, payload_version: 3, water_visit_version: @partial.water_visit_version,
+      status: "partially_delivered", rescheduled_to_date: (Date.current + 1).iso8601, water_extra_confirmed: true,
+      payments: { cash: "1000" }, product_lines: [ { product_id: @soda.id, delivered_quantity: 3,
+        pending_quantity: 2, unit_price: "1500" } ], container_returns: [] }
+    result = DriverSync::ProcessOperation.new(user: @driver, params: { operation_id: SecureRandom.uuid, action: "close_stop", payload: payload }).call
+    assert_equal "applied", result.operation.status, result.operation.error_message
+    @partial.reload
+    @incident = @partial.incidents.find_by!(outcome: "partial")
+    @retry = @incident.rescheduled_stop
+  end
+
+  def partial_args
+    { stop: @partial.reload, actor: @admin, correction_id: SecureRandom.uuid, expected_version: @partial.water_visit_version,
+      expected_retry_version: @retry.reload.water_visit_version, reason: "Corrección administrativa", status: "partially_delivered",
+      quantities: { @soda.id => 2 }, pending_quantities: { @soda.id => 3 }, returns: {} }
+  end
 
   def build_service(actor: @admin, correction_id: SecureRandom.uuid, expected_version: @stop.reload.water_visit_version,
       reason: "Corrección administrativa", status: "delivered", quantities: @quantities, returns: @returns)
