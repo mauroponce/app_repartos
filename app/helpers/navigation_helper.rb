@@ -17,8 +17,7 @@ module NavigationHelper
             controllers: %w[incidents],
             badge_count: open_incidents_nav_badge[:count],
             badge_tone: open_incidents_nav_badge[:tone]
-          },
-          { label: "Historial", path: admin_history_path, icon: "History", controllers: %w[history] }
+          }
         ]
       },
       {

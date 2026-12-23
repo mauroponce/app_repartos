@@ -263,7 +263,7 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Almacén Sur"
     assert_includes response.body, "1/1 (100%)"
 
-    get admin_history_path
+    get admin_reports_path
     assert_response :success
     assert_includes response.body, "Repartidor A"
     assert_includes response.body, "Kangoo · AB123CD"

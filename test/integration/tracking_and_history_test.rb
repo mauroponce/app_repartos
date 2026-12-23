@@ -285,7 +285,7 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     sign_in_as(@admin_a)
 
     # Listado general de historial
-    get admin_history_path
+    get admin_reports_path
     assert_response :success
     assert_includes response.body, "Jornada Vieja"
     assert_includes response.body, "Reparto Martes Martín"
@@ -300,7 +300,7 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Cheque: $20.000"
 
     # Filtro por rango de fechas (excluye Jornada Vieja de hace 10 días)
-    get admin_history_path, params: {
+    get admin_reports_path, params: {
       from: (Date.current - 3.days).iso8601,
       to: Date.current.iso8601
     }
@@ -310,7 +310,7 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Reparto Miércoles Lucía"
 
     # Filtro combinado por fecha + Repartidor
-    get admin_history_path, params: {
+    get admin_reports_path, params: {
       from: (Date.current - 3.days).iso8601,
       to: Date.current.iso8601,
       driver_id: @driver_a2.id
@@ -320,7 +320,7 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Reparto Miércoles Lucía"
 
     # Detalle de solo lectura (carga completa y por Turbo Frame drawer)
-    get admin_history_path, params: { route_id: route_recent_d1.id }
+    get admin_reports_path, params: { route_id: route_recent_d1.id }
     assert_response :success
     assert_includes response.body, "Solo lectura"
     assert_includes response.body, "REM-201"
@@ -330,7 +330,7 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Pedido duplicado según encargado"
     assert_select "#history-selected-route form", count: 0
 
-    get admin_history_path(route_id: route_recent_d1.id), headers: { "Turbo-Frame" => "drawer" }
+    get admin_reports_path(route_id: route_recent_d1.id), headers: { "Turbo-Frame" => "drawer" }
     assert_response :success
     assert_select "turbo-frame#drawer"
     assert_includes response.body, "REM-203"
@@ -378,7 +378,7 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     assert_not_includes response.body, "Ruta Secreta Hoy B"
     assert_not_includes response.body, "$99.000"
 
-    get admin_history_path
+    get admin_reports_path
     assert_response :success
     assert_not_includes response.body, "Repartidor Intruso B"
     assert_not_includes response.body, "Ruta Histórica Secreta B"
@@ -386,12 +386,12 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     assert_not_includes response.body, "$88.000"
 
     # Pasar driver_id de otra empresa no filtra ni expone datos ajenos
-    get admin_history_path, params: { driver_id: @driver_b.id }
+    get admin_reports_path, params: { driver_id: @driver_b.id }
     assert_response :success
     assert_not_includes response.body, "Ruta Histórica Secreta B"
 
     # Pedir detalle de route_id de otra empresa responde 404 Not Found
-    get admin_history_path, params: { route_id: foreign_past_route.id }
+    get admin_reports_path, params: { route_id: foreign_past_route.id }
     assert_response :not_found
 
     # Un usuario con rol driver no puede ingresar a vistas de administración
@@ -399,8 +399,51 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     sign_in_as(@driver_a1)
     get admin_tracking_path
     assert_redirected_to driver_today_path
-    get admin_history_path
+    get admin_reports_path
     assert_redirected_to driver_today_path
+  end
+
+  test "invalid driver filters are ignored and legacy urls redirect with context" do
+    route = @company_a.delivery_routes.create!(scheduled_date: Date.yesterday, driver: @driver_a1, status: "completed", name: "Ruta histórica")
+    sign_in_as(@admin_a)
+    get admin_tracking_path(date: Date.yesterday, driver_id: @driver_b.id)
+    assert_response :success
+    assert_includes response.body, "Ruta histórica"
+    get admin_history_path(from: Date.yesterday, driver_id: @driver_a1.id, route_id: route.id)
+    assert_redirected_to admin_reports_path(from: Date.yesterday, driver_id: @driver_a1.id, route_id: route.id)
+    get admin_route_reconciliations_path(date: Date.yesterday, driver_id: @driver_a1.id)
+    assert_redirected_to admin_tracking_path(date: Date.yesterday, driver_id: @driver_a1.id)
+  end
+
+  test "historical table keeps inactive drivers and lists each route for reconciliation" do
+    @driver_a1.update!(active: false)
+    routes = 2.times.map do |i|
+      @company_a.delivery_routes.create!(scheduled_date: Date.yesterday, driver: @driver_a1, status: "completed", name: "Ruta #{i}")
+    end
+    sign_in_as(@admin_a)
+    get admin_tracking_path(date: Date.yesterday, driver_id: @driver_a1.id)
+    assert_response :success
+    routes.each { |route| assert_select "#reconciliation-route-#{route.id}", text: /En reparto/ }
+    assert_select "a[href=?]", admin_planning_path(date: Date.yesterday, tab: "driver", driver_id: @driver_a1.id)
+  end
+
+  test "route drawer includes skipped stops" do
+    route = @company_a.delivery_routes.create!(scheduled_date: Date.yesterday, status: "completed")
+    @company_a.stops.create!(scheduled_date: Date.yesterday, delivery_route: route, customer: @customer_a1, status: "skipped")
+    sign_in_as(@admin_a)
+    get admin_reports_path(route_id: route.id), headers: { "Turbo-Frame" => "drawer" }
+    assert_response :success
+    assert_includes response.body, "Paradas omitidas"
+    assert_includes response.body, @customer_a1.display_name
+  end
+
+  test "report totals include routes beyond the first page" do
+    101.times { |i| @company_a.delivery_routes.create!(scheduled_date: Date.yesterday, status: "completed", name: "Ruta #{i}") }
+    sign_in_as(@admin_a)
+    get admin_reports_path(from: Date.yesterday, to: Date.yesterday)
+    assert_response :success
+    assert_includes response.body, "101"
+    assert_includes response.body, "Página 1 de 2"
   end
 
   private

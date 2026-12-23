@@ -32,7 +32,6 @@
   </div>
 
   <div class="flex items-center gap-2 flex-wrap">
-    <%= link_to "Rendiciones", admin_route_reconciliations_path(date: @date), class: "btn-ghost text-[12.5px]" %>
     <%= link_to admin_incidents_path(date: @date.iso8601), class: "btn-ghost text-[12.5px]" do %>
       <%= lucide_icon("CircleAlert", size: 15) %>
       <span>Incidencias</span>
@@ -48,11 +47,9 @@
     <%= link_to admin_planning_path(date: @date, tab: (@driver_id.present? ? "driver" : "all"), driver_id: @driver_id),
           class: "btn-ghost text-[12.5px]" do %>
       <%= lucide_icon("MapPin", size: 15) %>
-      Ver mapa
+      Mapa
     <% end %>
-    <%= link_to admin_history_path, class: "btn-ghost text-[12.5px]" do %>
-      <%= lucide_icon("History", size: 15) %> Historial
-    <% end %>
+    <span class="btn-ghost" aria-current="page">Tabla</span>
   </div>
 </header>
 
@@ -97,6 +94,7 @@
 <% if @routes.empty? %>
   <div class="rh-page">
     <div class="rh-page-stack">
+      <%= link_to "Reporte por período", admin_reports_path, class: "btn-link" %>
       <div class="rh-card p-10 text-center max-w-xl mx-auto my-2">
         <div class="inline-flex items-center justify-center w-11 h-11 rounded-full mb-3" style="background:var(--secondary);color:var(--muted);">
           <%= lucide_icon("Radio", size: 22) %>
@@ -191,6 +189,13 @@
 <% else %>
   <div class="rh-page">
     <div class="rh-page-stack">
+      <%= render "admin/tracking/reconciliations", routes: @routes %>
+      <%= form_with url: admin_tracking_path, method: :get, class: "flex flex-wrap gap-2" do %>
+        <%= hidden_field_tag :date, @date %><%= hidden_field_tag :driver_id, @driver_id if @driver_id %>
+        <%= search_field_tag :search, @search, placeholder: "Buscar cliente o domicilio", class: "rh-input" %>
+        <%= select_tag :visit_status, options_for_select([["Todos los estados", ""]] + Stop::STATUS_LABELS.map { |key, label| [label, key] }, @visit_status), class: "rh-input" %>
+        <%= submit_tag "Filtrar", class: "btn-ghost" %>
+      <% end %>
       <div class="rh-card overflow-x-auto">
         <table class="rh-table min-w-[900px]">
           <thead>
@@ -200,7 +205,8 @@
               <th>Cliente y dirección</th>
               <th>Repartidor</th>
               <th>Estado</th>
-              <th>Rendición y novedades</th>
+              <% if current_company.water_delivery? %><th>Bidones entregados</th><th>Vacíos retirados</th><th>Cobrado</th><% end %>
+              <th>Acciones</th>
             </tr>
           </thead>
           <tbody id="tracking-stops">

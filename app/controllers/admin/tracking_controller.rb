@@ -16,14 +16,17 @@ module Admin
         .for_date(@date)
         .active
         .includes(
+          :company,
           :driver,
           :vehicle,
           :incidents,
+          :route_reconciliation,
           stops: [
             { customer: :locality },
             :closed_by,
             :incidents,
             :water_payments,
+            :water_account_entries,
             { stop_evidences: { file_attachment: :blob } }
           ]
         )
@@ -35,8 +38,9 @@ module Admin
         routes.sum { |route| route.stops.count { |stop| stop.status != "skipped" } }
       end
       driver_ids = @drivers.map(&:id)
-      @driver_id = @driver_id.to_s if @driver_id.to_s.match?(/\A\d+\z/) && driver_ids.include?(@driver_id.to_i)
-      @driver_id = nil unless @driver_id.present?
+      @driver_id = if @driver_id.to_s.match?(/\A\d+\z/) && driver_ids.include?(@driver_id.to_i)
+        @driver_id.to_i.to_s
+      end
       if @view == "map"
         @driver_id = nil if @map_tab == "all"
         @driver_id ||= @drivers.first&.id&.to_s if @map_tab == "driver"
@@ -62,6 +66,14 @@ module Admin
           stop.id
         ]
       end
+
+      @search = params[:search].to_s.strip
+      @visit_status = Stop::STATUS_LABELS.key?(params[:visit_status]) ? params[:visit_status] : nil
+      if @search.present?
+        query = @search.downcase
+        @stop_rows.select! { |_, stop| [ stop.customer.display_name, stop.customer.full_address ].any? { |value| value.to_s.downcase.include?(query) } }
+      end
+      @stop_rows.select! { |_, stop| stop.status == @visit_status } if @visit_status
 
       @day_totals = DeliveryRoute.build_day_totals(@routes)
       @day_open_incidents_count = current_company.incidents.active_cases.where(scheduled_date: @date).count

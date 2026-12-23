@@ -201,7 +201,7 @@
       <% end %>
 
       <% if route %>
-        <% route_target = (route.scheduled_date < Date.current || route.status == "completed") ? admin_history_path(route_id: route.id) : admin_tracking_path(date: route.scheduled_date, driver_id: route.driver_id) %>
+        <% route_target = (route.scheduled_date < Date.current || route.status == "completed") ? admin_reports_path(route_id: route.id) : admin_tracking_path(date: route.scheduled_date, driver_id: route.driver_id) %>
         <%= link_to route_target, data: { turbo_frame: "_top" }, class: "btn-ghost" do %>
           <%= lucide_icon("Route", size: 15) %> Ver ruta
         <% end %>

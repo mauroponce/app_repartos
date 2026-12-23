@@ -1,0 +1,10 @@
+<% stops = route.stops.reject { |stop| stop.status == "skipped" } %>
+      <% reconciliation = route.route_reconciliation %>
+      <% ready = stops.any? && stops.all?(&:closed?) %>
+      <% cash = if route.company.water_delivery?
+        stops.flat_map(&:water_payments).select { |p| p.source == "driver" && p.method == "cash" && p.status == "confirmed" }.sum(&:amount)
+      else
+        stops.select { |stop| stop.payment_method == "cash" }.sum { |stop| stop.collected_amount.to_d }
+      end %>
+      <% state = reconciliation ? (reconciliation.needs_review?(stops: stops) ? "Requiere revisión" : "Rendida") : (ready ? "Pendiente de rendición" : "En reparto") %>
+      <tr id="reconciliation-route-<%= route.id %>"><td><%= route.display_name %> · <%= route.driver&.name || "Sin asignar" %></td><td><%= stops.count(&:closed?) %>/<%= stops.size %></td><td><%= format_ars(cash) %></td><td><%= state %></td><td><%= link_to(reconciliation || !ready ? "Ver rendición" : "Rendir", reconciliation_admin_delivery_route_path(route), data: { turbo_frame: "drawer" }, class: "btn-link") %> · <%= link_to "Detalle y bitácora", admin_reports_path(route_id: route.id), data: { turbo_frame: "drawer" }, class: "btn-link" %></td></tr>

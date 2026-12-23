@@ -36,7 +36,8 @@ Rails.application.routes.draw do
     get "repartos/tabla", to: "tracking#show", as: :tracking
     get "seguimiento", to: "tracking#show"
     get "rendiciones", to: "route_reconciliations#index", as: :route_reconciliations
-    get "historial", to: "history#index", as: :history
+    get "historial", to: "history#legacy", as: :history
+    get "repartos/reportes", to: "history#index", as: :reports
     get "cuentas", to: "water_accounts#index", as: :water_accounts
     get "cuentas/exportar", to: "water_accounts#export_customers", as: :export_water_accounts
     get "cuentas/movimientos/exportar", to: "water_accounts#export_movements", as: :export_water_movements

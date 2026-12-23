@@ -285,7 +285,7 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     post session_path, params: { email_address: @admin.email_address, password: "password123" }
     assert_response :redirect
 
-    get admin_history_path(route_id: @route.id)
+    get admin_reports_path(route_id: @route.id)
     assert_response :success
     assert_select "a[href*='/rails/active_storage/blobs/redirect/']", text: "remito.pdf"
   end

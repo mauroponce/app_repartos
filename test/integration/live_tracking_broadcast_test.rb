@@ -95,12 +95,12 @@ class LiveTrackingBroadcastTest < ActionDispatch::IntegrationTest
     sign_in_as(@admin)
     get admin_planning_path(date: @date, tab: "driver", driver_id: @driver.id)
     assert_response :success
-    assert_select "a[href='#{admin_tracking_path(date: @date, driver_id: @driver.id)}']", text: /Ver tabla/
+    assert_select "a[href='#{admin_tracking_path(date: @date, driver_id: @driver.id)}']", text: /Tabla/
     assert_select "a[href='#{new_admin_incident_path(date: @date.iso8601, return_to: 'planning', driver_id: @driver.id)}']", text: /Reportar incidencia/
 
     get admin_tracking_path(date: @date, driver_id: @driver.id)
     assert_response :success
-    assert_select "a[href='#{admin_planning_path(date: @date, tab: 'driver', driver_id: @driver.id)}']", text: /Ver mapa/
+    assert_select "a[href='#{admin_planning_path(date: @date, tab: 'driver', driver_id: @driver.id)}']", text: /Mapa/
     assert_select "a[href='#{new_admin_incident_path(date: @date.iso8601, return_to: 'tracking', driver_id: @driver.id)}']", text: /Reportar incidencia/
   end
 

@@ -20,8 +20,8 @@
     <% end %>
   </td>
   <td>
-    <div class="font-semibold"><%= stop.company.water_delivery? ? stop.customer.full_address : stop.customer.display_name %></div>
-    <div class="text-[11.5px]" style="color:var(--muted);"><%= stop.company.water_delivery? ? stop.customer.display_name : stop.customer.full_address %></div>
+    <div class="font-semibold"><%= stop.customer.display_name %></div>
+    <% if stop.customer.full_address != stop.customer.display_name %><div class="text-[11.5px]" style="color:var(--muted);"><%= stop.customer.full_address %></div><% end %>
   </td>
   <td class="whitespace-nowrap">
     <span class="inline-flex items-center gap-1.5">
@@ -30,7 +30,10 @@
     </span>
   </td>
   <td class="whitespace-nowrap"><%= stop_status_badge(stop.status) %></td>
-  <td class="text-[11.5px]">
-    <%= render "admin/tracking/visit_detail", route: route, stop: stop %>
-  </td>
+  <% if stop.company.water_delivery? %>
+    <td><%= stop.water_delivered_20l %> × 20 L · <%= stop.water_delivered_12l %> × 12 L</td>
+    <td><%= stop.water_returned_20l %> × 20 L · <%= stop.water_returned_12l %> × 12 L</td>
+    <td><%= format_ars(stop.water_payments.select { |p| p.source == "driver" && p.status == "confirmed" }.sum(&:amount)) %></td>
+  <% end %>
+  <td class="text-[11.5px]"><details><summary class="cursor-pointer">Ver detalle</summary><%= render "admin/tracking/visit_detail", route: route, stop: stop %></details></td>
 </tr>

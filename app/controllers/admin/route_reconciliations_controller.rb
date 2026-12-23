@@ -3,8 +3,15 @@ module Admin
     before_action :set_route, only: %i[show create]
 
     def index
-      @date = parse_scheduled_date(params[:date])
-      @routes = current_company.delivery_routes.for_date(@date).active.includes(:driver, :route_reconciliation, :stops).order(:id)
+      filters = request.query_parameters.slice("date", "from", "to", "driver_id", "route_id")
+      if params[:route_id].present?
+        route = current_company.delivery_routes.find(params[:route_id])
+        redirect_to reconciliation_admin_delivery_route_path(route, filters.except("route_id"))
+      elsif params[:from].present? || params[:to].present?
+        redirect_to admin_reports_path(filters)
+      else
+        redirect_to admin_tracking_path(filters)
+      end
     end
 
     def show
@@ -14,7 +21,7 @@ module Admin
         @route_payments = current_company.water_payments.where(stop_id: stop_ids).order(:id).to_a
         @sales_total = current_company.water_account_entries.where(stop_id: stop_ids, kind: %w[sale adjustment]).sum(:amount)
         @totals = {
-          "cash" => @route_payments.select { |p| p.method == "cash" && p.source == "driver" }.sum(&:amount),
+          "cash" => @route_payments.select { |p| p.method == "cash" && p.source == "driver" && p.status == "confirmed" }.sum(&:amount),
           "transfer_confirmed" => @route_payments.select { |p| p.method == "transfer" && p.source == "driver" && p.status == "confirmed" }.sum(&:amount),
           "transfer_pending" => @route_payments.select { |p| p.method == "transfer" && p.source == "driver" && p.status == "pending" }.sum(&:amount),
           "office" => @route_payments.select { |p| p.source == "office" && p.status == "confirmed" }.sum(&:amount)
@@ -58,6 +65,7 @@ module Admin
           collections_snapshot: RouteReconciliation.snapshot_for(stops),
           reason: reason.presence, confirmed_at: Time.current)
       end
+      DriverSync::BroadcastTrackingUpdate.new(delivery_route: @route).call
       redirect_to reconciliation_admin_delivery_route_path(@route), notice: "Rendición confirmada."
     rescue ArgumentError, ActiveRecord::RecordInvalid => e
       redirect_to reconciliation_admin_delivery_route_path(@route), alert: e.message

@@ -35,3 +35,7 @@
          data-stop-status="<%= stop.status %>"></div>
   <% end %>
 <% end %>
+
+<%= turbo_stream.replace "reconciliation-route-#{route.id}" do %>
+  <%= render "admin/tracking/reconciliation_row", route: route %>
+<% end %>

@@ -1,0 +1,9 @@
+<details class="rh-card overflow-x-auto">
+  <summary class="p-4 font-bold cursor-pointer">Rendición del día</summary>
+  <table class="rh-table min-w-[700px]"><thead><tr><th>Ruta / Repartidor</th><th>Visitas cerradas</th><th>Efectivo esperado</th><th>Estado de rendición</th><th>Acción</th></tr></thead><tbody>
+    <% routes.each do |route| %>
+      <%= render "admin/tracking/reconciliation_row", route: route %>
+    <% end %>
+  </tbody></table>
+  <div class="p-3"><%= link_to "Reporte por período", admin_reports_path, class: "btn-link" %></div>
+</details>

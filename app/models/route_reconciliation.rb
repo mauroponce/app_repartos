@@ -8,8 +8,9 @@ class RouteReconciliation < ApplicationRecord
   validates :reason, presence: true, if: -> { difference.to_d != 0 }
   validate :same_company
 
-  def needs_review?
-    collections_snapshot != self.class.snapshot_for(delivery_route.stops.where.not(status: "skipped"))
+  def needs_review?(stops: nil)
+    stops ||= delivery_route.stops.where.not(status: "skipped").to_a
+    collections_snapshot != self.class.snapshot_for(stops)
   end
 
   def self.snapshot_for(stops)
@@ -20,9 +21,9 @@ class RouteReconciliation < ApplicationRecord
         "stops" => stops.each_with_object({}) do |stop, snapshot|
           snapshot[stop.id.to_s] = {
             "status" => stop.status,
-            "entries" => stop.water_account_entries.order(:id).pluck(:id, :kind, :amount).map { |id, kind, amount| [ id, kind, amount.to_s("F") ] },
-            "payments" => stop.water_payments.order(:id).pluck(:id, :amount, :method, :status, :source).map do |id, amount, method, status, source|
-              [ id, amount.to_s("F"), method, status, source ]
+            "entries" => stop.water_account_entries.sort_by(&:id).map { |entry| [ entry.id, entry.kind, entry.amount.to_s("F") ] },
+            "payments" => stop.water_payments.sort_by(&:id).map do |payment|
+              [ payment.id, payment.amount.to_s("F"), payment.method, payment.status, payment.source ]
             end
           }
         end

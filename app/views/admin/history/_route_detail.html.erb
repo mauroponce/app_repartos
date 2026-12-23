@@ -216,6 +216,15 @@
     <% end %>
   </div>
 
+  <% if skipped_stops.any? %>
+    <details class="rh-card p-3">
+      <summary class="font-bold cursor-pointer">Paradas omitidas (<%= skipped_stops.size %>)</summary>
+      <% skipped_stops.each do |stop| %>
+        <div class="py-2 text-[12.5px]"><strong><%= stop.customer.display_name %></strong> · <%= stop.customer.full_address %><% if stop.notes.present? %> · <%= stop.notes %><% end %></div>
+      <% end %>
+    </details>
+  <% end %>
+
   <%# ---- Incidencias registradas y bitácora de cambios de la ruta ---- %>
   <div class="pt-3 border-t space-y-4" style="border-color:var(--stroke);">
     <%= render "admin/delivery_routes/timeline",

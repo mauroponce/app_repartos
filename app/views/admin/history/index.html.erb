@@ -18,7 +18,7 @@
   <div class="rh-page-stack">
     <%# ---- Filtros por rango de fechas y Repartidor ---- %>
     <div class="rh-card px-5 py-4">
-      <%= form_with url: admin_history_path, method: :get, class: "flex flex-wrap items-end gap-3" do %>
+      <%= form_with url: admin_reports_path, method: :get, class: "flex flex-wrap items-end gap-3" do %>
         <label class="rh-field min-w-[155px]">
           <span>Desde</span>
           <%= date_field_tag :from, @from_param, max: @today.iso8601, class: "rh-input min-h-[38px] py-1.5 text-[13px]" %>
@@ -40,7 +40,7 @@
         <div class="flex items-center gap-2 pb-0.5">
           <%= submit_tag "Filtrar", class: "btn-primary min-h-[38px]" %>
           <% if @filters_active %>
-            <%= link_to "Limpiar", admin_history_path, class: "btn-ghost min-h-[38px]" %>
+            <%= link_to "Limpiar", admin_reports_path, class: "btn-ghost min-h-[38px]" %>
           <% end %>
         </div>
       <% end %>
@@ -56,7 +56,7 @@
             </h2>
             <%= status_pill("Solo lectura", :grey) %>
           </div>
-          <%= link_to admin_history_path(from: @from_param, to: @to_param, driver_id: @driver_id), class: "btn-ghost text-[12.5px] min-h-[34px] py-1" do %>
+          <%= link_to admin_reports_path(from: @from_param, to: @to_param, driver_id: @driver_id), class: "btn-ghost text-[12.5px] min-h-[34px] py-1" do %>
             <%= lucide_icon("X", size: 14) %> Cerrar detalle
           <% end %>
         </div>
@@ -82,7 +82,7 @@
           <% end %>
         </p>
         <% if @filters_active %>
-          <%= link_to "Limpiar filtros", admin_history_path, class: "btn-ghost" %>
+          <%= link_to "Limpiar filtros", admin_reports_path, class: "btn-ghost" %>
         <% end %>
       </div>
     <% else %>
@@ -210,7 +210,7 @@
 
                   <td class="text-right">
                     <%= link_to "Ver detalle",
-                          admin_history_path(
+                          admin_reports_path(
                             route_id: route.id,
                             from: @from_param,
                             to: @to_param,
@@ -228,3 +228,11 @@
     <% end %>
   </div>
 </div>
+
+<% if @total_pages > 1 %>
+  <nav class="flex gap-3 p-4" aria-label="Páginas del reporte">
+    <%= link_to "Anterior", admin_reports_path(from: @from_param, to: @to_param, driver_id: @driver_id, page: @page - 1), class: "btn-ghost" if @page > 1 %>
+    <span>Página <%= @page %> de <%= @total_pages %></span>
+    <%= link_to "Siguiente", admin_reports_path(from: @from_param, to: @to_param, driver_id: @driver_id, page: @page + 1), class: "btn-ghost" if @page < @total_pages %>
+  </nav>
+<% end %>

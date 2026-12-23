@@ -119,6 +119,7 @@ module Incidents
           outcome: outcome,
           status: "open",
           vehicle_blocked: vehicle_blocked,
+          urgent: vehicle_blocked || cause.default_urgent?,
           notes: notes.presence,
           delivered_packages_count: delivered_pkgs,
           pending_packages_count: pending_pkgs,

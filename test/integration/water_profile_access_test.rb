@@ -373,7 +373,7 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_match(/Venta real/, response.body)
     assert_no_match(/Saldo entregado/, response.body)
-    get admin_history_path(route_id: route.id)
+    get admin_reports_path(route_id: route.id)
     assert_response :success
     assert_match(/Venta real/, response.body)
     assert_no_match(/Remito:/, response.body)

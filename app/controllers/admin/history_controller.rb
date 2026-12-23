@@ -4,6 +4,11 @@ module Admin
 
     helper_method :format_company_time, :payment_method_label
 
+    def legacy
+      target = params[:from].present? || params[:to].present? || params[:route_id].present? ? :admin_reports_path : :admin_tracking_path
+      redirect_to public_send(target, request.query_parameters.slice("date", "from", "to", "driver_id", "route_id"))
+    end
+
     def index
       @today = Date.current
       @from_date = parse_optional_date(params[:from])
@@ -24,7 +29,7 @@ module Admin
         .where("scheduled_date < :today OR status = 'completed'", today: @today)
 
       if params[:route_id].present?
-        @selected_route = historical_base
+        @selected_route = current_company.delivery_routes.active
           .includes(
             :driver,
             :vehicle,
@@ -52,7 +57,7 @@ module Admin
       filtered_scope = filtered_scope.where("scheduled_date <= ?", @to_date) if @to_date.present?
       filtered_scope = filtered_scope.where(driver_id: @driver_id.to_i) if @driver_id.present?
 
-      @routes = filtered_scope
+      all_routes = filtered_scope
         .includes(
           :driver,
           :vehicle,
@@ -63,13 +68,16 @@ module Admin
           ]
         )
         .order(scheduled_date: :desc, departure_time: :desc, id: :desc)
-        .limit(100)
         .to_a
+
+      @page = [ params[:page].to_i, 1 ].max
+      @total_pages = [ (all_routes.size / 100.0).ceil, 1 ].max
+      @routes = all_routes.slice((@page - 1) * 100, 100) || []
 
       @route_summaries = @routes.each_with_object({}) do |route, acc|
         acc[route.id] = summarize_stops(route.stops)
       end
-      @period_summary = summarize_stops(@routes.flat_map(&:stops)).merge(routes_count: @routes.size)
+      @period_summary = summarize_stops(all_routes.flat_map(&:stops)).merge(routes_count: all_routes.size)
     end
 
     private
