@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_010000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -148,11 +148,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_000000) do
     t.boolean "active", default: true, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "usual_driver_id"
+    t.integer "usual_order"
     t.index ["company_id", "active", "weekday"], name: "index_customer_schedules_on_company_id_and_active_and_weekday"
     t.index ["company_id"], name: "index_customer_schedules_on_company_id"
     t.index ["customer_id", "weekday"], name: "index_customer_schedules_on_customer_id_and_weekday"
     t.index ["customer_id"], name: "index_customer_schedules_on_customer_id"
+    t.index ["usual_driver_id"], name: "index_customer_schedules_on_usual_driver_id"
     t.check_constraint "time_window_mode IS NULL OR (time_window_mode::text = ANY (ARRAY['any'::character varying::text, 'morning'::character varying::text, 'afternoon'::character varying::text, 'preferred'::character varying::text, 'window'::character varying::text]))", name: "customer_schedules_valid_time_mode"
+    t.check_constraint "usual_order IS NULL OR usual_order > 0", name: "customer_schedules_usual_order_positive"
     t.check_constraint "weekday >= 1 AND weekday <= 7 AND (interval_weeks = ANY (ARRAY[1, 2])) AND (ends_on IS NULL OR ends_on >= starts_on)", name: "customer_schedules_valid_recurrence"
     t.check_constraint "window_start IS NULL AND window_end IS NULL OR window_start IS NOT NULL AND window_end IS NOT NULL AND window_end > window_start", name: "customer_schedules_valid_time_range"
   end
@@ -939,6 +943,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_000000) do
   add_foreign_key "customer_imports", "users", column: "uploaded_by_id"
   add_foreign_key "customer_schedules", "companies"
   add_foreign_key "customer_schedules", "customers"
+  add_foreign_key "customer_schedules", "users", column: "usual_driver_id"
   add_foreign_key "customers", "companies"
   add_foreign_key "customers", "localities"
   add_foreign_key "customers", "users", column: "usual_driver_id"

@@ -130,7 +130,18 @@ module Imports
         validate_window(row)
         duplicate(row, seen_routes, [ code, weekday ], "Día de entrega", "Recorrido duplicado para el cliente y día.") if code && weekday
         driver = Locality.normalize_text(data["Repartidor"])
-        duplicate(row, seen_orders, [ driver, weekday, order ], "Orden habitual", "Orden repetido para el mismo repartidor y día.") if driver.present? && weekday && order
+        if driver.present? && weekday && order
+          key = [ driver, weekday, order ]
+          previous = (seen_orders[key] ||= [])
+          conflict = previous.find do |other|
+            Imports::RecurrenceOverlap.possible?(
+              interval_a: frequency == "quincenal" ? 2 : 1, start_a: date,
+              interval_b: other[:interval], start_b: other[:date]
+            )
+          end
+          error("RECORRIDOS", row[:row_number], "Orden habitual", order, "Orden repetido en la misma jornada. Revisá también la fila #{conflict[:row]}.") if conflict
+          previous << { interval: frequency == "quincenal" ? 2 : 1, date: date, row: row[:row_number] }
+        end
       end
     end
 

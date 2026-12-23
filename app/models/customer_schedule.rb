@@ -22,6 +22,7 @@ class CustomerSchedule < ApplicationRecord
   }.freeze
 
   belongs_to :customer
+  belongs_to :usual_driver, class_name: "User", optional: true
   has_many :stops, dependent: :nullify
 
   before_validation :default_starts_on, on: :create
@@ -29,7 +30,10 @@ class CustomerSchedule < ApplicationRecord
   validates :weekday, inclusion: { in: 1..7 }
   validates :interval_weeks, inclusion: { in: [ 1, 2 ] }
   validates :starts_on, presence: true
+  validates :usual_order, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
   validate :ends_on_after_starts_on
+  validate :usual_driver_in_company
+  validate :customer_in_company
 
   scope :active, -> { where(active: true) }
   scope :for_weekday, ->(cwday) { where(weekday: cwday) }
@@ -46,6 +50,10 @@ class CustomerSchedule < ApplicationRecord
     target_monday = date - (date.cwday - 1)
     weeks_diff = ((target_monday - anchor_monday).to_i / 7)
     (weeks_diff % interval_weeks).zero?
+  end
+
+  def effective_usual_driver
+    usual_driver || customer.usual_driver
   end
 
   def effective_time_window_mode
@@ -89,6 +97,16 @@ class CustomerSchedule < ApplicationRecord
   end
 
   private
+
+  def customer_in_company
+    errors.add(:customer, "debe pertenecer a la empresa") if customer && customer.company_id != company_id
+  end
+
+  def usual_driver_in_company
+    if usual_driver && (usual_driver.company_id != company_id || usual_driver.role != "driver")
+      errors.add(:usual_driver, "debe ser un repartidor de la empresa")
+    end
+  end
 
   def default_starts_on
     self.starts_on ||= Date.current

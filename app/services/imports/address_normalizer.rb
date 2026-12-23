@@ -183,5 +183,7 @@ module Imports
     def extract_raw_value(row, field)
       extract_all_raw_fields(row)[field]
     end
+
+    public :parse_time_window
   end
 end

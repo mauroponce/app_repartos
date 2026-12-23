@@ -2,7 +2,7 @@
 
 La plantilla descargable es un XLSX de hasta 5 MB con tres hojas llamadas exactamente `CLIENTES`, `RECORRIDOS` e `INSTRUCCIONES`, en ese orden. Los encabezados de las hojas de datos van en la primera fila, exactamente como se indican abajo y en el mismo orden. La plantilla no trae clientes ni recorridos de ejemplo en las hojas de datos.
 
-**Estado actual:** el parser valida los datos sin guardar registros. La carga y confirmación del XLSX con `RECORRIDOS` todavía están deshabilitadas en el importador; la validación de repartidores y localidades contra la empresa y la persistencia de recorridos corresponden a una etapa posterior.
+**Estado actual:** el parser valida los datos sin guardar registros. La carga y confirmación del XLSX con `RECORRIDOS` siguen deshabilitadas en la interfaz hasta que la planificación respete esos recorridos. Existen servicios internos para revisar contra la empresa y confirmar transaccionalmente; no publican rutas ni cambian visitas materializadas.
 
 ## Hoja CLIENTES
 
@@ -41,9 +41,11 @@ Un campo vacío representa información desconocida; en una actualización conse
 | Orden habitual | No | Entero positivo hasta 2147483647; `1`. Vacío significa orden desconocido. |
 | Franja horaria | No | `Mañana`, `Tarde`, `Sin horario`, `Cualquier horario`, `09:30` o `08:00 a 12:00`. |
 
-Cada fila representa un día para un cliente. Un cliente puede tener varias filas en días diferentes, con distinto repartidor, frecuencia, orden y franja. No se permite repetir el mismo código y día, ni asignar el mismo orden a dos recorridos del mismo repartidor y día. La comparación del nombre del repartidor ignora mayúsculas y acentos. La fecha quincenal fija la fase del ciclo; no se debe inventar.
+Cada fila representa un día para un cliente. Un cliente puede tener varias filas en días diferentes, con distinto repartidor, frecuencia, orden y franja. No se permite repetir el mismo código y día ni asignar el mismo orden a dos recorridos del mismo repartidor que coincidan en una jornada. Dos recorridos quincenales de semanas alternadas pueden compartir el orden; uno semanal coincide con ambas fases. La comparación del nombre del repartidor ignora mayúsculas y acentos. La fecha quincenal fija la fase del ciclo; no se debe inventar.
 
-El servicio `Imports::ParseWaterWorkbook.new(io: archivo).call` devuelve `clients`, `routes` y `errors`. Cada cliente contiene `row_number`, `data` y `routes`; cada recorrido tiene `row_number` y `data`. Los códigos son cadenas, las cantidades y órdenes son enteros, los importes son `BigDecimal` y las fechas son `Date`; un valor omitido es `nil`. Los errores contienen `sheet`, `row`, `column`, `value` y `message`. Los errores de encabezados aparecen en la fila 1. La validación del archivo no verifica todavía la existencia de empresas, clientes, repartidores o localidades en la base de datos. Puede devolver datos parciales junto con errores: no deben persistirse hasta resolverlos.
+El servicio `Imports::ParseWaterWorkbook.new(io: archivo).call` devuelve `clients`, `routes` y `errors`. Cada cliente contiene `row_number`, `data` y `routes`; cada recorrido tiene `row_number` y `data`. Los códigos son cadenas, las cantidades y órdenes son enteros, los importes son `BigDecimal` y las fechas son `Date`; un valor omitido es `nil`. Los errores contienen `sheet`, `row`, `column`, `value` y `message`. Los errores de encabezados aparecen en la fila 1. La validación del archivo no consulta la base de datos. `Imports::ReviewWaterWorkbook.new(company: empresa, parsed: resultado).call` verifica la empresa, localidades, repartidores activos, clientes, aperturas, recurrencias y conflictos de orden. Devuelve `clients`, `routes`, `warnings` y `errors` sin modificar registros; las filas indican si crean o actualizan. Puede devolver datos parciales junto con errores: no deben persistirse hasta resolverlos.
+
+`Imports::CommitWaterWorkbook.new(company: empresa, parsed: resultado, actor: administrador).call` vuelve a validar bajo bloqueo de empresa y confirma la cartera y recurrencias en una transacción, reutilizando el importador y los servicios de movimientos existentes. Exige un administrador activo de la empresa. Las recurrencias no incluidas y los campos opcionales vacíos se conservan; las aperturas existentes incompatibles o desconocidas requieren revisión manual. No altera rutas ni visitas existentes. Es un servicio interno, no una autorización para habilitar la interfaz.
 
 ## Ejemplos de errores frecuentes
 

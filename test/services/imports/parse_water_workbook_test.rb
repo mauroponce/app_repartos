@@ -53,6 +53,23 @@ class Imports::ParseWaterWorkbookTest < ActiveSupport::TestCase
     end
   end
 
+  test "órdenes quincenales alternados no chocan; semanal sí coincide" do
+    clients = [ client("1", "A", nil, nil), client("2", "B", nil, nil), client("3", "C", nil, nil) ]
+    first = route("1", "Ana", "Lunes", "Quincenal", "2026-12-28", "1")
+    alternate = route("2", "Ana", "Lunes", "Quincenal", "2027-01-04", "1")
+    with_workbook(clients, [ first, alternate ]) do |path|
+      assert_empty parse(path).errors
+    end
+    weekly = route("3", "Ana", "Lunes", "Semanal", nil, "1")
+    with_workbook(clients, [ first, alternate, weekly ]) do |path|
+      assert parse(path).errors.any? { |error| error.values_at(:row, :column) == [ 4, "Orden habitual" ] }
+    end
+    alternate[4] = "2027-01-11"
+    with_workbook(clients, [ first, alternate ]) do |path|
+      assert parse(path).errors.any? { |error| error.values_at(:row, :column) == [ 3, "Orden habitual" ] }
+    end
+  end
+
   test "rechaza fechas inexistentes, montos ambiguos y deuda con saldo positivo" do
     first = client("001", "Casa", nil, nil)
     first[12] = "1.234"
