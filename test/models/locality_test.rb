@@ -12,6 +12,7 @@ class LocalityTest < ActiveSupport::TestCase
   test "permite nombres repetidos dentro de una provincia y los marca como ambiguos" do
     assert @gerli_avellaneda.reload.name_ambiguous?
     assert_not @banfield.reload.name_ambiguous?
+    assert_equal "Gerli (Avellaneda)", @gerli_avellaneda.reload.label
     assert_equal "Gerli (Lanús)", @gerli_lanus.reload.label
     assert_equal "Banfield", @banfield.reload.label
   end

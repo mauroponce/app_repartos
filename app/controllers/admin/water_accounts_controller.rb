@@ -5,6 +5,7 @@ module Admin
     include ActiveStorage::SetCurrent
 
     before_action :require_water_profile!
+    before_action :set_listing_context, only: %i[show create_payment review_transfer confirm_opening]
 
     def index
       @query = params[:q].to_s.strip
@@ -29,7 +30,7 @@ module Admin
       @collected_this_month = current_company.water_payments.where(status: "confirmed", received_at: Time.current.beginning_of_month..Time.current.end_of_month).sum(:amount)
       if @query.present?
         term = "%#{ActiveRecord::Base.sanitize_sql_like(@query)}%"
-        scope = scope.left_joins(:locality).where("customers.name ILIKE :q OR customers.external_code ILIKE :q OR customers.street ILIKE :q OR customers.street_number ILIKE :q OR customers.phone ILIKE :q OR customers.address_details ILIKE :q OR localities.name ILIKE :q", q: term)
+        scope = scope.left_joins(:locality).where("customers.name ILIKE :q OR customers.external_code ILIKE :q OR customers.street ILIKE :q OR customers.street_number ILIKE :q OR customers.phone ILIKE :q OR customers.address_details ILIKE :q OR localities.name ILIKE :q OR CONCAT_WS(', ', CONCAT_WS(' ', NULLIF(customers.street, ''), NULLIF(customers.street_number, '')), NULLIF(localities.name, '')) ILIKE :q", q: term)
       end
       scope = scope.where(usual_driver_id: nil) if @usual_driver_id == "none"
       scope = scope.where(usual_driver_id: @usual_driver_id) if @usual_driver_id.match?(/\A\d+\z/)
@@ -163,9 +164,9 @@ module Admin
       payment = current_company.water_payments.find(params[:id])
       Water::ReviewTransfer.new(payment: payment, reviewer: current_user,
         decision: params[:decision], reason: params[:reason]).call
-      redirect_to admin_water_account_path(payment.customer), notice: "Transferencia revisada."
+      redirect_to admin_water_account_path(payment.customer, listing: @listing_context.presence), notice: "Transferencia revisada."
     rescue Water::ReviewTransfer::InvalidReview, ActiveRecord::RecordInvalid => e
-      redirect_to admin_water_account_path(payment.customer), alert: e.message
+      redirect_to admin_water_account_path(payment.customer, listing: @listing_context.presence), alert: e.message
     end
 
     def confirm_opening
@@ -173,9 +174,9 @@ module Admin
       Water::ConfirmAccountOpening.new(customer: customer, actor: current_user,
         amount: params[:amount], direction: params[:direction],
         office_request_id: params[:office_request_id]).call
-      redirect_to admin_water_account_path(customer), notice: "Saldo de cuenta confirmado."
+      redirect_to admin_water_account_path(customer, listing: @listing_context.presence), notice: "Saldo de cuenta confirmado."
     rescue Water::ConfirmAccountOpening::InvalidOpening, Water::AdjustAccount::InvalidAdjustment => e
-      redirect_to admin_water_account_path(params[:customer_id]), alert: e.message
+      redirect_to admin_water_account_path(params[:customer_id], listing: @listing_context.presence), alert: e.message
     end
 
     def export_customers
@@ -265,10 +266,24 @@ module Admin
 
     private
 
-    def payment_return_path(customer)
-      return admin_water_account_path(customer) unless params[:return_to_listing] == "1"
+    def set_listing_context
+      raw = params[:listing].is_a?(ActionController::Parameters) ? params[:listing] : ActionController::Parameters.new
+      @listing_context = permitted_listing_context(raw)
+    end
 
-      admin_water_accounts_path(params.permit(:filter, :q, :usual_driver_id, :sort, :page).to_h)
+    def permitted_listing_context(raw)
+      values = raw.permit(:filter, :q, :usual_driver_id, :sort, :page).to_h
+      values.delete("filter") unless values["filter"].in?(%w[debt all current credit pending transfers])
+      values.delete("sort") unless values["sort"].in?(%w[debt name balance last_payment])
+      values.delete("usual_driver_id") unless values["usual_driver_id"].to_s.match?(/\A(?:none|\d+)\z/)
+      values.delete("page") unless values["page"].to_s.match?(/\A[1-9]\d*\z/)
+      values
+    end
+
+    def payment_return_path(customer)
+      return admin_water_account_path(customer, listing: @listing_context.presence) unless params[:return_to_listing] == "1"
+
+      admin_water_accounts_path(permitted_listing_context(params))
     end
 
     def receipt_blob_for

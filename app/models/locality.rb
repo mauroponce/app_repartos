@@ -37,7 +37,7 @@ class Locality < ApplicationRecord
   end
 
   def label
-    name
+    name_ambiguous? && department_name.present? ? "#{name} (#{department_name})" : name
   end
 
   def coordinates

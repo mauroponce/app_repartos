@@ -7,8 +7,10 @@
       <%= form_with url: admin_water_account_payments_path(customer), class: "wa-dialog-body",
             data: { water_account_target: "paymentForm", action: "submit->water-account#submitPayment" } do %>
         <% if listing %>
-          <%= hidden_field_tag :return_to_listing, "1" %>
+          <%= hidden_field_tag :return_to_listing, "1", id: nil %>
           <% %i[filter q usual_driver_id sort page].each do |key| %><%= hidden_field_tag key, params[key], id: nil if params[key].present? %><% end %>
+        <% else %>
+          <% @listing_context.each do |key, value| %><%= hidden_field_tag "listing[#{key}]", value, id: nil %><% end %>
         <% end %>
         <%= hidden_field_tag :office_request_id, SecureRandom.uuid, id: "payment-office-request-id-#{customer.id}" %>
         <%= hidden_field_tag :receipt_signed_blob_id, nil, id: "payment-receipt-signed-blob-id-#{customer.id}", data: { water_account_target: "receiptBlobId" } %>
@@ -22,15 +24,15 @@
         </label>
         <fieldset class="wa-method-field">
           <legend>Medio de pago</legend>
-          <label><%= radio_button_tag :method, "cash", true, required: true, data: { water_account_target: "method", action: "change->water-account#updatePreview" } %> Efectivo</label>
-          <label><%= radio_button_tag :method, "transfer", false, required: true, data: { water_account_target: "method", action: "change->water-account#updatePreview" } %> Transferencia</label>
+          <label><%= radio_button_tag :method, "cash", true, id: "payment-method-cash-#{customer.id}", required: true, data: { water_account_target: "method", action: "change->water-account#updatePreview" } %> Efectivo</label>
+          <label><%= radio_button_tag :method, "transfer", false, id: "payment-method-transfer-#{customer.id}", required: true, data: { water_account_target: "method", action: "change->water-account#updatePreview" } %> Transferencia</label>
         </fieldset>
         <details class="wa-more-options">
           <summary>Más opciones</summary>
           <div class="wa-more-fields">
-            <label class="rh-field"><span>Fecha del pago</span><%= date_field_tag :received_on, nil, max: Date.current, class: "rh-input" %></label>
-            <label class="rh-field"><span>Visita asociada (opcional)</span><%= select_tag :stop_id, options_for_select(recent_stops.map { |stop| ["#{short_es_date(stop.scheduled_date)} · visita ##{stop.id}", stop.id] }), include_blank: "Pago general del cliente", class: "rh-select" %></label>
-            <label class="rh-field wa-form-wide"><span>Observación o referencia (opcional)</span><%= text_field_tag :reference, nil, class: "rh-input" %></label>
+            <label class="rh-field"><span>Fecha del pago</span><%= date_field_tag :received_on, nil, id: "payment-received-on-#{customer.id}", max: Date.current, class: "rh-input" %></label>
+            <label class="rh-field"><span>Visita asociada (opcional)</span><%= select_tag :stop_id, options_for_select(recent_stops.map { |stop| ["#{short_es_date(stop.scheduled_date)} · visita ##{stop.id}", stop.id] }), include_blank: "Pago general del cliente", id: "payment-stop-id-#{customer.id}", class: "rh-select" %></label>
+            <label class="rh-field wa-form-wide"><span>Observación o referencia (opcional)</span><%= text_field_tag :reference, nil, id: "payment-reference-#{customer.id}", class: "rh-input" %></label>
             <label class="rh-field wa-form-wide" for="payment-receipt-<%= customer.id %>">
               <span>Comprobante opcional</span>
               <input id="payment-receipt-<%= customer.id %>" class="rh-input wa-receipt-input" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf"

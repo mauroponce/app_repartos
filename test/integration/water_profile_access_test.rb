@@ -106,6 +106,46 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_select "tbody tr", text: /Cliente 21/, count: 0
   end
 
+  test "full address search stays within the company and payment fields have unique ids" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    customer = @company.customers.create!(name: "Cliente propio", street: "San Martín", street_number: "1350", locality: locality)
+    @company.customers.create!(name: "Otro cliente", street: "Mitre", street_number: "10", locality: locality)
+    other = Company.create!(name: "Otra empresa", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 5000, water_price_12l: 3000)
+    other.customers.create!(name: "Cliente ajeno", street: "San Martín", street_number: "1350", locality: locality)
+
+    [ "San Martín 1350", "San Martín 1350, Acceso Agua" ].each do |query|
+      get admin_water_accounts_path(filter: "all", q: query)
+      assert_select "tbody tr", count: 1
+      assert_select "tbody tr", text: /Cliente propio/
+      assert_not_includes response.body, "Cliente ajeno"
+    end
+    get admin_water_accounts_path(filter: "all")
+    ids = css_select("dialog input[id], dialog select[id]").map { |node| node["id"] }
+    assert_equal ids.uniq, ids
+    assert_select "#payment-method-cash-#{customer.id}", count: 1
+    assert_select "#payment-received-on-#{customer.id}", count: 1
+  end
+
+  test "listing context survives account actions and rejects invalid values" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    customer = @company.customers.create!(name: "Cliente contexto", street: "Mitre", locality: locality)
+    context = { filter: "all", q: "Mitre", usual_driver_id: "none", sort: "name", page: "2" }
+    get admin_water_account_path(customer, listing: context)
+    assert_select "a[href=?]", admin_water_accounts_path(context), text: "Volver a cobranzas"
+    assert_select 'input[name="listing[filter]"][value="all"]'
+    post admin_water_account_payments_path(customer), params: { amount: "100", method: "cash", office_request_id: SecureRandom.uuid, listing: context }
+    assert_redirected_to admin_water_account_path(customer, listing: context)
+    follow_redirect!
+    assert_select "a[href=?]", admin_water_accounts_path(context), text: "Volver a cobranzas"
+    post admin_confirm_water_account_opening_path(customer), params: { direction: "none", office_request_id: SecureRandom.uuid, listing: context }
+    assert_redirected_to admin_water_account_path(customer, listing: context)
+    transfer = Water::RecordPayment.new(customer: customer, actor: @admin, amount: 50, method: "transfer", source: "office").call
+    patch admin_review_water_transfer_path(transfer), params: { decision: "confirmed", listing: context }
+    assert_redirected_to admin_water_account_path(customer, listing: context)
+    get admin_water_account_path(customer, listing: { filter: "bad", sort: "bad", page: "-1", usual_driver_id: "invalid", return_url: "https://example.com" })
+    assert_select "a[href=?]", admin_water_accounts_path, text: "Volver a cobranzas"
+  end
+
   test "pending transfers have a separate notice and do not reduce confirmed debt" do
     locality = Locality.find_by!(name: "Acceso Agua")
     customer = @company.customers.create!(name: "Con transferencia", street: "Mitre", locality: locality, water_account_opening_known: true)

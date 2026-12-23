@@ -40,7 +40,7 @@
           <% @customers.each do |customer| %>
             <% balance = customer.account_balance.to_d %>
             <tr>
-              <td><%= link_to customer.display_name, admin_water_account_path(customer), class: "btn-link font-semibold" %><% unless customer.display_name.casecmp?(customer.full_address) %><div class="text-xs mt-1" style="color:var(--muted);"><%= customer.full_address %></div><% end %></td>
+              <td><%= link_to customer.display_name, admin_water_account_path(customer, listing: { filter: @filter, q: @query, usual_driver_id: @usual_driver_id, sort: @sort, page: @page }), class: "btn-link font-semibold" %><% unless customer.display_name.casecmp?(customer.full_address) %><div class="text-xs mt-1" style="color:var(--muted);"><%= customer.full_address %></div><% end %></td>
               <td><%= customer.usual_driver&.name || "Sin ruta habitual" %><% days = customer.customer_schedules.select(&:active?).sort_by(&:weekday).map { |s| CustomerSchedule::WEEKDAYS[s.weekday] } %><% if days.any? %><div class="text-xs mt-1" style="color:var(--muted);"><%= days.join(", ") %></div><% end %></td>
               <td>
                 <% if !customer.water_account_opening_known? %><span class="pill pill-amber">Pendiente de confirmar</span>

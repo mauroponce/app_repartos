@@ -1,7 +1,7 @@
 <% content_for :title, "Cuenta corriente de #{@customer.display_name}" %>
 <header class="rh-header">
   <h1>Cobranzas</h1>
-  <%= link_to "Volver a cobranzas", admin_water_accounts_path, class: "btn-ghost" %>
+  <%= link_to "Volver a cobranzas", admin_water_accounts_path(@listing_context), class: "btn-ghost" %>
 </header>
 
 <div class="rh-page">
@@ -95,9 +95,10 @@
                   <%= link_to "Ver comprobante", admin_water_account_payment_receipt_path(@customer, payment), class: "wa-receipt-link" %>
                 <% end %>
                 <div class="wa-actions">
-                  <%= button_to "Confirmar", admin_review_water_transfer_path(payment), method: :patch, params: { decision: "confirmed" }, class: "btn-primary" %>
+                  <%= button_to "Confirmar", admin_review_water_transfer_path(payment), method: :patch, params: { decision: "confirmed", listing: @listing_context }, class: "btn-primary" %>
                   <%= form_with url: admin_review_water_transfer_path(payment), method: :patch, class: "wa-reject-form" do %>
                     <%= hidden_field_tag :decision, "rejected" %>
+                    <% @listing_context.each do |key, value| %><%= hidden_field_tag "listing[#{key}]", value, id: nil %><% end %>
                     <%= text_field_tag :reason, nil, required: true, placeholder: "Motivo del rechazo", class: "rh-input", aria: { label: "Motivo del rechazo" } %>
                     <%= submit_tag "Rechazar", class: "btn-ghost" %>
                   <% end %>
@@ -113,6 +114,7 @@
       <div class="wa-panel-head">
         <h2>Compras y pagos</h2>
         <%= form_with url: admin_water_account_path(@customer), method: :get, class: "wa-filter-form" do %>
+          <% @listing_context.each do |key, value| %><%= hidden_field_tag "listing[#{key}]", value, id: nil %><% end %>
           <%= select_tag :filter, options_for_select([["Todos", "all"], ["Compras y deudas", "charge"], ["Pagos", "payment"], ["Ajustes", "adjust"]], @movement_filter), class: "rh-select", aria: { label: "Filtrar compras y pagos" }, onchange: "this.form.requestSubmit()" %>
         <% end %>
       </div>
@@ -172,6 +174,7 @@
         <h2>Confirmar saldo previo</h2>
         <%= form_with url: admin_confirm_water_account_opening_path(@customer), class: "wa-form-grid" do %>
           <%= hidden_field_tag :office_request_id, SecureRandom.uuid, id: "opening-office-request-id" %>
+          <% @listing_context.each do |key, value| %><%= hidden_field_tag "listing[#{key}]", value, id: nil %><% end %>
           <label class="rh-field"><span>Estado</span><%= select_tag :direction, options_for_select([["No tiene deuda ni saldo a favor", "none"], ["Tiene deuda pendiente", "debt"], ["Tiene dinero a favor", "credit"]]), id: "opening-direction", class: "rh-select" %></label>
           <label class="rh-field"><span>Importe (ARS, si corresponde)</span><%= text_field_tag :amount, nil, id: "opening-amount", inputmode: "decimal", class: "rh-input" %></label>
           <%= submit_tag "Confirmar saldo", class: "btn-primary" %>
