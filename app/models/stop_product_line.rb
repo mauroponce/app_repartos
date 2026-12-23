@@ -16,6 +16,7 @@ class StopProductLine < ApplicationRecord
   validate :valid_container_snapshot
   validate :prepared_not_delivered
   validate :additional_not_operational
+  attr_accessor :dynamic_closure_write
   validate :legacy_matches_stop
   validate :snapshot_immutable, on: :update
   before_destroy :prevent_direct_destroy
@@ -55,7 +56,7 @@ class StopProductLine < ApplicationRecord
   end
 
   def additional_not_operational
-    if operational? && product && product.historical_key.blank?
+    if operational? && product && product.historical_key.blank? && !dynamic_closure_write
       errors.add(:base, "El producto todavía no está habilitado para el reparto")
     end
   end

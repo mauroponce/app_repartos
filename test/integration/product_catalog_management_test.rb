@@ -46,6 +46,8 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
   test "bulk preview and confirmation round decimals atomically and reject stale or invalid values" do
     first = @company.products.find_by!(historical_key: "water_20l")
     second = @company.products.create!(name: "Soda", price: 10, sale_unit: "unit")
+    customer = @company.customers.create!(name: "Cliente", street: "Mitre", locality: @locality)
+    old_stop = @company.stops.create!(customer: customer, scheduled_date: Date.current, water_unit_price_20l: 1000.50)
     post preview_prices_admin_products_path, params: { product_ids: [ first.id, second.id ], prices: { first.id => "1000.50", second.id => "10.01" }, percentage: "12.50" }
     assert_response :success
     assert_select "input[name='changes[#{second.id}][new_price]'][value='11.26']"
@@ -54,6 +56,7 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     assert_equal BigDecimal("1125.56"), @company.reload.water_price_20l
     assert_equal BigDecimal("1125.56"), first.reload.price
     assert_equal BigDecimal("11.26"), second.reload.price
+    assert_equal BigDecimal("1000.50"), old_stop.reload.water_unit_price_20l
     patch update_prices_admin_products_path, params: { changes: { first.id => { old_price: "1125.56", new_price: "1300" }, second.id => { old_price: "10", new_price: "12" } } }
     assert_redirected_to prices_admin_products_path
     assert_equal BigDecimal("1125.56"), @company.reload.water_price_20l
@@ -63,6 +66,74 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     patch update_prices_admin_products_path, params: { changes: { first.id => { old_price: "1125.56", new_price: "-1" } } }
     assert_redirected_to prices_admin_products_path
     assert_equal BigDecimal("1125.56"), first.reload.price
+  end
+
+  test "bulk changes reject manipulated fields and malformed structures atomically" do
+    historical = @company.products.find_by!(historical_key: "water_20l")
+    other = @company.products.create!(name: "Soda", price: 10)
+    valid = { historical.id.to_s => { old_price: "1000.50", new_price: "1100" } }
+    invalid_batches = [
+      { other.id.to_s => { old_price: "10", new_price: "20", active: false } },
+      { other.id.to_s => { old_price: "10", new_price: "20", company_id: @other.id } },
+      { other.id.to_s => { old_price: "10", new_price: "20", historical_key: "water_20l" } },
+      { other.id.to_s => { old_price: "10" } },
+      { other.id.to_s => { old_price: "10", new_price: nil } },
+      { other.id.to_s => { old_price: "10", new_price: true } },
+      { other.id.to_s => { old_price: [ "10" ], new_price: "20" } },
+      { other.id.to_s => { old_price: "10", new_price: { amount: "20" } } },
+      { other.id.to_s => "20" },
+      { "0" => { old_price: "10", new_price: "20" } },
+      { "01" => { old_price: "10", new_price: "20" } },
+      { "1e0" => { old_price: "10", new_price: "20" } },
+      { "9223372036854775808" => { old_price: "10", new_price: "20" } }
+    ]
+    invalid_batches.each do |invalid|
+      patch update_prices_admin_products_path, params: { changes: valid.merge(invalid) }, as: :json
+      assert_redirected_to prices_admin_products_path
+      assert_equal BigDecimal("1000.50"), historical.reload.price
+      assert_equal BigDecimal("1000.50"), @company.reload.water_price_20l
+      assert_equal 10, other.reload.price
+      assert other.active?
+      assert_equal @company.id, other.company_id
+    end
+    [ nil, "inválido", [ { old_price: "10", new_price: "20" } ], {} ].each do |invalid|
+      patch update_prices_admin_products_path, params: { changes: invalid }, as: :json
+      assert_redirected_to prices_admin_products_path
+      assert_equal BigDecimal("1000.50"), historical.reload.price
+    end
+  end
+
+  test "a foreign product in a bulk batch rolls back the company's changes" do
+    historical = @company.products.find_by!(historical_key: "water_20l")
+    foreign = @other.products.first
+    patch update_prices_admin_products_path, params: { changes: {
+      historical.id => { old_price: "1000.50", new_price: "1100" },
+      foreign.id => { old_price: foreign.price.to_s, new_price: "200" }
+    } }
+    assert_response :not_found
+    assert_equal BigDecimal("1000.50"), historical.reload.price
+    assert_equal BigDecimal("1000.50"), @company.reload.water_price_20l
+    assert_equal BigDecimal("100"), foreign.reload.price
+  end
+
+  test "bulk prices accept an unconfigured historical price" do
+    @company.update!(water_12l_enabled: false, water_price_12l: nil)
+    historical = @company.products.find_by!(historical_key: "water_12l")
+    assert_nil historical.price
+    patch update_prices_admin_products_path, params: { changes: { historical.id => { old_price: "", new_price: "800" } } }
+    assert_redirected_to admin_products_path
+    assert_equal 800, historical.reload.price
+    assert_equal 800, @company.reload.water_price_12l
+  end
+
+  test "driver cannot change bulk prices" do
+    historical = @company.products.find_by!(historical_key: "water_20l")
+    driver = @company.users.create!(name: "Chofer", email_address: "catalog-bulk-driver@test.com", password: "password123", role: "driver")
+    sign_in(driver)
+    patch update_prices_admin_products_path, params: { changes: { historical.id => { old_price: "1000.50", new_price: "2000" } } }
+    assert_response :redirect
+    assert_equal BigDecimal("1000.50"), historical.reload.price
+    assert_equal BigDecimal("1000.50"), @company.reload.water_price_20l
   end
 
   test "settings and both historical products share prices" do

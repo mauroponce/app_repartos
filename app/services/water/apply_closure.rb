@@ -101,6 +101,9 @@ module Water
     private
 
     def validate_water_delivery!
+      if @stop.stop_product_lines.joins(:product).where(operational: true, products: { historical_key: nil }).exists?
+        raise Conflict, "La visita contiene productos dinámicos y requiere revisión."
+      end
       status = @payload["status"]
       @pending = SIZES.to_h { |size, suffix| [ size, integer!("water_pending_#{suffix}") ] }
       begin

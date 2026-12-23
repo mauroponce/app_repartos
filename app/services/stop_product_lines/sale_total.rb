@@ -14,8 +14,10 @@ module StopProductLines
 
     def self.verify!(stop, lines = nil)
       lines ||= stop.stop_product_lines.includes(:product).where(operational: true).to_a
-      indexed = lines.index_by { |line| line.product.historical_key }
-      raise InconsistentLines, "Hay productos operativos que requieren revisión." if indexed.key?(nil)
+      indexed = lines.select { |line| line.product.historical_key.present? }.index_by { |line| line.product.historical_key }
+      if lines.any? { |line| line.product.historical_key.blank? && line.delivered_quantity.positive? && line.unit_price.nil? }
+        raise InconsistentLines, "Hay productos entregados sin precio; revisá la visita."
+      end
 
       [ 20, 12 ].each do |size|
         key = "water_#{size}l"

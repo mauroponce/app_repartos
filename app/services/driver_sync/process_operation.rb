@@ -3,7 +3,8 @@ module DriverSync
   class ProcessOperation
     Result = Struct.new(:operation, :idempotent_replay, keyword_init: true)
 
-    def initialize(user:, params:)
+    def initialize(user:, params:, allow_dynamic_products: false)
+      @allow_dynamic_products = allow_dynamic_products && Rails.env.test?
       @user = user
       @company = user.company
       @params = params.to_h.deep_stringify_keys
@@ -297,7 +298,8 @@ module DriverSync
     end
 
     def apply_water_visit(sync_op, stop, route, payload, client_time, new_status, rescheduled_date)
-      if payload["payload_version"] == 3
+      dynamic = payload["payload_version"] == 3 && @allow_dynamic_products
+      if payload["payload_version"] == 3 && !dynamic
         begin
           payload = DriverSync::CatalogClosureAdapter.call(stop: stop, payload: payload)
         rescue DriverSync::CatalogClosureAdapter::PriceConflict => e
@@ -309,12 +311,12 @@ module DriverSync
           sync_op.error_message = e.message
           return
         end
-      elsif payload.key?("product_lines") || payload.key?("container_returns")
+      elsif !dynamic && (payload.key?("product_lines") || payload.key?("container_returns"))
         sync_op.status = "rejected"
         sync_op.error_message = "La versión de cierre dinámico es inválida."
         return
       end
-      unless payload["payload_version"].to_i == 2
+      unless dynamic || payload["payload_version"].to_i == 2
         sync_op.status = "rejected"
         sync_op.error_message = "Actualizá la aplicación para cerrar visitas de agua. La operación queda disponible para revisión."
         return
@@ -350,7 +352,8 @@ module DriverSync
         sync_op.error_message = "La visita o los datos del cliente cambiaron desde la última descarga. Pedí revisión a administración."
         return
       end
-      water_closure = Water::ApplyClosure.new(stop: stop, payload: payload, actor: @user, sync_operation: sync_op)
+      closure_class = dynamic ? Water::DynamicClosure : Water::ApplyClosure
+      water_closure = closure_class.new(stop: stop, payload: payload, actor: @user, sync_operation: sync_op)
       begin
         water_closure.validate!
       rescue Water::ApplyClosure::Conflict => e
@@ -392,10 +395,10 @@ module DriverSync
 
       retry_stop = if new_status == "rescheduled"
         create_water_retry!(stop, date: rescheduled_date,
-          pending_20l: stop.water_planned_20l, pending_12l: stop.water_planned_12l)
+          pending_20l: stop.water_planned_20l, pending_12l: stop.water_planned_12l, dynamic: dynamic, rescheduled: true)
       elsif new_status == "partially_delivered" && rescheduled_date.present?
         create_water_retry!(stop, date: rescheduled_date,
-          pending_20l: stop.water_pending_20l, pending_12l: stop.water_pending_12l)
+          pending_20l: stop.water_pending_20l, pending_12l: stop.water_pending_12l, dynamic: dynamic)
       end
       if %w[partially_delivered not_delivered rescheduled].include?(new_status)
         create_water_incident!(sync_op, stop, route, retry_stop, payload, new_status)
@@ -414,10 +417,10 @@ module DriverSync
       sync_op.status = "applied"
     end
 
-    def create_water_retry!(stop, date:, pending_20l:, pending_12l:)
+    def create_water_retry!(stop, date:, pending_20l:, pending_12l:, dynamic: false, rescheduled: false)
       raise Water::RecordSale::InvalidSale, "El reintento debe tener una fecha posterior." unless date && date > stop.scheduled_date
 
-      @company.stops.create!(
+      retry_stop = @company.stops.create!(
         scheduled_date: date, customer: stop.customer, status: "pending",
         water_demand_confirmed: true,
         water_planned_20l: pending_20l, water_planned_12l: pending_12l,
@@ -428,6 +431,18 @@ module DriverSync
         preferred_time: stop.preferred_time,
         window_start: stop.window_start, window_end: stop.window_end
       )
+      if dynamic
+        stop.stop_product_lines.includes(:product).each do |line|
+          next if line.product.historical_key.present?
+          quantity = rescheduled ? line.planned_quantity : line.pending_quantity
+          next unless quantity.positive?
+          retry_stop.stop_product_lines.create!(company: @company, product: line.product, product_name: line.product_name,
+            sale_unit: line.sale_unit, planned_quantity: quantity, unit_price: line.unit_price,
+            returnable_container_type_id: line.returnable_container_type_id, containers_per_unit: line.containers_per_unit,
+            container_snapshot_known: line.container_snapshot_known?, operational: false)
+        end
+      end
+      retry_stop
     end
 
     def create_water_incident!(sync_op, stop, route, retry_stop, payload, status)
@@ -443,8 +458,7 @@ module DriverSync
         raise Water::RecordSale::InvalidSale, "Indicá una observación para esta incidencia."
       end
       summary = if status == "partially_delivered"
-        [ ("#{stop.water_pending_20l} bidones de 20 L" if stop.water_pending_20l.positive?),
-          ("#{stop.water_pending_12l} bidones de 12 L" if stop.water_pending_12l.positive?) ].compact.join(" y ")
+        stop.stop_product_lines.where(operational: true).where("pending_quantity > 0").map { |line| "#{line.pending_quantity} #{line.product_name}" }.join(" y ")
       end
       timestamp = Time.current
       incident = @company.incidents.create!(

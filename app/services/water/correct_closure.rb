@@ -11,6 +11,11 @@ module Water
     end
 
     def call
+      if @stop.company.water_delivery? && (@stop.stop_product_lines.joins(:product).where(operational: true, products: { historical_key: nil }).exists? ||
+          @stop.water_container_movements.where(size_liters: nil).exists?)
+        raise InvalidCorrection, "Esta visita incluye productos o envases dinámicos y requiere revisión administrativa."
+      end
+
       return unless @stop.company.water_delivery? || @stop.water_planned_20l.positive? || @stop.water_planned_12l.positive? ||
         @stop.water_delivered_20l.positive? || @stop.water_delivered_12l.positive? ||
         @stop.water_returned_20l.positive? || @stop.water_returned_12l.positive?

@@ -58,16 +58,38 @@ module Admin
     end
 
     def update_prices
-      changes = params.require(:changes).permit!.to_h.transform_values do |values|
-        { old_price: values["old_price"], new_price: values["new_price"] }
-      end
-      Products::UpdateCatalog.update_prices!(company: current_company, changes: changes)
+      Products::UpdateCatalog.update_prices!(company: current_company, changes: bulk_price_changes)
       redirect_to admin_products_path, notice: "Precios actualizados."
     rescue Products::UpdateCatalog::InvalidInput, ActiveRecord::RecordInvalid, KeyError => e
       redirect_to prices_admin_products_path, alert: e.message
     end
 
     private
+
+    def bulk_price_changes
+      entries = params[:changes]
+      unless entries.is_a?(ActionController::Parameters) && entries.present?
+        raise Products::UpdateCatalog::InvalidInput, "Indicá los precios de los productos."
+      end
+
+      entries.each_pair.to_h do |id, values|
+        valid_id = id.match?(/\A[1-9]\d{0,18}\z/) && id.to_i <= 9_223_372_036_854_775_807
+        valid_fields = values.is_a?(ActionController::Parameters) && values.keys.sort == %w[new_price old_price]
+        unless valid_id && valid_fields
+          raise Products::UpdateCatalog::InvalidInput, "Los datos de actualización de precios son inválidos."
+        end
+
+        permitted = values.permit(:old_price, :new_price)
+        old_price = permitted[:old_price]
+        new_price = permitted[:new_price]
+        unless permitted.keys.sort == %w[new_price old_price] &&
+            (old_price.nil? || old_price.is_a?(String) || old_price.is_a?(Numeric)) &&
+            (new_price.is_a?(String) || new_price.is_a?(Numeric))
+          raise Products::UpdateCatalog::InvalidInput, "Los precios deben ser importes válidos."
+        end
+        [ id, { old_price: old_price, new_price: new_price } ]
+      end
+    end
 
     def set_product
       @product = current_company.products.find(params[:id])
