@@ -27,6 +27,8 @@ module Admin
             :incidents,
             :water_payments,
             :water_account_entries,
+            { stop_product_lines: :product },
+            { water_container_movements: :returnable_container_type },
             { stop_evidences: { file_attachment: :blob } }
           ]
         )

@@ -1,0 +1,28 @@
+<% content_for :title, "Revisar visita de #{@stop.customer.display_name}" %>
+<header class="rh-header"><h1>Revisar visita · <%= @stop.customer.display_name %></h1><%= link_to "Volver", admin_tracking_path(date: @stop.scheduled_date), class: "btn-ghost" %></header>
+<div class="rh-page"><div class="rh-page-stack max-w-2xl">
+  <div class="rh-card p-5 space-y-2">
+    <p class="font-semibold">Esta visita incluye productos o envases dinámicos.</p>
+    <p>La corrección administrativa de estas visitas todavía no está disponible. No se modificaron la venta, los pagos ni los envases.</p>
+    <p>Visita #<%= @stop.id %> · <%= short_es_date(@stop.scheduled_date) %> · <%= Stop::STATUS_LABELS.fetch(@stop.status, @stop.status) %></p>
+    <p>Movimiento de venta original: <strong><%= @original_sale ? number_to_currency(@original_sale.amount, unit: "$", separator: ",", delimiter: ".", precision: 2) : "sin registro" %></strong></p>
+  </div>
+  <div class="rh-card p-5 space-y-3">
+    <h2 class="font-semibold">Productos registrados</h2>
+    <% @product_lines.each do |line| %>
+      <div class="border-b pb-2" style="border-color:var(--stroke);">
+        <div class="font-semibold"><%= line.product_name %></div>
+        <div>Entregados: <%= line.delivered_quantity %> · Pendientes: <%= line.pending_quantity %></div>
+        <div>Precio histórico: <%= line.unit_price.nil? ? "sin configurar" : number_to_currency(line.unit_price, unit: "$", separator: ",", delimiter: ".", precision: 2) %></div>
+        <div>Envase: <%= line.container_snapshot_known? ? (line.returnable_container_type&.name || "descartable") : "configuración desconocida" %><%= " · #{line.containers_per_unit} por unidad" if line.containers_per_unit.present? %></div>
+      </div>
+    <% end %>
+  </div>
+  <div class="rh-card p-5 space-y-2">
+    <h2 class="font-semibold">Movimientos de envases</h2>
+    <% if @container_movements.empty? %><p>Sin movimientos registrados para esta visita.</p><% end %>
+    <% @container_movements.each do |movement| %>
+      <div><%= movement.returnable_container_type&.name || "#{movement.size_liters} L" %>: <%= movement.delta %> · <%= movement.reason %></div>
+    <% end %>
+  </div>
+</div></div>

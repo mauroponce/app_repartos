@@ -1,4 +1,5 @@
 require "application_system_test_case"
+require "net/http"
 
 class DriverDynamicProductsTest < ApplicationSystemTestCase
   setup do
@@ -61,6 +62,116 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_includes product_audit.delete(:additional_sales), @stop.id
     product_audit.each_value { |entries| assert_empty entries }
     ContainerBalances::IntegrityAudit.call(company: @company).each_value { |entries| assert_empty entries }
+  end
+
+  test "reapertura offline respeta cierre de sesión y cambio de empresa" do
+    within "dialog[open]" do
+      click_button "Cancelar"
+    end
+    assert_text "Cliente dinámico"
+    page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      navigator.serviceWorker.ready.then(() => {
+        if (navigator.serviceWorker.controller) return done(true);
+        navigator.serviceWorker.addEventListener('controllerchange', () => done(true), { once: true });
+      });
+    JS
+    find('button[title="Cerrar sesión"]').click
+    assert_field "email_address"
+    page.go_back
+    assert_no_text "Cliente dinámico"
+    visit login_path
+    assert_field "email_address"
+    state = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      Promise.all([navigator.serviceWorker.getRegistration(), caches.keys(), caches.match('/repartidor/offline')]).then(([registration, keys, shell]) =>
+        done({ url: location.href, controlled: !!navigator.serviceWorker.controller, script: navigator.serviceWorker.controller?.scriptURL, active: !!registration?.active, keys, shell: !!shell }));
+    JS
+    assert state["controlled"], state.inspect
+    assert state["shell"], state.inspect
+    browser = page.driver.browser
+    reopened = page.open_new_window
+    page.switch_to_window(reopened)
+    browser.execute_cdp("Network.enable")
+    set_network(browser, offline: true)
+    begin
+      visit driver_today_path
+    rescue Selenium::WebDriver::Error::UnknownError => error
+      flunk "#{state.inspect}: #{error.message}"
+    end
+    assert_text "Conectate e ingresá para descargar tu reparto"
+    assert_no_text "Cliente dinámico"
+    set_network(browser, offline: false)
+    same_company_driver = @company.users.create!(name: "Otro repartidor", email_address: "otro-chofer@test.com", password: "password123", role: "driver")
+    visit login_path
+    fill_in "email_address", with: same_company_driver.email_address
+    fill_in "password", with: "password123"
+    click_button "Ingresar"
+    assert_text "No tenés rutas publicadas para hoy", wait: 20
+    set_network(browser, offline: true)
+    page.refresh
+    assert_no_text "Cliente dinámico"
+    set_network(browser, offline: false)
+    find('button[title="Cerrar sesión"]').click
+    assert_field "email_address"
+    company = Company.create!(name: "Otra empresa", province_name: "Buenos Aires", business_type: "water_delivery",
+      water_price_20l: 1000, water_price_12l: 600)
+    driver = company.users.create!(name: "Otro chofer", email_address: "otra-empresa@test.com", password: "password123", role: "driver")
+    customer = company.customers.create!(name: "Cliente de otra empresa", street: "Mitre", locality: @customer.locality)
+    route = company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
+    company.stops.create!(customer: customer, delivery_route: route, scheduled_date: Date.current)
+    visit login_path
+    fill_in "email_address", with: driver.email_address
+    fill_in "password", with: "password123"
+    click_button "Ingresar"
+    assert_text "Cliente de otra empresa"
+    set_network(browser, offline: true)
+    page.refresh
+    assert_text "Cliente de otra empresa"
+    assert_no_text "Cliente dinámico"
+  ensure
+    set_network(browser, offline: false) if browser
+  end
+
+  test "reapertura conserva payload histórico y evidencia pendiente" do
+    within "dialog[open]" do
+      click_button "Cancelar"
+    end
+    page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      navigator.serviceWorker.ready.then(() => {
+        if (navigator.serviceWorker.controller) return done(true);
+        navigator.serviceWorker.addEventListener('controllerchange', () => done(true), { once: true });
+      });
+    JS
+    browser = page.driver.browser
+    browser.execute_cdp("Network.enable")
+    set_network(browser, offline: true)
+    operation_id = SecureRandom.uuid
+    evidence_id = SecureRandom.uuid
+    page.evaluate_async_script <<~JS, operation_id, evidence_id, @stop.id
+      const [operationId, evidenceId, stopId] = arguments, done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => {
+        await OfflineDB.enqueueClosure({ operation_id: operationId, action_type: 'close_stop', created_at: Date.now(),
+          payload: { payload_version: 2, stop_id: stopId, status: 'delivered', water_delivered_20l: 2 } },
+          [{ evidence_uuid: evidenceId, operation_id: operationId, blob: new Blob(['archivo']) }]);
+        done(true);
+      });
+    JS
+    page.refresh
+    assert_text "Sin confirmar"
+    restored = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => done({ operation: (await OfflineDB.listOperations())[0],
+        evidence: (await OfflineDB.listEvidences())[0] && { id: (await OfflineDB.listEvidences())[0].evidence_uuid,
+          size: (await OfflineDB.listEvidences())[0].blob.size } }));
+    JS
+    assert_equal operation_id, restored.dig("operation", "operation_id")
+    assert_equal 2, restored.dig("operation", "payload", "payload_version")
+    assert_equal 2, restored.dig("operation", "payload", "water_delivered_20l")
+    assert_equal({ "id" => evidence_id, "size" => 7 }, restored["evidence"])
+  ensure
+    set_network(browser, offline: false) if browser
   end
   test "entrega parcial conserva soda pendiente en el reintento" do
     within "dialog[open]" do
@@ -161,8 +272,15 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     page.refresh
     assert_text "Cliente deudor"
     browser = page.driver.browser
+    page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      navigator.serviceWorker.ready.then(() => {
+        if (navigator.serviceWorker.controller) return done(true);
+        navigator.serviceWorker.addEventListener('controllerchange', () => done(true), { once: true });
+      });
+    JS
     browser.execute_cdp("Network.enable")
-    browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
+    set_network(browser, offline: true)
     within "article", text: "Cliente dinámico" do
       click_button "Cerrar parada"
     end
@@ -179,6 +297,9 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       page.accept_confirm { click_button "Guardar cierre" }
     end
     assert_no_selector "dialog[open]"
+    page.refresh
+    assert_text "Cliente parcial"
+    assert_text "Sin confirmar"
     within "article", text: "Cliente parcial" do
       click_button "Cerrar parada"
     end
@@ -190,9 +311,31 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       find("[data-driver-pwa-target='rescheduleBox'] .rh-cdate-trigger").click
       find(".rh-dp-day[aria-label='#{(Date.current + 1).strftime('%d/%m/%Y')}']").click
       fill_in "Transferencia declarada ($)", with: "250"
+      page.execute_script <<~JS
+        const files = new DataTransfer();
+        files.items.add(new File(['%PDF-1.4 parcial'], 'parcial.pdf', { type: 'application/pdf' }));
+        document.querySelector('[data-driver-pwa-target=attachmentsInput]').files = files.files;
+      JS
       click_button "Guardar cierre"
     end
     assert_no_selector "dialog[open]"
+    previous_window = page.current_window
+    reopened = page.open_new_window
+    browser.switch_to.window(previous_window.handle)
+    browser.close
+    page.switch_to_window(reopened)
+    browser.execute_cdp("Network.enable")
+    set_network(browser, offline: true)
+    visit driver_today_path
+    assert_text "Cliente deudor"
+    assert_text "Sin confirmar"
+    restored = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => done({ operations: (await OfflineDB.listOperations()).length,
+        evidences: (await OfflineDB.listEvidences()).length }));
+    JS
+    assert_equal 2, restored["operations"]
+    assert_equal 2, restored["evidences"]
     within "article", text: "Cliente deudor" do
       click_button "Cerrar parada"
     end
@@ -244,7 +387,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_equal 6, queued.length
     @bottle.update!(name: "Botella renombrada", price: 999)
     @driver.sessions.delete_all
-    browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+    set_network(browser, offline: false)
     page.execute_script("window.dispatchEvent(new Event('online'))")
     assert_text "La sesión venció", wait: 20
     visit login_path
@@ -271,6 +414,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_equal 900, debtor.water_account_balance
     assert_equal 1, debtor.reload.water_balance_20l
     assert_equal 1, @stop.stop_evidences.count
+    assert_equal 1, partial_stop.stop_evidences.count
     assert_equal "completed", @route.reload.status
     assert_equal "delivered", credit_stop.reload.status
     assert_equal(-200, credit.water_account_balance)
@@ -382,7 +526,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     product_audit.each_value { |entries| assert_empty entries }
     ContainerBalances::IntegrityAudit.call(company: @company).each_value { |entries| assert_empty entries }
   ensure
-    browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+    set_network(browser, offline: false) if browser
   end
 
   test "una actualización de la hoja no sustituye la versión del formulario abierto" do
@@ -464,9 +608,9 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
         await navigator.serviceWorker.ready;
         const reg = await navigator.serviceWorker.register('/service-worker?revision=4c-test', { scope: '/' });
         const worker = reg.installing || reg.waiting || reg.active;
-        if (worker.state !== 'activated') await new Promise((resolve) => worker.addEventListener('statechange', () => { if (worker.state === 'activated') resolve(); }));
+        if (!['installed', 'activated'].includes(worker.state)) await new Promise((resolve) => worker.addEventListener('statechange', () => { if (['installed', 'activated'].includes(worker.state)) resolve(); }));
         const after = await OfflineDB.listOperations();
-        done({ before: JSON.stringify(before), after: JSON.stringify(after), script: reg.active.scriptURL });
+        done({ before: JSON.stringify(before), after: JSON.stringify(after), script: worker.scriptURL, state: worker.state });
       })().catch((error) => done({ error: error.message }));
     JS
     assert_nil result["error"]
@@ -637,5 +781,15 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       retry if attempts < 4
       raise
     end
+  end
+  private
+
+  def set_network(browser, offline:)
+    if ENV["PWA_NETWORK_GATE_URL"].present?
+      response = Net::HTTP.get_response(URI("#{ENV.fetch('PWA_NETWORK_GATE_URL')}/#{offline ? 'offline' : 'online'}"))
+      raise "No se pudo cambiar la red de prueba" unless response.is_a?(Net::HTTPSuccess)
+    end
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: offline, latency: 0,
+      downloadThroughput: offline ? 0 : -1, uploadThroughput: offline ? 0 : -1)
   end
 end

@@ -58,6 +58,8 @@ class DeliveryRoute < ApplicationRecord
       water_returned_12l: operational_stops.sum(&:water_returned_12l)
     }
     if routes.first&.company&.water_delivery?
+      ActiveRecord::Associations::Preloader.new(records: operational_stops, associations: :stop_product_lines).call
+      product_summary = Water::OperationalProductSummary.new(operational_stops)
       payments = routes.first.company.water_payments.where(stop_id: operational_stops.map(&:id), source: "driver")
       cash = payments.where(method: "cash", status: "confirmed").sum(:amount)
       transfer_confirmed = payments.where(method: "transfer", status: "confirmed").sum(:amount)
@@ -65,6 +67,8 @@ class DeliveryRoute < ApplicationRecord
       totals.merge!(water_delivery: true,
         no_purchase_stops: operational_stops.count { |s| s.status == "no_purchase" },
         water_sales: operational_stops.sum(&:water_delivered_value),
+        water_planned_sales: product_summary.planned_value,
+        water_products: product_summary.delivered,
         water_cash: cash, water_transfer_confirmed: transfer_confirmed,
         water_transfer_pending: transfer_pending,
         collected_amount: cash + transfer_confirmed)

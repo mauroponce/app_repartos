@@ -31,18 +31,17 @@
   </td>
   <td class="whitespace-nowrap"><%= stop_status_badge(stop.status) %></td>
   <% if stop.company.water_delivery? %>
-    <% delivered = [[stop.water_delivered_20l, "20 L"], [stop.water_delivered_12l, "12 L"]].select { |count, _| count.positive? } %>
-    <% returned = [[stop.water_returned_20l, "20 L"], [stop.water_returned_12l, "12 L"]].select { |count, _| count.positive? } %>
-    <td><%= stop.closed? && delivered.any? ? delivered.map { |count, size| "#{count} × #{size}" }.join(" · ") : "—" %></td>
-    <td><%= stop.closed? && returned.any? ? returned.map { |count, size| "#{count} × #{size}" }.join(" · ") : "—" %></td>
+    <% delivered = water_operational_lines(stop, :delivered_quantity) %>
+    <% pending = water_operational_lines(stop, :pending_quantity) %>
+    <td><%= stop.closed? && delivered.any? ? delivered.first(2).map { |line| "#{line.delivered_quantity} × #{line.product_name} (#{water_product_unit(line.sale_unit)})" }.join(" · ") : "—" %><% if delivered.size > 2 %> · +<%= delivered.size - 2 %> en detalle<% end %><% if stop.closed? %><div class="text-xs">Venta: <%= water_amount(stop.water_delivered_value) %></div><% end %><% if pending.any? %><div class="text-xs" style="color:var(--amber);">Pendientes: <%= pending.first(2).map { |line| "#{line.pending_quantity} × #{line.product_name}" }.join(" · ") %><%= " · +#{pending.size - 2} en detalle" if pending.size > 2 %></div><% end %></td>
     <td class="text-right whitespace-nowrap">
       <% if stop.closed? %>
         <% totals = water_visit_payment_totals(stop) %>
         <% cash, confirmed, pending = totals.values_at(:cash, :transfer_confirmed, :transfer_pending) %>
-        <% if cash.positive? %><div><%= format_ars(cash) %> · Efectivo</div><% end %>
-        <% if confirmed.positive? %><div style="color:var(--ok);"><%= format_ars(confirmed) %> · Transferencia confirmada</div><% end %>
-        <% if pending.positive? %><div style="color:var(--amber);"><%= format_ars(pending) %> · Transferencia a confirmar</div><% end %>
-        <% if cash.zero? && confirmed.zero? && pending.zero? %><%= format_ars(0) %><% end %>
+        <% if cash.positive? %><div><%= water_amount(cash) %> · Efectivo</div><% end %>
+        <% if confirmed.positive? %><div style="color:var(--ok);"><%= water_amount(confirmed) %> · Transferencia confirmada</div><% end %>
+        <% if pending.positive? %><div style="color:var(--amber);"><%= water_amount(pending) %> · Transferencia a confirmar</div><% end %>
+        <% if cash.zero? && confirmed.zero? && pending.zero? %><%= water_amount(0) %><% end %>
       <% else %>—<% end %>
     </td>
   <% end %>

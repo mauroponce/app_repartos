@@ -4,11 +4,12 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
     <meta name="theme-color" content="#245fd8">
+    <meta name="driver-csrf-required" content="<%= protect_against_forgery? %>">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <title>RutaHoy · Repartidor</title>
-    <%= csrf_meta_tags %>
-    <%= csp_meta_tag %>
+    <%= csrf_meta_tags unless @offline_shell %>
+    <%= csp_meta_tag unless @offline_shell %>
     <link rel="manifest" href="<%= pwa_manifest_path %>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -30,5 +31,25 @@
   <body class="min-h-dvh pb-20" style="background:var(--canvas);color:var(--text);">
     <%= render "shared/icons_sprite" %>
     <%= yield %>
+    <% if @offline_shell %>
+      <script>
+        (function () {
+          const root = document.querySelector('[data-controller="driver-pwa"]');
+          let context;
+          try { context = JSON.parse(localStorage.getItem('rutahoy:offline-context')); } catch (_) {}
+          if (!context || context.businessType !== 'water_delivery' || !context.companyId || !context.userId || !/^\d{4}-\d{2}-\d{2}$/.test(context.date)) {
+            root.removeAttribute('data-controller');
+            root.innerHTML = '<div class="rh-card p-6">Conectate e ingresá para descargar tu reparto antes de usarlo sin conexión.</div>';
+            return;
+          }
+          root.dataset.driverPwaCompanyIdValue = context.companyId;
+          root.dataset.driverPwaUserIdValue = context.userId;
+          root.dataset.driverPwaBusinessTypeValue = context.businessType;
+          root.dataset.driverPwaDateValue = context.date;
+          root.dataset.driverPwaTodayUrlValue = '/repartidor/hoy.json?date=' + encodeURIComponent(context.date);
+          root.dataset.offlineShell = 'true';
+        })();
+      </script>
+    <% end %>
   </body>
 </html>

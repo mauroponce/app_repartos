@@ -59,7 +59,7 @@ Todos los planes incluyen las mismas funcionalidades. Son decisiones comerciales
 - **No** agrega complejidad de ruteo o mapas que no aporte valor directo al reparto local diario.
 
 ## 5. Perfil de reparto domiciliario de agua
-- Una empresa `water_delivery` planifica visitas por consumo habitual estimado o cantidad confirmada, sin remitos ni bultos. Puede configurar productos y precios especiales por cliente; por ahora el reparto y sus previsiones operativas sólo contemplan los bidones históricos de 20 y 12 L. La venta se calcula sólo con bidones entregados y precio congelado en la visita.
+- Una empresa `water_delivery` planifica visitas por consumo habitual estimado o cantidad confirmada, sin remitos ni bultos. Puede configurar productos y precios especiales por cliente. Las visitas dinámicas habilitadas admiten otros productos y envases; la activación comercial permanece deshabilitada mientras se completa la validación. La venta se calcula con las cantidades efectivamente entregadas y los precios congelados en la visita.
 - Los envases retornables y la cuenta corriente operativa del cliente se registran por separado. Efectivo confirmado, transferencia pendiente y saldo de cliente son conceptos distintos. Un anticipo queda a favor hasta una venta o ajuste posterior.
 - Una visita sin compra puede incluir devolución de envases o pago de deuda; no genera venta ni reintento automático. Una entrega parcial requiere cantidades pendientes expresamente confirmadas.
 - Las empresas existentes conservan el perfil general, incluso si usaban el módulo de agua legado. La conversión de una empresa existente exige revisión administrativa separada.

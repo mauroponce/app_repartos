@@ -95,14 +95,23 @@ export const OfflineDB = {
   },
 
   async clearIdentity() {
-    const name = dbName()
-    await this.closeConnection()
+    const db = await openDB()
     await new Promise((resolve, reject) => {
-      const request = indexedDB.deleteDatabase(name)
-      request.onsuccess = resolve
-      request.onerror = () => reject(request.error)
-      request.onblocked = () => reject(new Error("Cerrá otras pestañas de RutaHoy antes de salir"))
+      const tx = db.transaction(["cache", "operations", "evidences"], "readwrite")
+      const operations = tx.objectStore("operations").count()
+      const evidences = tx.objectStore("evidences").count()
+      const clearIfEmpty = () => {
+        if (operations.readyState !== "done" || evidences.readyState !== "done") return
+        if (operations.result || evidences.result) tx.abort()
+        else tx.objectStore("cache").clear()
+      }
+      operations.onsuccess = clearIfEmpty
+      evidences.onsuccess = clearIfEmpty
+      tx.oncomplete = resolve
+      tx.onerror = () => reject(tx.error || new Error("No se pudo cerrar la sesión"))
+      tx.onabort = () => reject(new Error("Hay registros pendientes. Sincronizalos antes de cerrar sesión."))
     })
+    await this.closeConnection()
     identity = null
   },
 

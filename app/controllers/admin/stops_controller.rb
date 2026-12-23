@@ -41,7 +41,12 @@ module Admin
         @stop.position = (route.stops.maximum(:position) || 0) + 1
       end
 
-      if save_with_scoped_associations(@stop, customer:, route:)
+      saved = false
+      Stop.transaction do
+        saved = save_with_scoped_associations(@stop, customer:, route:)
+        StopProductLines::PrepareAdditional.call(@stop) if saved && current_company.water_delivery?
+      end
+      if saved
         route&.recalculate_estimates!
         redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: @stop.delivery_route_id),
           notice: current_company.water_delivery? ? "Visita agregada." : "Parada agregada."
@@ -67,7 +72,18 @@ module Admin
           return
         end
         old_route = @stop.delivery_route
+        if current_company.water_delivery? && params.dig(:stop, :customer_id).present? && params.dig(:stop, :customer_id).to_s != @stop.customer_id.to_s
+          raise ArgumentError, "No se puede cambiar el cliente de una visita con precios congelados."
+        end
+        original_version = @stop.water_visit_version if current_company.water_delivery?
+        product_changes = prepared_product_changes(@stop, old_route)
+        new_product = new_prepared_product(@stop, old_route)
         @stop.assign_attributes(stop_params)
+        if current_company.water_delivery? && old_route && old_route.status != "draft" &&
+            (@stop.will_save_change_to_water_planned_20l? || @stop.will_save_change_to_water_planned_12l?)
+          raise ArgumentError, "La visita cambió; recargá antes de modificar los productos." unless params[:water_visit_version] == original_version
+          raise ArgumentError, "Confirmá el cambio: el repartidor puede tener una versión anterior descargada." unless params[:confirm_product_change] == "1"
+        end
         apply_water_prices(@stop)
         customer = scoped_customer(@stop.customer_id)
         new_route = scoped_delivery_route(@stop.delivery_route_id)
@@ -78,6 +94,16 @@ module Admin
         end
 
         if save_with_scoped_associations(@stop, customer:, route: new_route)
+          product_changes.each { |line, quantity| line.update!(planned_quantity: quantity) }
+          if new_product
+            product, quantity, price = new_product
+            @stop.stop_product_lines.create!(company: current_company, product: product, product_name: product.name,
+              sale_unit: product.sale_unit, planned_quantity: quantity, unit_price: price,
+              returnable_container_type_id: product.returnable_container_type_id,
+              containers_per_unit: product.returnable_container_type_id ? product.containers_per_unit : nil,
+              container_snapshot_known: true, operational: false)
+          end
+          @stop.touch if product_changes.any? || new_product
           old_route&.recalculate_estimates!
           new_route&.recalculate_estimates! if new_route != old_route
           DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: new_route || old_route)
@@ -88,6 +114,10 @@ module Admin
           render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
         end
       end
+    rescue ArgumentError => e
+      @stop.errors.add(:base, e.message)
+      @routes = current_company.delivery_routes.for_date(@stop.scheduled_date).active.includes(:driver)
+      render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
     end
 
     def assign
@@ -254,6 +284,11 @@ module Admin
           redirect_to admin_tracking_path(date: @stop.scheduled_date), alert: "La visita tiene un reintento vinculado; concilialo antes de corregir."
         elsif !@stop.closed?
           redirect_to admin_tracking_path(date: @stop.scheduled_date), alert: "La visita todavía no tiene un cierre."
+        elsif Water::CorrectClosure.dynamic?(@stop)
+          @product_lines = @stop.stop_product_lines.where(operational: true).includes(:returnable_container_type).order(:id)
+          @container_movements = @stop.water_container_movements.includes(:returnable_container_type).order(:id)
+          @original_sale = @stop.water_account_entries.find_by(kind: "sale")
+          render :water_dynamic_correction_review
         else
           render :water_correction
         end
@@ -347,6 +382,55 @@ module Admin
     end
 
     private
+
+    def new_prepared_product(stop, route)
+      id = params[:new_product_id].to_s
+      return if id.blank?
+      unless current_company.water_delivery? && stop.dynamic_delivery_required? && id.match?(/\A[1-9]\d{0,18}\z/) && id.to_i <= 9_223_372_036_854_775_807
+        raise ArgumentError, "Seleccioná un producto válido para esta visita."
+      end
+      quantity = params[:new_product_quantity].to_s
+      unless quantity.match?(/\A\d{1,10}\z/) && quantity.to_i.between?(1, 2_147_483_647)
+        raise ArgumentError, "Indicá una cantidad mayor que cero para el producto."
+      end
+      stop.customer.lock!
+      raise ArgumentError, "La visita cambió; recargá antes de modificar los productos." unless params[:water_visit_version] == stop.water_visit_version
+      if route && route.status != "draft" && params[:confirm_product_change] != "1"
+        raise ArgumentError, "Confirmá el cambio: el repartidor puede tener una versión anterior descargada."
+      end
+      product = current_company.products.where(active: true, historical_key: nil).lock.find_by(id: id)
+      raise ArgumentError, "Seleccioná un producto activo de esta empresa." unless product
+      raise ArgumentError, "El producto ya está incluido en la visita." if stop.stop_product_lines.exists?(product_id: product.id)
+      stop.customer.association(:customer_products).reset
+      price = CustomerProducts::PriceResolver.call(customer: stop.customer, product: product)
+      raise ArgumentError, "El producto no tiene precio configurado." if price.nil?
+      [ product, quantity.to_i, price ]
+    end
+
+    def prepared_product_changes(stop, route)
+      raw = params[:product_quantities]
+      return [] if raw.nil?
+      unless current_company.water_delivery? && stop.dynamic_delivery_required? && raw.is_a?(ActionController::Parameters)
+        raise ArgumentError, "Los productos no corresponden a una visita dinámica."
+      end
+
+      lines = stop.stop_product_lines.includes(:product).select { |line| !line.operational? && line.product.historical_key.blank? }.index_by { |line| line.id.to_s }
+      changes = []
+      raw.each_pair do |id, value|
+        line = lines[id]
+        raise ArgumentError, "Hay productos que no pertenecen a esta visita." unless line
+        text = value.to_s
+        raise ArgumentError, "Indicá cantidades enteras no negativas." unless text.match?(/\A\d{1,10}\z/) && text.to_i <= 2_147_483_647
+        changes << [ line, text.to_i ] if line.planned_quantity != text.to_i
+      end
+      return changes if changes.empty?
+
+      raise ArgumentError, "La visita cambió; recargá antes de modificar los productos." unless params[:water_visit_version] == stop.water_visit_version
+      if route && route.status != "draft" && params[:confirm_product_change] != "1"
+        raise ArgumentError, "Confirmá el cambio: el repartidor puede tener una versión anterior descargada."
+      end
+      changes
+    end
 
     def reject_generic_stop_fields!
       return unless current_company.water_delivery?

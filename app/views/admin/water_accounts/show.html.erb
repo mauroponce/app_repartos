@@ -132,9 +132,7 @@
               <% entry = item[:entry] %>
               <% payment = item[:payment] %>
               <% label = entry ? { "opening" => "Saldo inicial", "sale" => "Entrega", "payment" => "Pago recibido", "adjustment" => "Ajuste de saldo", "reversal" => "Reversión" }.fetch(entry.kind) : "Pago recibido" %>
-              <% if entry&.kind == "sale" %>
-                <% label = [ (pluralize(entry.stop.water_delivered_20l.to_i, "bidón de 20 L", "bidones de 20 L") if entry.stop.water_delivered_20l.to_i.positive?), (pluralize(entry.stop.water_delivered_12l.to_i, "bidón de 12 L", "bidones de 12 L") if entry.stop.water_delivered_12l.to_i.positive?) ].compact.join(" · ").presence || "Entrega" %>
-              <% end %>
+              <% sale_details = Water::OriginalSaleDetails.for(entry) if entry&.kind == "sale" %>
               <% payment_detail = payment && [("#{payment.method == "cash" ? "Efectivo" : "Transferencia"} · #{payment.source == "office" ? "Administración" : "Repartidor"}"), payment.reference.presence, payment.review_reason.presence, payment.reviewed_by&.name].compact.join(" · ") %>
               <% detail = entry&.kind == "sale" ? "Visita ##{entry.stop_id} · #{entry.actor&.name || 'Repartidor'}" : payment_detail || [entry&.reason.presence, entry&.actor&.name].compact.join(" · ") %>
               <% amount = entry ? entry.amount : payment.amount %>
@@ -145,6 +143,9 @@
                 <td>
                   <span class="wa-concept"><%= label %></span>
                   <% if detail.present? %><span class="wa-detail"><%= detail %></span><% end %>
+                  <% if entry&.kind == "sale" %>
+                    <% if sale_details.present? %><details><summary>Ver productos y precios</summary><% sale_details.each do |line| %><div><%= line[:quantity] %> × <%= line[:name] %> (<%= water_product_unit(line[:unit]) %>) · <%= number_to_currency(line[:price], unit: "$", separator: ",", delimiter: ".", precision: 2) %></div><% end %></details><% else %><span class="wa-detail">Detalle original no disponible</span><% end %>
+                  <% end %>
                   <% if status_label %><span class="wa-row-status"><%= status_pill(status_label, payment.status == "confirmed" ? :green : payment.status == "pending" ? :amber : :neutral) %></span><% end %>
                   <% if payment&.receipt&.attached? %>
                     <span class="wa-row-status"><%= link_to "Ver comprobante", admin_water_account_payment_receipt_path(@customer, payment), class: "wa-receipt-link" %></span>
@@ -186,6 +187,19 @@
       </section>
     <% end %>
 
+    <% if @customer.water_account_opening_known? %>
+      <details class="rh-card wa-form-card">
+        <summary class="cursor-pointer font-semibold">Registrar ajuste de cuenta</summary>
+        <%= form_with url: admin_water_account_adjustments_path(@customer), class: "wa-form-grid mt-3" do %>
+          <%= hidden_field_tag :office_request_id, SecureRandom.uuid %>
+          <% @listing_context.each do |key, value| %><%= hidden_field_tag "listing[#{key}]", value, id: nil %><% end %>
+          <label class="rh-field"><span>Tipo de ajuste</span><%= select_tag :direction, options_for_select([["Aumentar deuda", "debit"], ["Reducir deuda o aumentar saldo a favor", "credit"]]), class: "rh-select" %></label>
+          <label class="rh-field"><span>Importe (ARS)</span><%= number_field_tag :amount, nil, min: 0.01, step: 0.01, required: true, class: "rh-input" %></label>
+          <label class="rh-field"><span>Motivo</span><%= text_field_tag :reason, nil, minlength: 10, required: true, class: "rh-input" %></label>
+          <%= submit_tag "Registrar ajuste", class: "btn-primary" %>
+        <% end %>
+      </details>
+    <% end %>
     <%= render "payment_dialog", customer: @customer, account_balance: @account_balance, recent_stops: @recent_stops, listing: false %>
 
   </div>

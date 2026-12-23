@@ -15,9 +15,14 @@ module Admin
     end
 
     def show
-      @stops = @route.stops.where.not(status: "skipped").includes(:customer).ordered
+      @stops = @route.stops.where.not(status: "skipped").includes(:customer, :stop_product_lines).ordered
       if current_company.water_delivery?
         stop_ids = @stops.map(&:id)
+        @delivered_products = Water::OperationalProductSummary.new(@stops).delivered
+        @container_totals = current_company.water_container_movements.where(stop_id: stop_ids)
+          .includes(:returnable_container_type).to_a.group_by(&:returnable_container_type).map do |type, movements|
+            { name: type&.name || "Envase sin identificar", delta: movements.sum(&:delta) }
+          end.sort_by { |item| item[:name].downcase }
         @route_payments = current_company.water_payments.where(stop_id: stop_ids).order(:id).to_a
         @sales_total = current_company.water_account_entries.where(stop_id: stop_ids, kind: %w[sale adjustment]).sum(:amount)
         @totals = {

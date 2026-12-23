@@ -5,7 +5,7 @@ module Admin
     include ActiveStorage::SetCurrent
 
     before_action :require_water_profile!
-    before_action :set_listing_context, only: %i[show create_payment review_transfer confirm_opening]
+    before_action :set_listing_context, only: %i[show create_payment create_adjustment review_transfer confirm_opening]
 
     def index
       @query = params[:q].to_s.strip
@@ -71,7 +71,7 @@ module Admin
       else
         "Cuenta al día"
       end
-      @entries = @customer.water_account_entries.includes(:stop, :actor, payment: { receipt_attachment: :blob }).order(id: :desc).limit(100).to_a
+      @entries = @customer.water_account_entries.includes(:actor, { stop: [ :stop_product_lines, :sync_operations ] }, payment: { receipt_attachment: :blob }).order(id: :desc).limit(100).to_a
       running = @account_balance
       @running_balances = @entries.to_h do |entry|
         balance_after = running
@@ -123,6 +123,17 @@ module Admin
         received_on: params[:received_on]).call
       redirect_to payment_return_path(customer), notice: "Pago registrado."
     rescue Water::RecordPayment::InvalidPayment, ActiveRecord::RecordInvalid => e
+      redirect_to payment_return_path(params[:customer_id]), alert: e.message
+    end
+
+    def create_adjustment
+      customer = current_company.customers.find(params[:customer_id])
+      raise Water::AdjustAccount::InvalidAdjustment, "Confirmá el saldo inicial antes de registrar un ajuste." unless customer.water_account_opening_known?
+
+      Water::AdjustAccount.new(customer: customer, actor: current_user, amount: params[:amount],
+        direction: params[:direction], reason: params[:reason], office_request_id: params[:office_request_id]).call
+      redirect_to payment_return_path(customer), notice: "Ajuste registrado en la cuenta."
+    rescue Water::AdjustAccount::InvalidAdjustment, ActiveRecord::RecordInvalid => e
       redirect_to payment_return_path(params[:customer_id]), alert: e.message
     end
 
@@ -235,6 +246,33 @@ module Admin
       redirect_to admin_water_accounts_path, alert: e.message
     end
 
+    def export_products
+      from = Date.iso8601(params[:from].presence || Date.current.iso8601)
+      to = Date.iso8601(params[:to].presence || from.iso8601)
+      raise ArgumentError, "Elegí un período de hasta 93 días." if to < from || (to - from).to_i > 92
+
+      stops = current_company.stops.where(scheduled_date: from..to, status: Water::ProductSales::CLOSED_STATUSES)
+      if params[:delivery_route_id].present?
+        route = current_company.delivery_routes.find(params[:delivery_route_id])
+        stops = stops.where(delivery_route_id: route.id)
+      end
+      lines = current_company.stop_product_lines.where(stop_id: stops.select(:id), operational: true)
+        .where("delivered_quantity > 0").includes(stop: [ :customer, { delivery_route: :driver } ])
+      csv = CSV.generate(col_sep: ";", encoding: "UTF-8") do |out|
+        out << [ "Fecha visita", "ID visita", "Código cliente", "Cliente", "Repartidor", "Estado", "Producto", "Unidad", "Cantidad entregada", "Precio histórico ARS", "Subtotal ARS" ]
+        lines.find_each do |line|
+          stop = line.stop
+          out << [ stop.scheduled_date.iso8601, stop.id, stop.customer.external_code, stop.customer.display_name,
+            stop.delivery_route&.driver&.name, Stop::STATUS_LABELS.fetch(stop.status), line.product_name, line.sale_unit,
+            line.delivered_quantity, (decimal_csv(line.unit_price) if line.unit_price),
+            (decimal_csv(line.subtotal) if line.unit_price) ].map { |value| safe_csv(value) }
+        end
+      end
+      send_data "\uFEFF#{csv}", filename: "productos_agua_#{from}_#{to}.csv", type: "text/csv; charset=utf-8"
+    rescue ArgumentError, ActiveRecord::RecordNotFound => e
+      redirect_to admin_water_accounts_path, alert: e.message
+    end
+
     def export_movements
       from = Date.iso8601(params[:from].presence || (Date.current - 30.days).iso8601)
       to = Date.iso8601(params[:to].presence || Date.current.iso8601)
@@ -302,7 +340,7 @@ module Admin
     def safe_csv(value)
       text = value.to_s
       return text if text.match?(/\A-?\d+(?:\.\d+)?\z/)
-      text.match?(/\A[=+\-@]/) ? "'#{text}" : text
+      text.match?(/\A[\s\uFEFF]*[=+\-@]/) ? "'#{text}" : text
     end
   end
 end

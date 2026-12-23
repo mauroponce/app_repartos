@@ -2,6 +2,12 @@ module Water
   class CorrectClosure
     class InvalidCorrection < StandardError; end
 
+    def self.dynamic?(stop)
+      stop.company.water_delivery? &&
+        (stop.stop_product_lines.joins(:product).where(operational: true, products: { historical_key: nil }).exists? ||
+          stop.water_container_movements.where(size_liters: nil).exists?)
+    end
+
     def initialize(stop:, actor:, reason:, status:, delivered_20l:, delivered_12l:, returned_20l:, returned_12l:)
       @stop = stop
       @actor = actor
@@ -11,8 +17,7 @@ module Water
     end
 
     def call
-      if @stop.company.water_delivery? && (@stop.stop_product_lines.joins(:product).where(operational: true, products: { historical_key: nil }).exists? ||
-          @stop.water_container_movements.where(size_liters: nil).exists?)
+      if self.class.dynamic?(@stop)
         raise InvalidCorrection, "Esta visita incluye productos o envases dinámicos y requiere revisión administrativa."
       end
 

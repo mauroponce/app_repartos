@@ -27,7 +27,7 @@ function waterSaleCents(stop, quantities = stop) {
 
 export default class extends Controller {
   static targets = [
-    "statusBanner", "errorBanner", "errorMessage", "loginLink", "pendingBadge", "routesContainer",
+    "statusBanner", "errorBanner", "errorMessage", "loginLink", "pendingBadge", "routesContainer", "driverName", "companyDate",
     "closeDialog", "closeTitle", "stopId", "statusInput",
     "failureBox", "failureReason", "partialBox", "pendingPackages", "pendingMerchandise", "rescheduleBox", "rescheduleDate",
     "collectedAmount", "paymentMethod", "collectionException", "collectionExceptionConfirm", "collectionExceptionReason", "receiverName", "driverNotes", "attachmentsInput",
@@ -66,6 +66,24 @@ export default class extends Controller {
       if (event.data?.type === "login" && (event.data.companyId !== this.companyIdValue || event.data.userId !== this.userIdValue)) this.lockForAccountChange()
     }
     this.logoutChannel?.postMessage({ type: "login", companyId: this.companyIdValue, userId: this.userIdValue })
+    this.onContextChanged = (event) => {
+      if (event.key !== "rutahoy:offline-context") return
+      try {
+        const next = JSON.parse(event.newValue)
+        if (!next || next.companyId !== this.companyIdValue || next.userId !== this.userIdValue) this.lockForAccountChange()
+      } catch (_) { this.lockForAccountChange() }
+    }
+    window.addEventListener("storage", this.onContextChanged)
+    this.onPageShow = (event) => {
+      if (!event.persisted) return
+      try {
+        const context = JSON.parse(localStorage.getItem("rutahoy:offline-context"))
+        if (!context || context.companyId !== this.companyIdValue || context.userId !== this.userIdValue) this.lockForAccountChange()
+      } catch (_) { this.lockForAccountChange() }
+    }
+    this.beforePageCache = () => this.lockForAccountChange()
+    window.addEventListener("pageshow", this.onPageShow)
+    document.addEventListener("turbo:before-cache", this.beforePageCache)
     this.onVisible = () => { if (!document.hidden && navigator.onLine) this.syncNow() }
     this.resolutionTimer = setInterval(() => { if (!document.hidden && navigator.onLine) this.syncNow() }, 30000)
     document.addEventListener("visibilitychange", this.onVisible)
@@ -98,6 +116,9 @@ export default class extends Controller {
     this.logoutChannel?.close()
     window.removeEventListener("online", this.onOnline)
     window.removeEventListener("offline", this.onOffline)
+    window.removeEventListener("storage", this.onContextChanged)
+    window.removeEventListener("pageshow", this.onPageShow)
+    document.removeEventListener("turbo:before-cache", this.beforePageCache)
   }
 
   updateNetworkStatus() {
@@ -122,6 +143,10 @@ export default class extends Controller {
       (this.businessTypeValue !== "water_delivery" || cached.snapshot_version === 2)
     if (compatibleCache) {
       this.snapshot = await this.mergePendingIntoSnapshot(cached)
+      if (this.element.dataset.offlineShell === "true") {
+        this.driverNameTarget.textContent = cached.driver_name || "Repartidor"
+        this.companyDateTarget.textContent = `${this.dateValue} · ${cached.company_name || ""}`
+      }
       this.renderRoutes()
     } else if (cached) {
       this.showError("La ruta guardada usa una versión anterior. Conectate para actualizarla; tus cierres pendientes siguen guardados.")
@@ -133,11 +158,16 @@ export default class extends Controller {
         const res = await fetch(this.todayUrlValue, { headers: { Accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(15000) })
         if (res.ok) {
           const fresh = await res.json()
+          if (!this.active || this.accountChanged) return
           if (!this.identityMatches(fresh)) return this.lockForAccountChange()
           this.snapshot = await this.mergePendingIntoSnapshot(fresh)
           this.renderRoutes()
           try {
             await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
+            if (this.active && !this.accountChanged && this.businessTypeValue === "water_delivery") {
+              localStorage.setItem("rutahoy:offline-context", JSON.stringify({ companyId: this.companyIdValue,
+                userId: this.userIdValue, businessType: this.businessTypeValue, date: this.dateValue }))
+            }
           } catch (_error) {
             this.showError("No se pudo guardar la hoja de ruta para usarla sin conexión. Recargá la página y revisá el almacenamiento del navegador.")
           }
@@ -603,9 +633,18 @@ export default class extends Controller {
     const products = stop.dynamic_catalog?.products || []
     let addable = 0
     for (const size of [20, 12]) {
+      if (this.element.dataset.offlineShell === "true") {
+        const pendingLabel = this[`waterPending${size}Target`].closest("label")
+        if (pendingLabel) pendingLabel.hidden = !this.snapshot?.water_sizes?.includes(size)
+      }
       const row = this.waterBoxTarget.querySelector(`[data-water-product-row="${size}"]`)
       const addButton = this.waterBoxTarget.querySelector(`[data-water-add-size="${size}"]`)
       if (!row || !addButton) continue
+      if (!this.snapshot?.water_sizes?.includes(size)) {
+        row.hidden = true
+        addButton.hidden = true
+        continue
+      }
       const product = products.find((entry) => entry.historical_key === `water_${size}l` && entry.available_for_delivery)
       const planned = Number(stop[`water_planned_${size}l`] || 0)
       const delivered = Number(this[`waterDelivered${size}Target`].value || 0)
@@ -1070,10 +1109,14 @@ export default class extends Controller {
     let retryExpiredBlobs = false
     let transientFailure = false
     let initialIds = new Set()
-    const csrf = document.querySelector('meta[name="csrf-token"]')?.content
-
     try {
       if (!await this.verifyIdentity()) { transientFailure = !this.accountChanged; return }
+      if (this.element.dataset.offlineShell === "true" && !await this.refreshOfflineCsrf()) {
+        transientFailure = !this.accountChanged
+        return
+      }
+      const csrf = document.querySelector('meta[name="csrf-token"]')?.content
+      if (!csrf && this.csrfRequired()) { this.showSessionExpired(); return }
       const ops = await OfflineDB.listOperations()
       initialIds = new Set(ops.map((op) => op.operation_id))
       const rejectedIds = ops.filter((op) => op.sync_state === "rejected").map((op) => op.operation_id)
@@ -1336,9 +1379,43 @@ export default class extends Controller {
     }
   }
 
+  async refreshOfflineCsrf() {
+    try {
+      const url = new URL("/repartidor/hoy", window.location.origin)
+      url.searchParams.set("date", this.dateValue)
+      const response = await fetch(url, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15000) })
+      if (response.status === 401 || response.type === "opaqueredirect") { this.showSessionExpired(); return false }
+      if (!response.ok) return false
+      const doc = new DOMParser().parseFromString(await response.text(), "text/html")
+      const root = doc.querySelector('[data-controller="driver-pwa"]')
+      const token = doc.querySelector('meta[name="csrf-token"]')?.content
+      // La navegación puede volver a recibir el shell si la conexión cayó después de verificar identidad.
+      if (root && Number(root.dataset.driverPwaCompanyIdValue) === 0) return false
+      if (!root || Number(root.dataset.driverPwaCompanyIdValue) !== this.companyIdValue ||
+          Number(root.dataset.driverPwaUserIdValue) !== this.userIdValue) {
+        this.lockForAccountChange()
+        return false
+      }
+      if (!token) return !this.csrfRequired()
+      let meta = document.querySelector('meta[name="csrf-token"]')
+      if (!meta) { meta = document.createElement("meta"); meta.name = "csrf-token"; document.head.append(meta) }
+      meta.content = token
+      return true
+    } catch (_) { return false }
+  }
+
+  csrfRequired() {
+    return document.querySelector('meta[name="driver-csrf-required"]')?.content === "true"
+  }
+
   lockForAccountChange() {
     this.accountChanged = true
     this.snapshot = null
+    if (this.hasDriverNameTarget) this.driverNameTarget.textContent = ""
+    if (this.hasCompanyDateTarget) this.companyDateTarget.textContent = ""
+    if (this.hasCloseDialogTarget && this.closeDialogTarget.open) this.closeDialogTarget.close()
+    this.closeDialogTarget.querySelector("form")?.reset()
+    if (this.hasDynamicWaterTarget) this.dynamicWaterTarget.innerHTML = ""
     this.routesContainerTarget.innerHTML = "<div class='rh-card p-6'>Cambió la sesión. Ingresá nuevamente con tu cuenta para ver tus recorridos.</div>"
     this.showError("Cambió la cuenta. Los registros locales de la cuenta anterior no se enviarán con esta sesión.")
   }
@@ -1418,6 +1495,10 @@ export default class extends Controller {
 
   async beforeLogout(event) {
     event.preventDefault()
+    if (!navigator.onLine) {
+      this.showError("Conectate para cerrar la sesión de forma segura.")
+      return
+    }
     if (navigator.onLine) await this.syncNow()
     const pending = (await OfflineDB.listOperations()).length + (await OfflineDB.listEvidences()).length
     if (pending > 0) {
@@ -1425,10 +1506,25 @@ export default class extends Controller {
       return
     }
     try {
+      if (this.element.dataset.offlineShell === "true") {
+        const token = document.querySelector('meta[name="csrf-token"]')?.content
+        if (!token && this.csrfRequired()) { this.showSessionExpired(); return }
+        if (token) {
+          const input = document.createElement("input")
+          input.type = "hidden"
+          input.name = "authenticity_token"
+          input.value = token
+          event.target.append(input)
+        }
+      }
+      this.accountChanged = true
       this.logoutChannel?.postMessage({ type: "logout", companyId: this.companyIdValue, userId: this.userIdValue })
       await OfflineDB.clearIdentity()
+      localStorage.removeItem("rutahoy:offline-context")
+      this.lockForAccountChange()
       event.target.submit()
     } catch (error) {
+      this.accountChanged = false
       this.showError(error.message)
     }
   }

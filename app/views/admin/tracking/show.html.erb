@@ -197,7 +197,7 @@
         <noscript><%= submit_tag "Filtrar", class: "btn-ghost" %></noscript>
       <% end %>
       <div class="rh-card overflow-x-auto">
-        <table class="rh-table min-w-[900px]">
+        <table class="rh-table <%= current_company.water_delivery? ? 'min-w-[760px]' : 'min-w-[900px]' %>">
           <thead>
             <tr>
               <th>Orden</th>
@@ -205,7 +205,7 @@
               <th>Cliente y dirección</th>
               <th>Repartidor</th>
               <th>Estado</th>
-              <% if current_company.water_delivery? %><th>Bidones entregados</th><th>Vacíos retirados</th><th>Cobrado</th><% end %>
+              <% if current_company.water_delivery? %><th>Productos entregados</th><th>Cobrado</th><% end %>
               <th>Detalle</th>
             </tr>
           </thead>
@@ -213,7 +213,7 @@
             <% @stop_rows.each do |route, stop| %>
               <%= render "admin/tracking/stop_row", route: route, stop: stop %>
             <% end %>
-            <% if @stop_rows.empty? %><tr><td colspan="<%= current_company.water_delivery? ? 9 : 6 %>" class="text-center">No hay visitas que coincidan con los filtros.</td></tr><% end %>
+            <% if @stop_rows.empty? %><tr><td colspan="<%= current_company.water_delivery? ? 8 : 6 %>" class="text-center">No hay visitas que coincidan con los filtros.</td></tr><% end %>
           </tbody>
         </table>
       </div>

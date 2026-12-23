@@ -7,6 +7,7 @@
       <%= link_to "Exportar cartera", admin_export_water_accounts_path(format: :csv), class: "btn-link" %>
       <%= link_to "Exportar movimientos", admin_export_water_movements_path(format: :csv), class: "btn-link" %>
       <%= link_to "Exportar visitas", admin_export_water_visits_path(format: :csv), class: "btn-link" %>
+      <%= link_to "Exportar productos de hoy", admin_export_water_products_path(format: :csv), class: "btn-link" %>
     </div>
   </details>
 </header>
@@ -26,7 +27,7 @@
         <%= search_field_tag :q, @query, placeholder: "Buscar por cliente, domicilio o teléfono…", class: "rh-input", autocomplete: "off", role: "combobox", "aria-label": "Buscar clientes", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": "customer-suggestions", data: { customer_search_target: "input", action: "input->customer-search#search keydown->customer-search#keydown" } %>
         <div id="customer-suggestions" role="listbox" class="hidden absolute z-20 top-full mt-1 w-full rounded-lg border shadow-lg max-h-64 overflow-y-auto" style="background:var(--surface);border-color:var(--stroke);" data-customer-search-target="suggestions"></div>
       </div>
-      <%= select_tag :filter, options_for_select([["Con deuda", "debt"], ["Todos", "all"], ["Al día", "current"], ["A favor", "credit"], ["Pendientes de confirmar", "pending"], *( @filter == "transfers" ? [["Transferencias a revisar", "transfers"]] : [] )], @filter), class: "rh-select w-auto", aria: { label: "Estado de cuenta" }, onchange: "this.form.requestSubmit()" %>
+      <%= select_tag :filter, options_for_select([["Con deuda", "debt"], ["Todos", "all"], ["Al día", "current"], ["A favor", "credit"], ["Pendientes de confirmar", "pending"], ["Transferencias a revisar", "transfers"]], @filter), class: "rh-select w-auto", aria: { label: "Estado de cuenta" }, onchange: "this.form.requestSubmit()" %>
       <%= select_tag :usual_driver_id, options_for_select([["Todas las rutas", ""], ["Sin ruta habitual", "none"]] + @drivers.map { |driver| [driver.name, driver.id] }, @usual_driver_id), class: "rh-select w-auto", aria: { label: "Ruta habitual" }, onchange: "this.form.requestSubmit()" %>
       <%= select_tag :sort, options_for_select([["Mayor deuda", "debt"], ["Nombre", "name"], ["Saldo", "balance"], ["Último pago", "last_payment"]], @sort), class: "rh-select w-auto", aria: { label: "Ordenar por" }, onchange: "this.form.requestSubmit()" %>
     <% end %>

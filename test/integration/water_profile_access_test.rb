@@ -42,6 +42,33 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_equal 1, customer.water_account_entries.count
   end
 
+  test "ajuste administrativo exige saldo confirmado y es idempotente" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    customer = @company.customers.create!(name: "Ajuste", street: "Mitre", locality: locality, water_account_opening_known: true)
+    request_id = SecureRandom.uuid
+    data = { direction: "credit", amount: "250.50", reason: "Corrección de cuenta", office_request_id: request_id }
+    2.times { post admin_water_account_adjustments_path(customer), params: data }
+    assert_response :redirect
+    assert_equal BigDecimal("-250.50"), customer.water_account_balance
+    assert_equal 1, customer.water_account_entries.where(kind: "adjustment").count
+    post admin_water_account_adjustments_path(customer), params: data.merge(amount: "300")
+    assert_equal BigDecimal("-250.50"), customer.water_account_balance
+
+    unknown = @company.customers.create!(name: "Sin apertura", street: "Mitre", locality: locality)
+    post admin_water_account_adjustments_path(unknown), params: data.merge(office_request_id: SecureRandom.uuid)
+    assert_empty unknown.water_account_entries
+    other = Company.create!(name: "Otra", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 1, water_price_12l: 1)
+    outsider = other.customers.create!(name: "Ajeno", street: "Mitre", locality: locality)
+    post admin_water_account_adjustments_path(outsider), params: data.merge(office_request_id: SecureRandom.uuid)
+    assert_response :not_found
+    driver = @company.users.create!(name: "Chofer", email_address: "water-adjust-driver@test.com", password: "Password123!", role: "driver")
+    delete session_path
+    post session_path, params: { email_address: driver.email_address, password: "Password123!" }
+    post admin_water_account_adjustments_path(customer), params: data.merge(office_request_id: SecureRandom.uuid)
+    assert_response :redirect
+    assert_equal 1, customer.water_account_entries.where(kind: "adjustment").count
+  end
+
   test "collections show company totals, filters, search and unknown opening" do
     locality = Locality.find_by!(name: "Acceso Agua")
     debtor = @company.customers.create!(name: "Almacén Sur", phone: "1122334455", street: "Mitre", locality: locality, water_account_opening_known: true)
@@ -377,7 +404,7 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "#tracking-stop-#{cash_stop.id}", text: /10\.000.*Efectivo/m
     assert_select "#tracking-stop-#{transfer_stop.id}", text: /3\.000.*Transferencia a confirmar/m
-    assert_select "#tracking-day-totals", text: /Transferencias confirmadas.*0.*3\.000 a confirmar/m
+    assert_select "#tracking-day-totals", text: /Transferencias a revisar.*3\.000.*Transferencias confirmadas.*0/m
     assert_select "#tracking-reconciliations", text: /Pendiente de rendición/
 
     post confirm_reconciliation_admin_delivery_route_path(route), params: { counted_cash: "9900", reason: "Faltante contado" }
@@ -448,7 +475,7 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_equal "applied", result.operation.status, result.operation.error_message
     get admin_tracking_path(date: Date.current, view: "table")
     assert_response :success
-    assert_match(/Venta real/, response.body)
+    assert_match(/Venta confirmada/, response.body)
     assert_no_match(/Saldo entregado/, response.body)
     assert_select "#tracking-stop-#{stop.id}", text: /3\.000.*Efectivo.*5\.000.*Transferencia a confirmar/m
     get admin_reports_path(route_id: route.id)

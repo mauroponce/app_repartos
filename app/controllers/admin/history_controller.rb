@@ -40,6 +40,7 @@ module Admin
               :closed_by,
               :attempted_deliveries,
               :water_payments,
+              { stop_product_lines: :product },
               { stop_evidences: { file_attachment: :blob } }
             ]
           )
@@ -61,12 +62,15 @@ module Admin
       @page = [ params[:page].to_i, 1 ].max
       @total_pages = [ (routes_count / 100.0).ceil, 1 ].max
       @routes = filtered_scope
-        .includes(:driver, :vehicle, stops: [ { customer: :locality }, :water_payments, { stop_evidences: { file_attachment: :blob } } ])
+        .includes(:driver, :vehicle, stops: [ { customer: :locality }, :water_payments, { stop_product_lines: :product }, { stop_evidences: { file_attachment: :blob } } ])
         .order(scheduled_date: :desc, departure_time: :desc, id: :desc)
         .limit(100).offset((@page - 1) * 100).to_a
 
       @route_summaries = @routes.index_with { |route| summarize_stops(route.stops) }.transform_keys(&:id)
       @period_summary = summarize_period(filtered_scope).merge(routes_count: routes_count)
+      if current_company.water_delivery?
+        @product_sales = product_sales(filtered_scope)
+      end
     end
 
     private
@@ -97,7 +101,7 @@ module Admin
           "transfer" => grouped.fetch([ "transfer", "confirmed" ], 0.to_d),
           "transfer_pending" => grouped.fetch([ "transfer", "pending" ], 0.to_d)
         }
-        summary[:sales_total] = stops.sum(Arel.sql("water_delivered_20l * COALESCE(water_unit_price_20l, 0) + water_delivered_12l * COALESCE(water_unit_price_12l, 0)"))
+        summary[:sales_total] = Water::ProductSales.new(company: current_company, stops: stops).total
         summary[:collected_total] = by_method["cash"] + by_method["transfer"]
       else
         by_method = Hash.new(0.to_d)
@@ -108,6 +112,11 @@ module Admin
       end
       summary[:collected_by_method] = by_method.select { |_, total| total.positive? }
       summary
+    end
+
+    def product_sales(routes)
+      stops = current_company.stops.where(delivery_route_id: routes.select(:id))
+      Water::ProductSales.new(company: current_company, stops: stops).grouped
     end
 
     def summarize_stops(stops)

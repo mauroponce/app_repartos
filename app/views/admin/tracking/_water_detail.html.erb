@@ -1,19 +1,24 @@
-<% if stop.water_planned_20l.positive? || stop.water_planned_12l.positive? || stop.water_returned_20l.positive? || stop.water_returned_12l.positive? %>
+<% if stop.company.water_delivery? %>
+  <% planned = water_operational_lines(stop, :planned_quantity) %>
+  <% delivered = water_operational_lines(stop, :delivered_quantity) %>
+  <% pending = water_operational_lines(stop, :pending_quantity) %>
   <div class="text-[11.5px]" style="color:var(--muted);">
-    <% if stop.company.water_delivery? %>
-      <%= render "admin/shared/water_delivery_summary", stop: stop %>
-    <% else %>
-      <strong>Agua:</strong> previstos <%= stop.water_planned_20l %> × 20 L / <%= stop.water_planned_12l %> × 12 L
+    <% if planned.any? %><div>Previstos: <%= planned.map { |line| "#{line.planned_quantity} × #{line.product_name} (#{water_product_unit(line.sale_unit)})" }.join(" · ") %></div><% end %>
+    <% if stop.closed? %>
+      <% if delivered.any? %><div>Entregados: <%= delivered.map { |line| "#{line.delivered_quantity} × #{line.product_name} (#{water_product_unit(line.sale_unit)})" }.join(" · ") %></div><% end %>
+      <% if pending.any? %><div>Pendientes: <%= pending.map { |line| "#{line.pending_quantity} × #{line.product_name} (#{water_product_unit(line.sale_unit)})" }.join(" · ") %></div><% end %>
+      <div>Venta confirmada: <%= water_amount(stop.water_delivered_value) %> · Vacíos 20 L: <%= stop.water_returned_20l %> · 12 L: <%= stop.water_returned_12l %></div>
+      <% stop.water_container_movements.each do |movement| %><div>Variación neta de <%= movement.returnable_container_type&.name || "envase sin identificar" %>: <%= movement.delta %></div><% end %>
     <% end %>
+  </div>
+<% elsif stop.water_planned_20l.positive? || stop.water_planned_12l.positive? || stop.water_returned_20l.positive? || stop.water_returned_12l.positive? %>
+  <div class="text-[11.5px]" style="color:var(--muted);">
+    <strong>Agua:</strong> previstos <%= stop.water_planned_20l %> × 20 L / <%= stop.water_planned_12l %> × 12 L
     <% if stop.closed? %>
       · Llenos <%= stop.water_delivered_20l %> / <%= stop.water_delivered_12l %>
       · Vacíos <%= stop.water_returned_20l %> / <%= stop.water_returned_12l %>
       · Por entregar <%= stop.water_pending_20l %> / <%= stop.water_pending_12l %>
-      <% if stop.company.water_delivery? %>
-        · Venta real <%= format_ars(stop.water_delivered_value) %>
-      <% else %>
-        · Saldo entregado <%= format_ars(stop.water_delivered_balance) %>
-      <% end %>
+      · Saldo entregado <%= format_ars(stop.water_delivered_balance) %>
     <% end %>
   </div>
 <% end %>

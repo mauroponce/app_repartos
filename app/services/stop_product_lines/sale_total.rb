@@ -7,7 +7,11 @@ module StopProductLines
     end
 
     def self.for_stop(stop)
-      lines = stop.stop_product_lines.includes(:product).where(operational: true).to_a
+      lines = if stop.association(:stop_product_lines).loaded?
+        stop.stop_product_lines.select(&:operational?)
+      else
+        stop.stop_product_lines.includes(:product).where(operational: true).to_a
+      end
       verify!(stop, lines)
       call(lines)
     end

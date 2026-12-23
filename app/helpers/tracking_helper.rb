@@ -1,4 +1,16 @@
 module TrackingHelper
+  def water_amount(amount)
+    number_to_currency(amount, unit: "$", separator: ",", delimiter: ".", precision: 2, strip_insignificant_zeros: true)
+  end
+
+  def water_product_unit(unit)
+    { "unit" => "unidad", "pack" => "pack", "crate" => "cajón" }.fetch(unit, unit)
+  end
+
+  def water_operational_lines(stop, quantity)
+    stop.stop_product_lines.select { |line| line.operational? && line.public_send(quantity).positive? }
+  end
+
   def water_visit_payment_totals(stop)
     payments = stop.water_payments
     {

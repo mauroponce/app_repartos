@@ -25,6 +25,48 @@
     const other = await probe(1, 2, "read")
     const otherCompany = await probe(2, 1, "read")
     const same = await probe(1, 1, "read")
+    const protectedLogout = await probe(1, 1, "clear-pending")
+    // Simular una migración futura sin cambiar la versión de producción.
+    const upgradePreserves = await new Promise((resolve, reject) => {
+      const name = "rutahoy_driver_pwa_v2_88_88"
+      const initial = indexedDB.open(name, 1)
+      initial.onerror = () => reject(initial.error)
+      initial.onupgradeneeded = () => {
+        initial.result.createObjectStore("cache", { keyPath: "key" })
+        initial.result.createObjectStore("operations", { keyPath: "operation_id" })
+        initial.result.createObjectStore("evidences", { keyPath: "evidence_uuid" })
+      }
+      initial.onsuccess = () => {
+        const db = initial.result
+        const tx = db.transaction(["cache", "operations", "evidences"], "readwrite")
+        tx.objectStore("cache").put({ key: "today:2026-12-20", data: { routes: [{ id: 9 }] } })
+        tx.objectStore("operations").put({ operation_id: "historica", payload: { payload_version: 2, water_delivered_20l: 3 } })
+        tx.objectStore("operations").put({ operation_id: "dinamica", payload: { payload_version: 3, product_lines: [{ product_id: 8 }] } })
+        tx.objectStore("evidences").put({ evidence_uuid: "foto", operation_id: "dinamica", blob: new Blob(["evidencia"]) })
+        tx.oncomplete = () => {
+          db.close()
+          const next = indexedDB.open(name, 2)
+          next.onupgradeneeded = () => next.result.createObjectStore("future", { keyPath: "key" })
+          next.onerror = () => reject(next.error)
+          next.onsuccess = () => {
+            const upgraded = next.result
+            const read = upgraded.transaction(["cache", "operations", "evidences"], "readonly")
+            const route = read.objectStore("cache").get("today:2026-12-20")
+            const historical = read.objectStore("operations").get("historica")
+            const dynamic = read.objectStore("operations").get("dinamica")
+            const evidence = read.objectStore("evidences").get("foto")
+            read.oncomplete = () => {
+              const ok = route.result?.data.routes[0].id === 9 && historical.result?.payload.water_delivered_20l === 3 &&
+                dynamic.result?.payload.product_lines[0].product_id === 8 && evidence.result?.blob.size === 9 && evidence.result?.operation_id === "dinamica"
+              upgraded.close()
+              const deletion = indexedDB.deleteDatabase(name)
+              deletion.onsuccess = () => resolve(ok)
+              deletion.onerror = () => reject(deletion.error)
+            }
+          }
+        }
+      }
+    })
     const cleared = await probe(1, 1, "clear")
     const after = await probe(1, 1, "read")
     await new Promise((resolve, reject) => {
@@ -53,9 +95,10 @@
     await new Promise((resolve) => { const request = indexedDB.deleteDatabase("rutahoy_driver_pwa_v1"); request.onsuccess = resolve })
     const valid = first.ok && duplicate.rejected && duplicate.routeRejected && duplicate.evidenceRejected && duplicate.rolledBack && duplicate.quantity === 2 && duplicate.evidences === 1 && other.snapshot === null && other.operations === 0 &&
       otherCompany.snapshot === null && otherCompany.operations === 0 &&
-      same.snapshot?.secret === "empresa 1" && same.operations === 1 && cleared.ok &&
-      after.snapshot === null && after.operations === 0 && legacy.count === 1 && legacyStillPresent
-    document.querySelector("#result").textContent = valid ? "PASS: aislamiento y limpieza de IndexedDB" : `FAIL: ${JSON.stringify({ first, duplicate, other, otherCompany, same, cleared, after, legacy, legacyStillPresent })}`
+      same.snapshot?.secret === "empresa 1" && same.operations === 1 && protectedLogout.rejected &&
+      protectedLogout.operations === 1 && protectedLogout.snapshot?.secret === "empresa 1" && cleared.ok &&
+      after.snapshot === null && after.operations === 0 && legacy.count === 1 && legacyStillPresent && upgradePreserves
+    document.querySelector("#result").textContent = valid ? "PASS: aislamiento, cierre y actualización de IndexedDB" : `FAIL: ${JSON.stringify({ first, duplicate, other, otherCompany, same, protectedLogout, upgradePreserves, cleared, after, legacy, legacyStillPresent })}`
   } catch (error) {
     document.querySelector("#result").textContent = `FAIL: ${error.message}`
   }

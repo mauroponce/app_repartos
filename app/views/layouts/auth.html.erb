@@ -13,6 +13,7 @@
     <%= javascript_importmap_tags %>
     <script>
       (function() {
+        localStorage.removeItem("rutahoy:offline-context");
         var saved = localStorage.getItem("rutahoy:theme");
         if (saved === "dark" || saved === "light") document.documentElement.dataset.theme = saved;
       })();

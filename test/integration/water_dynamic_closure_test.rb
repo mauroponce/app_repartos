@@ -41,6 +41,158 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_empty audit[:additional_unpriced]
   end
 
+  test "repartos rendición y cuenta muestran productos y precios históricos sin mezclar los cobros" do
+    extra = @company.products.create!(name: "Producto fraccionario", price: BigDecimal("10.55"))
+    token = StopProductLines::SignedProductSnapshot.issue(stop: @stop, product: extra, actor: @driver)
+    payload = base_payload.merge(water_extra_confirmed: true)
+    payload[:product_lines] << { product_id: extra.id, delivered_quantity: 1, pending_quantity: 0, unit_price: "10.55", snapshot_token: token }
+    result = close(payload)
+    assert_equal "applied", result.operation.status, result.operation.error_message
+    @soda.update!(name: "Soda nueva", price: 9999)
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+
+    get admin_tracking_path(date: Date.current)
+    assert_response :success
+    assert_includes response.body, "Productos entregados"
+    assert_includes response.body, "Soda"
+    assert_includes response.body, "Pack descartable"
+    assert_includes response.body, "Venta confirmada"
+    assert_includes response.body, "20.510,55"
+
+    get reconciliation_admin_delivery_route_path(@route)
+    assert_response :success
+    assert_includes response.body, "Productos entregados"
+    assert_includes response.body, "Pack descartable"
+    assert_includes response.body, "20.510,55"
+    assert_includes response.body, "Variación neta de envases"
+    assert_includes response.body, "Sifón"
+
+    get admin_water_account_path(@customer)
+    assert_response :success
+    assert_includes response.body, "Ver productos y precios"
+    assert_includes response.body, "Pack descartable"
+    assert_includes response.body, "1.500,00"
+    assert_includes response.body, "10,55"
+    assert_not_includes response.body, "Soda nueva"
+  end
+
+  test "historial y exportación de productos usan cantidades y precios congelados" do
+    result = close(base_payload)
+    assert_equal "applied", result.operation.status, result.operation.error_message
+    @soda.update!(name: "Soda nueva", price: 9999, active: false)
+    @customer.update!(name: "  =1+1")
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+
+    get admin_reports_path(from: Date.current, to: Date.current)
+    assert_response :success
+    assert_includes response.body, "Ventas por producto"
+    assert_includes response.body, "Soda"
+    assert_includes response.body, "4.500"
+    assert_includes response.body, "20.500"
+    assert_not_includes response.body, "Soda nueva"
+
+    get admin_export_water_products_path(from: Date.current, to: Date.current, format: :csv)
+    assert_response :success
+    rows = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
+    soda = rows.find { |row| row["Producto"] == "Soda" }
+    assert_equal "3", soda["Cantidad entregada"]
+    assert_equal "1500.00", soda["Precio histórico ARS"]
+    assert_equal "4500.00", soda["Subtotal ARS"]
+    assert_equal "'  =1+1", soda["Cliente"]
+    assert_equal 3, rows.size
+
+    get admin_export_water_products_path(from: Date.current - 1.day, to: Date.current - 1.day, format: :csv)
+    assert_response :success
+    assert_equal 0, CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true).size
+
+    other = Company.create!(name: "Otra", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 5000, water_price_12l: 3000)
+    other_route = other.delivery_routes.create!(scheduled_date: Date.current, status: "draft")
+    get admin_export_water_products_path(delivery_route_id: other_route.id, format: :csv)
+    assert_response :redirect
+    delete session_path
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    get admin_export_water_products_path(format: :csv)
+    assert_not response.successful?
+  end
+
+  test "una visita manual prepara consumos y protege cambios de productos publicados" do
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+    post admin_stops_path, params: { stop: { customer_id: @customer.id, scheduled_date: Date.current, water_planned_20l: 1 } }
+    assert_response :redirect
+    manual = @company.stops.where(customer: @customer).where.not(id: @stop.id).sole
+    line = manual.stop_product_lines.find_by!(product: @soda)
+    assert_equal [ 3, BigDecimal("1500"), false ], [ line.planned_quantity, line.unit_price, line.operational? ]
+
+    get edit_admin_stop_path(manual)
+    assert_response :success
+    assert_includes response.body, "Otros productos previstos"
+    version = manual.reload.water_visit_version
+    other_line = @stop.stop_product_lines.find_by!(product: @soda)
+    patch admin_stop_path(manual), params: { water_visit_version: version, product_quantities: { other_line.id => "9" }, stop: { notes: "ajena" } }
+    assert_response :unprocessable_entity
+    assert_equal 3, other_line.reload.planned_quantity
+    assert_equal 3, line.reload.planned_quantity
+    patch admin_stop_path(manual), params: { water_visit_version: version, product_quantities: { line.id => "-1" }, stop: { notes: "inválida" } }
+    assert_response :unprocessable_entity
+    patch admin_stop_path(manual), params: { water_visit_version: version, product_quantities: { line.id => "4" }, stop: { notes: "Ajuste" } }
+    assert_response :redirect
+    assert_equal 4, line.reload.planned_quantity
+    assert_equal BigDecimal("1500"), line.unit_price
+    assert_not_equal version, manual.reload.water_visit_version
+
+    manual.update!(delivery_route: @route)
+    version = manual.reload.water_visit_version
+    patch admin_stop_path(manual), params: { water_visit_version: version, product_quantities: { line.id => "5" }, stop: { notes: "sin confirmar" } }
+    assert_response :unprocessable_entity
+    assert_equal 4, line.reload.planned_quantity
+    patch admin_stop_path(manual), params: { water_visit_version: version, confirm_product_change: "1", product_quantities: { line.id => "5" }, stop: { notes: "confirmada" } }
+    assert_response :redirect
+    assert_equal 5, line.reload.planned_quantity
+    patch admin_stop_path(manual), params: { water_visit_version: version, confirm_product_change: "1", product_quantities: { line.id => "6" }, stop: { notes: "vieja" } }
+    assert_response :unprocessable_entity
+    assert_equal 5, line.reload.planned_quantity
+    assert_equal "confirmada", manual.reload.notes
+    patch admin_stop_path(manual), params: { water_visit_version: manual.water_visit_version, stop: { water_planned_20l: 3 } }
+    assert_response :unprocessable_entity
+    assert_equal 1, manual.reload.water_planned_20l
+
+    extra = @company.products.create!(name: "Pack especial", price: 2000, sale_unit: "pack", returnable_container_type: @type, containers_per_unit: 6)
+    @customer.customer_products.create!(company: @company, product: extra, special_price: 1750)
+    version = manual.reload.water_visit_version
+    patch admin_stop_path(manual), params: { water_visit_version: version, confirm_product_change: "1", new_product_id: extra.id,
+      new_product_quantity: "2", stop: { notes: "con pack" } }
+    assert_response :redirect
+    extra_line = manual.stop_product_lines.find_by!(product: extra)
+    assert_equal [ 2, BigDecimal("1750"), @type.id, 6, false ],
+      [ extra_line.planned_quantity, extra_line.unit_price, extra_line.returnable_container_type_id, extra_line.containers_per_unit, extra_line.operational? ]
+    extra.update!(price: 3000, containers_per_unit: 2)
+    assert_equal [ BigDecimal("1750"), 6 ], [ extra_line.reload.unit_price, extra_line.containers_per_unit ]
+    patch admin_stop_path(manual), params: { water_visit_version: manual.reload.water_visit_version, confirm_product_change: "1",
+      new_product_id: extra.id, new_product_quantity: "1", stop: { notes: "duplicado" } }
+    assert_response :unprocessable_entity
+    assert_equal 1, manual.stop_product_lines.where(product: extra).count
+    other = Company.create!(name: "Otra", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 1, water_price_12l: 1)
+    foreign = other.products.create!(name: "Ajeno", price: 5)
+    patch admin_stop_path(manual), params: { water_visit_version: manual.reload.water_visit_version, confirm_product_change: "1",
+      new_product_id: foreign.id, new_product_quantity: "1", stop: { notes: "ajeno" } }
+    assert_response :unprocessable_entity
+    assert_not manual.stop_product_lines.exists?(product_id: foreign.id)
+    another_customer = @company.customers.create!(name: "Otro cliente", street: "Mitre", locality: @customer.locality)
+    patch admin_stop_path(manual), params: { water_visit_version: manual.reload.water_visit_version,
+      stop: { customer_id: another_customer.id } }
+    assert_response :unprocessable_entity
+    assert_equal @customer.id, manual.reload.customer_id
+  end
+
+  test "la previsión no suma productos preparados no operativos ni inventa precios" do
+    summary = Water::OperationalProductSummary.new([ @stop ])
+    assert_equal BigDecimal("10000"), summary.planned_value
+    assert_empty summary.delivered
+    unknown = @company.stops.create!(scheduled_date: Date.current, customer: @customer, water_planned_20l: 1,
+      water_unit_price_20l: nil, water_unit_price_12l: 3000)
+    assert_nil Water::OperationalProductSummary.new([ unknown ]).planned_value
+  end
+
   test "parcial crea reintento con datos congelados sin vender pendientes" do
     payload = base_payload
     payload[:status] = "partially_delivered"
@@ -141,6 +293,44 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
         delivered_20l: 1, delivered_12l: 0, returned_20l: 0, returned_12l: 0).call
     end
     assert_equal before, [ @customer.reload.water_balance_20l, @stop.water_account_entries.count, @stop.water_container_movements.count ]
+  end
+
+  test "administración puede revisar una visita dinámica sin habilitar ajustes incompletos" do
+    operation = close(base_payload).operation
+    assert_equal "applied", operation.status
+    original_payload = operation.payload.deep_dup
+    counts = [ @stop.water_account_entries.count, @stop.water_container_movements.count, @stop.water_payments.count ]
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+
+    get correction_admin_stop_path(@stop)
+    assert_response :success
+    assert_select "h2", text: "Productos registrados"
+    assert_select "div", text: "Soda"
+    assert_select "div", text: "Pack descartable"
+    assert_select "form[action=?]", correct_admin_stop_path(@stop), count: 0
+    assert_includes response.body, "corrección administrativa de estas visitas todavía no está disponible"
+
+    patch correct_admin_stop_path(@stop), params: { reason: "Recuento de entrega", status: "delivered",
+      water_delivered_20l: 1, water_delivered_12l: 0, water_returned_20l: 0, water_returned_12l: 0 }
+    assert_redirected_to correction_admin_stop_path(@stop)
+    assert_equal counts, [ @stop.water_account_entries.count, @stop.water_container_movements.count, @stop.water_payments.count ]
+    assert_equal original_payload, operation.reload.payload
+    assert_equal 20500, @stop.reload.water_delivered_value
+  end
+
+  test "la revisión dinámica no es accesible a repartidores ni a otras empresas" do
+    assert_equal "applied", close(base_payload).operation.status
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    get correction_admin_stop_path(@stop)
+    assert_response :redirect
+    delete session_path
+
+    other = Company.create!(name: "Otra empresa", province_name: "Buenos Aires", business_type: "water_delivery",
+      water_price_20l: 1000, water_price_12l: 500)
+    other_admin = other.users.create!(name: "Otra admin", email_address: "dynamic-review-other@test.com", password: "password123", role: "admin")
+    post session_path, params: { email_address: other_admin.email_address, password: "password123" }
+    get correction_admin_stop_path(@stop)
+    assert_response :not_found
   end
 
   test "devoluciones de tipos distintos sin venta no generan deuda" do

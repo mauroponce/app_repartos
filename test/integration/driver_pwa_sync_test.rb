@@ -137,8 +137,23 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
   test "service worker does not cache authenticated driver responses" do
     get pwa_service_worker_path
     assert_response :success
-    assert_not_includes response.body, '"/repartidor/hoy"'
+    assert_includes response.body, 'url.pathname === "/repartidor/hoy"'
+    assert_includes response.body, 'fetch(request, { cache: "no-store" }).catch'
     assert_not_includes response.body, 'cache.put(req, copy)\n        }\n        return res'
+  end
+
+  test "offline shell is generic and contains no session credentials" do
+    previous_forgery_protection = ActionController::Base.allow_forgery_protection
+    ActionController::Base.allow_forgery_protection = true
+    get pwa_offline_shell_path
+    assert_response :success
+    assert_not_includes response.body, @driver.name
+    assert_not_includes response.body, @company.name
+    assert_not_includes response.body, 'name="csrf-token"'
+    assert_not_includes response.body, 'name="authenticity_token"'
+    assert_select '[data-controller="driver-pwa"]'
+  ensure
+    ActionController::Base.allow_forgery_protection = previous_forgery_protection
   end
 
   test "stop_evidences requires a confirmed close and never replaces signature" do

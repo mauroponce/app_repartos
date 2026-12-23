@@ -29,6 +29,11 @@
       result = { rejected, routeRejected, evidenceRejected, rolledBack: !operations.some((entry) => entry.operation_id === "another-operation"), quantity: operation?.payload?.quantity, evidences: evidence.length }
       await OfflineDB.removeOperation(original.operation_id)
       await OfflineDB.removeEvidence("evidence-one")
+    } else if (action === "clear-pending") {
+      let rejected = false
+      try { await OfflineDB.clearIdentity() } catch (_) { rejected = true }
+      result = { rejected, operations: (await OfflineDB.listOperations()).length,
+        snapshot: await OfflineDB.loadSnapshot("2026-12-20") }
     } else if (action === "clear") {
       await OfflineDB.removeOperation("operation-one")
       await OfflineDB.clearIdentity()

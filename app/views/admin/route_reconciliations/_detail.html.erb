@@ -1,24 +1,26 @@
+<% show_amount = ->(value) { current_company.water_delivery? ? water_amount(value) : format_ars(value) } %>
 <% content_for :title, "Rendición de #{@route.display_name}" %>
 <header class="rh-header"><h1>Rendición · <%= @route.display_name %></h1><%= link_to "Volver a Repartos", admin_tracking_path(date: @route.scheduled_date), class: "btn-ghost" %></header>
 <div class="rh-page"><div class="rh-page-stack max-w-4xl">
   <div class="rh-card p-4 space-y-1 text-[13px]">
     <div><strong>Fecha:</strong> <%= short_es_date(@route.scheduled_date) %> · <strong>Repartidor:</strong> <%= @route.driver&.name || "Sin asignar" %></div>
     <% if current_company.water_delivery? %>
-      <div><strong>Ventas reales:</strong> <%= format_ars(@sales_total) %> · <strong>Cobros confirmados en ruta:</strong> <%= format_ars(@collected_total) %></div>
-      <div>Transferencias a revisar: <%= format_ars(@totals["transfer_pending"]) %> · Pagos previos en oficina vinculados a visitas: <%= format_ars(@totals["office"]) %> (fuera de esta caja)</div>
+      <div><strong>Ventas reales:</strong> <%= show_amount.call(@sales_total) %> · <strong>Cobros confirmados en ruta:</strong> <%= show_amount.call(@collected_total) %></div>
+      <div>Transferencias a revisar: <%= show_amount.call(@totals["transfer_pending"]) %> · Pagos previos en oficina vinculados a visitas: <%= show_amount.call(@totals["office"]) %> (fuera de esta caja)</div>
+      <div>Los cobros pueden incluir deuda anterior o anticipos; no se asignan automáticamente a una venta.</div>
     <% else %>
-      <div><strong>Total cobrado:</strong> <%= format_ars(@collected_total) %> · <strong>Saldo de agua entregada:</strong> <%= format_ars(@delivered_balance) %></div>
+      <div><strong>Total cobrado:</strong> <%= show_amount.call(@collected_total) %> · <strong>Saldo de agua entregada:</strong> <%= show_amount.call(@delivered_balance) %></div>
     <% end %>
-    <div><strong>Efectivo esperado:</strong> <%= format_ars(@expected_cash) %></div>
-    <div class="flex flex-wrap gap-2"><% @totals.each do |method, total| %><span class="pill pill-grey"><%= { "cash" => "Efectivo", "transfer_confirmed" => "Transferencias confirmadas", "transfer_pending" => "Transferencias a revisar", "office" => "Oficina" }.fetch(method, Stop::PAYMENT_METHODS[method]) %>: <%= format_ars(total) %></span><% end %></div>
-    <% if current_company.water_delivery? %><%= link_to "Exportar visitas y cobros (CSV)", admin_export_water_visits_path(from: @route.scheduled_date, to: @route.scheduled_date, delivery_route_id: @route.id, format: :csv), class: "btn-link" %><% else %><%= link_to "Exportar visitas y cobros (CSV)", export_admin_deliveries_path(from: @route.scheduled_date, to: @route.scheduled_date, delivery_route_id: @route.id, view: "visits"), class: "btn-link" %><% end %>
+    <div><strong>Efectivo esperado:</strong> <%= show_amount.call(@expected_cash) %></div>
+    <div class="flex flex-wrap gap-2"><% @totals.each do |method, total| %><span class="pill pill-grey"><%= { "cash" => "Efectivo", "transfer_confirmed" => "Transferencias confirmadas", "transfer_pending" => "Transferencias a revisar", "office" => "Oficina" }.fetch(method, Stop::PAYMENT_METHODS[method]) %>: <%= show_amount.call(total) %></span><% end %></div>
+    <% if current_company.water_delivery? %><%= link_to "Exportar visitas y cobros (CSV)", admin_export_water_visits_path(from: @route.scheduled_date, to: @route.scheduled_date, delivery_route_id: @route.id, format: :csv), class: "btn-link" %> · <%= link_to "Exportar productos (CSV)", admin_export_water_products_path(from: @route.scheduled_date, to: @route.scheduled_date, delivery_route_id: @route.id, format: :csv), class: "btn-link" %><% else %><%= link_to "Exportar visitas y cobros (CSV)", export_admin_deliveries_path(from: @route.scheduled_date, to: @route.scheduled_date, delivery_route_id: @route.id, view: "visits"), class: "btn-link" %><% end %>
   </div>
   <% if @reconciliation %>
     <div class="rh-card p-4 text-[13px] space-y-1" style="background:var(--okbg);">
       <strong><%= current_company.water_delivery? ? (@reconciliation.difference.to_d.zero? ? "Rendida sin diferencia" : "Rendida con diferencia de efectivo") : "Rendición confirmada" %></strong> · <%= @reconciliation.confirmed_by.name %> · <%= l(@reconciliation.confirmed_at, format: :short) %>
-      <div>Efectivo esperado <%= format_ars(@reconciliation.expected_cash) %> · Contado <%= format_ars(@reconciliation.counted_cash) %> · Diferencia <%= format_ars(@reconciliation.difference) %></div>
+      <div>Efectivo esperado <%= show_amount.call(@reconciliation.expected_cash) %> · Contado <%= show_amount.call(@reconciliation.counted_cash) %> · Diferencia <%= show_amount.call(@reconciliation.difference) %></div>
       <% if @reconciliation.reason.present? %><div>Motivo: <%= @reconciliation.reason %></div><% end %>
-      <% if @reconciliation.needs_review? %><div style="color:var(--amber);">Hubo movimientos o confirmaciones después de rendir. Efectivo actual: <%= format_ars(@expected_cash) %> (variación <%= format_ars(@expected_cash - @reconciliation.expected_cash) %>); cobros confirmados actuales: <%= format_ars(@collected_total) %> (variación <%= format_ars(@collected_total - @reconciliation.collected_total) %>). Revisá el detalle sin alterar la rendición original.</div><% end %>
+      <% if @reconciliation.needs_review? %><div style="color:var(--amber);">Hubo movimientos o confirmaciones después de rendir. Efectivo actual: <%= show_amount.call(@expected_cash) %> (variación <%= show_amount.call(@expected_cash - @reconciliation.expected_cash) %>); cobros confirmados actuales: <%= show_amount.call(@collected_total) %> (variación <%= show_amount.call(@collected_total - @reconciliation.collected_total) %>). Revisá el detalle sin alterar la rendición original.</div><% end %>
     </div>
   <% elsif @can_confirm %>
     <%= form_with url: confirm_reconciliation_admin_delivery_route_path(@route), method: :post, data: { turbo_frame: "_top" }, class: "rh-card p-4 space-y-3" do |f| %>
@@ -35,12 +37,18 @@
     <div class="rh-card p-4 text-[13px]" style="color:var(--amber);">Cerrá y sincronizá todas las visitas de esta ruta antes de rendir.</div>
   <% end %>
   <% if current_company.water_delivery? %>
+  <div class="rh-card p-4 text-[13px] space-y-2">
+    <h2 class="font-bold">Productos entregados</h2>
+    <% if @delivered_products.empty? %><p>Sin productos entregados.</p><% end %>
+    <% @delivered_products.each do |item| %><div><%= item[:name] %>: <%= item[:quantity] %> (<%= water_product_unit(item[:unit]) %>)</div><% end %>
+    <% if @container_totals.any? %><h2 class="font-bold">Variación neta de envases</h2><% @container_totals.each do |item| %><div><%= item[:name] %>: <%= item[:delta] %></div><% end %><% end %>
+  </div>
   <div class="rh-card overflow-x-auto"><table class="rh-table"><thead><tr><th>Visita</th><th>Resultado</th><th>Venta real</th><th>Efectivo</th><th>Transferencia confirmada</th><th>A revisar</th></tr></thead><tbody>
-    <% @stops.each do |stop| %><tr><td><%= stop.customer.display_name %> · #<%= stop.id %></td><td><%= Stop::STATUS_LABELS[stop.status] %></td><td><%= format_ars(stop.water_delivered_value) %></td><td><%= format_ars(@route_payments.select { |p| p.stop_id == stop.id && p.method == "cash" && p.source == "driver" }.sum(&:amount)) %></td><td><%= format_ars(@route_payments.select { |p| p.stop_id == stop.id && p.method == "transfer" && p.status == "confirmed" && p.source == "driver" }.sum(&:amount)) %></td><td><%= format_ars(@route_payments.select { |p| p.stop_id == stop.id && p.method == "transfer" && p.status == "pending" && p.source == "driver" }.sum(&:amount)) %></td></tr><% end %>
+    <% @stops.each do |stop| %><tr><td><%= stop.customer.display_name %> · #<%= stop.id %></td><td><%= Stop::STATUS_LABELS[stop.status] %></td><td><%= show_amount.call(stop.water_delivered_value) %></td><td><%= show_amount.call(@route_payments.select { |p| p.stop_id == stop.id && p.method == "cash" && p.source == "driver" }.sum(&:amount)) %></td><td><%= show_amount.call(@route_payments.select { |p| p.stop_id == stop.id && p.method == "transfer" && p.status == "confirmed" && p.source == "driver" }.sum(&:amount)) %></td><td><%= show_amount.call(@route_payments.select { |p| p.stop_id == stop.id && p.method == "transfer" && p.status == "pending" && p.source == "driver" }.sum(&:amount)) %></td></tr><% end %>
   </tbody></table></div>
   <% else %>
   <div class="rh-card overflow-x-auto"><table class="rh-table"><thead><tr><th>Visita</th><th>Resultado</th><th>Cobrado</th><th>Medio</th><th>Saldo entregado</th></tr></thead><tbody>
-    <% @stops.each do |stop| %><tr><td><%= stop.customer.display_name %> · #<%= stop.id %></td><td><%= Stop::STATUS_LABELS[stop.status] %></td><td><%= format_ars(stop.collected_amount || 0) %></td><td><%= Stop::PAYMENT_METHODS[stop.payment_method] || "—" %></td><td><%= format_ars(stop.water_delivered_balance) %></td></tr><% end %>
+    <% @stops.each do |stop| %><tr><td><%= stop.customer.display_name %> · #<%= stop.id %></td><td><%= Stop::STATUS_LABELS[stop.status] %></td><td><%= show_amount.call(stop.collected_amount || 0) %></td><td><%= Stop::PAYMENT_METHODS[stop.payment_method] || "—" %></td><td><%= show_amount.call(stop.water_delivered_balance) %></td></tr><% end %>
   </tbody></table></div>
   <% end %>
 </div></div>

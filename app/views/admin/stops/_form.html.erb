@@ -45,6 +45,31 @@
         </div>
       <% end %>
 
+      <% if current_company.water_delivery? && stop.persisted? && stop.dynamic_delivery_required? %>
+        <% prepared = stop.stop_product_lines.includes(:product).select { |line| !line.operational? && line.product.historical_key.blank? } %>
+        <% available_products = current_company.products.where(active: true, historical_key: nil).where.not(id: stop.stop_product_lines.select(:product_id)).order(:position, :name) %>
+        <% if prepared.any? %>
+          <div class="rh-card p-3 space-y-2">
+            <div class="font-semibold text-[13px]">Otros productos previstos</div>
+            <% prepared.each do |line| %>
+              <label class="rh-field"><span><%= line.product_name %> · <%= water_product_unit(line.sale_unit) %> · <%= line.unit_price.nil? ? "precio sin configurar" : number_to_currency(line.unit_price, unit: "$", separator: ",", delimiter: ".", precision: 2) %></span><%= number_field_tag "product_quantities[#{line.id}]", line.planned_quantity, min: 0, max: 2147483647, step: 1, class: "rh-input" %></label>
+            <% end %>
+          </div>
+        <% end %>
+        <% if available_products.any? %>
+          <details class="rh-card p-3 space-y-2">
+            <summary class="cursor-pointer font-semibold text-[13px]">Agregar producto previsto</summary>
+            <label class="rh-field"><span>Producto</span><%= select_tag :new_product_id, options_from_collection_for_select(available_products, :id, :name), include_blank: "Seleccionar…", class: "rh-select" %></label>
+            <label class="rh-field"><span>Cantidad</span><%= number_field_tag :new_product_quantity, 1, min: 1, max: 2147483647, step: 1, class: "rh-input" %></label>
+            <p class="text-[12px]" style="color:var(--muted);">Al guardar se fijan el precio vigente del cliente y la configuración de envases.</p>
+          </details>
+        <% end %>
+      <% end %>
+      <% if current_company.water_delivery? && stop.persisted? %>
+        <%= hidden_field_tag :water_visit_version, stop.water_visit_version %>
+        <% if stop.delivery_route && stop.delivery_route.status != "draft" %><label class="text-[12px]"><%= check_box_tag :confirm_product_change, "1" %> Confirmo los cambios de cantidades: el repartidor puede tener una versión anterior descargada.</label><% end %>
+      <% end %>
+
       <% unless current_company.water_delivery? %>
       <div class="grid grid-cols-2 gap-3">
         <label class="rh-field">

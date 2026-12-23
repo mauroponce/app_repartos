@@ -4,6 +4,7 @@ Rails.application.routes.draw do
   # PWA endpoints
   get "manifest" => "pwa#manifest", as: :pwa_manifest, defaults: { format: :json }
   get "service-worker" => "pwa#service_worker", as: :pwa_service_worker, defaults: { format: :js }
+  get "repartidor/offline" => "pwa#offline_shell", as: :pwa_offline_shell
 
   # Autenticación (sin ruta pública de sign up)
   get "ingresar" => "sessions#new", as: :login
@@ -54,9 +55,11 @@ Rails.application.routes.draw do
     get "cuentas/exportar", to: "water_accounts#export_customers", as: :export_water_accounts
     get "cuentas/movimientos/exportar", to: "water_accounts#export_movements", as: :export_water_movements
     get "visitas-agua/exportar", to: "water_accounts#export_visits", as: :export_water_visits
+    get "productos-agua/exportar", to: "water_accounts#export_products", as: :export_water_products
     get "cuentas/:customer_id", to: "water_accounts#show", as: :water_account
     post "cuentas/:customer_id/comprobantes-directos", to: "water_accounts#direct_upload_receipt", as: :water_account_receipt_uploads
     post "cuentas/:customer_id/pagos", to: "water_accounts#create_payment", as: :water_account_payments
+    post "cuentas/:customer_id/ajustes", to: "water_accounts#create_adjustment", as: :water_account_adjustments
     get "cuentas/:customer_id/pagos/:payment_id/comprobante", to: "water_accounts#download_receipt", as: :water_account_payment_receipt
     post "cuentas/:customer_id/confirmar-apertura", to: "water_accounts#confirm_opening", as: :confirm_water_account_opening
     patch "transferencias/:id/revisar", to: "water_accounts#review_transfer", as: :review_water_transfer

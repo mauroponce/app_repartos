@@ -4,9 +4,9 @@
       <% totals = water_visit_payment_totals(stop) %>
       <% cash, confirmed, pending, office = totals.values_at(:cash, :transfer_confirmed, :transfer_pending, :office) %>
       <% if stop.closed? || cash.positive? || confirmed.positive? || pending.positive? %>
-        <div>Cobro en visita: <strong><%= format_ars(cash) %> efectivo</strong> · <%= format_ars(confirmed) %> transferencia confirmada · <%= format_ars(pending) %> a revisar</div>
+        <div>Cobro en visita: <strong><%= water_amount(cash) %> efectivo</strong> · <%= water_amount(confirmed) %> transferencia confirmada · <%= water_amount(pending) %> a revisar</div>
       <% end %>
-      <% if office.positive? %><div>Pago confirmado en oficina: <%= format_ars(office) %></div><% end %>
+      <% if office.positive? %><div>Pago confirmado en oficina: <%= water_amount(office) %></div><% end %>
     <% else %>
     <% if stop.amount_to_collect.present? || stop.collected_amount.present? %>
       <div>

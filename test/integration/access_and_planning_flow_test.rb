@@ -23,7 +23,7 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
 
     get pwa_service_worker_path
     assert_response :success
-    assert_includes response.body, "rutahoy-pwa"
+    assert_includes response.body, "rutahoy-shell"
   end
 
   test "super_admin can create a new company and initial admin" do
