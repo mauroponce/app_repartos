@@ -45,6 +45,7 @@ export default class extends Controller {
   }
 
   async connect() {
+    this.active = true
     try {
       OfflineDB.setIdentity(this.companyIdValue, this.userIdValue)
     } catch (_error) {
@@ -54,6 +55,7 @@ export default class extends Controller {
     }
     this.snapshot = null
     this.syncing = false
+    this.retryDelay = 1000
     this.accountChanged = false
     this.logoutChannel = "BroadcastChannel" in window ? new BroadcastChannel("rutahoy-driver-session") : null
     if (this.logoutChannel) this.logoutChannel.onmessage = (event) => {
@@ -64,7 +66,7 @@ export default class extends Controller {
       if (event.data?.type === "login" && (event.data.companyId !== this.companyIdValue || event.data.userId !== this.userIdValue)) this.lockForAccountChange()
     }
     this.logoutChannel?.postMessage({ type: "login", companyId: this.companyIdValue, userId: this.userIdValue })
-    this.onVisible = () => { if (!document.hidden && navigator.onLine) this.verifyIdentity() }
+    this.onVisible = () => { if (!document.hidden && navigator.onLine) this.syncNow() }
     document.addEventListener("visibilitychange", this.onVisible)
 
     this.onOnline = () => {
@@ -88,6 +90,8 @@ export default class extends Controller {
   }
 
   disconnect() {
+    this.active = false
+    clearTimeout(this.retryTimer)
     document.removeEventListener("visibilitychange", this.onVisible)
     this.logoutChannel?.close()
     window.removeEventListener("online", this.onOnline)
@@ -124,7 +128,7 @@ export default class extends Controller {
     // 2. Si hay conexión, refrescar desde el servidor (aplicando operaciones pendientes encima)
     if (navigator.onLine) {
       try {
-        const res = await fetch(this.todayUrlValue, { headers: { Accept: "application/json" } })
+        const res = await fetch(this.todayUrlValue, { headers: { Accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(15000) })
         if (res.ok) {
           const fresh = await res.json()
           if (!this.identityMatches(fresh)) return this.lockForAccountChange()
@@ -524,17 +528,6 @@ export default class extends Controller {
       created_at: Date.now()
     })
 
-    if (this.revisingOperationId) {
-      const old = (await OfflineDB.listOperations()).find((op) => op.operation_id === this.revisingOperationId)
-      if (old) {
-        const oldEvidences = await OfflineDB.listEvidences()
-        for (const evidence of oldEvidences.filter((item) => item.operation_id === old.operation_id)) {
-          await OfflineDB.enqueueEvidence({ ...evidence, operation_id: operationId, sync_state: undefined, error_message: undefined })
-        }
-        await OfflineDB.enqueueOperation({ ...old, sync_state: "superseded", superseded_by: operationId })
-      }
-    }
-
     const route = (this.snapshot?.routes || []).find((r) => r.id === routeId)
     if (route) {
       route.status = nextStatus
@@ -680,17 +673,13 @@ export default class extends Controller {
       recorded_longitude: coords?.lon ?? null
     }
 
-    await OfflineDB.enqueueOperation({
+    await OfflineDB.enqueueClosure({
       operation_id: operationId,
       action_type: "close_stop",
       client_recorded_at: nowIso,
       payload,
       created_at: Date.now()
-    })
-
-    for (const evidence of queuedEvidences) {
-      await OfflineDB.enqueueEvidence(evidence)
-    }
+    }, queuedEvidences, this.revisingOperationId)
 
     // Actualización optimista inmediata en memoria + IndexedDB
     const stop = this.findStop(stopId)
@@ -710,6 +699,7 @@ export default class extends Controller {
       stop.water_pending_20l = payload.water_pending_20l || 0
       stop.water_pending_12l = payload.water_pending_12l || 0
       stop.pending_sync = true
+      stop.sync_error = null
       await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
       this.renderRoutes()
     }
@@ -814,13 +804,15 @@ export default class extends Controller {
   }
 
   async syncNow() {
-    if (this.syncing || !navigator.onLine || this.accountChanged) return
+    if (!this.active || this.syncing || !navigator.onLine || this.accountChanged) return
+    clearTimeout(this.retryTimer)
     this.syncing = true
     let retryExpiredBlobs = false
+    let transientFailure = false
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content
 
     try {
-      if (!await this.verifyIdentity()) return
+      if (!await this.verifyIdentity()) { transientFailure = !this.accountChanged; return }
       const ops = await OfflineDB.listOperations()
       for (const op of ops) {
         if (this.accountChanged) break
@@ -828,6 +820,7 @@ export default class extends Controller {
         try {
           const res = await fetch(this.syncUrlValue, {
             method: "POST",
+            signal: AbortSignal.timeout(15000),
             headers: {
               "Content-Type": "application/json",
               "X-CSRF-Token": csrf,
@@ -843,10 +836,7 @@ export default class extends Controller {
             })
           })
           if (res.ok) {
-            await OfflineDB.removeOperation(op.operation_id)
-            for (const old of ops.filter((item) => item.sync_state === "superseded" && item.superseded_by === op.operation_id)) {
-              await OfflineDB.removeOperation(old.operation_id)
-            }
+            await OfflineDB.completeOperation(op.operation_id)
             if (op.action_type === "close_stop") {
               const stop = this.findStop(Number(op.payload.stop_id))
               if (stop) {
@@ -867,16 +857,22 @@ export default class extends Controller {
             await this.markRejectedLocally(op, message)
           } else {
             this.showError(`Error al sincronizar (${res.status}). Los cambios pendientes se reintentarán automáticamente.`)
+            transientFailure = true
+            break
           }
         } catch (_opErr) {
           this.showError("Error de red al sincronizar. Se reintentará automáticamente.")
+          transientFailure = true
+          break
         }
       }
 
       const evidences = await OfflineDB.listEvidences()
+      const remainingOps = await OfflineDB.listOperations()
       for (const ev of evidences) {
         if (this.accountChanged) break
         if (ev.sync_state === "rejected") continue
+        if (remainingOps.some((op) => op.operation_id === ev.operation_id)) continue
         try {
           if (!ev.signed_blob_id) {
             ev.signed_blob_id = await this.uploadEvidenceDirectly(ev)
@@ -885,6 +881,7 @@ export default class extends Controller {
 
           const res = await fetch(`/repartidor/paradas/${ev.stop_id}/evidencias`, {
             method: "POST",
+            signal: AbortSignal.timeout(15000),
             headers: {
               "Content-Type": "application/json",
               "X-CSRF-Token": csrf,
@@ -917,6 +914,8 @@ export default class extends Controller {
             }
           } else {
             this.showError(`Error al subir evidencia (${res.status}). Se reintentará automáticamente.`)
+            transientFailure = true
+            break
           }
         } catch (error) {
           if (error.message.includes("Status: 422")) {
@@ -925,6 +924,8 @@ export default class extends Controller {
             continue
           }
           this.showError("Error de red al subir evidencia. Se reintentará automáticamente.")
+          transientFailure = true
+          break
         }
       }
 
@@ -932,7 +933,12 @@ export default class extends Controller {
       await this.loadRoutes()
     } finally {
       this.syncing = false
-      if (retryExpiredBlobs) this.syncNow()
+      if ((transientFailure || retryExpiredBlobs) && this.active && !this.accountChanged && navigator.onLine) {
+        this.retryTimer = setTimeout(() => this.syncNow(), this.retryDelay)
+        this.retryDelay = Math.min(this.retryDelay * 2, 60000)
+      } else if (!transientFailure) {
+        this.retryDelay = 1000
+      }
     }
   }
 
@@ -985,8 +991,13 @@ export default class extends Controller {
 
   async verifyIdentity() {
     try {
-      const response = await fetch(this.todayUrlValue, { headers: { Accept: "application/json" }, cache: "no-store" })
-      if (!response.ok || !this.identityMatches(await response.json())) {
+      const response = await fetch(this.todayUrlValue, { headers: { Accept: "application/json" }, cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15000) })
+      if (response.status === 401 || response.status === 403 || response.type === "opaqueredirect") {
+        this.showError("La sesión venció. Ingresá nuevamente con la misma cuenta para sincronizar los registros guardados.")
+        return false
+      }
+      if (!response.ok) return false
+      if (!this.identityMatches(await response.json())) {
         this.lockForAccountChange()
         return false
       }
@@ -1021,12 +1032,7 @@ export default class extends Controller {
       )
       if (!rejected) return
       const newId = generateUuid()
-      await OfflineDB.enqueueOperation({ ...rejected, operation_id: newId, sync_state: undefined, error_message: undefined, created_at: Date.now() })
-      const evidences = await OfflineDB.listEvidences()
-      for (const evidence of evidences.filter((item) => item.operation_id === rejected.operation_id)) {
-        await OfflineDB.enqueueEvidence({ ...evidence, operation_id: newId, sync_state: undefined, error_message: undefined })
-      }
-      await OfflineDB.enqueueOperation({ ...rejected, sync_state: "superseded", superseded_by: newId })
+      await OfflineDB.enqueueClosure({ ...rejected, operation_id: newId, sync_state: undefined, error_message: undefined, created_at: Date.now() }, [], rejected.operation_id)
       const stop = this.findStop(stopId)
       if (stop) {
         stop.sync_error = null

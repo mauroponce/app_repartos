@@ -125,6 +125,36 @@ export const OfflineDB = {
     return withStore("operations", "readwrite", (s) => s.put(op))
   },
 
+  async enqueueClosure(op, evidences, revisingOperationId) {
+    const db = await openDB()
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["operations", "evidences"], "readwrite")
+      const operations = tx.objectStore("operations")
+      const attachments = tx.objectStore("evidences")
+      operations.put(op)
+      evidences.forEach((evidence) => attachments.put(evidence))
+      if (revisingOperationId) {
+        const old = operations.get(revisingOperationId)
+        old.onsuccess = () => {
+          if (!old.result || old.result.sync_state !== "rejected") { tx.abort(); return }
+          operations.put({ ...old.result, sync_state: "superseded", superseded_by: op.operation_id })
+        }
+        const cursor = attachments.openCursor()
+        cursor.onsuccess = () => {
+          const item = cursor.result
+          if (!item) return
+          if (item.value.operation_id === revisingOperationId) {
+            item.update({ ...item.value, operation_id: op.operation_id, sync_state: undefined, error_message: undefined })
+          }
+          item.continue()
+        }
+      }
+      tx.oncomplete = resolve
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error || new Error("No se pudo guardar la revisión"))
+    })
+  },
+
   async listOperations() {
     const all = await withStore("operations", "readonly", (s) => s.getAll())
     return (all || []).sort((a, b) => (a.created_at || 0) - (b.created_at || 0))
@@ -132,6 +162,28 @@ export const OfflineDB = {
 
   async removeOperation(operationId) {
     return withStore("operations", "readwrite", (s) => s.delete(operationId))
+  },
+
+  async completeOperation(operationId) {
+    const db = await openDB()
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("operations", "readwrite")
+      const store = tx.objectStore("operations")
+      const query = store.getAll()
+      query.onsuccess = () => {
+        const completed = new Set([operationId])
+        let size
+        do {
+          size = completed.size
+          query.result.filter((op) => op.sync_state === "superseded" && completed.has(op.superseded_by))
+            .forEach((op) => completed.add(op.operation_id))
+        } while (size !== completed.size)
+        completed.forEach((id) => store.delete(id))
+      }
+      tx.oncomplete = resolve
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error || new Error("No se pudo confirmar la operación"))
+    })
   },
 
   async rejectOperation(op, message) {

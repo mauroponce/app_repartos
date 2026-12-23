@@ -74,7 +74,12 @@ class WaterDeliveryLabelsTest < ApplicationSystemTestCase
       assert_equal "No entregado", result.sibling(".rh-cselect-trigger").text
       assert_equal "other", reason.value
       assert_equal "Otro motivo", reason.sibling(".rh-cselect-trigger").text
+      click_button "Guardar cierre"
     end
+    assert_text "Al día", wait: 15
+    assert_equal "not_delivered", stop.reload.status
+    assert_equal "other", stop.failure_reason
+    assert_equal 1, company.sync_operations.where(action: "close_stop", status: "applied").count
   end
 
   test "las visitas de agua distinguen venta realizada, saldo y transferencia pendiente" do
