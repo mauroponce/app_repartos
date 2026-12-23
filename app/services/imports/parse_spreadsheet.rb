@@ -102,6 +102,8 @@ module Imports
         result[field] = cells[idx].to_s.strip.presence
       end
 
+      result[:street_number] = nil if result[:street_number].to_s.match?(/\As\/n\z/i)
+
       # Si street incluye "s/n" al final (ej: "Calle Falsa s/n")
       if result[:street].present? && result[:street_number].blank?
         if (sn = result[:street].match(/\A(.+?)\s+s\/n\s*\z/i))
@@ -119,6 +121,9 @@ module Imports
     def parse_xlsx_with_roo(io)
       with_xlsx_path(io) do |path|
         workbook = Roo::Spreadsheet.open(path, extension: :xlsx)
+        if workbook.sheets.any? { |name| Locality.normalize_text(name) == "recorridos" }
+          raise ArgumentError, "Todavía no se pueden importar archivos con hoja Recorridos."
+        end
         sheet = workbook.sheet(0)
         first = sheet.first_row
         last = sheet.last_row

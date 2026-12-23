@@ -37,6 +37,7 @@ module Imports
 
       street = row.normalized_street.presence || extracted[:street]
       street_num = row.normalized_street_number.presence || extracted[:street_number]
+      street_num = nil if street_num.to_s.match?(/\As\/n\z/i)
       if street.present? && street_num.blank?
         if (sn = street.match(/\A(.+?)\s+s\/n\s*\z/i))
           street = sn[1].strip
@@ -84,6 +85,9 @@ module Imports
       if extracted[:next_visit].present?
         date = parse_next_visit(extracted[:next_visit])
         date ? parsed["next_visit"] = date.iso8601 : errors << "Fecha de próxima visita inválida: #{extracted[:next_visit]}."
+      end
+      if parsed["next_visit"].present? && parsed["weekdays"].present? && !parsed["weekdays"].include?(Date.iso8601(parsed["next_visit"]).cwday)
+        errors << "La fecha de próxima visita no coincide con los días de entrega."
       end
       if extracted[:packages_count].present?
         count = extracted[:packages_count].to_s.strip

@@ -82,7 +82,9 @@ class CustomerImportsFlowTest < ActionDispatch::IntegrationTest
     import.rows.each do |row|
       next unless row.raw_data["Frecuencia"] == "Quincenal"
 
-      row.update!(raw_data: row.raw_data.merge("Fecha próxima visita" => "2026-01-07"))
+      day = Locality.normalize_text(row.raw_data["Dias de Entrega"])
+      date = { "miercoles" => "2026-01-07", "viernes" => "2026-01-09", "martes" => "2026-01-06" }.fetch(day)
+      row.update!(raw_data: row.raw_data.merge("Fecha próxima visita" => date))
     end
 
     # Ejecuta el job con cliente LocationIQ stubbeado

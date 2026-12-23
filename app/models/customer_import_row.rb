@@ -33,6 +33,30 @@ class CustomerImportRow < ApplicationRecord
     [ latitude.to_f, longitude.to_f ]
   end
 
+  def water_initial_warnings
+    return [] unless company.water_delivery?
+
+    existing = customer || (company.customers.find_by(external_code: normalized_external_code) if normalized_external_code.present?)
+    [ 20, 12 ].filter_map do |size|
+      quantity = public_send("water_initial_#{size}l")
+      if quantity.nil?
+        existing ? "Envases iniciales de #{size} L omitidos: no se modifica el saldo existente." :
+          "Envases iniciales de #{size} L omitidos: saldo desconocido."
+      elsif existing
+        initial = existing.water_container_movements.where(size_liters: size, kind: "initial").first
+        known = existing.public_send("water_balance_#{size}l_known?")
+        has_movements = existing.water_container_movements.where(size_liters: size).exists?
+        previous = initial&.balance_after
+        previous = existing.public_send("water_balance_#{size}l") if previous.nil? && known && !has_movements
+        if previous.nil?
+          "Envases iniciales de #{size} L: no se puede verificar el saldo anterior; no se modifica."
+        elsif previous != quantity
+          "Envases iniciales de #{size} L incompatibles con la apertura registrada (#{previous}); no se modifica."
+        end
+      end
+    end
+  end
+
   private
 
   def single_water_opening_side

@@ -71,12 +71,17 @@ module Imports
             previous_identity_key = identity_key(customer.locality_id, customer.name, customer.street, customer.street_number)
             previous_code = customer.external_code
 
+            street_or_locality_changed = customer.street != row.normalized_street || customer.locality_id != row.locality_id
+            street_number = row.normalized_street_number.presence
+            street_number = nil if explicit_no_number?(row)
+            street_number ||= customer.street_number unless street_or_locality_changed || explicit_no_number?(row)
+
             customer.assign_attributes(
               name: row.normalized_name,
               external_code: row.normalized_external_code.presence || customer.external_code,
               phone: row.normalized_phone.presence || customer.phone,
               street: row.normalized_street,
-              street_number: row.normalized_street_number.presence || customer.street_number,
+              street_number: street_number,
               address_details: row.normalized_address_details.presence || customer.address_details,
               locality: row.locality,
               notes: row_notes.presence || customer.notes,
@@ -265,6 +270,14 @@ module Imports
       raise AmbiguousIdentityError, "Hay filas sin código con identidad idéntica. Vinculá cada una o excluí duplicados." if uncoded_keys.uniq.size != uncoded_keys.size
     end
 
+    def explicit_no_number?(row)
+      row.raw_data.any? do |key, value|
+        header = Locality.normalize_text(key).tr(" ", "_")
+        (Imports::ParseSpreadsheet::HEADER_ALIASES[:street].include?(header) && value.to_s.match?(/\bs\/n\s*\z/i)) ||
+          (Imports::ParseSpreadsheet::HEADER_ALIASES[:street_number].include?(header) && value.to_s.strip.match?(/\As\/n\z/i))
+      end
+    end
+
     def extract_parsed_metadata(row)
       raw = row.raw_data.is_a?(Hash) ? row.raw_data["_parsed"] : nil
       raw.is_a?(Hash) ? raw : {}
@@ -344,6 +357,9 @@ module Imports
         raise ArgumentError, "Indicá los días de entrega para configurar la recurrencia."
       end
       anchor = parsed["next_visit"].present? ? Date.iso8601(parsed["next_visit"]) : nil
+      if anchor && days.any? && !days.include?(anchor.cwday)
+        raise ArgumentError, "La fecha de próxima visita no coincide con los días de entrega."
+      end
       days.each do |day|
         sched = existing_by_day[day] || customer.customer_schedules.new(company: @company, weekday: day)
         if !sched.persisted? && parsed["interval_weeks"].blank? && existing_by_day.values.any? { |existing| existing.active? && existing.interval_weeks == 2 }

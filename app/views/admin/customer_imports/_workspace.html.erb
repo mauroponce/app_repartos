@@ -131,6 +131,9 @@
                     <% if row.gemini_notes.present? %>
                       <div class="text-[11px] mt-0.5" style="color:var(--muted);"><%= row.gemini_notes %></div>
                     <% end %>
+                    <% row.water_initial_warnings.each do |warning| %>
+                      <div class="text-[11px] mt-0.5" style="color:var(--amber);"><%= warning %></div>
+                    <% end %>
                     <% Array(row.raw_data["_review_warnings"]).each do |warning| %>
                       <div class="text-[11px] mt-0.5" style="color:var(--amber);"><%= warning %></div>
                     <% end %>

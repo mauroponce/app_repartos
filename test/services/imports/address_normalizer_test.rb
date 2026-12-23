@@ -76,6 +76,13 @@ class Imports::AddressNormalizerTest < ActiveSupport::TestCase
     assert_empty data.fetch("_parsed")
   end
 
+
+  test "señala una fecha de próxima visita que no coincide con los días" do
+    @row1.update!(raw_data: { "Días de entrega" => "viernes", "Frecuencia" => "quincenal", "Fecha próxima visita" => "2026-01-07" })
+    Imports::AddressNormalizer.new(company: @company).normalize_rows([ @row1 ])
+    assert_match(/no coincide/, @row1.reload.raw_data.fetch("_validation_errors").join)
+  end
+
   test "requiere resolución cuando hay repartidores con el mismo nombre normalizado" do
     @company.users.create!(name: "JUAN PEREZ", email_address: "juan2@import.test", password: "password123", role: "driver", active: true)
     @row1.update!(raw_data: { "Repartidor habitual" => "Juan Pérez" })

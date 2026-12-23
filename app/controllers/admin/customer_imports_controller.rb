@@ -73,8 +73,8 @@ module Admin
 
       redirect_to admin_customer_import_path(@import),
         notice: "Archivo cargado (#{@import.total_rows} filas). Procesando normalización y geocodificación en vivo."
-    rescue Zip::Error, Roo::Error => e
-      redirect_to new_admin_customer_import_path, alert: "No se pudo leer el archivo .xlsx: #{e.message}"
+    rescue Zip::Error, Roo::Error, ArgumentError => e
+      redirect_to new_admin_customer_import_path, alert: "No se pudo leer el archivo: #{e.message}"
     end
 
     def show

@@ -198,6 +198,27 @@ class Imports::CommitImportTest < ActiveSupport::TestCase
     assert customer.location_manually_confirmed?
   end
 
+
+  test "cambiar la calle sin altura no conserva la altura ni el pin anteriores" do
+    customer = @company.customers.create!(name: "Casa", external_code: "D-1", street: "Mitre", street_number: "100", locality: @banfield,
+      latitude: -34.74, longitude: -58.39, location_status: "confirmed", location_manually_confirmed: true)
+    import = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+    import.rows.create!(company: @company, row_number: 2, normalized_external_code: "D-1", normalized_name: "Casa", normalized_street: "Alsina", locality: @banfield)
+    Imports::CommitImport.new(import).call
+    assert_nil customer.reload.street_number
+    assert_nil customer.latitude
+    assert_equal "unlocated", customer.location_status
+  end
+
+  test "s/n explícito elimina la altura anterior aunque la calle no cambie" do
+    customer = @company.customers.create!(name: "Casa", external_code: "D-2", street: "Mitre", street_number: "100", locality: @banfield)
+    import = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+    import.rows.create!(company: @company, row_number: 2, normalized_external_code: "D-2", normalized_name: "Casa", normalized_street: "Mitre", locality: @banfield,
+      raw_data: { "Altura" => "s/n" })
+    Imports::CommitImport.new(import).call
+    assert_nil customer.reload.street_number
+  end
+
   test "duplicate external codes in one import require explicit resolution" do
     import = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
     2.times do |index|

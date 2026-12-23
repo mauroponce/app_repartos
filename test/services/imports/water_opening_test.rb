@@ -44,10 +44,21 @@ class Imports::WaterOpeningTest < ActiveSupport::TestCase
     customer = @company.customers.find_by!(external_code: "0007")
     second = make_import(debt: 6000)
     second.rows.sole.update!(water_initial_20l: 8, water_initial_12l: 4)
+    assert_match(/incompatibles/, second.rows.sole.water_initial_warnings.join(" "))
     Imports::CommitImport.new(second).call
     assert_equal [ 3, 0 ], [ customer.reload.water_balance_20l, customer.water_balance_12l ]
     assert_equal 1, customer.water_container_movements.count
     assert_equal 1, customer.water_account_entries.where(kind: "opening").count
+  end
+
+  test "advierte que los envases omitidos conservan los datos existentes" do
+    first = make_import(debt: 6000)
+    first.rows.sole.update!(water_initial_20l: 3)
+    Imports::CommitImport.new(first).call
+    second = make_import(debt: 6000)
+    assert_match(/omitidos/, second.rows.sole.water_initial_warnings.join(" "))
+    Imports::CommitImport.new(second).call
+    assert_equal 3, @company.customers.find_by!(external_code: "0007").water_balance_20l
   end
 
   test "changed opening cannot overwrite customer history" do

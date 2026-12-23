@@ -13,6 +13,22 @@ class Imports::ParseSpreadsheetTest < ActiveSupport::TestCase
   end
   SAMPLE_XLSX_PATH = Rails.root.join("docs/samples/clientes_importacion_rutahoy.xlsx")
 
+  test "rechaza una hoja Recorridos que todavía no puede procesar" do
+    Tempfile.create([ "clientes_con_recorridos", ".xlsx" ]) do |file|
+      file.binmode
+      file.write(File.binread(SAMPLE_XLSX_PATH))
+      file.flush
+      Zip::File.open(file.path) do |zip|
+        xml = zip.read("xl/workbook.xml").sub(/(<sheet\b[^>]*\bname=")[^"]+"/, '\1Recorridos"')
+        zip.get_output_stream("xl/workbook.xml") { |stream| stream.write(xml) }
+      end
+      File.open(file.path, "rb") do |input|
+        error = assert_raises(ArgumentError) { Imports::ParseSpreadsheet.new(io: input, filename: "clientes.xlsx").call }
+        assert_match(/Recorridos/, error.message)
+      end
+    end
+  end
+
   test "parsea la primera hoja del archivo .xlsx de ejemplo con roo preservando encabezados originales" do
     assert File.exist?(SAMPLE_XLSX_PATH), "Debe existir docs/samples/clientes_importacion_rutahoy.xlsx"
 

@@ -4,7 +4,7 @@ class CustomerImport < ApplicationRecord
   STATUSES = %w[pending normalizing geocoding ready_for_review committing completed failed].freeze
   STATUS_LABELS = {
     "pending" => "Pendiente",
-    "normalizing" => "Normalizando direcciones (IA)",
+    "normalizing" => "Validando datos",
     "geocoding" => "Geocodificando (LocationIQ)",
     "ready_for_review" => "Listo para revisar",
     "committing" => "Guardando clientes",
