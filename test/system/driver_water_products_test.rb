@@ -19,6 +19,7 @@ class DriverWaterProductsTest < ApplicationSystemTestCase
     fill_in "email_address", with: @driver.email_address
     fill_in "password", with: "password123"
     click_button "Ingresar"
+    click_button "Cliente móvil"
     within "article", text: "Cliente móvil" do
       click_button "Cerrar parada"
     end

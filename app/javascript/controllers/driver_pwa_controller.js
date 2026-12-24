@@ -27,7 +27,7 @@ function waterSaleCents(stop, quantities = stop) {
 
 export default class extends Controller {
   static targets = [
-    "statusBanner", "errorBanner", "errorMessage", "loginLink", "pendingBadge", "routesContainer", "driverName", "companyDate",
+    "statusBanner", "avatar", "errorBanner", "errorMessage", "loginLink", "pendingBadge", "routesContainer", "driverName", "companyDate",
     "closeDialog", "closeTitle", "stopId", "statusInput",
     "failureBox", "failureReason", "partialBox", "pendingPackages", "pendingMerchandise", "rescheduleBox", "rescheduleDate",
     "collectedAmount", "paymentMethod", "collectionException", "collectionExceptionConfirm", "collectionExceptionReason", "receiverName", "driverNotes", "attachmentsInput",
@@ -54,6 +54,11 @@ export default class extends Controller {
       return
     }
     this.snapshot = null
+    this.section = "stops"
+    this.stopFilter = "pending"
+    this.selectedStopId = null
+    this.selectedRouteId = null
+    this.mapVisible = false
     this.syncing = false
     this.retryDelay = 1000
     this.accountChanged = false
@@ -90,9 +95,10 @@ export default class extends Controller {
 
     this.onOnline = () => {
       this.updateNetworkStatus()
+      this.updatePendingBadge()
       this.syncNow()
     }
-    this.onOffline = () => this.updateNetworkStatus()
+    this.onOffline = () => { this.updateNetworkStatus(); this.updatePendingBadge() }
     window.addEventListener("online", this.onOnline)
     window.addEventListener("offline", this.onOffline)
 
@@ -110,6 +116,7 @@ export default class extends Controller {
 
   disconnect() {
     this.active = false
+    this.destroyMap()
     clearTimeout(this.retryTimer)
     clearInterval(this.resolutionTimer)
     document.removeEventListener("visibilitychange", this.onVisible)
@@ -124,11 +131,13 @@ export default class extends Controller {
   updateNetworkStatus() {
     if (!this.hasStatusBannerTarget) return
     if (navigator.onLine) {
+      this.statusBannerTarget.hidden = true
       this.statusBannerTarget.textContent = "Conectado · Sincronización automática activa"
       this.statusBannerTarget.style.background = "var(--okbg)"
       this.statusBannerTarget.style.color = "var(--ok)"
     } else {
-      this.statusBannerTarget.textContent = "Sin conexión · Modo offline activo (los cierres se guardan en tu teléfono)"
+      this.statusBannerTarget.hidden = false
+      this.statusBannerTarget.textContent = "Sin conexión · Los cierres se guardan en tu teléfono"
       this.statusBannerTarget.style.background = "var(--amberbg)"
       this.statusBannerTarget.style.color = "var(--amber)"
     }
@@ -145,6 +154,7 @@ export default class extends Controller {
       this.snapshot = await this.mergePendingIntoSnapshot(cached)
       if (this.element.dataset.offlineShell === "true") {
         this.driverNameTarget.textContent = cached.driver_name || "Repartidor"
+        this.avatarTarget.textContent = (cached.driver_name || "R").trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()
         this.companyDateTarget.textContent = `${this.dateValue} · ${cached.company_name || ""}`
       }
       this.renderRoutes()
@@ -267,50 +277,142 @@ export default class extends Controller {
     })
   }
 
+  selectSection(event) {
+    this.section = event.currentTarget.dataset.section
+    this.selectedStopId = null
+    this.renderRoutes()
+  }
+
+  selectFilter(event) {
+    this.stopFilter = event.currentTarget.dataset.filter
+    this.renderRoutes()
+  }
+
+  selectRoute(event) {
+    this.selectedRouteId = Number(event.currentTarget.value)
+    this.selectedStopId = null
+    this.renderRoutes()
+  }
+
+  selectStop(event) {
+    this.selectedStopId = Number(event.currentTarget.dataset.stopId)
+    this.renderRoutes()
+  }
+
+  backToStops() {
+    this.selectedStopId = null
+    this.renderRoutes()
+  }
+
   renderRoutes() {
     if (!this.snapshot) return
+    this.destroyMap()
     const routes = this.snapshot.routes || []
-
-    if (routes.length === 0) {
-      this.routesContainerTarget.innerHTML = `
-        <div class="rh-card p-8 text-center">
-          <div class="font-bold text-[15px] mb-1">No tenés rutas publicadas para hoy</div>
-          <p class="text-[13px]" style="color:var(--muted);">Cuando administración publique tu hoja de ruta aparecerá acá.</p>
-        </div>
-      `
+    const incidents = this.snapshot.incidents || []
+    this.element.querySelectorAll(".driver-nav").forEach((button) => {
+      const selected = button.dataset.section === this.section
+      button.setAttribute("aria-pressed", String(selected))
+      button.style.background = selected ? "#e8f1ff" : "transparent"
+      button.style.color = selected ? "#245fd8" : "var(--muted)"
+      if (button.dataset.section === "issues") {
+        const count = incidents.filter((incident) => ["open", "in_progress"].includes(incident.status)).length
+        const badge = button.querySelector(".driver-incident-count")
+        badge.hidden = !count
+        badge.textContent = count
+      }
+    })
+    if (this.section === "issues") {
+      this.routesContainerTarget.innerHTML = `<h1 class="font-bold text-[22px] mb-4">Mis incidencias</h1>${!Array.isArray(this.snapshot.incidents) ? '<div class="rh-card p-6 text-center">Conectate para actualizar las incidencias.</div>' : incidents.length ? incidents.map((incident) => `<div class="rh-card p-4 mb-2"><strong>${this.esc(incident.subject)}</strong><div class="text-[13px]" style="color:var(--muted);">${this.esc(incident.cause)} · ${this.esc(incident.status_label)}</div></div>`).join("") : '<div class="rh-card p-6 text-center">No tenés incidencias para esta jornada.</div>'}`
       return
     }
+    if (!routes.length) {
+      this.routesContainerTarget.innerHTML = '<div class="rh-card p-8 text-center"><div class="font-bold">No tenés rutas publicadas para hoy</div></div>'
+      return
+    }
+    const route = routes.find((item) => item.id === this.selectedRouteId) || routes[0]
+    this.selectedRouteId = route.id
+    const doneStatuses = ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"]
+    const done = route.stops.filter((stop) => doneStatuses.includes(stop.status)).length
+    const selected = route.stops.find((stop) => stop.id === this.selectedStopId)
+    const title = this.section === "route" ? "Mi ruta" : "Paradas"
+    const selector = `<select aria-label="Seleccionar vuelta" class="driver-route-select" data-action="change->driver-pwa#selectRoute">${routes.map((item, index) => `<option value="${item.id}" ${item.id === route.id ? "selected" : ""}>Vuelta ${index + 1}</option>`).join("")}</select>`
+    const header = `<div class="flex justify-between items-center gap-2 mb-4"><div><div class="text-[11px]" style="color:var(--muted);">${this.esc(this.snapshot.driver_name)} · ${this.esc(this.formatDate(this.dateValue))}</div><h1 class="font-bold text-[22px]">${title}</h1></div>${selector}</div><div class="flex justify-between text-[11px] mb-2"><span><strong>${done} de ${route.stops.length}</strong> con resultado</span><span>${[route.vehicle, route.departure_time].filter(Boolean).map((part) => this.esc(part)).join(" · ")}</span></div><div class="driver-progress rounded-full mb-5" style="background:#dfe6ef;"><div class="h-full rounded-full" style="background:#245fd8;width:${route.stops.length ? done / route.stops.length * 100 : 0}%"></div></div>`
+    if (selected) {
+      this.routesContainerTarget.innerHTML = `${header}<button type="button" class="btn-ghost mb-3" data-action="driver-pwa#backToStops">← Volver</button>${this.renderStopCard(selected, route.stops.indexOf(selected))}`
+      return
+    }
+    if (this.section === "route") {
+      const next = route.stops.find((stop) => !doneStatuses.includes(stop.status))
+      const action = route.status === "published" ? `<button type="button" class="btn-primary w-full mb-3" data-action="driver-pwa#startRoute" data-route-id="${route.id}">Iniciar ruta</button>` : route.status === "in_progress" ? `<button type="button" class="btn-ghost w-full mb-3" data-action="driver-pwa#finishRoute" data-route-id="${route.id}">Finalizar ruta</button>` : ""
+      this.routesContainerTarget.innerHTML = `${header}${action}${next ? `<div class="text-[12px] font-semibold mb-2">Próxima parada</div>${this.renderStopCard(next, route.stops.indexOf(next))}` : '<div class="rh-card p-6 text-center">No hay paradas pendientes.</div>'}${this.mapMarkup()}`
+      if (this.mapVisible) this.renderMap(route)
+      return
+    }
+    const filters = [["pending", "Pendientes", route.stops.length - done], ["done", "Con resultado", done], ["all", "Todas", route.stops.length]]
+    const filtered = route.stops.filter((stop) => this.stopFilter === "all" || (this.stopFilter === "done") === doneStatuses.includes(stop.status))
+    this.routesContainerTarget.innerHTML = `${header}<div class="driver-filters flex p-1 mb-3">${filters.map(([key, label, count]) => `<button type="button" class="flex-1 rounded-lg py-2 text-[11px] font-semibold" style="background:${this.stopFilter === key ? "#e8f1ff" : "transparent"};color:${this.stopFilter === key ? "#245fd8" : "var(--text)"};" data-action="driver-pwa#selectFilter" data-filter="${key}">${label} ${count}</button>`).join("")}</div><div class="rh-card overflow-hidden">${filtered.map((stop) => `<button type="button" class="driver-stop w-full text-left flex items-center gap-3 border-b" style="border-color:var(--stroke);" data-action="driver-pwa#selectStop" data-stop-id="${stop.id}"><span class="rh-index-badge" style="background:var(--primary);">${route.stops.indexOf(stop) + 1}</span><span class="flex-1 min-w-0"><strong class="block text-[13px]">${this.esc(stop.customer_name)}</strong><span class="block text-[11px]" style="color:var(--muted);">${this.esc(stop.address)}</span><span class="driver-time">${this.esc(stop.sync_error ? "Requiere atención" : stop.pending_sync ? "Sin confirmar" : stop.time_window || "Sin horario")}</span></span><span>›</span></button>`).join("") || '<div class="p-5 text-center text-[13px]">No hay paradas para mostrar.</div>'}</div>${this.mapMarkup()}`
+    if (this.mapVisible) this.renderMap(route)
+  }
 
-    this.routesContainerTarget.innerHTML = routes.map((route) => {
-      const done = route.stops.filter((s) => ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"].includes(s.status)).length
-      const stopsHtml = route.stops.map((stop, idx) => this.renderStopCard(stop, idx)).join("")
-      const routeActionBtn = route.status === "published"
-        ? `<button type="button" class="btn-primary text-[12.5px] min-h-[36px] px-3 mt-3 w-full"
-                   data-action="click->driver-pwa#startRoute" data-route-id="${route.id}">Iniciar ruta</button>`
-        : route.status === "in_progress"
-          ? `<button type="button" class="btn-ghost text-[12.5px] min-h-[36px] px-3 mt-3 w-full"
-                     data-action="click->driver-pwa#finishRoute" data-route-id="${route.id}">Finalizar ruta</button>`
-          : ""
-      const routeStatusLabel = route.status === "completed" ? "Finalizada" : route.status === "in_progress" ? "En curso" : "Lista para salir"
+  formatDate(value) {
+    const date = new Date(`${value}T12:00:00`)
+    return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("es-AR", { weekday: "short", day: "numeric", month: "short" }).format(date).replaceAll(".", "")
+  }
 
-      return `
-        <section class="space-y-2.5 mb-6">
-          <div class="rh-card p-4">
-            <div class="flex items-center justify-between gap-2">
-              <div>
-                <h2 class="font-bold text-[16px]">${this.esc(route.name)}</h2>
-                <div class="text-[12px]" style="color:var(--muted);">
-                  ${routeStatusLabel} · Salida ${this.esc(route.departure_time)}${route.estimated_finish_time ? ` · Fin aprox. ${this.esc(route.estimated_finish_time)}` : ""}${route.vehicle ? ` · ${this.esc(route.vehicle)}` : ""}
-                </div>
-              </div>
-              <span class="pill pill-blue">${done} / ${route.stops.length}</span>
-            </div>
-            ${routeActionBtn}
-          </div>
-          ${stopsHtml}
-        </section>
-      `
-    }).join("")
+  mapMarkup() {
+    return `<button type="button" class="btn-ghost driver-map-button" data-action="driver-pwa#toggleMap">${this.mapVisible ? "Ocultar mapa" : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/></svg> Ver mapa`}</button>${this.mapVisible ? '<div class="driver-map" data-driver-map aria-label="Mapa de la vuelta"></div><p class="driver-map-note">Las líneas unen las paradas en orden y no representan calles.</p>' : ""}`
+  }
+
+  toggleMap() {
+    this.mapVisible = !this.mapVisible
+    this.renderRoutes()
+  }
+
+  destroyMap() {
+    this.mapGeneration = (this.mapGeneration || 0) + 1
+    if (this.map) this.map.remove()
+    this.map = null
+  }
+
+  async renderMap(route) {
+    const generation = this.mapGeneration
+    const container = this.element.querySelector("[data-driver-map]")
+    const located = route.stops.map((stop, index) => ({ stop, index })).filter(({ stop }) =>
+      stop.latitude != null && stop.longitude != null && Number.isFinite(Number(stop.latitude)) && Number.isFinite(Number(stop.longitude)) && Math.abs(Number(stop.latitude)) <= 90 && Math.abs(Number(stop.longitude)) <= 180)
+    if (!located.length) {
+      container.textContent = "Esta vuelta no tiene paradas con ubicación disponible."
+      return
+    }
+    try {
+      const { createMapLibreMap, maplibregl } = await import("lib/maplibre_setup")
+      if (!this.active || generation !== this.mapGeneration || !container.isConnected) return
+      const coords = located.map(({ stop }) => [Number(stop.longitude), Number(stop.latitude)])
+      this.map = createMapLibreMap(container, { center: coords[0], zoom: 13 })
+      const map = this.map
+      const bounds = new maplibregl.LngLatBounds()
+      const doneStatuses = ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"]
+      located.forEach(({ stop, index }, i) => {
+        const marker = document.createElement("div")
+        const done = doneStatuses.includes(stop.status)
+        marker.className = `rh-pin is-route${done ? " is-attended" : ""}`
+        marker.style.setProperty("--route-color", "#245fd8")
+        const label = document.createElement("span")
+        label.textContent = done ? "✓" : String(index + 1)
+        marker.appendChild(label)
+        marker.setAttribute("aria-label", `${index + 1}. ${stop.customer_name}${done ? ", con resultado" : ", pendiente"}`)
+        new maplibregl.Marker({ element: marker, anchor: "bottom" }).setLngLat(coords[i])
+          .setPopup(new maplibregl.Popup({ offset: 22 }).setText(`${index + 1}. ${stop.customer_name} · ${stop.address}`)).addTo(map)
+        bounds.extend(coords[i])
+      })
+      if (coords.length > 1) map.fitBounds(bounds, { padding: 48, maxZoom: 15, duration: 0 })
+      map.on("load", () => {
+        if (generation !== this.mapGeneration || coords.length < 2) return
+        map.addSource("driver-route", { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } } })
+        map.addLayer({ id: "driver-route-line", type: "line", source: "driver-route", paint: { "line-color": "#245fd8", "line-width": 3, "line-opacity": 0.7 } })
+      })
+    } catch (_error) {
+      if (container.isConnected) container.textContent = "No se pudo cargar el mapa. Revisá tu conexión."
+    }
   }
 
   renderStopCard(stop, idx) {
@@ -341,6 +443,10 @@ export default class extends Controller {
     if (!waterProfile && stop.amount_to_collect) metaParts.push(`Cobrar $${Number(stop.amount_to_collect).toLocaleString("es-AR")}`)
     if ((!waterProfile || !isClosed) && !stop.dynamic_catalog?.additional_products_enabled && (stop.water_planned_20l || stop.water_planned_12l)) {
       metaParts.push(`Previsto: ${stop.water_planned_20l || 0} × 20 L · ${stop.water_planned_12l || 0} × 12 L`)
+    }
+    if (waterProfile && !isClosed && stop.dynamic_catalog?.additional_products_enabled) {
+      const planned = stop.dynamic_catalog.products.filter((product) => Number(product.planned_quantity) > 0)
+      if (planned.length) metaParts.push(`Previsto: ${planned.map((product) => `${this.esc(product.name)} × ${product.planned_quantity}`).join(" · ")}`)
     }
     if (waterProfile) {
       const balance = Number(stop.account_balance || 0)
@@ -1343,7 +1449,7 @@ export default class extends Controller {
     const rejected = ops.filter((item) => item.sync_state === "rejected").length + evs.filter((item) => item.sync_state === "rejected").length
     const pending = ops.filter((item) => !["rejected", "superseded"].includes(item.sync_state)).length + evs.filter((item) => item.sync_state !== "rejected").length
     if (this.hasPendingBadgeTarget) {
-      this.pendingBadgeTarget.textContent = rejected > 0 ? `Atención (${rejected})` : pending > 0 ? `Sin confirmar (${pending})` : "Al día"
+      this.pendingBadgeTarget.textContent = rejected > 0 ? `Atención (${rejected})` : pending > 0 ? `Sin confirmar (${pending})` : navigator.onLine ? "Al día" : "Sin conexión"
     }
   }
 

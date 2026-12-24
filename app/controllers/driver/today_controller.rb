@@ -45,6 +45,11 @@ module Driver
         user_id: current_user.id,
         driver_name: current_user.name,
         fetched_at: Time.current.iso8601,
+        incidents: current_company.incidents.where(driver_id: current_user.id, scheduled_date: @date)
+          .includes(stop: :customer).prioritized.map { |incident|
+            { id: incident.id, subject: incident.subject_label, cause: incident.cause_name,
+              status: incident.status, status_label: incident.status_label }
+          },
         routes: @routes.map do |route|
           {
             id: route.id,

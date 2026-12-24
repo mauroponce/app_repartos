@@ -10,23 +10,20 @@
 
   <header class="sticky top-0 z-10 px-4 py-3 border-b flex items-center justify-between gap-2"
           style="background:var(--surface);border-color:var(--stroke);">
-    <div class="min-w-0">
-      <div class="font-bold text-[16px] truncate" data-driver-pwa-target="driverName"><%= current_user.name %></div>
-      <div class="text-[12px]" style="color:var(--muted);" data-driver-pwa-target="companyDate"><%= short_es_date(@date) %> · <%= current_company.name %></div>
-    </div>
-
+    <div class="driver-brand"><img src="/icon.png" alt=""><strong>RutaHoy</strong></div>
+    <div class="hidden"><span data-driver-pwa-target="driverName"><%= current_user.name %></span><span data-driver-pwa-target="companyDate"><%= short_es_date(@date) %> · <%= current_company.name %></span></div>
     <div class="flex items-center gap-1.5">
-      <button type="button" class="btn-ghost text-[12px] min-h-[34px] px-2.5" data-action="driver-pwa#syncNow">
+      <button type="button" class="driver-sync" data-action="driver-pwa#syncNow">
         <%= lucide_icon("RefreshCw", size: 14) %>
         <span data-driver-pwa-target="pendingBadge">Comprobando…</span>
       </button>
-      <%= button_to session_path, method: :delete, authenticity_token: !@offline_shell, class: "btn-icon", title: "Cerrar sesión", form: { data: { action: "submit->driver-pwa#beforeLogout" } } do %>
-        <%= lucide_icon("LogOut", size: 16) %>
+      <%= button_to session_path, method: :delete, authenticity_token: !@offline_shell, class: "driver-avatar", title: "Cerrar sesión", aria: { label: "Cerrar sesión" }, form: { data: { action: "submit->driver-pwa#beforeLogout" } } do %>
+        <span data-driver-pwa-target="avatar"><%= current_user.name.to_s.split.first(2).map { |part| part[0] }.join.upcase %></span>
       <% end %>
     </div>
   </header>
 
-  <div data-driver-pwa-target="statusBanner" class="px-4 py-2 text-[12px] font-semibold text-center"></div>
+  <div data-driver-pwa-target="statusBanner" class="driver-network"></div>
 
   <div data-driver-pwa-target="errorBanner" hidden
        class="mx-4 mt-2 px-3 py-2 rounded-xl text-[12.5px] font-medium flex items-center justify-between gap-2"
@@ -38,9 +35,19 @@
     </button>
   </div>
 
-  <div class="p-4" data-driver-pwa-target="routesContainer">
+  <div class="driver-content" data-driver-pwa-target="routesContainer">
     <div class="rh-card p-6 text-center text-[13px]" style="color:var(--muted);">Cargando tus rutas…</div>
   </div>
+
+  <nav aria-label="Navegación del repartidor" class="fixed bottom-0 left-0 right-0 z-20 border-t flex justify-center" style="background:var(--surface);border-color:var(--stroke);padding-bottom:env(safe-area-inset-bottom);">
+    <div class="flex w-full max-w-lg p-1 gap-1">
+      <% [["route", "Mi ruta", "Route"], ["stops", "Paradas", "ListChecks"], ["issues", "Incidencias", "CircleAlert"]].each do |section, label, icon| %>
+        <button type="button" data-action="driver-pwa#selectSection" data-section="<%= section %>" class="driver-nav flex-1 rounded-lg py-1 text-[11px] font-semibold flex flex-col items-center gap-0.5" aria-pressed="false">
+          <%= lucide_icon(icon, size: 19) %><span><%= label %></span><b class="driver-incident-count" hidden></b>
+        </button>
+      <% end %>
+    </div>
+  </nav>
 
   <%# ---- Modal de cierre de parada (offline-first) ---- %>
   <dialog data-driver-pwa-target="closeDialog"

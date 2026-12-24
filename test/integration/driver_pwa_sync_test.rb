@@ -79,6 +79,8 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     assert_equal BigDecimal("5000"), @stop.collected_amount
     assert_equal "transfer", @stop.payment_method
     assert_equal 1, @company.incidents.where(stop: @stop, outcome: "partial").count
+    get driver_today_path(date: @route.scheduled_date), as: :json
+    assert_equal [ @company.incidents.find_by!(stop: @stop).id ], response.parsed_body["incidents"].map { |incident| incident["id"] }
     assert_equal 1, @company.sync_operations.where(operation_id: operation_id).count
     assert_equal 1, @company.stops.count
 

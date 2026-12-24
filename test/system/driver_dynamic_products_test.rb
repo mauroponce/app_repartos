@@ -25,6 +25,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     fill_in "email_address", with: @driver.email_address
     fill_in "password", with: "password123"
     click_button "Ingresar"
+    click_button "Cliente dinámico"
     within "article", text: "Cliente dinámico" do
       click_button "Cerrar parada"
     end
@@ -283,6 +284,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     JS
     browser.execute_cdp("Network.enable")
     set_network(browser, offline: true)
+    show_stop "Cliente dinámico"
     within "article", text: "Cliente dinámico" do
       click_button "Cerrar parada"
     end
@@ -302,6 +304,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     page.refresh
     assert_text "Cliente parcial"
     assert_text "Sin confirmar"
+    show_stop "Cliente parcial"
     within "article", text: "Cliente parcial" do
       click_button "Cerrar parada"
     end
@@ -338,6 +341,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     JS
     assert_equal 2, restored["operations"]
     assert_equal 2, restored["evidences"]
+    show_stop "Cliente deudor"
     within "article", text: "Cliente deudor" do
       click_button "Cerrar parada"
     end
@@ -351,6 +355,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       click_button "Guardar cierre"
     end
     assert_no_selector "dialog[open]"
+    show_stop "Cliente saldo a favor"
     within "article", text: "Cliente saldo a favor" do
       click_button "Cerrar parada"
     end
@@ -359,6 +364,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       click_button "Guardar cierre"
     end
     assert_no_selector "dialog[open]"
+    show_stop "Cliente sin consumo"
     within "article", text: "Cliente sin consumo" do
       click_button "Cerrar parada"
     end
@@ -370,6 +376,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       page.accept_confirm { click_button "Guardar cierre" }
     end
     assert_no_selector "dialog[open]"
+    show_stop "Cliente reprogramado"
     within "article", text: "Cliente reprogramado" do
       click_button "Cerrar parada"
     end
@@ -396,7 +403,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     fill_in "email_address", with: @driver.email_address
     fill_in "password", with: "password123"
     click_button "Ingresar"
-    assert_text "Cierre registrado", count: 6, wait: 30
+    assert_button "Con resultado 6", wait: 30
     assert_no_text "Sin confirmar", wait: 30
     assert_text "Al día", wait: 30
     assert_equal [ "delivered", "partially_delivered", "no_purchase" ], [ @stop.reload.status, partial_stop.reload.status, debtor_stop.reload.status ]
@@ -445,6 +452,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       fill_in "email_address", with: other_driver.email_address
       fill_in "password", with: "password123"
       click_button "Ingresar"
+      show_stop "Cliente saldo desconocido"
       within "article", text: "Cliente saldo desconocido" do
         click_button "Cerrar parada"
       end
@@ -468,7 +476,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       fill_in "email_address", with: @driver.email_address
       fill_in "password", with: "password123"
       click_button "Ingresar"
-      assert_text "Sincronización automática activa"
+      assert_text "Al día"
       saved = page.evaluate_async_script <<~JS, duplicate_id, original["payload"]
         const done = arguments[arguments.length - 1];
         const [operationId, payload] = arguments;
@@ -559,17 +567,17 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       click_button "Cancelar"
     end
     page.refresh
-    assert_selector "article", text: "Cliente dinámico", count: 2
+    assert_selector 'button[data-action="driver-pwa#selectStop"]', text: "Cliente dinámico", count: 2
     browser = page.driver.browser
     browser.execute_cdp("Network.enable")
     browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
-    open_dynamic_stop(0)
+    open_dynamic_stop(@stop.id)
     within "dialog[open]" do
       click_button "Guardar cierre"
     end
     assert_no_selector "dialog[open]"
     assert_text "Saldo proyectado"
-    open_dynamic_stop(1)
+    open_dynamic_stop(second.id)
     within "dialog[open]" do
       assert_text "Deuda anterior proyectada"
       click_button "Guardar cierre"
@@ -696,6 +704,8 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     fill_in "email_address", with: @driver.email_address
     fill_in "password", with: "password123"
     click_button "Ingresar"
+    click_button "Con resultado 1", wait: 30
+    click_button "Cliente dinámico"
     assert_text "Cierre registrado", wait: 30
     assert_no_text "Sin confirmar", wait: 30
     assert_text "Al día", wait: 30
@@ -727,6 +737,8 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     fill_in "email_address", with: @driver.email_address
     fill_in "password", with: "password123"
     click_button "Ingresar"
+    click_button "Con resultado 1", wait: 30
+    click_button "Cliente dinámico"
     assert_text "Cierre registrado", wait: 30
     assert_no_text "Sin confirmar", wait: 30
     assert_text "Al día", wait: 30
@@ -760,6 +772,8 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
     page.refresh
     assert_text "Sin confirmar"
+    click_button "Con resultado 1"
+    click_button "Cliente dinámico"
     assert_text "Agua embotellada × 1"
     assert_equal "pending", @stop.reload.status
     browser.execute_cdp("Network.setBlockedURLs", urls: [])
@@ -774,14 +788,17 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
   end
   private
 
-  def open_dynamic_stop(index)
-    attempts = 0
-    begin
-      all("article", text: "Cliente dinámico").to_a.fetch(index).click_button "Cerrar parada"
-    rescue Selenium::WebDriver::Error::StaleElementReferenceError
-      attempts += 1
-      retry if attempts < 4
-      raise
+  def show_stop(name)
+    return if has_selector?("article", text: name, wait: 0)
+    click_button "Volver" if has_button?("Volver", wait: 0)
+    click_button name
+  end
+
+  def open_dynamic_stop(stop_id)
+    click_button "Volver" if has_button?("Volver", wait: 0)
+    find(%(button[data-action="driver-pwa#selectStop"][data-stop-id="#{stop_id}"])).click
+    within "article", text: "Cliente dinámico" do
+      click_button "Cerrar parada"
     end
   end
   private
