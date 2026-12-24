@@ -45,6 +45,7 @@ Todos los planes incluyen las mismas funcionalidades. Son decisiones comerciales
 - **Ejecución del repartidor (PWA):**
   - Ver las paradas ordenadas del día, abrir navegación externa (Google Maps / Waze) y cerrar cada parada (`entregado`, `parcial`, `no entregado`, `reprogramar` y, para agua, `sin compra`) con monto cobrado, motivo/observación y evidencia opcional.
   - Funcionar aunque haya señal intermitente y sincronizar sin duplicar operaciones al volver la conexión.
+  - Las jornadas descargadas se consultan sin conexión, incluso al reabrir la aplicación; si falta una, se necesita conexión para descargarla. Cada hoja queda aislada por empresa, repartidor y fecha. La cola de operaciones y evidencias permanece separada por cuenta y se sincroniza para todas las jornadas; la confirmación actualiza la hoja de la jornada correspondiente. Una hoja de una versión anterior sin fecha operativa requiere conectarse una vez para habilitar nuevos cierres.
 
 ### Integridad de visitas y cobranzas
 - El cobro pertenece a la visita física y puede registrarse aunque la entrega no se complete, se reprograme o sea parcial. Cada reintento sugiere el saldo pendiente descontando lo cobrado antes; los pagos anteriores conservan su visita original.

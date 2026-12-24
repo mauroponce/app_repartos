@@ -27,7 +27,7 @@ function waterSaleCents(stop, quantities = stop) {
 
 export default class extends Controller {
   static targets = [
-    "statusBanner", "avatar", "errorBanner", "errorMessage", "loginLink", "pendingBadge", "routesContainer", "driverName", "companyDate",
+    "statusBanner", "avatar", "dateInput", "dateLabel", "datePrevious", "dateNext", "dateToday", "errorBanner", "errorMessage", "loginLink", "pendingBadge", "routesContainer", "driverName", "companyDate",
     "closeDialog", "closeTitle", "stopId", "statusInput",
     "failureBox", "failureReason", "partialBox", "pendingPackages", "pendingMerchandise", "rescheduleBox", "rescheduleDate",
     "collectedAmount", "paymentMethod", "collectionException", "collectionExceptionConfirm", "collectionExceptionReason", "receiverName", "driverNotes", "attachmentsInput",
@@ -39,6 +39,7 @@ export default class extends Controller {
     userId: Number,
     businessType: String,
     date: String,
+    operationalDate: String,
     todayUrl: String,
     syncUrl: String,
     directUploadUrl: String
@@ -54,6 +55,8 @@ export default class extends Controller {
       return
     }
     this.snapshot = null
+    this.loadGeneration = 0
+    this.dateSelectionGeneration = 0
     this.section = "stops"
     this.stopFilter = "pending"
     this.selectedStopId = null
@@ -116,6 +119,7 @@ export default class extends Controller {
 
   disconnect() {
     this.active = false
+    this.loadGeneration++
     this.destroyMap()
     clearTimeout(this.retryTimer)
     clearInterval(this.resolutionTimer)
@@ -130,6 +134,7 @@ export default class extends Controller {
 
   updateNetworkStatus() {
     if (!this.hasStatusBannerTarget) return
+    this.updateDateControls()
     if (navigator.onLine) {
       this.statusBannerTarget.hidden = true
       this.statusBannerTarget.textContent = "Conectado · Sincronización automática activa"
@@ -137,75 +142,145 @@ export default class extends Controller {
       this.statusBannerTarget.style.color = "var(--ok)"
     } else {
       this.statusBannerTarget.hidden = false
-      this.statusBannerTarget.textContent = "Sin conexión · Los cierres se guardan en tu teléfono"
+      this.statusBannerTarget.textContent = "Sin conexión · Los cierres se guardan en tu teléfono."
       this.statusBannerTarget.style.background = "var(--amberbg)"
       this.statusBannerTarget.style.color = "var(--amber)"
     }
   }
 
+  updateDateControls() {
+    if (!this.hasDateInputTarget) return
+    this.dateInputTarget.value = this.dateValue
+    this.dateLabelTarget.textContent = this.formatDate(this.dateValue)
+    this.dateTodayTarget.hidden = !this.operationalDateValue || this.dateValue === this.operationalDateValue
+    this.dateInputTarget.disabled = this.accountChanged
+    this.datePreviousTarget.disabled = this.accountChanged
+    this.dateNextTarget.disabled = this.accountChanged
+    this.dateTodayTarget.disabled = this.accountChanged
+  }
+
+  previousDate() { this.shiftDate(-1) }
+  nextDate() { this.shiftDate(1) }
+  goToday() { this.changeDate(this.operationalDateValue) }
+  selectDate(event) { this.changeDate(event.currentTarget.value) }
+
+  shiftDate(days) {
+    const date = new Date(`${this.dateValue}T12:00:00Z`)
+    date.setUTCDate(date.getUTCDate() + days)
+    this.changeDate(date.toISOString().slice(0, 10))
+  }
+
+  async changeDate(date) {
+    this.dateSelectionGeneration++
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date === this.dateValue || this.accountChanged) {
+      this.updateDateControls()
+      return
+    }
+    this.dateValue = date
+    this.snapshot = null
+    this.selectedRouteId = null
+    this.selectedStopId = null
+    this.stopFilter = date < this.operationalDateValue ? "all" : "pending"
+    this.destroyMap()
+    this.dismissError()
+    this.updateDateControls()
+    this.saveOfflineContext(date)
+    this.routesContainerTarget.innerHTML = '<div class="rh-card p-6 text-center">Cargando la jornada…</div>'
+    await this.loadRoutes()
+  }
+
+  saveOfflineContext(date) {
+    if (this.accountChanged) return
+    try {
+      localStorage.setItem("rutahoy:offline-context", JSON.stringify({ companyId: this.companyIdValue,
+        userId: this.userIdValue, businessType: this.businessTypeValue, date, operationalDate: this.operationalDateValue }))
+    } catch (_error) {
+      this.showError("No se pudo guardar la jornada para reabrirla sin conexión.")
+    }
+  }
+
+  isOperationalDate() {
+    return !!this.operationalDateValue && this.dateValue === this.operationalDateValue
+  }
+
   async loadRoutes() {
     if (this.accountChanged) return
-    // 1. Cargar snapshot offline primero para respuesta instantánea
-    const cached = await OfflineDB.loadSnapshot(this.dateValue)
+    const date = this.dateValue
+    const generation = ++this.loadGeneration
+    const current = () => this.active && !this.accountChanged && this.dateValue === date && this.loadGeneration === generation
+    const cached = await OfflineDB.loadSnapshot(date)
+    if (!current()) return
     const compatibleCache = cached && (cached.business_type === this.businessTypeValue ||
       (this.businessTypeValue === "general_delivery" && !cached.business_type)) &&
       (this.businessTypeValue !== "water_delivery" || cached.snapshot_version === 2)
     if (compatibleCache) {
-      this.snapshot = await this.mergePendingIntoSnapshot(cached)
+      const merged = await this.mergePendingIntoSnapshot(cached)
+      if (!current()) return
+      this.snapshot = merged
       if (this.element.dataset.offlineShell === "true") {
+        if (!this.operationalDateValue) this.operationalDateValue = cached.operational_date || ""
+        if (!this.operationalDateValue) this.showError("Conectate para validar la fecha de esta hoja. Los registros pendientes siguen guardados.")
         this.driverNameTarget.textContent = cached.driver_name || "Repartidor"
         this.avatarTarget.textContent = (cached.driver_name || "R").trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()
-        this.companyDateTarget.textContent = `${this.dateValue} · ${cached.company_name || ""}`
+        this.companyDateTarget.textContent = `${date} · ${cached.company_name || ""}`
       }
+      this.updateDateControls()
       this.renderRoutes()
     } else if (cached) {
       this.showError("La ruta guardada usa una versión anterior. Conectate para actualizarla; tus cierres pendientes siguen guardados.")
     }
 
-    // 2. Si hay conexión, refrescar desde el servidor (aplicando operaciones pendientes encima)
     if (navigator.onLine) {
       try {
-        const res = await fetch(this.todayUrlValue, { headers: { Accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(15000) })
+        const url = new URL(this.todayUrlValue, window.location.origin)
+        url.searchParams.set("date", date)
+        const res = await fetch(url, { headers: { Accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(15000) })
+        if (!current()) return
         if (res.ok) {
           const fresh = await res.json()
-          if (!this.active || this.accountChanged) return
+          if (!current()) return
           if (!this.identityMatches(fresh)) return this.lockForAccountChange()
-          this.snapshot = await this.mergePendingIntoSnapshot(fresh)
+          if (fresh.date !== date) throw new Error("La fecha recibida no coincide")
+          const merged = await this.mergePendingIntoSnapshot(structuredClone(fresh))
+          if (!current()) return
+          this.operationalDateValue = fresh.operational_date
+          if (this.errorMessageTarget.textContent === "Conectate para validar la fecha de esta hoja. Los registros pendientes siguen guardados.") this.dismissError()
+          this.snapshot = merged
+          this.updateDateControls()
           this.renderRoutes()
           try {
-            await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
-            if (this.active && !this.accountChanged && this.businessTypeValue === "water_delivery") {
-              localStorage.setItem("rutahoy:offline-context", JSON.stringify({ companyId: this.companyIdValue,
-                userId: this.userIdValue, businessType: this.businessTypeValue, date: this.dateValue }))
-            }
+            await OfflineDB.saveFreshSnapshot(date, fresh,
+              (snapshot, operations) => this.mergeOperationsIntoSnapshot(snapshot, operations), current)
+            if (current()) this.saveOfflineContext(date)
           } catch (_error) {
-            this.showError("No se pudo guardar la hoja de ruta para usarla sin conexión. Recargá la página y revisá el almacenamiento del navegador.")
+            if (current()) this.showError("No se pudo guardar la hoja de ruta para usarla sin conexión. Recargá la página y revisá el almacenamiento del navegador.")
           }
         }
       } catch (_err) {
-        // Mantenemos el snapshot offline sin romper la UX
+        // Se conserva únicamente el snapshot correspondiente a la fecha solicitada.
       }
     }
 
-    if (!this.snapshot) {
-      this.routesContainerTarget.innerHTML = `
-        <div class="rh-card p-8 text-center">
-          <div class="font-bold text-[15px] mb-1">Sin datos offline para hoy</div>
-          <p class="text-[13px]" style="color:var(--muted);">Conectate una vez para descargar tus rutas asignadas.</p>
-        </div>
-      `
+    if (current() && !this.snapshot) {
+      this.routesContainerTarget.innerHTML = `<div class="rh-card p-8 text-center"><div class="font-bold text-[15px] mb-1">No hay datos guardados para esta fecha</div><p class="text-[13px]" style="color:var(--muted);">Conectate para descargar la jornada.</p></div>`
     }
   }
 
   async mergePendingIntoSnapshot(snapshot) {
-    const pendingOps = await OfflineDB.listOperations()
+    return this.mergeOperationsIntoSnapshot(snapshot, await OfflineDB.listOperations())
+  }
+
+  mergeOperationsIntoSnapshot(snapshot, pendingOps) {
     pendingOps.forEach((op) => {
       if (op.sync_state === "superseded") return
       if (op.sync_state === "rejected") {
         if (op.action_type === "close_stop") {
           snapshot.routes.forEach((route) => {
             const stop = route.stops.find((item) => item.id === op.payload.stop_id)
-            if (stop) stop.sync_error = op.error_message || "Operación rechazada"
+            if (stop) {
+              stop.pending_sync = false
+              stop.sync_error = op.error_message || "Operación rechazada"
+            }
           })
         }
         return
@@ -326,7 +401,7 @@ export default class extends Controller {
       return
     }
     if (!routes.length) {
-      this.routesContainerTarget.innerHTML = '<div class="rh-card p-8 text-center"><div class="font-bold">No tenés rutas publicadas para hoy</div></div>'
+      this.routesContainerTarget.innerHTML = `<div class="rh-card p-8 text-center"><div class="font-bold">No tenés rutas publicadas para ${this.isOperationalDate() ? "hoy" : "esta fecha"}</div></div>`
       return
     }
     const route = routes.find((item) => item.id === this.selectedRouteId) || routes[0]
@@ -343,7 +418,7 @@ export default class extends Controller {
     }
     if (this.section === "route") {
       const next = route.stops.find((stop) => !doneStatuses.includes(stop.status))
-      const action = route.status === "published" ? `<button type="button" class="btn-primary w-full mb-3" data-action="driver-pwa#startRoute" data-route-id="${route.id}">Iniciar ruta</button>` : route.status === "in_progress" ? `<button type="button" class="btn-ghost w-full mb-3" data-action="driver-pwa#finishRoute" data-route-id="${route.id}">Finalizar ruta</button>` : ""
+      const action = !this.isOperationalDate() ? "" : route.status === "published" ? `<button type="button" class="btn-primary w-full mb-3" data-action="driver-pwa#startRoute" data-route-id="${route.id}">Iniciar ruta</button>` : route.status === "in_progress" ? `<button type="button" class="btn-ghost w-full mb-3" data-action="driver-pwa#finishRoute" data-route-id="${route.id}">Finalizar ruta</button>` : ""
       this.routesContainerTarget.innerHTML = `${header}${action}${next ? `<div class="text-[12px] font-semibold mb-2">Próxima parada</div>${this.renderStopCard(next, route.stops.indexOf(next))}` : '<div class="rh-card p-6 text-center">No hay paradas pendientes.</div>'}${this.mapMarkup()}`
       if (this.mapVisible) this.renderMap(route)
       return
@@ -498,13 +573,13 @@ export default class extends Controller {
         ${navButtons}
 
         <div class="mt-3 pt-3 border-t flex gap-2" style="border-color:var(--stroke);">
-          <button type="button" class="btn-primary flex-1 min-h-[42px]" ${isClosed || stop.pending_sync || stop.sync_error ? "disabled" : ""}
+          <button type="button" class="btn-primary flex-1 min-h-[42px]" ${isClosed || stop.pending_sync || stop.sync_error || !this.isOperationalDate() ? "disabled" : ""}
                   data-action="click->driver-pwa#openCloseModal"
                   data-stop-id="${stop.id}"
                   data-default-status="delivered">
-            ${isClosed ? "Cierre registrado" : stop.sync_error ? "Requiere atención" : "Cerrar parada"}
+            ${isClosed ? "Cierre registrado" : !this.isOperationalDate() ? "Solo consulta" : stop.sync_error ? "Requiere atención" : "Cerrar parada"}
           </button>
-          ${stop.sync_error ? `<button type="button" class="btn-ghost min-h-[42px]" data-action="click->driver-pwa#reviewRejectedClosure" data-stop-id="${stop.id}">${waterProfile ? "Revisar cierre" : "Reintentar cierre"}</button>` : ""}
+          ${stop.sync_error && this.isOperationalDate() ? `<button type="button" class="btn-ghost min-h-[42px]" data-action="click->driver-pwa#reviewRejectedClosure" data-stop-id="${stop.id}">${waterProfile ? "Revisar cierre" : "Reintentar cierre"}</button>` : ""}
         </div>
       </article>
     `
@@ -515,6 +590,7 @@ export default class extends Controller {
   }
 
   openCloseModalForStop(stopId) {
+    if (!this.isOperationalDate()) return
     const stop = this.findStop(stopId)
     if (!stop) return
 
@@ -890,22 +966,19 @@ export default class extends Controller {
   }
 
   async enqueueRouteAction(routeId, actionType, nextStatus) {
+    if (!this.isOperationalDate()) return
     if (!routeId) return
+    const date = this.dateValue
     await OfflineDB.enqueueOperation({
       operation_id: generateUuid(),
       action_type: actionType,
+      date,
       client_recorded_at: new Date().toISOString(),
       payload: { delivery_route_id: routeId },
       created_at: Date.now()
-    })
+    }, (snapshot, op) => this.mergeOperationsIntoSnapshot(snapshot, [op]))
 
-    const route = (this.snapshot?.routes || []).find((r) => r.id === routeId)
-    if (route) {
-      route.status = nextStatus
-      route.pending_sync = true
-      await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
-      this.renderRoutes()
-    }
+    if (this.dateValue === date) await this.loadRoutes()
 
     await this.updatePendingBadge()
     if (navigator.onLine) this.syncNow()
@@ -927,6 +1000,8 @@ export default class extends Controller {
   }
 
   async performClosure() {
+    if (!this.isOperationalDate()) return
+    const operationDate = this.dateValue
     const stopId = parseInt(this.stopIdTarget.value, 10)
     const status = this.statusInputTarget.value
     const waterProfile = this.isWaterDelivery()
@@ -1066,40 +1141,14 @@ export default class extends Controller {
     await OfflineDB.enqueueClosure({
       operation_id: operationId,
       action_type: "close_stop",
+      date: operationDate,
       client_recorded_at: nowIso,
       payload,
       created_at: Date.now()
-    }, queuedEvidences, this.revisingOperationId)
+    }, queuedEvidences, this.revisingOperationId,
+    (snapshot, op) => this.mergeOperationsIntoSnapshot(snapshot, [op]))
 
-    // Actualización optimista inmediata en memoria + IndexedDB
-    const stop = this.findStop(stopId)
-    if (stop) {
-      if (this.dynamicMode) this.applyLocalDynamicOperation(this.snapshot, stop, payload)
-      else if (waterProfile) this.applyLocalWaterOperation(this.snapshot, payload)
-      stop.status = status
-      stop.collected_amount = payload.collected_amount
-      stop.payment_method = payload.payment_method
-      stop.failure_reason = payload.failure_reason
-      stop.rescheduled_to_date = payload.rescheduled_to_date
-      stop.receiver_name = payload.receiver_name
-      stop.driver_notes = payload.driver_notes
-      if (!this.dynamicMode) {
-        stop.water_delivered_20l = payload.water_delivered_20l
-        stop.water_delivered_12l = payload.water_delivered_12l
-        stop.water_returned_20l = payload.water_returned_20l
-        stop.water_returned_12l = payload.water_returned_12l
-        stop.water_pending_20l = payload.water_pending_20l || 0
-        stop.water_pending_12l = payload.water_pending_12l || 0
-      }
-      stop.pending_sync = true
-      stop.sync_error = null
-      try {
-        await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
-      } catch (_error) {
-        this.showError("El cierre quedó guardado; no se pudo actualizar la hoja local.")
-      }
-      this.renderRoutes()
-    }
+    if (this.dateValue === operationDate) await this.loadRoutes()
 
     this.closeModal()
     await this.updatePendingBadge()
@@ -1269,15 +1318,7 @@ export default class extends Controller {
           if (res.ok) {
             const data = await res.json()
             if (data.status !== "applied" || String(data.operation_id || "").toLowerCase() !== String(op.operation_id).toLowerCase()) throw new Error("Confirmación inválida")
-            await OfflineDB.completeOperation(op.operation_id)
-            if (op.action_type === "close_stop") {
-              const stop = this.findStop(Number(op.payload.stop_id))
-              if (stop) {
-                stop.pending_sync = false
-                await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
-                this.renderRoutes()
-              }
-            }
+            await this.refreshAndCompleteOperation(op, data.scheduled_date)
           } else if ([400, 404, 409, 422].includes(res.status)) {
             const data = await res.json().catch(() => ({}))
             if (data.code === "session_changed") {
@@ -1286,8 +1327,10 @@ export default class extends Controller {
             }
             const message = data.error_message || data.error || "No se pudo aplicar una operación por datos inválidos."
             this.showError(`${message} Avisá a administración; el registro permanece en este teléfono.`)
-            await OfflineDB.rejectOperation(op, message)
-            await this.markRejectedLocally(op, message)
+            const date = data.scheduled_date || await OfflineDB.findOperationDate(op)
+            this.loadGeneration++
+            await OfflineDB.rejectOperationWithSnapshot(op, message, date)
+            this.loadGeneration++
           } else {
             this.showTransientSyncError(`Error al sincronizar (${res.status}). Los cambios pendientes se reintentarán automáticamente.`)
             transientFailure = true
@@ -1375,8 +1418,15 @@ export default class extends Controller {
       let resolvedCount = 0
       for (const id of resolvedIds) {
         if (!remainingEvidence.some((ev) => ev.operation_id === id)) {
-          await OfflineDB.completeOperation(id)
-          resolvedCount++
+          const resolved = ops.find((op) => op.operation_id === id)
+          try {
+            if (resolved) {
+              await this.refreshAndCompleteOperation(resolved)
+              resolvedCount++
+            }
+          } catch (_error) {
+            transientFailure = true
+          }
         }
       }
 
@@ -1408,6 +1458,30 @@ export default class extends Controller {
         if (this.active && (this.syncRequested || newOperations)) this.retryTimer = setTimeout(() => this.syncNow(), 0)
       }
     }
+  }
+
+  async refreshAndCompleteOperation(op, serverDate) {
+    const date = serverDate || await OfflineDB.findOperationDate(op)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) throw new Error("No se pudo identificar la jornada")
+    const url = new URL(this.todayUrlValue, window.location.origin)
+    url.searchParams.set("date", date)
+    const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15000) })
+    if (response.status === 401 || response.type === "opaqueredirect") {
+      this.showSessionExpired()
+      throw new Error("Sesión vencida")
+    }
+    if (!response.ok) throw new Error("No se pudo actualizar la jornada")
+    const snapshot = await response.json()
+    if (!this.identityMatches(snapshot)) {
+      this.lockForAccountChange()
+      throw new Error("Cambió la cuenta")
+    }
+    if (snapshot.date !== date || this.accountChanged || !this.active) throw new Error("La jornada no coincide")
+    // Invalidar lecturas que pudieron empezar antes de la confirmación.
+    this.loadGeneration++
+    await OfflineDB.commitSyncedSnapshot(date, snapshot, op.operation_id,
+      (fresh, remaining) => this.mergeOperationsIntoSnapshot(fresh, remaining))
+    this.loadGeneration++
   }
 
   uploadEvidenceDirectly(evidence) {
@@ -1526,17 +1600,8 @@ export default class extends Controller {
     this.showError("Cambió la cuenta. Los registros locales de la cuenta anterior no se enviarán con esta sesión.")
   }
 
-  async markRejectedLocally(op, message) {
-    if (op.action_type !== "close_stop") return
-    const stop = this.findStop(Number(op.payload.stop_id))
-    if (!stop) return
-    stop.pending_sync = false
-    stop.sync_error = message
-    await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
-    this.renderRoutes()
-  }
-
   async reviewRejectedClosure(event) {
+    if (!this.isOperationalDate()) return
     if (!this.isWaterDelivery()) {
       const stopId = Number(event.currentTarget.dataset.stopId)
       const rejected = (await OfflineDB.listOperations()).find((op) =>
@@ -1544,14 +1609,10 @@ export default class extends Controller {
       )
       if (!rejected) return
       const newId = generateUuid()
-      await OfflineDB.enqueueClosure({ ...rejected, operation_id: newId, sync_state: undefined, error_message: undefined, created_at: Date.now() }, [], rejected.operation_id)
-      const stop = this.findStop(stopId)
-      if (stop) {
-        stop.sync_error = null
-        stop.pending_sync = true
-        await OfflineDB.saveSnapshot(this.dateValue, this.snapshot)
-        this.renderRoutes()
-      }
+      const date = this.dateValue
+      await OfflineDB.enqueueClosure({ ...rejected, date, operation_id: newId, sync_state: undefined, error_message: undefined, created_at: Date.now() }, [], rejected.operation_id,
+        (snapshot, op) => this.mergeOperationsIntoSnapshot(snapshot, [op]))
+      if (this.dateValue === date) await this.loadRoutes()
       await this.updatePendingBadge()
       if (navigator.onLine) this.syncNow()
       return

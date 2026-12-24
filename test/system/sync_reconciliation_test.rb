@@ -11,7 +11,7 @@ class SyncReconciliationTest < ApplicationSystemTestCase
     fill_in "password", with: "password123"
     click_button "Ingresar"
     assert_current_path driver_today_path
-    assert_text "Sincronización automática activa"
+    assert_text "Al día"
     driver.sessions.destroy_all
     operation_id = SecureRandom.uuid
     page.evaluate_async_script <<~JS, route.id, operation_id
@@ -45,7 +45,7 @@ class SyncReconciliationTest < ApplicationSystemTestCase
     fill_in "password", with: "password123"
     click_button "Ingresar"
     assert_current_path driver_today_path
-    assert_text "Sincronización automática activa"
+    assert_text "Al día"
     first = SecureRandom.uuid
     second = SecureRandom.uuid
     page.evaluate_async_script <<~JS, route.id, first, second
@@ -103,7 +103,7 @@ class SyncReconciliationTest < ApplicationSystemTestCase
       fill_in "password", with: "password123"
       click_button "Ingresar"
       assert_current_path driver_today_path
-      assert_text "Sincronización automática activa"
+      assert_text "Al día"
       enqueue_result = page.evaluate_async_script <<~JS, duplicate, payload.stringify_keys
         const done = arguments[arguments.length - 1];
         import('lib/offline_db').then(async ({ OfflineDB, generateUuid }) => {

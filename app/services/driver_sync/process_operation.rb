@@ -88,6 +88,14 @@ module DriverSync
 
     private
 
+    def reject_future_route(sync_op, route)
+      return false if route.scheduled_date <= Time.current.in_time_zone(@company.time_zone).to_date
+
+      sync_op.status = "rejected"
+      sync_op.error_message = "La jornada todavía no comenzó."
+      true
+    end
+
     def apply_start_route(sync_op, payload)
       route = @company.delivery_routes.find_by(id: payload["delivery_route_id"], driver_id: @user.id)
       unless route
@@ -97,6 +105,8 @@ module DriverSync
       end
 
       sync_op.delivery_route = route
+      route.lock!
+      return if reject_future_route(sync_op, route)
       unless %w[published in_progress].include?(route.status)
         sync_op.status = route.status == "completed" ? "applied" : "rejected"
         sync_op.error_message = "La ruta todavía no está publicada." if sync_op.status == "rejected"
@@ -125,6 +135,7 @@ module DriverSync
 
       sync_op.delivery_route = route
       route.lock!
+      return if reject_future_route(sync_op, route)
       unless %w[published in_progress completed].include?(route.status)
         sync_op.status = "rejected"
         sync_op.error_message = "La ruta todavía no está publicada."
@@ -175,6 +186,7 @@ module DriverSync
       sync_op.delivery_route = route
       @authorized_stop_id = stop.id
       @authorized_route_id = route.id
+      return if reject_future_route(sync_op, route)
 
       if stop.closed? || stop.status == "skipped"
         sync_op.status = "conflict"

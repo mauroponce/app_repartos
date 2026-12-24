@@ -22,6 +22,7 @@ module Driver
       render json: {
         operation_id: result.operation.operation_id,
         status: result.operation.status,
+        scheduled_date: result.operation.delivery_route&.scheduled_date&.iso8601,
         idempotent_replay: result.idempotent_replay,
         error_message: result.operation.error_message
       }, status: result.operation.status == "applied" ? :ok : :unprocessable_entity

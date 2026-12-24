@@ -39,7 +39,7 @@
           const root = document.querySelector('[data-controller="driver-pwa"]');
           let context;
           try { context = JSON.parse(localStorage.getItem('rutahoy:offline-context')); } catch (_) {}
-          if (!context || context.businessType !== 'water_delivery' || !context.companyId || !context.userId || !/^\d{4}-\d{2}-\d{2}$/.test(context.date)) {
+          if (!context || !['water_delivery', 'general_delivery'].includes(context.businessType) || !context.companyId || !context.userId || !/^\d{4}-\d{2}-\d{2}$/.test(context.date)) {
             root.removeAttribute('data-controller');
             root.innerHTML = '<div class="rh-card p-6">Conectate e ingresá para descargar tu reparto antes de usarlo sin conexión.</div>';
             return;
@@ -48,8 +48,17 @@
           root.dataset.driverPwaUserIdValue = context.userId;
           root.dataset.driverPwaBusinessTypeValue = context.businessType;
           root.dataset.driverPwaDateValue = context.date;
+          root.dataset.driverPwaOperationalDateValue = context.operationalDate || '';
           root.dataset.driverPwaTodayUrlValue = '/repartidor/hoy.json?date=' + encodeURIComponent(context.date);
           root.dataset.offlineShell = 'true';
+          const water = context.businessType === 'water_delivery';
+          root.querySelectorAll('[data-offline-water-only]').forEach((item) => {
+            if (!water && item.tagName === 'OPTION') item.remove(); else item.hidden = !water;
+          });
+          root.querySelectorAll('[data-offline-general-only]').forEach((item) => {
+            if (water && item.tagName === 'OPTION') item.remove(); else item.hidden = water;
+          });
+          root.querySelector('[data-driver-pwa-target="genericCollectionBox"]').hidden = water;
         })();
       </script>
     <% end %>

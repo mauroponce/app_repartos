@@ -65,6 +65,104 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     ContainerBalances::IntegrityAudit.call(company: @company).each_value { |entries| assert_empty entries }
   end
 
+  test "cambia entre jornadas offline y sincroniza la entrega en su jornada original" do
+    yesterday = Date.current - 1
+    previous_customer = @company.customers.create!(name: "Cliente de ayer", street: "Paz", locality: @customer.locality)
+    previous_route = @company.delivery_routes.create!(scheduled_date: yesterday, driver: @driver, status: "published")
+    @company.stops.create!(customer: previous_customer, delivery_route: previous_route, scheduled_date: yesterday)
+    within "dialog[open]" do
+      click_button "Cancelar"
+    end
+    page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      navigator.serviceWorker.ready.then(() => {
+        if (navigator.serviceWorker.controller) return done(true);
+        navigator.serviceWorker.addEventListener('controllerchange', () => done(true), { once: true });
+      });
+    JS
+    find('button[aria-label="Día anterior"]').click
+    assert_text "Cliente de ayer"
+    click_button "Hoy"
+    assert_text "Cliente dinámico"
+    cached = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => done(!!(await OfflineDB.loadSnapshot('#{yesterday.iso8601}')) && !!(await OfflineDB.loadSnapshot('#{Date.current.iso8601}'))));
+    JS
+    assert cached
+    click_button "Cliente dinámico"
+    click_button "Cerrar parada"
+    browser = page.driver.browser
+    browser.execute_cdp("Network.enable")
+    set_network(browser, offline: true)
+    within "dialog[open]" do
+      fill_in "Efectivo recibido ($)", with: "500"
+      find("[aria-label='Aumentar Devueltos Sifón']").click
+      page.execute_script <<~JS
+        const files = new DataTransfer();
+        files.items.add(new File(['%PDF-1.4 evidencia'], 'evidencia.pdf', { type: 'application/pdf' }));
+        document.querySelector('[data-driver-pwa-target=attachmentsInput]').files = files.files;
+        const root = document.querySelector('[data-controller="signature-pad"]');
+        const signature = window.Stimulus.getControllerForElementAndIdentifier(root, 'signature-pad');
+        signature.ctx.beginPath(); signature.ctx.moveTo(10, 10); signature.ctx.lineTo(50, 35); signature.ctx.stroke(); signature.hasStrokes = true;
+      JS
+      click_button "Guardar cierre"
+    end
+    assert_no_selector "dialog[open]"
+    assert_text "Sin confirmar"
+    find('button[aria-label="Día anterior"]').click
+    assert_text "Cliente de ayer"
+    assert_text "Sin confirmar"
+    find('button[aria-label="Día siguiente"]').click
+    click_button "Con resultado 1"
+    click_button "Cliente dinámico"
+    assert_text "Soda × 1"
+    before = offline_journey_state
+    assert_equal 1, before["operations"].length
+    assert_equal 2, before["evidences"].length
+    assert_equal "550.0", before["operations"].first.dig("payload", "product_lines").find { |line| line["product_id"] == @soda.id }["unit_price"]
+    page.refresh
+    assert_text "Sin confirmar"
+    assert_equal before, offline_journey_state
+    find('button[aria-label="Día anterior"]').click
+    assert_text "Cliente de ayer"
+    page.execute_script <<~JS
+      window.originalFetchForJourneyTest = window.fetch;
+      window.fetch = async (...args) => {
+        if (args[1]?.method === 'POST' && String(args[0]).includes('/sincronizar')) {
+          document.documentElement.dataset.syncWaiting = 'true';
+          await new Promise(resolve => window.releaseJourneySync = resolve);
+        }
+        return window.originalFetchForJourneyTest(...args);
+      };
+    JS
+    set_network(browser, offline: false)
+    page.execute_script("window.dispatchEvent(new Event('online'))")
+    assert_selector 'html[data-sync-waiting="true"]', visible: :all, wait: 20
+    find('button[aria-label="Día siguiente"]').click
+    assert_button "Con resultado 1"
+    find('button[aria-label="Día anterior"]').click
+    assert_text "Cliente de ayer"
+    page.execute_script("window.releaseJourneySync()")
+    assert_text "Al día", wait: 40
+    assert_equal "delivered", @stop.reload.status
+    assert_equal 2550, @stop.water_delivered_value
+    assert_equal 1, @stop.water_account_entries.where(kind: "sale").count
+    assert_equal 500, @stop.water_payments.sole.amount
+    assert_equal 3, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+    assert_equal 2, @stop.stop_evidences.count
+    saved = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => done(await OfflineDB.loadSnapshot('#{Date.current.iso8601}')));
+    JS
+    saved_stop = saved.fetch("routes").flat_map { |route| route.fetch("stops") }.find { |stop| stop["id"] == @stop.id }
+    assert_equal "delivered", saved_stop.fetch("status")
+    assert_not saved_stop["pending_sync"]
+    assert_empty offline_journey_state["operations"]
+    assert_empty offline_journey_state["evidences"]
+  ensure
+    set_network(browser, offline: false) if browser
+  end
+
   test "reapertura offline respeta cierre de sesión y cambio de empresa" do
     within "dialog[open]" do
       click_button "Cancelar"
@@ -787,6 +885,14 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
   end
   private
+
+  def offline_journey_state
+    page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => done({ operations: await OfflineDB.listOperations(),
+        evidences: (await OfflineDB.listEvidences()).map((e) => ({ id: e.evidence_uuid, operation_id: e.operation_id, kind: e.kind, size: e.blob.size })) }));
+    JS
+  end
 
   def show_stop(name)
     return if has_selector?("article", text: name, wait: 0)

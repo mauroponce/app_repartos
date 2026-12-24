@@ -28,6 +28,7 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
       payload: { delivery_route_id: @route.id }
     }, as: :json
     assert_response :ok
+    assert_equal @route.scheduled_date.iso8601, response.parsed_body["scheduled_date"]
     assert_equal "in_progress", @route.reload.status
 
     op_id = SecureRandom.uuid
@@ -49,6 +50,7 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     }, as: :json
     assert_response :ok
     assert_equal true, response.parsed_body["idempotent_replay"]
+    assert_equal @route.scheduled_date.iso8601, response.parsed_body["scheduled_date"]
 
     # Rechazo 422 por fecha de reprogramación inválida
     post driver_sync_operations_path, params: {

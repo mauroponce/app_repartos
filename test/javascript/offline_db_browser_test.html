@@ -26,6 +26,7 @@
     const otherCompany = await probe(2, 1, "read")
     const same = await probe(1, 1, "read")
     const protectedLogout = await probe(1, 1, "clear-pending")
+    const multiDate = await probe(1, 1, "multi-date")
     // Simular una migración futura sin cambiar la versión de producción.
     const upgradePreserves = await new Promise((resolve, reject) => {
       const name = "rutahoy_driver_pwa_v2_88_88"
@@ -93,7 +94,7 @@
       }
     })
     await new Promise((resolve) => { const request = indexedDB.deleteDatabase("rutahoy_driver_pwa_v1"); request.onsuccess = resolve })
-    const valid = first.ok && duplicate.rejected && duplicate.routeRejected && duplicate.evidenceRejected && duplicate.rolledBack && duplicate.quantity === 2 && duplicate.evidences === 1 && other.snapshot === null && other.operations === 0 &&
+    const valid = first.ok && multiDate.ok && duplicate.rejected && duplicate.routeRejected && duplicate.evidenceRejected && duplicate.rolledBack && duplicate.quantity === 2 && duplicate.evidences === 1 && other.snapshot === null && other.operations === 0 &&
       otherCompany.snapshot === null && otherCompany.operations === 0 &&
       same.snapshot?.secret === "empresa 1" && same.operations === 1 && protectedLogout.rejected &&
       protectedLogout.operations === 1 && protectedLogout.snapshot?.secret === "empresa 1" && cleared.ok &&

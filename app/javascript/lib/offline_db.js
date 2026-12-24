@@ -130,18 +130,85 @@ export const OfflineDB = {
     return rec?.data || null
   },
 
-  async enqueueOperation(op) {
+  async saveFreshSnapshot(date, snapshot, mergeOperations, current) {
+    const db = await openDB()
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["cache", "operations"], "readwrite")
+      const query = tx.objectStore("operations").getAll()
+      query.onsuccess = () => {
+        if (!current()) return
+        try {
+          const merged = mergeOperations(snapshot, query.result)
+          tx.objectStore("cache").put({ key: `today:${date}`, data: merged, saved_at: Date.now() })
+        } catch (_error) { tx.abort() }
+      }
+      tx.oncomplete = resolve
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error || new Error("No se pudo guardar la jornada"))
+    })
+  },
+
+  async findOperationDate(op) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(op.date || "")) return op.date
+    const records = await withStore("cache", "readonly", (s) => s.getAll())
+    const matches = (records || []).filter((record) => (record.data?.routes || []).some((route) =>
+      op.action_type === "close_stop" ? (route.stops || []).some((stop) => Number(stop.id) === Number(op.payload?.stop_id)) :
+        Number(route.id) === Number(op.payload?.delivery_route_id)))
+    return matches.length === 1 ? matches[0].key.replace(/^today:/, "") : null
+  },
+
+  async commitSyncedSnapshot(date, snapshot, operationId, mergeOperations) {
+    const db = await openDB()
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["cache", "operations"], "readwrite")
+      const operations = tx.objectStore("operations")
+      const query = operations.getAll()
+      query.onsuccess = () => {
+        try {
+          const completed = new Set([operationId])
+          let previousSize
+          do {
+            previousSize = completed.size
+            query.result.filter((op) => op.sync_state === "superseded" && completed.has(op.superseded_by))
+              .forEach((op) => completed.add(op.operation_id))
+          } while (completed.size !== previousSize)
+          const remaining = query.result.filter((op) => !completed.has(op.operation_id))
+          const merged = mergeOperations(snapshot, remaining)
+          tx.objectStore("cache").put({ key: `today:${date}`, data: merged, saved_at: Date.now() })
+          completed.forEach((id) => operations.delete(id))
+        } catch (_error) { tx.abort() }
+      }
+      tx.oncomplete = resolve
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error || new Error("No se pudo guardar la confirmación de la jornada"))
+    })
+  },
+
+  async enqueueOperation(op, updateSnapshot) {
+    if (updateSnapshot) return this.enqueueClosure(op, [], null, updateSnapshot)
     return withStore("operations", "readwrite", (s) => s.add(op))
   },
 
-  async enqueueClosure(op, evidences, revisingOperationId) {
+  async enqueueClosure(op, evidences, revisingOperationId, updateSnapshot) {
     const db = await openDB()
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(["operations", "evidences"], "readwrite")
+      const tx = db.transaction(updateSnapshot ? ["operations", "evidences", "cache"] : ["operations", "evidences"], "readwrite")
       const operations = tx.objectStore("operations")
       const attachments = tx.objectStore("evidences")
       operations.add(op)
       evidences.forEach((evidence) => attachments.add(evidence))
+      if (updateSnapshot) {
+        const cache = tx.objectStore("cache")
+        const saved = cache.get(`today:${op.date}`)
+        saved.onsuccess = () => {
+          try {
+            if (!saved.result) throw new Error("No se encontró la jornada guardada")
+            saved.result.data = updateSnapshot(saved.result.data, op)
+            saved.result.saved_at = Date.now()
+            cache.put(saved.result)
+          } catch (_error) { tx.abort() }
+        }
+      }
       if (revisingOperationId) {
         const old = operations.get(revisingOperationId)
         old.onsuccess = () => {
@@ -192,6 +259,30 @@ export const OfflineDB = {
       tx.oncomplete = resolve
       tx.onerror = () => reject(tx.error)
       tx.onabort = () => reject(tx.error || new Error("No se pudo confirmar la operación"))
+    })
+  },
+
+  async rejectOperationWithSnapshot(op, message, date) {
+    const db = await openDB()
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["cache", "operations"], "readwrite")
+      tx.objectStore("operations").put({ ...op, sync_state: "rejected", error_message: message })
+      if (date && op.action_type === "close_stop") {
+        const cache = tx.objectStore("cache")
+        const request = cache.get(`today:${date}`)
+        request.onsuccess = () => {
+          const record = request.result
+          const stop = (record?.data?.routes || []).flatMap((route) => route.stops || [])
+            .find((item) => Number(item.id) === Number(op.payload.stop_id))
+          if (!stop) return
+          stop.pending_sync = false
+          stop.sync_error = message
+          cache.put(record)
+        }
+      }
+      tx.oncomplete = resolve
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error || new Error("No se pudo guardar el rechazo"))
     })
   },
 

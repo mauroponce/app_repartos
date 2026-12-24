@@ -29,6 +29,24 @@
       result = { rejected, routeRejected, evidenceRejected, rolledBack: !operations.some((entry) => entry.operation_id === "another-operation"), quantity: operation?.payload?.quantity, evidences: evidence.length }
       await OfflineDB.removeOperation(original.operation_id)
       await OfflineDB.removeEvidence("evidence-one")
+    } else if (action === "multi-date") {
+      const first = { operation_id: "date-one", date: "2026-12-21", action_type: "close_stop", payload: { stop_id: 1 } }
+      const second = { operation_id: "date-two", date: "2026-12-22", action_type: "close_stop", payload: { stop_id: 2 } }
+      await OfflineDB.saveSnapshot(first.date, { date: first.date, routes: [{ id: 1, stops: [{ id: 1 }] }] })
+      await OfflineDB.saveSnapshot(second.date, { date: second.date, routes: [{ id: 2, stops: [{ id: 2 }] }] })
+      await OfflineDB.enqueueClosure(first, [{ evidence_uuid: "date-evidence", operation_id: first.operation_id, signed_blob_id: "firmado", blob: new Blob(["foto"]) }])
+      await OfflineDB.enqueueOperation(second)
+      await OfflineDB.commitSyncedSnapshot(first.date, { date: first.date, confirmed: true }, first.operation_id,
+        (snapshot, remaining) => ({ ...snapshot, pending: remaining.map((op) => op.operation_id) }))
+      const one = await OfflineDB.loadSnapshot(first.date)
+      const two = await OfflineDB.loadSnapshot(second.date)
+      const operations = await OfflineDB.listOperations()
+      const evidences = await OfflineDB.listEvidences()
+      result = { ok: one.confirmed && one.pending.includes(second.operation_id) && two.routes[0].id === 2 &&
+        !operations.some((op) => op.operation_id === first.operation_id) && operations.some((op) => op.operation_id === second.operation_id) &&
+        evidences.some((ev) => ev.evidence_uuid === "date-evidence" && ev.signed_blob_id === "firmado" && ev.blob.size === 4) }
+      await OfflineDB.removeOperation(second.operation_id)
+      await OfflineDB.removeEvidence("date-evidence")
     } else if (action === "clear-pending") {
       let rejected = false
       try { await OfflineDB.clearIdentity() } catch (_) { rejected = true }

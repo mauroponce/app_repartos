@@ -1,10 +1,11 @@
 module Driver
   class TodayController < BaseController
     def show
+      @today = Time.current.in_time_zone(current_company.time_zone).to_date
       @date = begin
-        params[:date].present? ? Date.parse(params[:date].to_s) : Date.current
+        params[:date].present? ? Date.iso8601(params[:date].to_s) : @today
       rescue ArgumentError
-        Date.current
+        @today
       end
 
       @routes = current_company.delivery_routes
@@ -35,6 +36,7 @@ module Driver
     def serialize_today_payload
       {
         date: @date.iso8601,
+        operational_date: @today.iso8601,
         company_name: current_company.name,
         snapshot_version: 2,
         business_type: current_company.business_type,
