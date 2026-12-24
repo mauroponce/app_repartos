@@ -9,6 +9,21 @@ class Geocoding::LocationiqClientTest < ActiveSupport::TestCase
       "matchquality" => { "matchcode" => "exact", "matchlevel" => "house_number" }
     }, expected_street: "Maipú", expected_number: "100", expected_locality: "Banfield")
     assert_equal "needs_review", candidate.location_status
+    assert_not candidate.precise
+  end
+
+  test "interpolaciones no se consideran exactas para confirmación masiva" do
+    client = Geocoding::LocationiqClient.new(api_key: "test")
+    item = { "lat" => "-34.7", "lon" => "-58.4", "address" => { "road" => "Mitre", "house_number" => "100", "city" => "Banfield" },
+      "matchquality" => { "matchcode" => "interpolated", "matchlevel" => "house_number" } }
+    candidate = client.send(:build_candidate, item, expected_street: "Mitre", expected_number: "100", expected_locality: "Banfield")
+    assert_not candidate.precise
+    item["matchquality"]["matchcode"] = "exact"
+    assert client.send(:build_candidate, item, expected_street: "Mitre", expected_number: "100", expected_locality: "Banfield").precise
+    item["address"]["city"] = "Banfield Oeste"
+    assert_not client.send(:build_candidate, item, expected_street: "Mitre", expected_number: "100", expected_locality: "Banfield").precise
+    item["address"]["city"] = "Banfield"
+    assert_not client.send(:build_candidate, item, expected_street: "Mitre", expected_number: "100 bis", expected_locality: "Banfield").precise
   end
 
   test "search_address usa la provincia de la localidad y agrega partido solo si es ambigua" do
@@ -70,7 +85,7 @@ class Geocoding::LocationiqClientTest < ActiveSupport::TestCase
       client.search(street: "Maipú", street_number: "380", locality: "Banfield", province: "Buenos Aires")
     end
 
-    assert_equal 1, sleep_calls.size
+    assert_equal 2, sleep_calls.size
     assert sleep_calls.first > 0
   end
 
@@ -126,7 +141,7 @@ class Geocoding::LocationiqClientTest < ActiveSupport::TestCase
 
     first_params = URI.decode_www_form(requested_uris.first.query).to_h
     assert_equal "Av. Hipólito Yrigoyen 8420, Lomas de Zamora, Buenos Aires, Argentina", first_params["q"]
-    assert_equal 1, sleep_calls.size # rate limit aplicado entre la 1ra y 2da llamada
+    assert_equal 2, sleep_calls.size
   end
 
   private

@@ -3,6 +3,7 @@ class WaterWorkbookV2Import < ApplicationRecord
 
   belongs_to :actor, class_name: "User"
   has_many :water_workbook_v2_openings, dependent: :restrict_with_error
+  has_many :water_import_locations, dependent: :restrict_with_error
 
   validates :import_key, presence: true, uniqueness: { scope: :company_id }, length: { maximum: 255 }
   validates :content_digest, :review_digest, :reference_date, :confirmed_at, presence: true

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_160000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_170000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1041,6 +1041,27 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_160000) do
     t.check_constraint "(size_liters IS NOT NULL AND (size_liters = ANY (ARRAY[12, 20])) OR size_liters IS NULL AND returnable_container_type_id IS NOT NULL) AND balance_before >= 0 AND balance_after >= 0 AND balance_after = (balance_before + delta)", name: "water_movements_valid_balance"
   end
 
+  create_table "water_import_locations", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "water_workbook_v2_import_id", null: false
+    t.bigint "customer_id", null: false
+    t.bigint "confirmed_by_id"
+    t.jsonb "address_snapshot", default: {}, null: false
+    t.string "status", default: "pending", null: false
+    t.string "found_address"
+    t.decimal "latitude", precision: 10, scale: 7
+    t.decimal "longitude", precision: 10, scale: 7
+    t.datetime "confirmed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id"], name: "index_water_import_locations_on_company_id"
+    t.index ["confirmed_by_id"], name: "index_water_import_locations_on_confirmed_by_id"
+    t.index ["customer_id"], name: "index_water_import_locations_on_customer_id"
+    t.index ["water_workbook_v2_import_id", "customer_id"], name: "idx_water_import_locations_unique", unique: true
+    t.index ["water_workbook_v2_import_id"], name: "idx_water_import_locations_import"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'exact'::character varying, 'review'::character varying, 'not_found'::character varying, 'error'::character varying, 'stale'::character varying, 'confirmed'::character varying, 'protected'::character varying]::text[])", name: "water_import_locations_valid_status"
+  end
+
   create_table "water_payments", force: :cascade do |t|
     t.bigint "company_id", null: false
     t.bigint "customer_id", null: false
@@ -1248,6 +1269,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_160000) do
   add_foreign_key "water_container_movements", "sync_operations"
   add_foreign_key "water_container_movements", "users", column: "actor_id"
   add_foreign_key "water_container_movements", "water_closure_corrections"
+  add_foreign_key "water_import_locations", "companies"
+  add_foreign_key "water_import_locations", "customers"
+  add_foreign_key "water_import_locations", "customers", column: ["company_id", "customer_id"], primary_key: ["company_id", "id"], name: "fk_water_import_locations_customer_company"
+  add_foreign_key "water_import_locations", "users", column: "confirmed_by_id"
+  add_foreign_key "water_import_locations", "water_workbook_v2_imports"
+  add_foreign_key "water_import_locations", "water_workbook_v2_imports", column: ["company_id", "water_workbook_v2_import_id"], primary_key: ["company_id", "id"], name: "fk_water_import_locations_import_company"
   add_foreign_key "water_payments", "companies"
   add_foreign_key "water_payments", "customers"
   add_foreign_key "water_payments", "stops"

@@ -6,15 +6,17 @@ module Geocoding
   class LocationiqClient
     ENDPOINT = "https://us1.locationiq.com/v1/search"
     TIMEOUT_SECONDS = 8
+    PROVIDER_LOCK = 7_301_920_641
 
     class RateLimitError < StandardError; end
+    class TemporaryError < StandardError; end
 
-    Candidate = Struct.new(:display_name, :latitude, :longitude, :location_status, :match_detail, keyword_init: true)
+    Candidate = Struct.new(:display_name, :latitude, :longitude, :location_status, :match_detail, :precise, keyword_init: true)
 
-    def initialize(api_key: Rutahoy::Config.locationiq_api_key, min_interval: default_min_interval)
+    def initialize(api_key: Rutahoy::Config.locationiq_api_key, min_interval: default_min_interval, raise_errors: false)
       @api_key = api_key
       @min_interval = min_interval.to_f
-      @last_request_at = nil
+      @raise_errors = raise_errors
     end
 
     def configured?
@@ -105,13 +107,6 @@ module Geocoding
       rps.positive? ? (1.0 / rps) : 0.0
     end
 
-    def throttle!
-      return if @min_interval <= 0 || @last_request_at.nil?
-
-      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - @last_request_at
-      sleep(@min_interval - elapsed) if elapsed < @min_interval
-    end
-
     def request_json(params)
       uri = URI(ENDPOINT)
       uri.query = URI.encode_www_form(params)
@@ -121,24 +116,36 @@ module Geocoding
       http.open_timeout = TIMEOUT_SECONDS
       http.read_timeout = TIMEOUT_SECONDS
 
-      throttle!
-      @last_request_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      response = http.request(Net::HTTP::Get.new(uri))
+      response = with_provider_lock { http.request(Net::HTTP::Get.new(uri)) }
       return [] if response.code.to_i == 404
       raise RateLimitError, "LocationIQ rate limit (429)" if response.code.to_i == 429
+      raise TemporaryError, "LocationIQ no respondió correctamente" if @raise_errors && !response.is_a?(Net::HTTPSuccess)
       return [] unless response.is_a?(Net::HTTPSuccess)
 
       parsed = JSON.parse(response.body)
       parsed.is_a?(Array) ? parsed : []
     rescue JSON::ParserError, Net::OpenTimeout, Net::ReadTimeout, SocketError => e
       Rails.logger.warn("[LocationIQ] Error consultando #{uri.host}: #{e.message}")
+      raise TemporaryError, "No se pudo consultar LocationIQ" if @raise_errors
       []
     end
 
+    def with_provider_lock
+      ActiveRecord::Base.connection_pool.with_connection do |connection|
+        connection.execute("SELECT pg_advisory_lock(#{PROVIDER_LOCK})")
+        begin
+          sleep(@min_interval) if @min_interval.positive?
+          yield
+        ensure
+          connection.execute("SELECT pg_advisory_unlock(#{PROVIDER_LOCK})")
+        end
+      end
+    end
+
     def build_candidate(item, expected_street:, expected_number:, expected_locality:)
-      lat = item["lat"]&.to_f
-      lon = item["lon"]&.to_f
-      return nil unless lat && lon && lat.between?(-90, 90) && lon.between?(-180, 180)
+      lat = Float(item["lat"], exception: false)
+      lon = Float(item["lon"], exception: false)
+      return nil unless lat&.finite? && lon&.finite? && lat.between?(-90, 90) && lon.between?(-180, 180)
 
       addr = item["address"] || {}
       found_house = addr["house_number"].to_s.strip
@@ -146,6 +153,7 @@ module Geocoding
       found_city_parts = [ addr["suburb"], addr["town"], addr["city"], addr["village"], addr["neighbourhood"], addr["municipality"] ].compact_blank
       norm_expected_loc = Locality.normalize_text(expected_locality)
       locality_matches = found_city_parts.any? { |p| Locality.normalize_text(p).include?(norm_expected_loc) || norm_expected_loc.include?(Locality.normalize_text(p)) }
+      exact_locality = found_city_parts.any? { |p| Locality.normalize_text(p) == norm_expected_loc }
 
       expected_digits = expected_number.to_s.gsub(/\D/, "")
       found_digits = found_house.gsub(/\D/, "")
@@ -176,7 +184,9 @@ module Geocoding
         latitude: lat.round(7),
         longitude: lon.round(7),
         location_status: status,
-        match_detail: detail
+        match_detail: detail,
+        precise: exact_number && exact_street && exact_locality && match_code == "exact" &&
+          expected_number.to_s.strip.match?(/\A\d+\z/) && found_house.match?(/\A\d+\z/)
       )
     end
   end

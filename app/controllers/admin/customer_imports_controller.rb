@@ -1,6 +1,6 @@
 module Admin
   class CustomerImportsController < BaseController
-    before_action :block_new_water_imports, only: %i[new create template]
+    before_action :block_new_water_imports, only: %i[new create template update_row commit]
     before_action :set_import, only: %i[show commit update_row]
 
     def index
@@ -171,7 +171,7 @@ module Admin
     def block_new_water_imports
       return unless current_company.water_delivery?
 
-      redirect_to admin_customer_imports_path, alert: "Las nuevas importaciones de agua se realizan desde Super Admin."
+      redirect_to admin_customer_imports_path, alert: "Las importaciones anteriores de agua son de solo consulta; las nuevas se realizan desde Super Admin."
     end
 
     def set_import

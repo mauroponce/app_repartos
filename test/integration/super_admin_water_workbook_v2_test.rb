@@ -3,6 +3,7 @@ require "cgi"
 require "zip"
 
 class SuperAdminWaterWorkbookV2Test < ActionDispatch::IntegrationTest
+  include ActiveJob::TestHelper
   setup do
     @locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Banfield")
     @company = Company.create!(name: "Agua V2", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 2000, water_price_12l: 1500)
@@ -217,10 +218,13 @@ class SuperAdminWaterWorkbookV2Test < ActionDispatch::IntegrationTest
       get super_admin_company_water_workbook_v2_import_path(@company, draft)
       post confirm_super_admin_company_water_workbook_v2_import_path(@company, draft)
       audit_id = draft.reload.water_workbook_v2_import_id
+      blob = draft.source_file.blob
       draft.update!(expires_at: 1.minute.ago)
-      PurgeExpiredWaterWorkbookV2DraftsJob.perform_now
+      perform_enqueued_jobs { PurgeExpiredWaterWorkbookV2DraftsJob.perform_now }
       assert_not WaterWorkbookV2Draft.exists?(draft.id)
       assert WaterWorkbookV2Import.exists?(audit_id)
+      assert_not ActiveStorage::Blob.exists?(blob.id)
+      assert_not blob.service.exist?(blob.key)
     end
   end
 

@@ -30,6 +30,7 @@ class Imports::CommitWaterWorkbookV2ConcurrencyTest < ActiveSupport::TestCase
   ensure
     threads&.each(&:join)
     WaterWorkbookV2Opening.where(company: company).delete_all if company&.persisted?
+    WaterImportLocation.where(company: company).delete_all if company&.persisted?
     WaterWorkbookV2Import.where(company: company).delete_all if company&.persisted?
     company&.destroy!
     locality&.destroy!

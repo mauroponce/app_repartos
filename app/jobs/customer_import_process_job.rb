@@ -1,6 +1,6 @@
 class CustomerImportProcessJob < ApplicationJob
   queue_as :geocoding
-  limits_concurrency to: 1, key: ->(*_args) { "customer_import_process" }, duration: 20.minutes
+  limits_concurrency to: 1, key: ->(*_args) { "locationiq" }, group: "locationiq", duration: 20.minutes
 
   def perform(customer_import_id, locationiq_client: nil, normalizer: nil)
     import = CustomerImport.find(customer_import_id)

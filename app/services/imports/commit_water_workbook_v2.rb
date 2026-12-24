@@ -99,6 +99,8 @@ module Imports
         record.assign_attributes(item[:effective].slice(:external_code, :name, :phone, :street, :street_number, :locality_id, :address_details, :notes))
         record.save! if record.new_record? || record.has_changes_to_save?
         @customers[item[:proposed][:external_code]] = record
+        WaterImportLocation.create!(company: @company, water_workbook_v2_import: @batch, customer: record,
+          address_snapshot: WaterImportLocation.address_for(record), status: record.location_status == "confirmed" ? "protected" : "pending")
       end
     end
 

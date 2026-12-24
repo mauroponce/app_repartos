@@ -1,6 +1,7 @@
 require "test_helper"
 require Rails.root.join("db/migrate/20261223140000_create_water_workbook_v2_audits")
 require Rails.root.join("db/migrate/20261223160000_create_water_workbook_v2_drafts")
+require Rails.root.join("db/migrate/20261223170000_create_water_import_locations")
 require Rails.root.join("db/migrate/20261223020000_create_product_catalog")
 require Rails.root.join("db/migrate/20261223030000_create_customer_products")
 require Rails.root.join("db/migrate/20261223040000_create_stop_product_lines")
@@ -100,6 +101,8 @@ class ProductCatalogTest < ActiveSupport::TestCase
     migration.suppress_messages do
       audit_migration = CreateWaterWorkbookV2Audits.new
       draft_migration = CreateWaterWorkbookV2Drafts.new
+      locations_migration = CreateWaterImportLocations.new
+      locations_migration.migrate(:down)
       draft_migration.migrate(:down)
       audit_migration.migrate(:down)
       customer_products_migration = CreateCustomerProducts.new
@@ -118,6 +121,7 @@ class ProductCatalogTest < ActiveSupport::TestCase
       constraints_migration.up
       audit_migration.migrate(:up)
       draft_migration.migrate(:up)
+      locations_migration.migrate(:up)
     end
     assert_equal 2, @company.products.count
     assert_equal BigDecimal("1234.56"), @company.products.find_by!(historical_key: "water_20l").price

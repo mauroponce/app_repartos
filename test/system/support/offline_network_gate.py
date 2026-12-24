@@ -10,6 +10,7 @@ class Proxy(socketserver.BaseRequestHandler):
   if state['offline']: return
   try: remote = socket.create_connection((os.environ['PWA_APP_IP'], 9887), timeout=5)
   except OSError: return
+  remote.settimeout(None)
   def copy(a,b):
    try:
     while data := a.recv(65536):

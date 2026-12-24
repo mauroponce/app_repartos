@@ -22,6 +22,11 @@ Rails.application.routes.draw do
         post :impersonate, path: "ingresar-como"
       end
       resources :admins, path: "administradores", only: %i[create update], controller: "company_admins"
+      resources :water_import_locations, path: "ubicaciones-importadas", only: %i[show] do
+        post :search, on: :member, path: "buscar"
+        post :confirm, on: :member, path: "confirmar"
+        post :confirm_manual, on: :member, path: "confirmar-mapa"
+      end
       resources :water_workbook_v2_imports, path: "importar-distribuidora", only: %i[index new create show] do
         collection do
           get :template, path: "plantilla"

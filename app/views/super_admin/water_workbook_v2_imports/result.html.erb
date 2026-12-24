@@ -13,4 +13,16 @@
     <li>Aperturas de envases: <%= summary.fetch("container_openings", "No disponible") %></li>
   </ul>
   <h2 class="font-semibold">Próximos pasos</h2><p>Confirmar ubicaciones, revisar repartidores, preparar la jornada y publicar recorridos.</p>
+  <%= form_with url: impersonate_super_admin_company_path(@company), method: :post do %>
+    <%= label_tag :reason, "Motivo del acceso de soporte" %>
+    <%= text_field_tag :reason, nil, required: true, class: "rh-input" %>
+    <%= submit_tag "Ingresar a la administración para planificar", class: "btn-ghost" %>
+  <% end %>
+  <% locations = @audit.water_import_locations.includes(:customer) %>
+  <% if locations.exists? %>
+    <p>Clientes importados: <%= locations.size %> · Ubicados confirmados: <%= locations.count { |entry| entry.customer.location_status == "confirmed" } %> · Pendientes de revisión: <%= locations.count { |entry| entry.customer.location_status == "needs_review" } %> · Sin ubicación confirmada: <%= locations.count { |entry| entry.customer.location_status == "unlocated" } %></p>
+    <%= link_to "Buscar ubicaciones de clientes", super_admin_company_water_import_location_path(@company, @audit), class: "btn-primary" %>
+  <% else %>
+    <p>Este lote no tiene un registro de clientes disponible para la búsqueda masiva.</p>
+  <% end %>
 </section><%= link_to "Volver al historial", super_admin_company_water_workbook_v2_imports_path(@company), class: "btn-ghost" %></div></div>

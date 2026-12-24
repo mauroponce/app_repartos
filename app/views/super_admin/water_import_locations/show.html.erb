@@ -1,0 +1,43 @@
+<% content_for :title, "Revisión de ubicaciones" %>
+<header class="rh-header"><h1>Ubicaciones · <%= @company.name %></h1></header>
+<div class="rh-page"><div class="rh-page-stack"><section class="rh-card p-6 space-y-3">
+  <p>Clientes del lote: <%= @entries.size %> · Pendientes: <%= @counts.fetch("pending", 0) %> · Procesados: <%= @entries.size - @counts.fetch("pending", 0) - @counts.fetch("protected", 0) %> · Ubicaciones existentes conservadas: <%= @counts.fetch("protected", 0) %></p>
+  <p>Coincidencias exactas: <%= @counts.fetch("exact", 0) %> · Para revisar: <%= @counts.fetch("review", 0) %> · No encontradas: <%= @counts.fetch("not_found", 0) %> · Errores temporales: <%= @counts.fetch("error", 0) %> · Domicilios modificados: <%= @counts.fetch("stale", 0) %> · Confirmadas: <%= @counts.fetch("confirmed", 0) %></p>
+  <p>Para reanudar una búsqueda interrumpida o reintentar errores, usá nuevamente el botón. Si persisten los errores, verificá que LocationIQ esté configurado.</p>
+  <% searches = @counts.fetch("pending", 0) + @counts.fetch("error", 0) + @counts.fetch("stale", 0) %>
+  <p>Hay hasta <strong><%= searches %></strong> domicilios para buscar. Pueden realizarse hasta <strong><%= searches * 3 %></strong> consultas a LocationIQ, incluidos reintentos por límite del proveedor. Las direcciones repetidas pueden reutilizar resultados. El proveedor puede cobrar por consulta.</p>
+  <%= button_to "Buscar ubicaciones de clientes", search_super_admin_company_water_import_location_path(@company, @import), method: :post, class: "btn-primary" %>
+  <p>Solo podés confirmar coincidencias únicas con calle, altura y localidad exactas y calidad exacta del proveedor. Revisá el domicilio encontrado antes de seleccionar. Las coincidencias aproximadas o ambiguas requieren revisión individual desde el mapa de administración.</p>
+  <%= form_with url: confirm_super_admin_company_water_import_location_path(@company, @import), method: :post do %>
+    <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr><th>Confirmar</th><th>Cliente</th><th>Domicilio original</th><th>Domicilio encontrado</th><th>Localidad</th><th>Estado</th><th>Revisión</th></tr></thead><tbody>
+      <% @entries.each do |entry| %><tr>
+        <td><label><%= check_box_tag "location_ids[]", entry.id, false, disabled: entry.status != "exact" %><span class="sr-only">Confirmar <%= entry.customer.display_name %></span></label></td>
+        <td><%= entry.customer.display_name %></td><td><%= [entry.address_snapshot["street"], entry.address_snapshot["street_number"]].compact.join(" ") %></td>
+        <td><%= entry.found_address.presence || "—" %></td><td><%= @localities[entry.address_snapshot["locality_id"]]&.name || "—" %></td><td><%= {"pending" => "Pendiente", "exact" => "Exacta", "review" => "Revisar", "not_found" => "No encontrada", "error" => "Error temporal", "stale" => "Domicilio modificado", "confirmed" => "Confirmada", "protected" => "Ubicación conservada"}.fetch(entry.status) %></td>
+        <td><% if %w[review not_found exact].include?(entry.status) %><a href="#revision-<%= entry.id %>">Revisar mapa</a><% end %></td>
+      </tr><% end %>
+    </tbody></table></div>
+    <%= submit_tag "Confirmar ubicaciones seleccionadas", class: "btn-primary mt-4", data: { turbo_confirm: "¿Confirmar las ubicaciones seleccionadas?" } %>
+  <% end %>
+  <% @entries.select { |entry| %w[review not_found exact].include?(entry.status) }.each do |entry| %>
+    <details id="revision-<%= entry.id %>" class="border rounded p-3">
+      <summary>Revisar mapa: <%= entry.customer.display_name %> · <%= entry.customer.full_address %></summary>
+      <%= form_with url: confirm_manual_super_admin_company_water_import_location_path(@company, @import), method: :post,
+            data: { controller: "location-picker", location_picker_lazy_value: true,
+              location_picker_center_lat_value: entry.customer.locality.latitude || -34.6037,
+              location_picker_center_lon_value: entry.customer.locality.longitude || -58.3816 }, class: "space-y-2 mt-2" do %>
+        <%= hidden_field_tag :location_id, entry.id %>
+        <button type="button" class="btn-ghost" data-action="location-picker#toggleMap">Abrir mapa</button>
+        <div data-location-picker-target="panel" hidden>
+          <div data-location-picker-target="mapWarning" hidden>No se pudo cargar el mapa.</div>
+          <div data-location-picker-target="map" style="height: 260px"></div>
+        </div>
+        <%= number_field_tag :latitude, entry.latitude, step: "any", placeholder: "Latitud", data: { location_picker_target: "lat", action: "change->location-picker#syncFromInputs" } %>
+        <%= number_field_tag :longitude, entry.longitude, step: "any", placeholder: "Longitud", data: { location_picker_target: "lon", action: "change->location-picker#syncFromInputs" } %>
+        <label><%= check_box_tag :confirm_location, "1", false, data: { location_picker_target: "confirmed" } %> Revisé el domicilio y confirmo esta ubicación</label>
+        <%= submit_tag "Confirmar ubicación", class: "btn-primary" %>
+      <% end %>
+    </details>
+  <% end %>
+  <%= link_to "Volver al resultado", result_super_admin_company_water_workbook_v2_imports_path(@company, audit_id: @import.id), class: "btn-ghost" %>
+</section></div></div>

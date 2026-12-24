@@ -30,7 +30,7 @@
     </div>
 
     <div class="flex items-center gap-2">
-      <% if import.status == "ready_for_review" %>
+      <% if import.status == "ready_for_review" && !company.water_delivery? %>
         <%= button_to "Confirmar e importar clientes", commit_admin_customer_import_path(import),
               method: :post,
               data: { turbo_confirm: "¿Confirmar e importar las filas activas al padrón de clientes?" },
@@ -160,7 +160,7 @@
                     <% end %>
                   </td>
                   <td class="align-top min-w-[360px]">
-                    <% if import.status == "ready_for_review" %>
+                    <% if import.status == "ready_for_review" && !company.water_delivery? %>
                       <%= form_with model: row,
                             url: update_row_admin_customer_import_path(import, row_id: row.id, location_status: status_filter.presence),
                             method: :patch,
