@@ -49,3 +49,7 @@ Al materializar una recurrencia de agua se congelan en la visita su repartidor h
 El repartidor efectivo del día puede ser un reemplazo configurado por una ausencia o el resultado de una reasignación administrativa. Esa asignación puntual no cambia los hábitos del cliente. El orden habitual determina la secuencia inicial: primero los órdenes informados, luego las visitas sin orden, de forma determinista. El orden operativo puede editarse u optimizarse explícitamente sin cambiar el orden habitual. Las incorporaciones a un borrador existente se agregan al final, preservando su orden y horarios anteriores.
 
 La planificación automática no añade visitas a rutas publicadas, en curso o finalizadas, ni crea otra ruta para el mismo repartidor cuando ya existe una ruta activa incompatible. Sin repartidor disponible, sin cobertura o ante una ruta protegida, la visita permanece sin asignar para su revisión administrativa. Las reprogramaciones y reintentos puntuales conservan sus productos y precios; no se asignan por cercanía a un repartidor arbitrario.
+
+## Importación de distribuidoras
+
+Super Admin puede cargar y revisar la plantilla XLSX V2 por empresa, corregir errores en el archivo original y confirmar una revisión vigente. La confirmación registra clientes, catálogo, aperturas y recurrencias sin geocodificar, materializar visitas ni publicar rutas. El administrador de agua puede consultar sus importaciones anteriores; las nuevas cargas masivas de clientes se realizan desde Super Admin. Ver [procedimiento y límites](super-admin-importaciones.md).

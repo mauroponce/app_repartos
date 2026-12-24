@@ -61,6 +61,12 @@ module Imports
 
     def summary(preview)
       preview.rows.group_by { |item| item[:action] }.transform_values(&:size).merge(
+        "clients_created" => preview.clients.count { |row| row[:action] == :create },
+        "clients_updated" => preview.clients.count { |row| row[:action] == :update },
+        "products" => preview.products.size,
+        "routes" => preview.routes.count { |row| %i[create update].include?(row[:action]) },
+        "monetary_openings" => preview.monetary_openings.count { |row| row[:action] == :create },
+        "container_openings" => preview.container_openings.count { |row| row[:action] == :create },
         "verified_monetary_openings" => preview.monetary_openings.count { |row| row[:effective][:known] },
         "verified_container_openings" => preview.container_openings.count { |row| row[:effective][:known] })
     end

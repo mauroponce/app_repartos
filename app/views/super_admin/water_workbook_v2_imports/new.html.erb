@@ -1,0 +1,14 @@
+<% content_for :title, "Cargar archivo" %>
+<header class="rh-header"><h1>Importar distribuidora · <%= @company.name %></h1></header>
+<div class="rh-page"><div class="rh-page-stack">
+  <p>1. <strong>Cargar archivo</strong> → 2. Revisar resultados → 3. Confirmar</p>
+  <section class="rh-card p-6 space-y-4">
+    <p>Completá la plantilla V2 con los datos de la distribuidora. El archivo queda privado y vence a los 7 días.</p>
+    <div class="flex gap-3"><%= link_to "Descargar plantilla XLSX V2", template_super_admin_company_water_workbook_v2_imports_path(@company), class: "btn-ghost" %><%= link_to "Descargar instrucciones y contrato", instructions_super_admin_company_water_workbook_v2_imports_path(@company), class: "btn-ghost" %></div>
+    <%= form_with url: super_admin_company_water_workbook_v2_imports_path(@company), multipart: true, class: "space-y-4" do %>
+      <label class="rh-field"><span>Archivo XLSX (hasta 5 MB)</span><%= file_field_tag :source_file, accept: ".xlsx", required: true, class: "rh-input" %></label>
+      <%= submit_tag "Validar archivo", class: "btn-primary", data: { turbo_submits_with: "Validando…" } %>
+    <% end %>
+  </section>
+  <%= link_to "← Volver al historial", super_admin_company_water_workbook_v2_imports_path(@company), class: "btn-link" %>
+</div></div>

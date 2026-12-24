@@ -1,0 +1,16 @@
+<% content_for :title, "Importación completada" %>
+<header class="rh-header"><h1>Importación completada · <%= @company.name %></h1></header>
+<div class="rh-page"><div class="rh-page-stack"><section class="rh-card p-6 space-y-3">
+  <p>1. Cargar archivo → 2. Revisar resultados → 3. <strong>Confirmada</strong></p>
+  <p><%= es_datetime(@audit.confirmed_at) %> · Operador: <%= @audit.actor.name %></p>
+  <p>Identificador: <%= @audit.import_key %></p>
+  <% summary = @audit.summary %><ul>
+    <li>Clientes creados: <%= summary.fetch("clients_created", "No disponible") %></li>
+    <li>Clientes actualizados: <%= summary.fetch("clients_updated", "No disponible") %></li>
+    <li>Productos registrados: <%= summary.fetch("products", "No disponible") %></li>
+    <li>Recurrencias registradas: <%= summary.fetch("routes", "No disponible") %></li>
+    <li>Aperturas monetarias: <%= summary.fetch("monetary_openings", "No disponible") %></li>
+    <li>Aperturas de envases: <%= summary.fetch("container_openings", "No disponible") %></li>
+  </ul>
+  <h2 class="font-semibold">Próximos pasos</h2><p>Confirmar ubicaciones, revisar repartidores, preparar la jornada y publicar recorridos.</p>
+</section><%= link_to "Volver al historial", super_admin_company_water_workbook_v2_imports_path(@company), class: "btn-ghost" %></div></div>

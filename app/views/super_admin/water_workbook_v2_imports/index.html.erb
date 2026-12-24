@@ -1,0 +1,17 @@
+<% content_for :title, "Importar distribuidora" %>
+<header class="rh-header"><h1>Importar distribuidora · <%= @company.name %></h1><%= link_to "Cargar archivo", new_super_admin_company_water_workbook_v2_import_path(@company), class: "btn-primary" %></header>
+<div class="rh-page"><div class="rh-page-stack">
+  <%= link_to "← Empresas", super_admin_companies_path, class: "btn-link" %>
+  <% if @drafts.any? %>
+    <section class="rh-card p-5"><h2 class="font-semibold">Revisiones pendientes</h2>
+      <% @drafts.each do |draft| %><p><%= link_to "Continuar revisión del #{es_datetime(draft.created_at)}", super_admin_company_water_workbook_v2_import_path(@company, draft), class: "btn-link" %> · Vence <%= es_datetime(draft.expires_at) %></p><% end %>
+      <% if @draft_pages > 1 %><nav class="flex gap-3" aria-label="Páginas de revisiones"><span>Página <%= @draft_page %> de <%= @draft_pages %></span><%= link_to "Anterior", super_admin_company_water_workbook_v2_imports_path(@company, page: @history_page, draft_page: @draft_page - 1), class: "btn-ghost" if @draft_page > 1 %><%= link_to "Siguiente", super_admin_company_water_workbook_v2_imports_path(@company, page: @history_page, draft_page: @draft_page + 1), class: "btn-ghost" if @draft_page < @draft_pages %></nav><% end %>
+    </section>
+  <% end %>
+  <section class="rh-card p-5"><h2 class="font-semibold">Historial de importaciones confirmadas</h2>
+    <% if @imports.any? %><div class="overflow-x-auto"><table class="rh-table"><thead><tr><th>Fecha</th><th>Operador</th><th>Estado</th><th>Identificador</th><th>Resumen</th></tr></thead><tbody>
+      <% @imports.each do |import| %><tr><td><%= es_datetime(import.confirmed_at) %></td><td><%= import.actor.name %></td><td>Completada</td><td><%= import.import_key %></td><td>Clientes nuevos: <%= import.summary.fetch("clients_created", "—") %> · Actualizados: <%= import.summary.fetch("clients_updated", "—") %> · Recorridos: <%= import.summary.fetch("routes", "—") %> · <%= link_to "Ver resultado", result_super_admin_company_water_workbook_v2_imports_path(@company, audit_id: import.id), class: "btn-link" %></td></tr><% end %>
+    </tbody></table></div><% else %><p>Todavía no hay importaciones confirmadas.</p><% end %>
+    <% if @history_pages > 1 %><nav class="flex gap-3" aria-label="Páginas de importaciones"><span>Página <%= @history_page %> de <%= @history_pages %></span><%= link_to "Anterior", super_admin_company_water_workbook_v2_imports_path(@company, page: @history_page - 1), class: "btn-ghost" if @history_page > 1 %><%= link_to "Siguiente", super_admin_company_water_workbook_v2_imports_path(@company, page: @history_page + 1), class: "btn-ghost" if @history_page < @history_pages %></nav><% end %>
+  </section>
+</div></div>

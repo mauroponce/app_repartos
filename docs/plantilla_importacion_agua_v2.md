@@ -111,7 +111,7 @@ batch = Imports::CommitWaterWorkbookV2.new(company: company, parsed: parsed, act
 
 La referencia firmada vincula empresa, operador, datos, fecha y revisión; la confirmación vuelve a revisar bajo bloqueos y rechaza cambios. El identificador identifica el intento: repetir la misma aprobación devuelve la auditoría anterior; datos o revisión distintos requieren otro identificador. Las aperturas nuevas incluyen evidencia persistente incluso cuando son cero, sin asientos financieros inválidos; las reimportaciones comparan la apertura original y conservan el saldo actual. No se reconstruye evidencia para aperturas históricas desconocidas. La auditoría registra al operador real; cuando es Super Admin, los movimientos de dominio conservan su actor vacío en vez de atribuirse a otro usuario. La migración `CreateWaterWorkbookV2Audits` crea las tablas de auditoría y evidencia separadas de V1.
 
-La operación es interna: no habilita endpoints ni interfaz de Super Admin, geocodificación, materialización de visitas, publicación de rutas o productos adicionales.
+La interfaz de Super Admin permite cargar, revisar y confirmar V2 para empresas de agua. No ejecuta geocodificación, materializa visitas ni publica rutas; la configuración de productos adicionales conserva sus reglas vigentes.
 
 ## Prompt reutilizable para ChatGPT
 
@@ -124,3 +124,7 @@ Los tests que revierten y reaplican migraciones pueden dejar planes preparados d
 ### Uso de los recorridos importados
 
 Cada recurrencia importada conserva su repartidor y orden habitual por día; una visita nueva toma una copia de ambos y de la franja horaria. El repartidor efectivo puede cambiar por cobertura de ausencia o reasignación puntual sin alterar la recurrencia. Los órdenes informados se usan al crear una ruta; las visitas sin orden se ubican después. Los borradores existentes conservan su secuencia operativa y las nuevas visitas se agregan al final. Si la ruta del repartidor está publicada o no hay repartidor disponible, la visita queda sin asignar. Las modificaciones posteriores de recorridos no reemplazan los datos congelados en visitas ya materializadas.
+
+## Procedimiento en Super Admin
+
+Desde Empresas, elegí «Importar distribuidora» para una empresa de agua. Descargá la plantilla y este contrato, cargá el XLSX y revisá los contadores y detalles paginados. Si hay errores, descargá el CSV, corregí el archivo original y cargalo de nuevo. No se permiten confirmaciones parciales. Si cambian datos durante la revisión, seleccioná «Revisar nuevamente», comprobá los resultados y confirmá explícitamente. La carga privada vence a los siete días y se elimina mediante el trabajo diario; la auditoría confirmada permanece. El historial identifica al Super Admin real. Consultá [operación de Super Admin](super-admin-importaciones.md).

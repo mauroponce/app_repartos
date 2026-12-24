@@ -1,5 +1,5 @@
 module Imports
-  # Revisión informativa integral; la confirmación sigue deshabilitada.
+  # Revisión integral sin escrituras; la confirmación requiere una aprobación firmada.
   class ReviewWaterWorkbookV2
     Preview = Data.define(:clients, :products, :container_types, :consumptions, :monetary_openings, :container_openings, :routes, :warnings, :errors, :complete, :reference_date) do
       def partial? = !complete
@@ -29,8 +29,7 @@ module Imports
 
     def call
       @errors = @parsed.errors.dup
-      @warnings = [ { sheet: "ARCHIVO", row: 1, column: "Revisión", value: nil,
-        message: "La confirmación de importaciones V2 todavía no está habilitada." } ]
+      @warnings = []
       return preview([], [], []) if @errors.any?
       @company = Company.find_by(id: @company.id) if @company&.id
       unless @company&.persisted? && @company.water_delivery?

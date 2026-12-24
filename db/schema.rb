@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_150000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_160000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1073,6 +1073,29 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_150000) do
     t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'confirmed'::character varying, 'rejected'::character varying]::text[])", name: "water_payments_valid_status"
   end
 
+  create_table "water_workbook_v2_drafts", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "actor_id", null: false
+    t.bigint "water_workbook_v2_import_id"
+    t.uuid "import_key", null: false
+    t.string "file_digest", null: false
+    t.integer "contract_version", default: 2, null: false
+    t.string "status", default: "review", null: false
+    t.date "reference_date", null: false
+    t.text "approval_reference"
+    t.string "review_digest"
+    t.datetime "expires_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["actor_id"], name: "index_water_workbook_v2_drafts_on_actor_id"
+    t.index ["company_id", "import_key"], name: "index_water_workbook_v2_drafts_on_company_id_and_import_key", unique: true
+    t.index ["company_id"], name: "index_water_workbook_v2_drafts_on_company_id"
+    t.index ["expires_at"], name: "index_water_workbook_v2_drafts_on_expires_at"
+    t.index ["water_workbook_v2_import_id"], name: "index_water_v2_drafts_on_import"
+    t.check_constraint "contract_version = 2", name: "water_v2_drafts_valid_version"
+    t.check_constraint "status::text = ANY (ARRAY['review'::character varying, 'completed'::character varying]::text[])", name: "water_v2_drafts_valid_status"
+  end
+
   create_table "water_workbook_v2_imports", force: :cascade do |t|
     t.bigint "company_id", null: false
     t.bigint "actor_id", null: false
@@ -1231,6 +1254,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_150000) do
   add_foreign_key "water_payments", "sync_operations"
   add_foreign_key "water_payments", "users", column: "actor_id"
   add_foreign_key "water_payments", "users", column: "reviewed_by_id"
+  add_foreign_key "water_workbook_v2_drafts", "companies"
+  add_foreign_key "water_workbook_v2_drafts", "users", column: "actor_id"
+  add_foreign_key "water_workbook_v2_drafts", "water_workbook_v2_imports"
   add_foreign_key "water_workbook_v2_imports", "companies"
   add_foreign_key "water_workbook_v2_imports", "users", column: "actor_id"
   add_foreign_key "water_workbook_v2_openings", "companies"

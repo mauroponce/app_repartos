@@ -10,11 +10,19 @@
 #     schedule: at 5am every day
 
 development:
+  purge_expired_water_workbook_v2_drafts:
+    class: PurgeExpiredWaterWorkbookV2DraftsJob
+    schedule: every day at 4am
+
   purge_unattached_driver_uploads:
     class: PurgeUnattachedDriverUploadsJob
     schedule: every day at 3am
 
 production:
+  purge_expired_water_workbook_v2_drafts:
+    class: PurgeExpiredWaterWorkbookV2DraftsJob
+    schedule: every day at 4am
+
   clear_solid_queue_finished_jobs:
     command: "SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0.3)"
     schedule: every hour at minute 12

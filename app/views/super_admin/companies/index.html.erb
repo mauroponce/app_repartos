@@ -36,6 +36,9 @@
                 <td><%= status_pill(company.active? ? "Activa" : "Suspendida", company.active? ? :green : :amber) %></td>
                 <td class="text-right">
                   <%= render "shared/row_actions" do %>
+                    <% if company.water_delivery? %>
+                      <%= link_to "Importar distribuidora", super_admin_company_water_workbook_v2_imports_path(company), role: "menuitem", class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5", style: "color:var(--text)" %>
+                    <% end %>
                     <%= link_to "Editar", edit_super_admin_company_path(company),
                           role: "menuitem",
                           class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5",

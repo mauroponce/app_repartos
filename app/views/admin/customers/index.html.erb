@@ -19,8 +19,10 @@
 <header class="rh-header">
   <h1>Clientes</h1>
   <div class="flex items-center gap-2">
-    <%= link_to new_admin_customer_import_path, class: "btn-ghost" do %>
-      <%= lucide_icon("FileUp", size: 15) %> Importar clientes
+    <% if current_company.water_delivery? %>
+      <%= link_to "Importaciones anteriores", admin_customer_imports_path, class: "btn-ghost" %>
+    <% else %>
+      <%= link_to new_admin_customer_import_path, class: "btn-ghost" do %><%= lucide_icon("FileUp", size: 15) %> Importar clientes<% end %>
     <% end %>
     <%= link_to new_admin_customer_path, data: { turbo_frame: "drawer" }, class: "btn-primary" do %>
       <%= lucide_icon("Plus", size: 15) %> Agregar cliente
@@ -139,9 +141,9 @@
     <% else %>
       <div class="p-12 text-center">
         <div class="font-bold text-[15px] mb-1"><%= @query.present? ? "Sin coincidencias" : "Todavía no cargaste clientes" %></div>
-        <p class="text-[13px] mb-5" style="color:var(--muted);">Cargá tu primer cliente manualmente o importá un padrón en CSV/XLSX.</p>
+        <p class="text-[13px] mb-5" style="color:var(--muted);"><%= current_company.water_delivery? ? "Cargá tu primer cliente manualmente." : "Cargá tu primer cliente manualmente o importá un padrón en Excel." %></p>
         <div class="inline-flex gap-2">
-          <%= link_to "Importar clientes", new_admin_customer_import_path, class: "btn-ghost" %>
+          <%= link_to "Importar clientes", new_admin_customer_import_path, class: "btn-ghost" unless current_company.water_delivery? %>
           <%= link_to "Agregar cliente", new_admin_customer_path, data: { turbo_frame: "drawer" }, class: "btn-primary" %>
         </div>
       </div>

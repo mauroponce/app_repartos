@@ -226,22 +226,16 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
-  test "water customer import accepts CSV preview and preserves leading zeroes" do
+  test "water customer import blocks new CSV uploads" do
     Tempfile.create([ "water-customers", ".csv" ]) do |file|
       file.write("Codigo Cliente;Nombre;Direccion;Localidad;Consumo 20 L;Saldo inicial 20l;Deuda inicial\n0007;Casa Pérez;Mitre 123;Acceso Agua;2;1;1.234,50\n")
       file.flush
       upload = Rack::Test::UploadedFile.new(file.path, "text/csv")
       post admin_customer_imports_path, params: { customer_import: { source_file: upload } }
     end
-    assert_response :redirect
-    import = @company.customer_imports.order(:id).last
-    assert_equal "0007", import.rows.sole.normalized_external_code
-    assert_equal 2, import.rows.sole.water_usual_20l
-    assert_equal 1, import.rows.sole.water_initial_20l
-    assert_equal BigDecimal("1234.50"), import.rows.sole.water_opening_debt
+    assert_redirected_to admin_customer_imports_path
+    assert_empty @company.customer_imports
     assert_equal 0, @company.customers.count
-    get admin_customer_import_path(import)
-    assert_response :success
   end
 
   test "manual customer opening is atomic and exports stay tenant scoped" do

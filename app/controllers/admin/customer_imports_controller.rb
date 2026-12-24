@@ -1,5 +1,6 @@
 module Admin
   class CustomerImportsController < BaseController
+    before_action :block_new_water_imports, only: %i[new create template]
     before_action :set_import, only: %i[show commit update_row]
 
     def index
@@ -166,6 +167,12 @@ module Admin
     end
 
     private
+
+    def block_new_water_imports
+      return unless current_company.water_delivery?
+
+      redirect_to admin_customer_imports_path, alert: "Las nuevas importaciones de agua se realizan desde Super Admin."
+    end
 
     def set_import
       @import = current_company.customer_imports.find(params[:id])

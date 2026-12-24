@@ -5,9 +5,9 @@
     <%= link_to admin_customers_path, class: "btn-icon", title: "Volver a Clientes" do %><%= lucide_icon("ChevronLeft") %><% end %>
     <h1>Importaciones de clientes</h1>
   </div>
-  <%= link_to new_admin_customer_import_path, class: "btn-primary" do %>
+  <% unless current_company.water_delivery? %><%= link_to new_admin_customer_import_path, class: "btn-primary" do %>
     <%= lucide_icon("FileUp", size: 15) %> Importar clientes (.xlsx)
-  <% end %>
+  <% end %><% end %>
 </header>
 
 <div class="rh-page">
@@ -49,9 +49,9 @@
       <div class="p-12 text-center">
         <div class="font-bold text-[15px] mb-1">Sin importaciones realizadas</div>
         <p class="text-[13px] mb-5" style="color:var(--muted);">
-          Subí un archivo para revisar los datos y las ubicaciones antes de incorporar clientes.
+          <%= current_company.water_delivery? ? "Las nuevas importaciones de agua se realizan desde Super Admin." : "Subí un archivo para revisar los datos y las ubicaciones antes de incorporar clientes." %>
         </p>
-        <%= link_to "Subir archivo", new_admin_customer_import_path, class: "btn-primary" %>
+        <%= link_to "Subir archivo", new_admin_customer_import_path, class: "btn-primary" unless current_company.water_delivery? %>
       </div>
       <% end %>
     </div>
