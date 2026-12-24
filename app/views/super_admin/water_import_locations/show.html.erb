@@ -7,13 +7,13 @@
   <% searches = @counts.fetch("pending", 0) + @counts.fetch("error", 0) + @counts.fetch("stale", 0) %>
   <p>Hay hasta <strong><%= searches %></strong> domicilios para buscar. Pueden realizarse hasta <strong><%= searches * 3 %></strong> consultas a LocationIQ, incluidos reintentos por límite del proveedor. Las direcciones repetidas pueden reutilizar resultados. El proveedor puede cobrar por consulta.</p>
   <%= button_to "Buscar ubicaciones de clientes", search_super_admin_company_water_import_location_path(@company, @import), method: :post, class: "btn-primary" %>
-  <p>Solo podés confirmar coincidencias únicas con calle, altura y localidad exactas y calidad exacta del proveedor. Revisá el domicilio encontrado antes de seleccionar. Las coincidencias aproximadas o ambiguas requieren revisión individual desde el mapa de administración.</p>
+  <p>Las coincidencias únicas con calle, altura, localidad y calidad exactas se aplican automáticamente. Las aproximadas o ambiguas quedan como propuestas opcionales para revisar en el mapa.</p>
   <%= form_with url: confirm_super_admin_company_water_import_location_path(@company, @import), method: :post do %>
     <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr><th>Confirmar</th><th>Cliente</th><th>Domicilio original</th><th>Domicilio encontrado</th><th>Localidad</th><th>Estado</th><th>Revisión</th></tr></thead><tbody>
       <% @entries.each do |entry| %><tr>
-        <td><label><%= check_box_tag "location_ids[]", entry.id, false, disabled: entry.status != "exact" %><span class="sr-only">Confirmar <%= entry.customer.display_name %></span></label></td>
+        <td><label><%= check_box_tag "location_ids[]", entry.id, false, disabled: entry.status != "exact" || entry.customer.location_status == "confirmed" %><span class="sr-only">Aplicar ubicación exacta de <%= entry.customer.display_name %></span></label></td>
         <td><%= entry.customer.display_name %></td><td><%= [entry.address_snapshot["street"], entry.address_snapshot["street_number"]].compact.join(" ") %></td>
-        <td><%= entry.found_address.presence || "—" %></td><td><%= @localities[entry.address_snapshot["locality_id"]]&.name || "—" %></td><td><%= {"pending" => "Pendiente", "exact" => "Exacta", "review" => "Revisar", "not_found" => "No encontrada", "error" => "Error temporal", "stale" => "Domicilio modificado", "confirmed" => "Confirmada", "protected" => "Ubicación conservada"}.fetch(entry.status) %></td>
+        <td><%= entry.found_address.presence || "—" %></td><td><%= @localities[entry.address_snapshot["locality_id"]]&.name || "—" %></td>        <td><%= {"pending" => "Pendiente", "exact" => (entry.customer.location_status == "confirmed" ? "Exacta · aplicada" : "Exacta"), "review" => "Revisar", "not_found" => "No encontrada", "error" => "Error temporal", "stale" => "Domicilio modificado", "confirmed" => "Confirmada", "protected" => "Ubicación conservada"}.fetch(entry.status) %></td>
         <td><% if %w[review not_found exact].include?(entry.status) %><a href="#revision-<%= entry.id %>">Revisar mapa</a><% end %></td>
       </tr><% end %>
     </tbody></table></div>

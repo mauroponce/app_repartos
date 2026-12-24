@@ -72,7 +72,7 @@ module Admin
           current_company.delivery_routes.for_date(@date).select(:id))
         .includes(:user, :stop).order(created_at: :desc)
       @rejected_sync_operations = day_sync_operations.where(resolved_at: nil).limit(10)
-      @resolved_sync_operations = day_sync_operations.where.not(resolved_at: nil).limit(10)
+      @resolved_sync_operations = day_sync_operations.where.not(resolved_at: nil).limit(10) unless current_company.water_delivery?
       @driver_entries = build_driver_entries
       @driver_selector_options = build_driver_selector_options
       @current_selection_value = @selected_route ? "route:#{@selected_route.id}" : (@selected_driver ? "driver:#{@selected_driver.id}" : nil)
@@ -84,11 +84,13 @@ module Admin
       @total_deliveries_count = current_company.uses_remitos? ? current_company.deliveries.for_visit_date(@date).count : 0
       @total_packages_count = all_day_stops.sum { |s| s.packages_count.to_i }
       @planned_products = Water::OperationalProductSummary.new(all_day_stops).planned if current_company.water_delivery?
-      @located_stops_count = all_day_stops.count { |s| s.customer.located? }
-      @review_stops_count = all_day_stops.count { |s| s.customer.location_status != "confirmed" }
-      @pending_location_routes = @routes.select { |r| r.status == "draft" }.filter_map do |route|
-        stops = route.stops.reject { |stop| stop.status == "skipped" || (stop.customer.location_status == "confirmed" && stop.customer.located?) }
-        [ route, stops.uniq(&:customer_id) ] if stops.any?
+      unless current_company.water_delivery?
+        @located_stops_count = all_day_stops.count { |s| s.customer.located? }
+        @review_stops_count = all_day_stops.count { |s| s.customer.location_status != "confirmed" }
+        @pending_location_routes = @routes.select { |r| r.status == "draft" }.filter_map do |route|
+          stops = route.stops.reject { |stop| stop.status == "skipped" || (stop.customer.location_status == "confirmed" && stop.customer.located?) }
+          [ route, stops.uniq(&:customer_id) ] if stops.any?
+        end
       end
       @publication_errors = Planning::PublicationReadiness.new(@routes.select { |route| route.status == "draft" }).errors_by_route
       @publishable_routes_count = @publication_errors.count { |_, errors| errors.empty? }

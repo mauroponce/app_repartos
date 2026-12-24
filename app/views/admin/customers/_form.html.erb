@@ -31,7 +31,9 @@
       class: "flex flex-col flex-1 min-h-0" do |f| %>
 
   <%= hidden_field_tag :planning_route_id, params[:planning_route_id] if params[:planning_route_id].present? %>
-  <%= hidden_field_tag :confirm_location, params[:confirm_location] == "1" ? "1" : "0", data: { location_picker_target: "confirmed" } %>
+  <%= hidden_field_tag(current_company.water_delivery? ? :manual_location_selected : :confirm_location,
+        params[current_company.water_delivery? ? :manual_location_selected : :confirm_location] == "1" ? "1" : "0",
+        data: { location_picker_target: "confirmed" }) %>
 
   <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
     <% if customer.errors.any? %>

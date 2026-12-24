@@ -11,15 +11,19 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
   end
 
   test "publica visitas sin coordenadas y el repartidor descarga domicilio y cierra" do
-    @company.update!(use_vehicles: false)
+    @company.update!(use_vehicles: true)
     driver = @company.users.create!(name: "Chofer", email_address: "sin-pin@test.com", password: "Password123!", role: "driver")
     customer = @company.customers.create!(name: "Sin pin", street: "Mitre", street_number: "123", locality: Locality.find_by!(name: "Acceso Agua"))
     customer.customer_schedules.create!(company: @company, weekday: Date.current.cwday, starts_on: Date.current, interval_weeks: 1, usual_driver: driver, usual_order: 1)
     post admin_auto_plan_path(date: Date.current)
     route = @company.delivery_routes.find_by!(driver: driver, scheduled_date: Date.current)
     stop = route.stops.sole
+    assert_nil route.vehicle
     get admin_planning_path(date: Date.current)
-    assert_select "section[aria-label='Ubicaciones pendientes']", text: /1 cliente tiene/
+    assert_select "section[aria-label='Ubicaciones pendientes']", count: 0
+    assert_select "section", text: /Operaciones conciliadas/, count: 0
+    assert_select "body", text: /a revisar pin/, count: 0
+    assert_select "body", text: /ubicadas/, count: 0
     post publish_admin_delivery_route_path(route)
     assert_equal "published", route.reload.status
 
@@ -35,6 +39,61 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     } }, as: :json
     assert_response :success
     assert_equal "no_purchase", stop.reload.status
+    assert_equal "completed", route.reload.status
+
+    delete session_path
+    post session_path, params: { email_address: @admin.email_address, password: "Password123!" }
+    post confirm_reconciliation_admin_delivery_route_path(route), params: { counted_cash: 0 }
+    assert route.reload.route_reconciliation
+    get admin_tracking_path(date: Date.current, view: "table")
+    assert_response :success
+    assert_select "#reconciliation-route-#{route.id}"
+  end
+
+  test "alta sin coordenadas y edición de pin no requieren confirmación" do
+    locality = Locality.find_by!(name: "Acceso Agua")
+    get new_admin_customer_path
+    assert_response :success
+    assert_select "input[name='confirm_location']", count: 0
+    assert_select "input[name='manual_location_selected']", count: 1
+
+    post admin_customers_path, params: {
+      work_mode: "one_off",
+      customer: { name: "Domicilio escrito", street: "Belgrano", street_number: "45", locality_id: locality.id }
+    }
+    assert_response :redirect
+    customer = @company.customers.find_by!(name: "Domicilio escrito")
+    assert_nil customer.coordinates
+    assert_equal "unlocated", customer.location_status
+
+    patch admin_customer_path(customer), params: {
+      manual_location_selected: "1",
+      customer: { latitude: "-34.70", longitude: "-58.40" }
+    }
+    assert_response :redirect
+    customer.reload
+    assert_equal [ -34.7, -58.4 ], customer.coordinates
+    assert customer.location_manually_confirmed?
+  end
+
+  test "Repartos omite operaciones conciliadas y conserva su historial" do
+    driver = @company.users.create!(name: "Chofer", email_address: "historial@test.com", password: "Password123!", role: "driver")
+    customer = @company.customers.create!(name: "Cliente historial", street: "Mitre", locality: Locality.find_by!(name: "Acceso Agua"))
+    route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
+    stop = @company.stops.create!(scheduled_date: Date.current, customer: customer, delivery_route: route)
+    operation = @company.sync_operations.create!(
+      user: driver, operation_id: SecureRandom.uuid, action: "close_stop", stop: stop,
+      delivery_route: route, status: "rejected", resolved_by: @admin, resolved_at: Time.current,
+      resolution_decision: "duplicate", resolution_reason: "Cierre duplicado"
+    )
+
+    get admin_planning_path(date: Date.current)
+    assert_response :success
+    assert_select "section", text: /Operaciones conciliadas/, count: 0
+
+    get admin_sync_operation_path(operation)
+    assert_response :success
+    assert_select "body", text: /Conciliado/
   end
 
   test "publicación masiva de agua respeta las demás validaciones" do
@@ -50,6 +109,17 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_equal "published", ready.reload.status
     assert_equal "draft", blocked.reload.status
     assert_includes blocked.publication_errors, "Asigná un repartidor"
+  end
+
+  test "si se asigna vehículo a una ruta de agua, se conservan sus validaciones" do
+    @company.update!(use_vehicles: true)
+    driver = @company.users.create!(name: "Chofer", email_address: "vehiculo-agua@test.com", password: "Password123!", role: "driver")
+    vehicle = @company.vehicles.create!(name: "En mantenimiento", vehicle_type: "van", status: "maintenance")
+    customer = @company.customers.create!(name: "Cliente", street: "Mitre", locality: Locality.find_by!(name: "Acceso Agua"))
+    route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, vehicle: vehicle, status: "draft")
+    @company.stops.create!(scheduled_date: Date.current, customer: customer, delivery_route: route)
+
+    assert_includes route.publication_errors, "Asigná un vehículo activo"
   end
 
   test "water profile cannot access generic deliveries or imports through guessed URLs" do

@@ -25,7 +25,7 @@ Todos los planes incluyen las mismas funcionalidades. Son decisiones comerciales
 2. **Cero fricción operativa:** Cargar una dirección, armar la ruta del día o reasignar paradas debe tomar segundos, no minutos.
 3. **Estado inicial limpio:** Sin datos de ejemplo ni demos cargados por defecto; el sistema refleja la operación real de la empresa desde el día cero.
 4. **Flexibilidad ante imprevistos:** Una parada puede moverse de ruta, reordenarse o pasar a otro conductor sin perder remito, carga ni cobranza.
-5. **Respaldo humano sobre el mapa:** La geocodificación automática ayuda, pero el encargado/operador siempre puede verificar y ajustar el pin a mano y confirmar (`confirmed`).
+5. **Respaldo humano sobre el mapa:** La geocodificación automática ayuda y el encargado puede ajustar el pin a mano. En `water_delivery`, revisar el pin es opcional: el domicilio escrito sirve para operar aunque no haya coordenadas; los estados de calidad no bloquean la jornada.
 6. **La calle manda:** Lo que pasa en el celular del repartidor (entregado, no entregado, reprogramado, cobro, nota) debe ser simple, rápido y resistente a cortes de señal.
 
 ## 3. Capacidades funcionales clave (Qué SÍ debe hacer el producto)
@@ -34,7 +34,7 @@ Todos los planes incluyen las mismas funcionalidades. Son decisiones comerciales
   - Definir parámetros operativos base (hora de salida habitual, minutos estimados por parada, retorno al depósito).
 - **Cartera de clientes:**
   - Registrar y editar clientes con dirección (`calle`, `altura`, `localidad` validada contra la provincia), recurrencia (`semanal`, `quincenal`, `puntual`), franja horaria preferencial y notas.
-  - Resolver ubicación en el mapa al buscar o importar, permitiendo mover el pin manualmente y dejar el estado claro (`confirmed`, `needs_review`, `unlocated`).
+  - Resolver ubicación en el mapa al buscar o importar, permitiendo mover el pin manualmente y conservar el estado de calidad (`confirmed`, `needs_review`, `unlocated`). En `water_delivery`, ningún estado exige una confirmación adicional para guardar el cliente, planificar o publicar.
   - Nunca pisar coordenadas confirmadas manualmente por una reimportación automática.
 - **Carga rápida e importación:**
   - Permitir alta manual ágil y carga/importación por lotes normalizando localidades contra el catálogo de la empresa y marcando qué requiere revisión humana.

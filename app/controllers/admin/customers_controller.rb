@@ -291,7 +291,29 @@ module Admin
     end
 
     def apply_location_flags(customer)
-      customer.location_confirmed_for_address = params[:confirm_location] == "1"
+      selected_manually = if current_company.water_delivery?
+        params[:manual_location_selected] == "1"
+      else
+        params[:confirm_location] == "1"
+      end
+      customer.location_confirmed_for_address = selected_manually
+      if current_company.water_delivery?
+        if customer.latitude.blank? || customer.longitude.blank?
+          customer.location_status = "unlocated"
+          customer.location_manually_confirmed = false
+          customer.location_confirmed_at = nil
+        elsif selected_manually
+          customer.location_status = "confirmed"
+          customer.location_manually_confirmed = true
+          customer.location_confirmed_at ||= Time.current
+        elsif customer.new_record? || customer.will_save_change_to_latitude? || customer.will_save_change_to_longitude?
+          customer.location_status = "needs_review"
+          customer.location_manually_confirmed = false
+          customer.location_confirmed_at = nil
+        end
+        return
+      end
+
       if customer.latitude.present? && customer.longitude.present? && customer.location_confirmed_for_address
         customer.location_status = "confirmed"
         customer.location_manually_confirmed = true

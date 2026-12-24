@@ -149,7 +149,7 @@ export default class extends Controller {
           if (searchedAddress !== this.addressKey()) return
           this.placePin(cand.latitude, cand.longitude, true)
           this.map?.flyTo({ center: [cand.longitude, cand.latitude], zoom: 16 })
-          this.resultsTarget.innerHTML = `<div class="text-[11.5px] font-medium" style="color:var(--ok);">Domicilio seleccionado. Guardá los cambios para confirmar la ubicación.</div>`
+          this.resultsTarget.innerHTML = `<div class="text-[11.5px] font-medium" style="color:var(--ok);">Domicilio seleccionado. Guardá los cambios para guardar la ubicación.</div>`
         })
         this.resultsTarget.appendChild(btn)
       })

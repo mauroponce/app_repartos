@@ -49,6 +49,7 @@ class WaterImportGeocodingJob < ApplicationJob
         entry.update!(status: "stale")
       elsif cached
         entry.update!(status: cached.status, found_address: cached.found_address, latitude: cached.latitude, longitude: cached.longitude)
+        apply_exact_location(customer, entry) if cached.status == "exact"
       elsif candidates.empty?
         entry.update!(status: "not_found")
       else
@@ -56,6 +57,7 @@ class WaterImportGeocodingJob < ApplicationJob
         exact = candidates.one? && candidate.precise && candidate.location_status == "confirmed"
         entry.update!(status: exact ? "exact" : "review", found_address: candidate.display_name,
           latitude: candidate.latitude, longitude: candidate.longitude)
+        apply_exact_location(customer, entry) if exact
       end
     end
   rescue Geocoding::LocationiqClient::RateLimitError, Geocoding::LocationiqClient::TemporaryError,
@@ -75,5 +77,9 @@ class WaterImportGeocodingJob < ApplicationJob
       sleep(attempts)
       retry
     end
+  end
+
+  def apply_exact_location(customer, entry)
+    customer.apply_location!(latitude: entry.latitude, longitude: entry.longitude, status: "confirmed")
   end
 end

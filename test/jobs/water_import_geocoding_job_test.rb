@@ -24,11 +24,16 @@ class WaterImportGeocodingJobTest < ActiveSupport::TestCase
     end
     30.times { WaterImportGeocodingJob.perform_now(@import.id, locationiq_client: client) }
     assert_equal "exact", entries[0].reload.status
+    assert_equal "confirmed", entries[0].customer.reload.location_status
+    assert_not entries[0].customer.location_manually_confirmed?
+    assert_equal [ -34.7, -58.4 ], entries[0].customer.coordinates
     assert_equal "review", entries[1].reload.status
     assert_equal "not_found", entries[2].reload.status
+    assert_equal "unlocated", entries[2].customer.reload.location_status
+    assert_nil entries[2].customer.coordinates
     assert_equal "error", entries[3].reload.status
     assert_equal 297, @import.water_import_locations.where(status: "exact").count
-    assert_equal 0, @company.customers.where(location_status: "confirmed").count
+    assert_equal 297, @company.customers.where(location_status: "confirmed").count
     WaterImportGeocodingJob.perform_now(@import.id, locationiq_client: client)
     assert_equal 300, @import.water_import_locations.count
     assert_equal "error", entries[3].reload.status

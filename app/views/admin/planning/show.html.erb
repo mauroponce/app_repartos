@@ -65,13 +65,7 @@
   </section>
 <% end %>
 
-<% if @pending_location_routes.any? %>
-  <% if current_company.water_delivery? %>
-    <% pending_count = @pending_location_routes.flat_map(&:last).map(&:customer_id).uniq.size %>
-    <section class="mx-5 mt-3 text-[12.5px]" style="color:var(--muted);" aria-label="Ubicaciones pendientes">
-      <%= pending_count %> <%= pending_count == 1 ? "cliente tiene" : "clientes tienen" %> ubicaciones pendientes de revisión. Podés publicar las rutas.
-    </section>
-  <% else %>
+<% if @pending_location_routes&.any? %>
   <section class="mx-5 mt-3 rh-card p-3 text-[12.5px]" style="background:var(--amberbg);color:var(--amber);" aria-label="Ubicaciones pendientes de publicación">
     <strong>No se pueden publicar estas rutas hasta confirmar las ubicaciones:</strong>
     <% @pending_location_routes.each do |route, stops| %>
@@ -82,7 +76,6 @@
       <% end %>
     <% end %>
   </section>
-  <% end %>
 <% end %>
 
 <% if @rejected_sync_operations.any? %>
@@ -94,7 +87,7 @@
   </div>
 <% end %>
 
-<% if @resolved_sync_operations.any? %>
+<% if !current_company.water_delivery? && @resolved_sync_operations&.any? %>
   <div class="mx-5 mt-3 rh-card p-3 text-[12.5px]">
     <strong>Operaciones conciliadas</strong>
     <% @resolved_sync_operations.each do |op| %>
@@ -117,7 +110,7 @@
   <span>
     <strong><%= @active_drivers.size %></strong> <%= @active_drivers.size == 1 ? "repartidor activo" : "repartidores activos" %>
   </span>
-  <% if @total_stops_count.positive? %>
+  <% if @total_stops_count.positive? && !current_company.water_delivery? %>
     <span class="rh-stat-sep"></span>
     <span><strong><%= @located_stops_count %></strong>/<%= @total_stops_count %> ubicadas</span>
     <% if @review_stops_count.positive? %>
@@ -270,7 +263,7 @@
                           <% end %>
                         </span>
                       <% end %>
-                      <% unless stop.customer.located? %>
+                      <% if !current_company.water_delivery? && !stop.customer.located? %>
                         <%= status_pill("Sin ubicar", :amber) %>
                       <% end %>
                     </div>
@@ -497,7 +490,7 @@
                           <% if !current_company.water_delivery? && stop.amount_to_collect.present? %>
                             <span class="pill pill-grey">Cobrar <%= format_ars(stop.amount_to_collect) %></span>
                           <% end %>
-                          <% unless stop.customer.located? %>
+                          <% if !current_company.water_delivery? && !stop.customer.located? %>
                             <%= status_pill("Revisar pin", :amber) %>
                           <% end %>
                         </div>

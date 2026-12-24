@@ -118,7 +118,11 @@ class DeliveryRoute < ApplicationRecord
   def publication_errors
     problems = []
     problems << "Asigná un repartidor" if driver.blank? || !driver.active?
-    problems << "Asigná un vehículo activo" if company.use_vehicles? && (vehicle.blank? || vehicle.status != "active")
+    vehicle_required = company.use_vehicles? && !company.water_delivery? && vehicle.blank?
+    vehicle_unavailable = vehicle.present? && vehicle.status != "active" && (company.water_delivery? || company.use_vehicles?)
+    if vehicle_required || vehicle_unavailable
+      problems << "Asigná un vehículo activo"
+    end
     operational_stops = stops.reject { |stop| stop.status == "skipped" }
     problems << "Agregá al menos una parada" if operational_stops.empty?
     problems << "Revisá ubicaciones sin confirmar" if !company.water_delivery? && operational_stops.any? { |stop| stop.customer.location_status != "confirmed" || !stop.customer.located? }
