@@ -3,6 +3,11 @@ require Rails.root.join("db/migrate/20261223050000_add_dynamic_returnable_contai
 require Rails.root.join("db/migrate/20261223050100_strengthen_returnable_constraints")
 
 class ReturnableContainersTest < ActiveSupport::TestCase
+  def after_teardown
+    super
+    ActiveRecord::Base.connection_pool.connections.each(&:clear_cache!)
+  end
+
   setup do
     @locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Envases dinámicos")
     @company = Company.create!(name: "Agua", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 1000, water_price_12l: 800)

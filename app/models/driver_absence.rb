@@ -30,6 +30,7 @@ class DriverAbsence < ApplicationRecord
     if replacement_driver.present?
       errors.add(:replacement_driver, "no puede ser el mismo repartidor") if replacement_driver_id == driver_id
       errors.add(:replacement_driver, "debe pertenecer a la empresa") if replacement_driver.company_id != company_id
+      errors.add(:replacement_driver, "debe ser un repartidor activo") unless replacement_driver.driver? && replacement_driver.active?
     end
   end
 end

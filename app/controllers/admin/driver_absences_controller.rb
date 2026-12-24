@@ -54,18 +54,31 @@ module Admin
 
     def create
       @new_absence = @driver.driver_absences.new(absence_params.merge(company: current_company))
-      saved = current_company.water_delivery? ? current_company.with_lock { @new_absence.save } : @new_absence.save
-      if saved
-        if @new_absence.replacement_driver.present? && ActiveModel::Type::Boolean.new.cast(params[:reassign_existing_routes])
-          current_company.delivery_routes
-            .where(driver_id: @driver.id, scheduled_date: @new_absence.starts_on..@new_absence.ends_on, status: %w[draft published])
-            .find_each do |route|
-              Planning::ReassignDriver.new(delivery_route: route, new_driver: @new_absence.replacement_driver).call
+      begin
+        current_company.with_lock do
+          @new_absence.save!
+          if @new_absence.replacement_driver.present? && ActiveModel::Type::Boolean.new.cast(params[:reassign_existing_routes])
+            replacement = @new_absence.replacement_driver
+            unless replacement.active? && replacement.driver? && replacement.company_id == current_company.id
+              raise ArgumentError, "El reemplazo debe ser un repartidor activo de la misma empresa."
             end
+            routes = current_company.delivery_routes.active
+              .where(driver_id: @driver.id, scheduled_date: @new_absence.starts_on..@new_absence.ends_on)
+              .includes(:stops).order(:scheduled_date, :id).to_a
+            routes.each do |route|
+              unless route.editable? && route.stops.none?(&:closed?)
+                raise ArgumentError, "La ruta del #{I18n.l(route.scheduled_date)} está en curso, finalizada o tiene visitas cerradas."
+              end
+            end
+            routes.each do |route|
+              Planning::ReassignDriver.new(delivery_route: route, new_driver: replacement, actor: current_user).call
+            end
+          end
         end
 
         redirect_to admin_driver_absences_path(@driver), notice: "Ausencia registrada."
-      else
+      rescue ActiveRecord::RecordInvalid, ArgumentError => error
+        @new_absence.errors.add(:base, error.message) if @new_absence.errors.empty?
         @absences = @driver.driver_absences.where.not(id: nil).includes(:replacement_driver).order(starts_on: :desc)
         @replacement_drivers = current_company.drivers.active.where.not(id: @driver.id).order(:name)
         flash.now[:alert] = @new_absence.errors.full_messages.to_sentence

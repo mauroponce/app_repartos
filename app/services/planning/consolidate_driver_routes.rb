@@ -1,16 +1,19 @@
 module Planning
   # Garantiza una única ruta editable por repartidor y fecha, unificando paradas si existieran duplicadas.
   class ConsolidateDriverRoutes
-    def initialize(company:, scheduled_date:)
+    def initialize(company:, scheduled_date:, driver: nil)
       @company = company
       @date = scheduled_date
+      @driver = driver
     end
 
     def call
-      editable_routes = @company.delivery_routes
+      scope = @company.delivery_routes
         .for_date(@date)
         .where(status: %w[draft published])
         .where.not(driver_id: nil)
+      scope = scope.where(driver_id: @driver.id) if @driver
+      editable_routes = scope
         .includes(:driver, :stops)
         .order(:id)
         .to_a

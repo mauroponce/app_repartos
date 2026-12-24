@@ -93,7 +93,9 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     reopened = page.open_new_window
     page.switch_to_window(reopened)
     browser.execute_cdp("Network.enable")
-    set_network(browser, offline: true)
+    # En una pestaña nueva, CDP puede bloquear la navegación antes de iniciar el worker.
+    # La puerta corta realmente el acceso tanto de la pestaña como del service worker.
+    set_network(browser, offline: true, browser_offline: ENV["PWA_NETWORK_GATE_URL"].blank?)
     begin
       visit driver_today_path
     rescue Selenium::WebDriver::Error::UnknownError => error
@@ -784,12 +786,12 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
   end
   private
 
-  def set_network(browser, offline:)
+  def set_network(browser, offline:, browser_offline: offline)
     if ENV["PWA_NETWORK_GATE_URL"].present?
       response = Net::HTTP.get_response(URI("#{ENV.fetch('PWA_NETWORK_GATE_URL')}/#{offline ? 'offline' : 'online'}"))
       raise "No se pudo cambiar la red de prueba" unless response.is_a?(Net::HTTPSuccess)
     end
-    browser.execute_cdp("Network.emulateNetworkConditions", offline: offline, latency: 0,
-      downloadThroughput: offline ? 0 : -1, uploadThroughput: offline ? 0 : -1)
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: browser_offline, latency: 0,
+      downloadThroughput: browser_offline ? 0 : -1, uploadThroughput: browser_offline ? 0 : -1)
   end
 end

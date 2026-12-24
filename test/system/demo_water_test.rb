@@ -62,7 +62,8 @@ class DemoWaterTest < ApplicationSystemTestCase
       save_screenshot(screenshots.join("repartidor.png"))
       first(:button, "Cerrar parada").click
       within "dialog" do
-        assert_text "20 L entregados"
+        assert_text "Productos entregados"
+        assert_text "Bidón de agua de 20 L"
         assert_text "Total pendiente"
         save_screenshot(screenshots.join("cobro-repartidor-mobile.png"))
         find("[data-driver-pwa-target='waterCash']").set("7000")

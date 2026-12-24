@@ -10,4 +10,6 @@ El orden habitual define la secuencia inicial del recorrido: primero los órdene
 
 La preparación automática no incorpora visitas a rutas publicadas, en curso o finalizadas ni crea una segunda ruta activa para el mismo repartidor. Las visitas afectadas quedan sin asignar para que administración decida cómo proceder. La planificación conserva productos, precios, envases y horarios congelados; no vuelve a crear visitas omitidas ni modifica cierres.
 
+Al registrar una ausencia con reasignación, la ausencia y todos los cambios de recorridos se guardan juntos. Si una ruta está en curso, finalizada, tiene visitas cerradas o el reemplazo tiene una ruta incompatible, se rechaza la operación completa y se informa el motivo. El evento conserva el administrador responsable. Una reasignación puntual consolida únicamente rutas del repartidor elegido y conserva la secuencia interna de cada recorrido.
+
 Las empresas de otros rubros conservan el planificador geográfico y su comportamiento anterior.

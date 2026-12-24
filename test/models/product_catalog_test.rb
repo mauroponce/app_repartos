@@ -1,4 +1,5 @@
 require "test_helper"
+require Rails.root.join("db/migrate/20261223140000_create_water_workbook_v2_audits")
 require Rails.root.join("db/migrate/20261223020000_create_product_catalog")
 require Rails.root.join("db/migrate/20261223030000_create_customer_products")
 require Rails.root.join("db/migrate/20261223040000_create_stop_product_lines")
@@ -6,6 +7,11 @@ require Rails.root.join("db/migrate/20261223050000_add_dynamic_returnable_contai
 require Rails.root.join("db/migrate/20261223050100_strengthen_returnable_constraints")
 
 class ProductCatalogTest < ActiveSupport::TestCase
+  def after_teardown
+    super
+    ActiveRecord::Base.connection_pool.connections.each(&:clear_cache!)
+  end
+
   setup do
     Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Banfield")
     @company = Company.create!(name: "Agua", province_name: "Buenos Aires", business_type: "water_delivery",
@@ -91,6 +97,8 @@ class ProductCatalogTest < ActiveSupport::TestCase
     general = Company.create!(name: "General", province_name: "Buenos Aires")
     migration = CreateProductCatalog.new
     migration.suppress_messages do
+      audit_migration = CreateWaterWorkbookV2Audits.new
+      audit_migration.migrate(:down)
       customer_products_migration = CreateCustomerProducts.new
       dynamic_migration = AddDynamicReturnableContainers.new
       constraints_migration = StrengthenReturnableConstraints.new
@@ -105,6 +113,7 @@ class ProductCatalogTest < ActiveSupport::TestCase
       stop_lines_migration.up
       dynamic_migration.up
       constraints_migration.up
+      audit_migration.migrate(:up)
     end
     assert_equal 2, @company.products.count
     assert_equal BigDecimal("1234.56"), @company.products.find_by!(historical_key: "water_20l").price

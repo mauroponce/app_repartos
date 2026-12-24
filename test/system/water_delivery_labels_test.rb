@@ -147,8 +147,8 @@ class WaterDeliveryLabelsTest < ApplicationSystemTestCase
       click_button "Guardar cierre"
     end
     within "article", text: "Cliente pendiente" do
-      assert_text "Venta realizada $5.000"
-      assert_text "Saldo actual: Cuenta al día"
+      assert_text "Venta guardada en teléfono $5.000"
+      assert_text "Saldo proyectado: Cuenta al día"
       assert_text "Sin confirmar"
     end
   ensure

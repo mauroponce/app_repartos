@@ -17,6 +17,14 @@ module Planning
         unless @route.editable? && @route.stops.order(:id).pluck(:id) == stop_ids
           raise ArgumentError, "La ruta cambió; actualizá la planificación antes de reasignarla."
         end
+        if @new_driver && (!@new_driver.active? || !@new_driver.driver? || @new_driver.company_id != @route.company_id)
+          raise ArgumentError, "El reemplazo debe ser un repartidor activo de la misma empresa."
+        end
+        if @new_driver&.id != @route.driver_id
+          if @route.stops.reload.any?(&:closed?)
+            raise ArgumentError, "No se puede cambiar el repartidor de una ruta con visitas cerradas."
+          end
+        end
         if @new_driver && @new_driver.id != @route.driver_id
           others = @route.company.delivery_routes.for_date(@route.scheduled_date).active.where(driver_id: @new_driver.id).where.not(id: @route.id).includes(:stops)
           if others.any? { |route| !route.editable? || route.stops.any?(&:closed?) }
@@ -45,7 +53,7 @@ module Planning
       @route.update!(attrs)
       final_route = @route
       if @new_driver.present?
-        Planning::ConsolidateDriverRoutes.new(company: @route.company, scheduled_date: @route.scheduled_date).call
+        Planning::ConsolidateDriverRoutes.new(company: @route.company, scheduled_date: @route.scheduled_date, driver: @new_driver).call
         final_route = @route.company.delivery_routes.find_by(id: @route.id) ||
                       @route.company.delivery_routes.for_date(@route.scheduled_date).where(driver_id: @new_driver.id).active.first
       end
