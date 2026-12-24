@@ -1397,6 +1397,21 @@ dialog.rh-drawer::backdrop {
   line-height: 1;
 }
 
+.rh-pin.is-route {
+  background: #ffffff;
+  border-color: var(--route-color);
+  color: var(--route-color);
+}
+
+.rh-pin.is-route::after {
+  border-color: var(--route-color);
+}
+
+.rh-pin.is-route.is-attended {
+  background: var(--route-color);
+  color: #ffffff;
+}
+
 .rh-pin.is-depot::after {
   display: none;
 }

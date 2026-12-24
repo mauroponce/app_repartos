@@ -4,12 +4,13 @@ import { createMapLibreMap, buildMapStyle, getPmtilesUrl, maplibregl } from "lib
 const STOP_STATUS_LABELS = {
   pending: "Pendiente",
   delivered: "Entregado",
+  no_purchase: "Visitado sin compra",
   partially_delivered: "Entrega parcial",
   not_delivered: "No entregado",
   rescheduled: "Reprogramado",
   skipped: "Omitido"
 }
-const CLOSED_STOP_STATUSES = new Set(["delivered", "partially_delivered", "not_delivered", "rescheduled"])
+const ATTENDED_STOP_STATUSES = new Set(["delivered", "partially_delivered", "no_purchase"])
 
 export default class extends Controller {
   static targets = ["canvas", "notice", "liveSync"]
@@ -165,10 +166,11 @@ export default class extends Controller {
       const isSelected = !activeRouteId || activeRouteId === route.id
       ;(route.stops || []).forEach((stop, idx) => {
         const el = document.createElement("div")
-        el.className = "rh-pin"
-        el.style.background = route.color || "#2362d4"
+        const attended = ATTENDED_STOP_STATUSES.has(stop.status)
+        el.className = `rh-pin is-route${attended ? " is-attended" : ""}`
+        el.style.setProperty("--route-color", route.color || "#2362d4")
         if (!isSelected) el.style.opacity = "0.55"
-        el.innerHTML = `<span>${CLOSED_STOP_STATUSES.has(stop.status) ? "✓" : idx + 1}</span>`
+        el.innerHTML = `<span>${attended ? "✓" : idx + 1}</span>`
 
         const statusLabel = STOP_STATUS_LABELS[stop.status] || "Pendiente"
         const popupHtml = `
