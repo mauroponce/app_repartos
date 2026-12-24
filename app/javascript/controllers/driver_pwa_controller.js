@@ -3,6 +3,7 @@ import { DirectUpload } from "@rails/activestorage"
 import { OfflineDB, generateUuid } from "lib/offline_db"
 import { compressImageFile } from "lib/image_compressor"
 import { syncStyledSelect } from "lib/styled_select"
+import { operationalDateIsCurrent } from "lib/operational_date"
 
 const MAX_EVIDENCE_FILE_SIZE = 10 * 1024 * 1024
 const ALLOWED_EVIDENCE_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"]
@@ -40,6 +41,7 @@ export default class extends Controller {
     businessType: String,
     date: String,
     operationalDate: String,
+    timeZone: String,
     todayUrl: String,
     syncUrl: String,
     directUploadUrl: String
@@ -58,13 +60,14 @@ export default class extends Controller {
     this.loadGeneration = 0
     this.dateSelectionGeneration = 0
     this.section = "stops"
-    this.stopFilter = "pending"
+    this.showCompleted = false
+    this.stopSearch = ""
     this.selectedStopId = null
-    this.selectedRouteId = null
-    this.mapVisible = false
     this.syncing = false
     this.retryDelay = 1000
     this.accountChanged = false
+    this.syncIssues = []
+    this.serverClock = null
     this.logoutChannel = "BroadcastChannel" in window ? new BroadcastChannel("rutahoy-driver-session") : null
     if (this.logoutChannel) this.logoutChannel.onmessage = (event) => {
       if (event.data?.type === "logout" && event.data.companyId === this.companyIdValue && event.data.userId === this.userIdValue) {
@@ -92,8 +95,12 @@ export default class extends Controller {
     this.beforePageCache = () => this.lockForAccountChange()
     window.addEventListener("pageshow", this.onPageShow)
     document.addEventListener("turbo:before-cache", this.beforePageCache)
-    this.onVisible = () => { if (!document.hidden && navigator.onLine) this.syncNow() }
-    this.resolutionTimer = setInterval(() => { if (!document.hidden && navigator.onLine) this.syncNow() }, 30000)
+    this.onVisible = () => {
+      if (document.hidden) return
+      this.refreshOperationalState()
+      if (navigator.onLine) this.syncNow()
+    }
+    this.resolutionTimer = setInterval(this.onVisible, 30000)
     document.addEventListener("visibilitychange", this.onVisible)
 
     this.onOnline = () => {
@@ -142,7 +149,8 @@ export default class extends Controller {
       this.statusBannerTarget.style.color = "var(--ok)"
     } else {
       this.statusBannerTarget.hidden = false
-      this.statusBannerTarget.textContent = "Sin conexión · Los cierres se guardan en tu teléfono."
+      this.statusBannerTarget.textContent = this.operationalDateIsCurrent() ? "Sin conexión · Los cierres se guardan en tu teléfono." :
+        "Sin conexión · Conectate para validar la jornada antes de registrar nuevos cierres."
       this.statusBannerTarget.style.background = "var(--amberbg)"
       this.statusBannerTarget.style.color = "var(--amber)"
     }
@@ -151,7 +159,7 @@ export default class extends Controller {
   updateDateControls() {
     if (!this.hasDateInputTarget) return
     this.dateInputTarget.value = this.dateValue
-    this.dateLabelTarget.textContent = this.formatDate(this.dateValue)
+    this.dateLabelTarget.textContent = this.dateValue === this.operationalDateValue ? `Hoy, ${this.formatDate(this.dateValue).replace(/^\S+\s+/, "")}` : this.formatDate(this.dateValue)
     this.dateTodayTarget.hidden = !this.operationalDateValue || this.dateValue === this.operationalDateValue
     this.dateInputTarget.disabled = this.accountChanged
     this.datePreviousTarget.disabled = this.accountChanged
@@ -178,9 +186,9 @@ export default class extends Controller {
     }
     this.dateValue = date
     this.snapshot = null
-    this.selectedRouteId = null
     this.selectedStopId = null
-    this.stopFilter = date < this.operationalDateValue ? "all" : "pending"
+    this.showCompleted = date < this.operationalDateValue
+    this.stopSearch = ""
     this.destroyMap()
     this.dismissError()
     this.updateDateControls()
@@ -193,14 +201,33 @@ export default class extends Controller {
     if (this.accountChanged) return
     try {
       localStorage.setItem("rutahoy:offline-context", JSON.stringify({ companyId: this.companyIdValue,
-        userId: this.userIdValue, businessType: this.businessTypeValue, date, operationalDate: this.operationalDateValue }))
+        userId: this.userIdValue, businessType: this.businessTypeValue, date, operationalDate: this.operationalDateValue, timeZone: this.timeZoneValue }))
     } catch (_error) {
       this.showError("No se pudo guardar la jornada para reabrirla sin conexión.")
     }
   }
 
   isOperationalDate() {
-    return !!this.operationalDateValue && this.dateValue === this.operationalDateValue
+    return this.dateValue === this.operationalDateValue && this.operationalDateIsCurrent()
+  }
+
+  operationalDateIsCurrent() {
+    const elapsed = this.serverClock ? performance.now() - this.serverClock.monotonic : 0
+    const now = Math.max(Date.now(), this.serverClock ? this.serverClock.time + elapsed : 0)
+    return operationalDateIsCurrent(this.operationalDateValue, this.timeZoneValue, now)
+  }
+
+  rememberServerTime(value) {
+    const time = Date.parse(value)
+    if (!Number.isFinite(time)) return
+    const monotonic = performance.now()
+    const previous = this.serverClock ? this.serverClock.time + monotonic - this.serverClock.monotonic : 0
+    this.serverClock = { time: Math.max(time, previous), monotonic }
+  }
+
+  refreshOperationalState() {
+    this.updateNetworkStatus()
+    if (this.snapshot) this.renderRoutes()
   }
 
   async loadRoutes() {
@@ -214,11 +241,14 @@ export default class extends Controller {
       (this.businessTypeValue === "general_delivery" && !cached.business_type)) &&
       (this.businessTypeValue !== "water_delivery" || cached.snapshot_version === 2)
     if (compatibleCache) {
+      this.rememberServerTime(cached.fetched_at)
       const merged = await this.mergePendingIntoSnapshot(cached)
       if (!current()) return
       this.snapshot = merged
       if (this.element.dataset.offlineShell === "true") {
         if (!this.operationalDateValue) this.operationalDateValue = cached.operational_date || ""
+        if (!this.timeZoneValue) this.timeZoneValue = cached.time_zone || ""
+        this.updateNetworkStatus()
         if (!this.operationalDateValue) this.showError("Conectate para validar la fecha de esta hoja. Los registros pendientes siguen guardados.")
         this.driverNameTarget.textContent = cached.driver_name || "Repartidor"
         this.avatarTarget.textContent = (cached.driver_name || "R").trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()
@@ -241,9 +271,11 @@ export default class extends Controller {
           if (!current()) return
           if (!this.identityMatches(fresh)) return this.lockForAccountChange()
           if (fresh.date !== date) throw new Error("La fecha recibida no coincide")
+          this.rememberServerTime(fresh.fetched_at)
           const merged = await this.mergePendingIntoSnapshot(structuredClone(fresh))
           if (!current()) return
           this.operationalDateValue = fresh.operational_date
+          this.timeZoneValue = fresh.time_zone || ""
           if (this.errorMessageTarget.textContent === "Conectate para validar la fecha de esta hoja. Los registros pendientes siguen guardados.") this.dismissError()
           this.snapshot = merged
           this.updateDateControls()
@@ -262,7 +294,8 @@ export default class extends Controller {
     }
 
     if (current() && !this.snapshot) {
-      this.routesContainerTarget.innerHTML = `<div class="rh-card p-8 text-center"><div class="font-bold text-[15px] mb-1">No hay datos guardados para esta fecha</div><p class="text-[13px]" style="color:var(--muted);">Conectate para descargar la jornada.</p></div>`
+      if (this.section === "issues") this.renderRoutes()
+      else this.routesContainerTarget.innerHTML = `<div class="rh-card p-8 text-center"><div class="font-bold text-[15px] mb-1">No hay datos guardados para esta fecha</div><p class="text-[13px]" style="color:var(--muted);">Conectate para descargar la jornada.</p></div>`
     }
   }
 
@@ -354,36 +387,60 @@ export default class extends Controller {
 
   selectSection(event) {
     this.section = event.currentTarget.dataset.section
+    this.backToStops()
     this.selectedStopId = null
     this.renderRoutes()
   }
 
-  selectFilter(event) {
-    this.stopFilter = event.currentTarget.dataset.filter
+  toggleCompleted(event) {
+    this.showCompleted = event.currentTarget.checked
     this.renderRoutes()
   }
 
-  selectRoute(event) {
-    this.selectedRouteId = Number(event.currentTarget.value)
-    this.selectedStopId = null
-    this.renderRoutes()
+  searchStops(event) {
+    this.stopSearch = event.currentTarget.value.trim().toLocaleLowerCase("es-AR")
+    this.renderStopGroups()
   }
 
   selectStop(event) {
     this.selectedStopId = Number(event.currentTarget.dataset.stopId)
-    this.renderRoutes()
+    this.showStopSheet()
+  }
+
+  openMapStop() {
+    this.showStopSheet()
   }
 
   backToStops() {
-    this.selectedStopId = null
-    this.renderRoutes()
+    if (this.section !== "map") this.selectedStopId = null
+    const backdrop = this.element.querySelector("[data-driver-detail-backdrop]")
+    if (backdrop) backdrop.hidden = true
+  }
+
+  closeStopSheet(event) {
+    if (event.target === event.currentTarget) this.backToStops()
+  }
+
+  keepStopSheet(event) {
+    event.stopPropagation()
+  }
+
+  showStopSheet() {
+    const routes = this.snapshot?.routes || []
+    const selected = routes.flatMap((route) => route.stops.map((stop, index) => ({ stop, route, index }))).find(({ stop }) => stop.id === this.selectedStopId)
+    const backdrop = this.element.querySelector("[data-driver-detail-backdrop]")
+    if (!backdrop) return
+    if (!selected) return this.backToStops()
+    backdrop.querySelector("[data-driver-detail-title]").textContent = selected.stop.customer_name
+    backdrop.querySelector("[data-driver-detail-body]").innerHTML = this.renderStopCard(selected.stop, selected.index, selected.route, routes.length)
+    backdrop.hidden = false
+    backdrop.querySelector("[aria-label='Volver']")?.focus()
   }
 
   renderRoutes() {
-    if (!this.snapshot) return
     this.destroyMap()
-    const routes = this.snapshot.routes || []
-    const incidents = this.snapshot.incidents || []
+    const routes = this.snapshot?.routes || []
+    const incidents = this.snapshot?.incidents || []
     this.element.querySelectorAll(".driver-nav").forEach((button) => {
       const selected = button.dataset.section === this.section
       button.setAttribute("aria-pressed", String(selected))
@@ -397,36 +454,49 @@ export default class extends Controller {
       }
     })
     if (this.section === "issues") {
-      this.routesContainerTarget.innerHTML = `<h1 class="font-bold text-[22px] mb-4">Mis incidencias</h1>${!Array.isArray(this.snapshot.incidents) ? '<div class="rh-card p-6 text-center">Conectate para actualizar las incidencias.</div>' : incidents.length ? incidents.map((incident) => `<div class="rh-card p-4 mb-2"><strong>${this.esc(incident.subject)}</strong><div class="text-[13px]" style="color:var(--muted);">${this.esc(incident.cause)} · ${this.esc(incident.status_label)}</div></div>`).join("") : '<div class="rh-card p-6 text-center">No tenés incidencias para esta jornada.</div>'}`
+      const syncIssues = this.syncIssues.map((item) => `<div class="rh-card p-4 mb-2"><strong>${item.resolved_at ? "Cierre conciliado" : "Cierre rechazado"}</strong>${item.customer_name ? `<div class="text-[13px]">${this.esc(item.customer_name)}</div>` : ""}<div class="text-[13px]">Jornada: ${this.esc(item.date || "No disponible")}</div><div class="text-[13px]">Motivo del rechazo: ${this.esc(item.error_message || "No disponible")}</div>${item.resolved_at ? `<div class="text-[13px]">Resolución: ${this.esc(item.resolution_reason || "Conciliado como duplicado")}</div>` : '<div class="text-[13px]">Avisá a administración para resolverlo.</div>'}</div>`).join("")
+      this.routesContainerTarget.innerHTML = `<h1 class="font-bold text-[22px] mb-4">Mis incidencias</h1>${syncIssues}${!Array.isArray(this.snapshot?.incidents) ? '<div class="rh-card p-6 text-center">Conectate para actualizar las incidencias.</div>' : incidents.length ? incidents.map((incident) => `<div class="rh-card p-4 mb-2"><strong>${this.esc(incident.subject)}</strong><div class="text-[13px]" style="color:var(--muted);">${this.esc(incident.cause)} · ${this.esc(incident.status_label)}</div></div>`).join("") : '<div class="rh-card p-6 text-center">No tenés incidencias para esta jornada.</div>'}`
+      return
+    }
+    if (!this.snapshot) {
+      this.routesContainerTarget.innerHTML = '<div class="rh-card p-8 text-center"><div class="font-bold text-[15px] mb-1">No hay datos guardados para esta fecha</div><p class="text-[13px]" style="color:var(--muted);">Conectate para descargar la jornada.</p></div>'
       return
     }
     if (!routes.length) {
       this.routesContainerTarget.innerHTML = `<div class="rh-card p-8 text-center"><div class="font-bold">No tenés rutas publicadas para ${this.isOperationalDate() ? "hoy" : "esta fecha"}</div></div>`
       return
     }
-    const route = routes.find((item) => item.id === this.selectedRouteId) || routes[0]
-    this.selectedRouteId = route.id
     const doneStatuses = ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"]
-    const done = route.stops.filter((stop) => doneStatuses.includes(stop.status)).length
-    const selected = route.stops.find((stop) => stop.id === this.selectedStopId)
-    const title = this.section === "route" ? "Mi ruta" : "Paradas"
-    const selector = `<select aria-label="Seleccionar vuelta" class="driver-route-select" data-action="change->driver-pwa#selectRoute">${routes.map((item, index) => `<option value="${item.id}" ${item.id === route.id ? "selected" : ""}>Vuelta ${index + 1}</option>`).join("")}</select>`
-    const header = `<div class="flex justify-between items-center gap-2 mb-4"><div><div class="text-[11px]" style="color:var(--muted);">${this.esc(this.snapshot.driver_name)} · ${this.esc(this.formatDate(this.dateValue))}</div><h1 class="font-bold text-[22px]">${title}</h1></div>${selector}</div><div class="flex justify-between text-[11px] mb-2"><span><strong>${done} de ${route.stops.length}</strong> con resultado</span><span>${[route.vehicle, route.departure_time].filter(Boolean).map((part) => this.esc(part)).join(" · ")}</span></div><div class="driver-progress rounded-full mb-5" style="background:#dfe6ef;"><div class="h-full rounded-full" style="background:#245fd8;width:${route.stops.length ? done / route.stops.length * 100 : 0}%"></div></div>`
-    if (selected) {
-      this.routesContainerTarget.innerHTML = `${header}<button type="button" class="btn-ghost mb-3" data-action="driver-pwa#backToStops">← Volver</button>${this.renderStopCard(selected, route.stops.indexOf(selected))}`
+    const allStops = routes.flatMap((route) => route.stops.map((stop, index) => ({ stop, route, index })))
+    const done = allStops.filter(({ stop }) => doneStatuses.includes(stop.status)).length
+    const header = `<div class="driver-progress-head"><h1>Mis visitas</h1><span>${done} de ${allStops.length} con resultado</span></div><div class="driver-progress rounded-full" role="progressbar" aria-label="Visitas realizadas" aria-valuenow="${done}" aria-valuemin="0" aria-valuemax="${allStops.length}" style="background:#dfe6ef;"><div class="h-full rounded-full" style="background:#245fd8;width:${allStops.length ? done / allStops.length * 100 : 0}%"></div></div>`
+    if (this.section === "map") {
+      this.routesContainerTarget.innerHTML = `<div class="driver-map-screen">${header}<div class="driver-map" data-driver-map aria-label="Mapa de visitas"></div><button type="button" class="driver-map-center" data-action="driver-pwa#centerMap" aria-label="Centrar mapa">◎</button><div class="driver-map-card" data-driver-map-card></div></div>`
+      this.renderMap(routes)
+      if (!this.element.querySelector("[data-driver-detail-backdrop]")?.hidden) this.showStopSheet()
       return
     }
-    if (this.section === "route") {
-      const next = route.stops.find((stop) => !doneStatuses.includes(stop.status))
-      const action = !this.isOperationalDate() ? "" : route.status === "published" ? `<button type="button" class="btn-primary w-full mb-3" data-action="driver-pwa#startRoute" data-route-id="${route.id}">Iniciar ruta</button>` : route.status === "in_progress" ? `<button type="button" class="btn-ghost w-full mb-3" data-action="driver-pwa#finishRoute" data-route-id="${route.id}">Finalizar ruta</button>` : ""
-      this.routesContainerTarget.innerHTML = `${header}${action}${next ? `<div class="text-[12px] font-semibold mb-2">Próxima parada</div>${this.renderStopCard(next, route.stops.indexOf(next))}` : '<div class="rh-card p-6 text-center">No hay paradas pendientes.</div>'}${this.mapMarkup()}`
-      if (this.mapVisible) this.renderMap(route)
-      return
-    }
-    const filters = [["pending", "Pendientes", route.stops.length - done], ["done", "Con resultado", done], ["all", "Todas", route.stops.length]]
-    const filtered = route.stops.filter((stop) => this.stopFilter === "all" || (this.stopFilter === "done") === doneStatuses.includes(stop.status))
-    this.routesContainerTarget.innerHTML = `${header}<div class="driver-filters flex p-1 mb-3">${filters.map(([key, label, count]) => `<button type="button" class="flex-1 rounded-lg py-2 text-[11px] font-semibold" style="background:${this.stopFilter === key ? "#e8f1ff" : "transparent"};color:${this.stopFilter === key ? "#245fd8" : "var(--text)"};" data-action="driver-pwa#selectFilter" data-filter="${key}">${label} ${count}</button>`).join("")}</div><div class="rh-card overflow-hidden">${filtered.map((stop) => `<button type="button" class="driver-stop w-full text-left flex items-center gap-3 border-b" style="border-color:var(--stroke);" data-action="driver-pwa#selectStop" data-stop-id="${stop.id}"><span class="rh-index-badge" style="background:var(--primary);">${route.stops.indexOf(stop) + 1}</span><span class="flex-1 min-w-0"><strong class="block text-[13px]">${this.esc(stop.customer_name)}</strong><span class="block text-[11px]" style="color:var(--muted);">${this.esc(stop.address)}</span><span class="driver-time">${this.esc(stop.sync_error ? "Requiere atención" : stop.pending_sync ? "Sin confirmar" : stop.time_window || "Sin horario")}</span></span><span>›</span></button>`).join("") || '<div class="p-5 text-center text-[13px]">No hay paradas para mostrar.</div>'}</div>${this.mapMarkup()}`
-    if (this.mapVisible) this.renderMap(route)
+    this.routesContainerTarget.innerHTML = `${header}<label class="driver-search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" placeholder="Buscar cliente o domicilio" aria-label="Buscar nombre o domicilio" value="${this.esc(this.stopSearch)}" data-action="input->driver-pwa#searchStops"></label><div class="driver-list-tools"><strong>${allStops.length - done} pendientes</strong><label class="driver-completed-toggle"><input type="checkbox" aria-label="Mostrar realizadas" ${this.showCompleted ? "checked" : ""} data-action="change->driver-pwa#toggleCompleted"><span>Ver realizadas</span></label></div><div data-driver-stop-groups></div>`
+    this.renderStopGroups()
+    if (!this.element.querySelector("[data-driver-detail-backdrop]")?.hidden) this.showStopSheet()
+  }
+
+  renderStopGroups() {
+    const container = this.routesContainerTarget.querySelector("[data-driver-stop-groups]")
+    if (!container || !this.snapshot) return
+    const routes = this.snapshot.routes || []
+    const doneStatuses = ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"]
+    const query = this.stopSearch
+    const groups = routes.map((route, routeIndex) => {
+      const stops = route.stops.map((stop, index) => ({ stop, index })).filter(({ stop }) =>
+        (this.showCompleted || !doneStatuses.includes(stop.status)) &&
+        (!query || `${stop.customer_name} ${stop.address}`.toLocaleLowerCase("es-AR").includes(query)))
+      const action = !this.isOperationalDate() ? "" : route.status === "published" ? `<button type="button" class="driver-route-action" data-action="driver-pwa#startRoute" data-route-id="${route.id}">Iniciar ruta</button>` : route.status === "in_progress" ? `<button type="button" class="driver-route-action" data-action="driver-pwa#finishRoute" data-route-id="${route.id}">Finalizar ruta</button>` : ""
+      if (!stops.length && !action) return ""
+      const heading = routes.length > 1 || action ? `<div class="driver-route-heading">${routes.length > 1 ? `<div><strong>Ruta ${routeIndex + 1}</strong>${route.vehicle || route.departure_time ? `<small>${[route.vehicle, route.departure_time].filter(Boolean).map((part) => this.esc(part)).join(" · ")}</small>` : ""}</div>` : "<span></span>"}${action}</div>` : ""
+      return `<section class="driver-route-group">${heading}${stops.length ? `<div class="driver-stop-list">${stops.map(({ stop, index }) => `<button type="button" class="driver-stop" data-action="driver-pwa#selectStop" data-stop-id="${stop.id}"><span class="driver-stop-number ${doneStatuses.includes(stop.status) ? "is-done" : ""}">${doneStatuses.includes(stop.status) ? "✓" : index + 1}</span><span class="driver-stop-info"><strong>${this.esc(stop.customer_name)}</strong><span class="driver-stop-address">${this.esc(stop.address)}</span>${stop.sync_error || stop.pending_sync || (stop.time_window && stop.time_window !== "Sin horario") ? `<span class="driver-time">${this.esc(stop.sync_error ? "Requiere atención" : stop.pending_sync ? "Sin confirmar" : stop.time_window)}</span>` : ""}</span><span class="driver-stop-chevron" aria-hidden="true">›</span></button>`).join("")}</div>` : ""}</section>`
+    }).join("")
+    container.innerHTML = groups || `<div class="rh-card p-5 text-center text-[13px]">${query ? "No encontramos visitas con esa búsqueda." : this.showCompleted ? "No hay visitas para mostrar." : "No quedan visitas pendientes."}</div>`
   }
 
   formatDate(value) {
@@ -434,28 +504,28 @@ export default class extends Controller {
     return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("es-AR", { weekday: "short", day: "numeric", month: "short" }).format(date).replaceAll(".", "")
   }
 
-  mapMarkup() {
-    return `<button type="button" class="btn-ghost driver-map-button" data-action="driver-pwa#toggleMap">${this.mapVisible ? "Ocultar mapa" : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/></svg> Ver mapa`}</button>${this.mapVisible ? '<div class="driver-map" data-driver-map aria-label="Mapa de la vuelta"></div><p class="driver-map-note">Las líneas unen las paradas en orden y no representan calles.</p>' : ""}`
-  }
-
-  toggleMap() {
-    this.mapVisible = !this.mapVisible
-    this.renderRoutes()
-  }
-
   destroyMap() {
     this.mapGeneration = (this.mapGeneration || 0) + 1
+    this.mapResizeObserver?.disconnect()
+    this.mapResizeObserver = null
     if (this.map) this.map.remove()
     this.map = null
+    this.mapBounds = null
+    this.geolocateControl = null
+    this.userMarker = null
   }
 
-  async renderMap(route) {
+  async renderMap(routes) {
     const generation = this.mapGeneration
     const container = this.element.querySelector("[data-driver-map]")
-    const located = route.stops.map((stop, index) => ({ stop, index })).filter(({ stop }) =>
+    const located = routes.flatMap((route, routeIndex) => route.stops.map((stop, index) => ({ stop, index, routeIndex }))).filter(({ stop }) =>
       stop.latitude != null && stop.longitude != null && Number.isFinite(Number(stop.latitude)) && Number.isFinite(Number(stop.longitude)) && Math.abs(Number(stop.latitude)) <= 90 && Math.abs(Number(stop.longitude)) <= 180)
+    this.mapStops = located
+    if (located.length && !located.some(({ stop }) => stop.id === this.selectedStopId)) this.selectedStopId = (located.find(({ stop }) => stop.status === "pending") || located[0]).stop.id
+    const unlocatedCount = routes.reduce((count, route) => count + route.stops.length, 0) - located.length
+    this.renderMapCard(unlocatedCount)
     if (!located.length) {
-      container.textContent = "Esta vuelta no tiene paradas con ubicación disponible."
+      container.textContent = "No hay visitas con ubicación disponible. Consultalas en Lista."
       return
     }
     try {
@@ -466,31 +536,86 @@ export default class extends Controller {
       const map = this.map
       const bounds = new maplibregl.LngLatBounds()
       const doneStatuses = ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"]
-      located.forEach(({ stop, index }, i) => {
-        const marker = document.createElement("div")
+      const duplicatePins = new Map()
+      located.forEach(({ stop, index, routeIndex }, i) => {
+        const marker = document.createElement("button")
+        marker.type = "button"
         const done = doneStatuses.includes(stop.status)
-        marker.className = `rh-pin is-route${done ? " is-attended" : ""}`
-        marker.style.setProperty("--route-color", "#245fd8")
+        marker.className = `driver-map-pin${done ? " is-done" : ""}`
+        marker.style.setProperty("--route-color", ["#245fd8", "#187653", "#9b6315", "#8b4bc4"][routeIndex % 4])
         const label = document.createElement("span")
         label.textContent = done ? "✓" : String(index + 1)
         marker.appendChild(label)
-        marker.setAttribute("aria-label", `${index + 1}. ${stop.customer_name}${done ? ", con resultado" : ", pendiente"}`)
-        new maplibregl.Marker({ element: marker, anchor: "bottom" }).setLngLat(coords[i])
-          .setPopup(new maplibregl.Popup({ offset: 22 }).setText(`${index + 1}. ${stop.customer_name} · ${stop.address}`)).addTo(map)
+        marker.setAttribute("aria-label", `${index + 1}. ${stop.customer_name}${done ? ", realizada" : ", pendiente"}`)
+        marker.addEventListener("click", () => { this.selectedStopId = stop.id; this.renderMapCard(unlocatedCount) })
+        const key = coords[i].join(",")
+        const duplicate = duplicatePins.get(key) || 0
+        duplicatePins.set(key, duplicate + 1)
+        new maplibregl.Marker({ element: marker, anchor: "bottom", offset: [duplicate * 36, 0] }).setLngLat(coords[i]).addTo(map)
+        marker.setAttribute("aria-label", `${index + 1}. ${stop.customer_name}${done ? ", realizada" : ", pendiente"}`)
         bounds.extend(coords[i])
       })
-      if (coords.length > 1) map.fitBounds(bounds, { padding: 48, maxZoom: 15, duration: 0 })
-      map.on("load", () => {
-        if (generation !== this.mapGeneration || coords.length < 2) return
-        map.addSource("driver-route", { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } } })
-        map.addLayer({ id: "driver-route-line", type: "line", source: "driver-route", paint: { "line-color": "#245fd8", "line-width": 3, "line-opacity": 0.7 } })
+      if (coords.length > 1) map.fitBounds(bounds, { padding: { top: 48, right: 80, bottom: 185, left: 48 }, maxZoom: 15, duration: 0 })
+      this.mapBounds = bounds
+      this.mapResizeObserver = new ResizeObserver(() => {
+        if (generation !== this.mapGeneration || !container.isConnected) return
+        map.resize()
+        if (coords.length > 1) map.fitBounds(bounds, { padding: { top: 48, right: 80, bottom: 185, left: 48 }, maxZoom: 15, duration: 0 })
       })
+      this.mapResizeObserver.observe(container)
+      if (navigator.geolocation) {
+        this.geolocateControl = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: true })
+        map.addControl(this.geolocateControl, "top-right")
+        map.once("load", () => {
+          navigator.permissions?.query({ name: "geolocation" }).then((permission) => {
+            if (permission.state !== "granted" || generation !== this.mapGeneration) return
+            navigator.geolocation.getCurrentPosition((position) => {
+              if (generation !== this.mapGeneration) return
+              const dot = document.createElement("div")
+              dot.className = "driver-user-pin"
+              dot.setAttribute("aria-label", "Tu ubicación")
+              this.userMarker = new maplibregl.Marker({ element: dot }).setLngLat([position.coords.longitude, position.coords.latitude]).addTo(map)
+            }, () => {}, { enableHighAccuracy: true, timeout: 5000 })
+          }).catch(() => {})
+        })
+      }
     } catch (_error) {
       if (container.isConnected) container.textContent = "No se pudo cargar el mapa. Revisá tu conexión."
     }
   }
 
-  renderStopCard(stop, idx) {
+  centerMap() {
+    if (!this.map) return
+    const fitVisits = () => { if (this.mapBounds) this.map.fitBounds(this.mapBounds, { padding: { top: 48, right: 80, bottom: 185, left: 48 }, maxZoom: 15 }) }
+    if (!this.geolocateControl) return fitVisits()
+    if (!navigator.permissions?.query) return this.geolocateControl.trigger()
+    navigator.permissions.query({ name: "geolocation" }).then((permission) => {
+      if (permission.state === "denied") fitVisits()
+      else this.geolocateControl?.trigger()
+    }).catch(() => this.geolocateControl?.trigger())
+  }
+
+  renderMapCard(unlocatedCount = 0) {
+    const card = this.element.querySelector("[data-driver-map-card]")
+    if (!card || !this.snapshot) return
+    const selected = this.mapStops?.find(({ stop }) => stop.id === this.selectedStopId)
+    const stop = selected?.stop
+    const hint = unlocatedCount ? `<p>${unlocatedCount} ${unlocatedCount === 1 ? "visita sin ubicación disponible" : "visitas sin ubicación disponible"} en Lista</p>` : ""
+    const totalStops = this.snapshot.routes.reduce((total, route) => total + route.stops.length, 0)
+    const done = stop && ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"].includes(stop.status)
+    card.innerHTML = stop ? `<div class="driver-map-card-main"><span class="driver-stop-number ${done ? "is-done" : ""}">${done ? "✓" : selected.index + 1}</span><div class="driver-map-card-info"><strong>${this.esc(stop.customer_name)}</strong><span>${this.esc(stop.address)}</span></div><span class="driver-map-card-status">${done ? "Con resultado" : "Pendiente"}</span></div><div class="driver-map-card-actions"><button type="button" class="driver-map-step" aria-label="Visita anterior" data-direction="-1" data-action="driver-pwa#cycleMapStop">‹</button><button type="button" class="btn-primary" data-action="driver-pwa#openMapStop">Ver visita</button><button type="button" class="driver-map-step" aria-label="Visita siguiente" data-direction="1" data-action="driver-pwa#cycleMapStop">›</button></div>${hint}` : `${hint}<span>${unlocatedCount === totalStops ? "Todas las visitas están disponibles en Lista." : "Tocá un pin para ver la visita."}</span>`
+  }
+
+  cycleMapStop(event) {
+    if (!this.mapStops?.length) return
+    const current = this.mapStops.findIndex(({ stop }) => stop.id === this.selectedStopId)
+    const next = (current + Number(event.currentTarget.dataset.direction) + this.mapStops.length) % this.mapStops.length
+    this.selectedStopId = this.mapStops[next].stop.id
+    const unlocatedCount = (this.snapshot?.routes || []).reduce((count, route) => count + route.stops.length, 0) - this.mapStops.length
+    this.renderMapCard(unlocatedCount)
+  }
+
+  renderStopCard(stop, idx, route, routeCount) {
     const waterProfile = this.isWaterDelivery()
     const isClosed = ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"].includes(stop.status)
     const statusMap = {
@@ -509,6 +634,7 @@ export default class extends Controller {
            <a href="${this.esc(stop.waze_url)}" target="_blank" rel="noopener" class="btn-ghost text-[12.5px] min-h-[38px]">Waze</a>
          </div>`
       : ""
+    const waterContact = waterProfile ? `<div class="driver-water-links">${stop.google_maps_url ? `<a href="${this.esc(stop.google_maps_url)}" target="_blank" rel="noopener" class="btn-ghost">Google Maps</a><a href="${this.esc(stop.waze_url)}" target="_blank" rel="noopener" class="btn-ghost">Waze</a>` : ""}${stop.customer_phone ? `<a href="tel:${this.esc(stop.customer_phone)}" class="btn-ghost">Llamar · ${this.esc(stop.customer_phone)}</a>` : ""}</div>` : ""
 
     const metaParts = []
     if (!waterProfile && stop.remito_number && !stop.deliveries?.length) metaParts.push(`Remito ${this.esc(stop.remito_number)}`)
@@ -540,11 +666,13 @@ export default class extends Controller {
       metaParts.push(`${saleLabel} · ${stop.local_account_projection ? "Saldo proyectado: " : isClosed ? "Saldo actual: " : "Saldo anterior: "}${balanceLabel}`)
     }
 
+    const usualWater = [[stop.water_planned_20l, "20 L"], [stop.water_planned_12l, "12 L"]].filter(([quantity]) => Number(quantity) > 0).map(([quantity, size]) => `${quantity} × ${size}`).join(" · ") || "Sin consumo previsto"
+    const waterSummary = waterProfile ? `<div class="driver-water-summary"><div class="driver-water-consumption"><span>Consumo habitual</span><strong>${stop.dynamic_catalog?.additional_products_enabled ? (stop.dynamic_catalog.products.filter((p) => Number(p.planned_quantity) > 0).map((p) => `${this.esc(p.name)} × ${p.planned_quantity}`).join(" · ") || "Sin consumo previsto") : usualWater}</strong></div><div class="driver-water-stats"><div><span>${stop.local_account_projection ? "Saldo proyectado" : "Deuda actual"}</span><strong>${stop.account_opening_known === true ? `$${Number(stop.account_balance || 0).toLocaleString("es-AR")}` : "Pendiente de confirmar"}</strong></div><div><span>Envases en poder</span><strong>${stop.water_balance_20l_known === false ? "?" : stop.water_balance_20l || 0} de 20 L · ${stop.water_balance_12l_known === false ? "?" : stop.water_balance_12l || 0} de 12 L</strong></div></div></div>` : ""
     return `
-      <article class="rh-card p-4" style="${isClosed ? "opacity:0.86;" : ""}">
-        <div class="flex items-start justify-between gap-2">
+      <article class="rh-card p-4 driver-visit-card" style="${isClosed ? "opacity:0.86;" : ""}">
+        <div class="flex items-start justify-between gap-2 driver-visit-heading">
           <div class="flex items-start gap-2.5 min-w-0">
-            <span class="rh-index-badge" style="background:var(--primary);">${idx + 1}</span>
+            <span class="driver-stop-number ${isClosed ? "is-done" : ""}">${isClosed ? "✓" : idx + 1}</span>
             <div class="min-w-0">
               <div class="font-bold text-[15px]">${this.esc(stop.customer_name)}</div>
               <div class="text-[13px]" style="color:var(--muted);">${this.esc(stop.address)}${stop.address_details ? ` · ${this.esc(stop.address_details)}` : ""}</div>
@@ -557,9 +685,13 @@ export default class extends Controller {
           </div>
         </div>
 
+        ${routeCount > 1 ? `<div class="driver-detail-route">Ruta ${this.snapshot.routes.indexOf(route) + 1} · Visita ${idx + 1}</div>` : ""}
+        ${waterContact}
+        ${waterSummary}
         <div class="mt-2 text-[12.5px] space-y-1" style="color:var(--muted);">
-          <div>Horario: <strong>${this.esc(stop.time_window)}</strong>${stop.estimated_arrival_time ? ` · ETA ${this.esc(stop.estimated_arrival_time)}` : ""}</div>
-          ${metaParts.length ? `<div>${metaParts.join(" · ")}</div>` : ""}
+          ${stop.time_window && stop.time_window !== "Sin horario" ? `<div>Horario: <strong>${this.esc(stop.time_window)}</strong>${stop.estimated_arrival_time ? ` · ETA ${this.esc(stop.estimated_arrival_time)}` : ""}</div>` : ""}
+          ${!waterProfile && metaParts.length ? `<div>${metaParts.join(" · ")}</div>` : ""}
+          ${waterProfile && isClosed && metaParts.length ? `<div>${metaParts.join(" · ")}</div>` : ""}
           ${!waterProfile && stop.deliveries?.length ? `<div>${stop.deliveries.map(delivery => `Remito ${this.esc(delivery.remito_number || "s/n")}${delivery.external_code ? ` · ${this.esc(delivery.external_code)}` : ""} · ${delivery.packages_count} bultos${delivery.notes ? ` · ${this.esc(delivery.notes)}` : ""}`).join("<br>")}</div>` : ""}
           ${!waterProfile && stop.merchandise_summary ? `<div style="color:var(--text);">${this.esc(stop.merchandise_summary)}</div>` : ""}
           ${waterProfile && Number(stop.pending_transfers || 0) > 0 ? `<div>Transferencias pendientes de confirmación: $${Number(stop.pending_transfers).toLocaleString("es-AR")}</div>` : ""}
@@ -567,29 +699,30 @@ export default class extends Controller {
           ${!stop.local_dynamic_payload && stop.dynamic_catalog?.additional_products_enabled && isClosed ? `<div>Productos: ${stop.dynamic_catalog.products.filter(p => Number(p.delivered_quantity) > 0).map(p => `${this.esc(p.name)} × ${p.delivered_quantity}`).join(" · ") || "Sin compra"}</div>` : ""}
           ${stop.local_dynamic_payload ? `<div>Productos: ${stop.local_dynamic_payload.product_lines.filter(p => Number(p.delivered_quantity) > 0).map(p => `${this.esc(p.name)} × ${p.delivered_quantity}`).join(" · ") || "Sin compra"}</div><div>Cobrado: efectivo $${this.esc(stop.local_dynamic_payload.payments?.cash || "0")} · transferencia pendiente $${this.esc(stop.local_dynamic_payload.payments?.transfer || "0")}</div><div>Envases devueltos: ${stop.local_dynamic_payload.container_returns.map(r => `${this.esc(r.name)} × ${r.quantity}`).join(" · ") || "ninguno"}</div>` : ""}
           ${!stop.local_dynamic_payload && !stop.dynamic_catalog?.additional_products_enabled && (stop.water_planned_20l || stop.water_planned_12l || stop.water_returned_20l || stop.water_returned_12l) && isClosed ? `<div>Entregados: ${stop.water_delivered_20l || 0} × 20 L · ${stop.water_delivered_12l || 0} × 12 L · Vacíos: ${stop.water_returned_20l || 0} / ${stop.water_returned_12l || 0}</div>` : ""}
-          ${stop.customer_phone ? `<div>Tel: <a href="tel:${this.esc(stop.customer_phone)}" class="underline">${this.esc(stop.customer_phone)}</a></div>` : ""}
+          ${!waterProfile && stop.customer_phone ? `<div>Tel: <a href="tel:${this.esc(stop.customer_phone)}" class="underline">${this.esc(stop.customer_phone)}</a></div>` : ""}
         </div>
 
-        ${navButtons}
+        ${!waterProfile ? navButtons : ""}
 
-        <div class="mt-3 pt-3 border-t flex gap-2" style="border-color:var(--stroke);">
+        <div class="mt-3 pt-3 border-t driver-detail-actions" style="border-color:var(--stroke);">
           <button type="button" class="btn-primary flex-1 min-h-[42px]" ${isClosed || stop.pending_sync || stop.sync_error || !this.isOperationalDate() ? "disabled" : ""}
                   data-action="click->driver-pwa#openCloseModal"
                   data-stop-id="${stop.id}"
                   data-default-status="delivered">
-            ${isClosed ? "Cierre registrado" : !this.isOperationalDate() ? "Solo consulta" : stop.sync_error ? "Requiere atención" : "Cerrar parada"}
+            ${isClosed ? "Cierre registrado" : !this.isOperationalDate() ? "Solo consulta" : stop.sync_error ? "Requiere atención" : waterProfile ? "Registrar venta" : "Cerrar parada"}
           </button>
-          ${stop.sync_error && this.isOperationalDate() ? `<button type="button" class="btn-ghost min-h-[42px]" data-action="click->driver-pwa#reviewRejectedClosure" data-stop-id="${stop.id}">${waterProfile ? "Revisar cierre" : "Reintentar cierre"}</button>` : ""}
+          ${waterProfile && !isClosed && !stop.pending_sync && !stop.sync_error && this.isOperationalDate() ? `<button type="button" class="btn-ghost min-h-[42px]" data-action="click->driver-pwa#openCloseModal" data-stop-id="${stop.id}" data-default-status="no_purchase">No necesitaba agua</button><button type="button" class="btn-ghost min-h-[42px]" data-action="click->driver-pwa#openCloseModal" data-stop-id="${stop.id}" data-default-status="not_delivered">No atendió / Otro motivo</button>` : ""}
+          ${stop.sync_error && !isClosed && this.isOperationalDate() ? `<button type="button" class="btn-ghost min-h-[42px]" data-action="click->driver-pwa#reviewRejectedClosure" data-stop-id="${stop.id}">${waterProfile ? "Revisar cierre" : "Reintentar cierre"}</button>` : ""}
         </div>
       </article>
     `
   }
 
   openCloseModal(event) {
-    this.openCloseModalForStop(parseInt(event.currentTarget.dataset.stopId, 10))
+    this.openCloseModalForStop(parseInt(event.currentTarget.dataset.stopId, 10), event.currentTarget.dataset.defaultStatus)
   }
 
-  openCloseModalForStop(stopId) {
+  openCloseModalForStop(stopId, defaultStatus = "delivered") {
     if (!this.isOperationalDate()) return
     const stop = this.findStop(stopId)
     if (!stop) return
@@ -598,7 +731,7 @@ export default class extends Controller {
     this.closureVisitVersion = stop.water_visit_version
     this.stopIdTarget.value = stop.id
     this.closeTitleTarget.textContent = stop.customer_name
-    this.statusInputTarget.value = ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"].includes(stop.status) ? stop.status : "delivered"
+    this.statusInputTarget.value = ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"].includes(stop.status) ? stop.status : defaultStatus
     this.collectedAmountTarget.value = stop.collected_amount ?? ""
     this.paymentMethodTarget.value = stop.payment_method || ""
     this.failureReasonTarget.value = stop.failure_reason || "absent"
@@ -1138,6 +1271,10 @@ export default class extends Controller {
       recorded_longitude: coords?.lon ?? null
     }
 
+    if (!this.isOperationalDate() || this.dateValue !== operationDate) {
+      this.showError("Cambió la jornada. Conectate para validar la fecha antes de registrar un cierre.")
+      return
+    }
     await OfflineDB.enqueueClosure({
       operation_id: operationId,
       action_type: "close_stop",
@@ -1151,6 +1288,7 @@ export default class extends Controller {
     if (this.dateValue === operationDate) await this.loadRoutes()
 
     this.closeModal()
+    this.backToStops()
     await this.updatePendingBadge()
     if (navigator.onLine) this.syncNow()
   }
@@ -1274,15 +1412,22 @@ export default class extends Controller {
       if (!csrf && this.csrfRequired()) { this.showSessionExpired(); return }
       const ops = await OfflineDB.listOperations()
       initialIds = new Set(ops.map((op) => op.operation_id))
-      const rejectedIds = ops.filter((op) => op.sync_state === "rejected").map((op) => op.operation_id)
       let resolvedIds = []
-      for (let offset = 0; offset < rejectedIds.length; offset += 100) {
+      {
         const url = new URL(`${this.syncUrlValue}/resoluciones`, window.location.origin)
-        rejectedIds.slice(offset, offset + 100).forEach((id) => url.searchParams.append("operation_ids[]", id))
         try {
-          const response = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) })
+          const response = await fetch(url, { headers: { Accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(15000) })
+          if (response.status === 401 || response.type === "opaqueredirect") {
+            this.showSessionExpired()
+            transientFailure = true
+            return
+          }
           if (!response.ok) { transientFailure = true; return }
-          resolvedIds.push(...((await response.json()).resolved || []))
+          const resolutions = await response.json()
+          if (this.accountChanged) return
+          resolvedIds = resolutions.resolved || []
+          await OfflineDB.saveResolutions((resolutions.details || []).map((item) => ({ ...item,
+            date: item.date || ops.find((op) => op.operation_id === item.operation_id)?.date })))
         } catch (_error) {
           transientFailure = true
           return
@@ -1520,11 +1665,21 @@ export default class extends Controller {
   async updatePendingBadge() {
     const ops = await OfflineDB.listOperations()
     const evs = await OfflineDB.listEvidences()
+    const resolutions = await OfflineDB.listResolutions()
+    const resolved = new Set(resolutions.map((item) => item.operation_id))
+    const rejectedOps = ops.filter((op) => op.sync_state === "rejected" && !resolved.has(op.operation_id))
+    this.syncIssues = [ ...await Promise.all(rejectedOps.map(async (op) => {
+      const date = await OfflineDB.findOperationDate(op)
+      const snapshot = date && await OfflineDB.loadSnapshot(date)
+      const stop = snapshot?.routes?.flatMap((route) => route.stops || []).find((item) => Number(item.id) === Number(op.payload?.stop_id))
+      return { date, customer_name: stop?.customer_name, error_message: op.error_message }
+    })), ...resolutions ]
     const rejected = ops.filter((item) => item.sync_state === "rejected").length + evs.filter((item) => item.sync_state === "rejected").length
     const pending = ops.filter((item) => !["rejected", "superseded"].includes(item.sync_state)).length + evs.filter((item) => item.sync_state !== "rejected").length
     if (this.hasPendingBadgeTarget) {
       this.pendingBadgeTarget.textContent = rejected > 0 ? `Atención (${rejected})` : pending > 0 ? `Sin confirmar (${pending})` : navigator.onLine ? "Al día" : "Sin conexión"
     }
+    if (this.section === "issues") this.renderRoutes()
   }
 
   identityMatches(payload) {
@@ -1602,6 +1757,8 @@ export default class extends Controller {
 
   async reviewRejectedClosure(event) {
     if (!this.isOperationalDate()) return
+    const selected = this.findStop(Number(event.currentTarget.dataset.stopId))
+    if (!selected || selected.status !== "pending") return
     if (!this.isWaterDelivery()) {
       const stopId = Number(event.currentTarget.dataset.stopId)
       const rejected = (await OfflineDB.listOperations()).find((op) =>

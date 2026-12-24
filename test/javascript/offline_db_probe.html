@@ -38,13 +38,16 @@
       await OfflineDB.enqueueOperation(second)
       await OfflineDB.commitSyncedSnapshot(first.date, { date: first.date, confirmed: true }, first.operation_id,
         (snapshot, remaining) => ({ ...snapshot, pending: remaining.map((op) => op.operation_id) }))
+      await OfflineDB.saveResolutions([{ operation_id: first.operation_id, date: first.date, error_message: "Rechazado", resolution_reason: "Duplicado", resolved_at: "2026-12-22T12:00:00Z" }])
       const one = await OfflineDB.loadSnapshot(first.date)
       const two = await OfflineDB.loadSnapshot(second.date)
       const operations = await OfflineDB.listOperations()
       const evidences = await OfflineDB.listEvidences()
+      const resolutions = await OfflineDB.listResolutions()
       result = { ok: one.confirmed && one.pending.includes(second.operation_id) && two.routes[0].id === 2 &&
         !operations.some((op) => op.operation_id === first.operation_id) && operations.some((op) => op.operation_id === second.operation_id) &&
-        evidences.some((ev) => ev.evidence_uuid === "date-evidence" && ev.signed_blob_id === "firmado" && ev.blob.size === 4) }
+        evidences.some((ev) => ev.evidence_uuid === "date-evidence" && ev.signed_blob_id === "firmado" && ev.blob.size === 4) &&
+        resolutions.some((item) => item.operation_id === first.operation_id && item.resolution_reason === "Duplicado") }
       await OfflineDB.removeOperation(second.operation_id)
       await OfflineDB.removeEvidence("date-evidence")
     } else if (action === "clear-pending") {
@@ -58,7 +61,8 @@
       OfflineDB.setIdentity(1, 2)
       result = { ok: (await OfflineDB.loadSnapshot("2026-12-20")) === null }
     } else {
-      result = { snapshot: await OfflineDB.loadSnapshot("2026-12-20"), operations: (await OfflineDB.listOperations()).length }
+      result = { snapshot: await OfflineDB.loadSnapshot("2026-12-20"), operations: (await OfflineDB.listOperations()).length,
+        resolutions: (await OfflineDB.listResolutions()).length }
     }
     parent.postMessage(result, location.origin)
     document.querySelector("#status").textContent = JSON.stringify(result)

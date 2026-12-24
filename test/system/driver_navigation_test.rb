@@ -32,27 +32,26 @@ class DriverNavigationTest < ApplicationSystemTestCase
     page.save_screenshot(Rails.root.join("tmp", "driver-navigation-mobile.png")) if ENV["RUTAHOY_MOBILE_SCREENSHOT"]
   end
 
-  test "navega entre secciones y filtra las paradas de cada vuelta" do
-    assert_button "Pendientes 2"
+  test "muestra la jornada completa, busca y alterna visitas realizadas" do
+    assert_text "1 de 4 con resultado"
     assert_no_text "Cliente atendido"
-    click_button "Con resultado 1"
+    assert_selector ".driver-route-group", count: 2
+    check "Ver realizadas"
     assert_text "Cliente atendido"
-    assert_no_text "Cliente pendiente"
-    click_button "Todas 3"
     assert_text "Cliente sin ubicación"
-    click_button "Cliente pendiente"
+    fill_in "Buscar cliente o domicilio", with: "Sarmiento"
+    assert_text "Cliente sin ubicación"
+    assert_no_text "Cliente atendido"
+    fill_in "Buscar cliente o domicilio", with: ""
+    find('button[data-stop-id]', text: "Cliente pendiente", match: :first).click
     assert_button "Cerrar parada"
     page.save_screenshot(Rails.root.join("tmp", "driver-stop-mobile.png")) if ENV["RUTAHOY_MOBILE_SCREENSHOT"]
     click_button "Volver"
-    find('select[aria-label="Seleccionar vuelta"]').select "Vuelta 2"
-    assert_button "Todas 1"
-    click_button "Mi ruta"
-    assert_text "Próxima parada"
     click_button "Incidencias"
     assert_text "No tenés incidencias"
-    click_button "Paradas"
+    click_button "Lista"
     assert_selector 'button[data-section="stops"][aria-pressed="true"]'
-    assert_equal "Vuelta 2", find('select[aria-label="Seleccionar vuelta"] option:checked').text
+    assert_no_selector 'select[aria-label="Seleccionar vuelta"]'
     assert page.evaluate_script("document.documentElement.scrollWidth <= window.innerWidth")
   end
 
@@ -60,17 +59,21 @@ class DriverNavigationTest < ApplicationSystemTestCase
     tomorrow = Date.current + 1
     route = @route.company.delivery_routes.create!(scheduled_date: tomorrow, driver: @route.driver, status: "published")
     @route.company.stops.create!(customer: @route.stops.first.customer, delivery_route: route, scheduled_date: tomorrow)
-    click_button "Mi ruta"
-    assert_selector 'button[data-section="route"][aria-pressed="true"]'
+    click_button "Mapa"
+    assert_selector 'button[data-section="map"][aria-pressed="true"]'
     find('button[aria-label="Día siguiente"]').click
+    assert_selector 'button[data-section="map"][aria-pressed="true"]'
+    click_button "Lista"
+    find('button[data-stop-id]', text: "Cliente pendiente", match: :first).click
     assert_text "Solo consulta"
     assert_button "Solo consulta", disabled: true
     assert_no_button "Iniciar ruta"
-    assert_selector 'button[data-section="route"][aria-pressed="true"]'
+    assert_selector 'button[data-section="stops"][aria-pressed="true"]'
+    click_button "Volver"
     find('button[aria-label="Día siguiente"]').click
     assert_text "No tenés rutas publicadas para esta fecha"
     click_button "Hoy"
-    assert_text "Próxima parada"
+    find('button[data-stop-id]', text: "Cliente pendiente", match: :first).click
     assert_button "Cerrar parada"
   end
 
@@ -81,7 +84,7 @@ class DriverNavigationTest < ApplicationSystemTestCase
     stop.update_columns(status: "delivered")
     find('button[aria-label="Día anterior"]').click
     assert_text "Cliente pendiente"
-    click_button "Cliente pendiente"
+    find('button[data-stop-id]', text: "Cliente pendiente", match: :first).click
     assert_button "Cierre registrado", disabled: true
     assert_no_button "Iniciar ruta"
   end
@@ -89,6 +92,9 @@ class DriverNavigationTest < ApplicationSystemTestCase
   test "selecciona una fecha desde el calendario" do
     date = (Date.current + 3).iso8601
     assert_equal "auto", page.evaluate_script("getComputedStyle(document.querySelector('[data-driver-pwa-target=dateInput]')).pointerEvents")
+    find(".driver-date-calendar").click
+    assert_selector '[role="dialog"][aria-label="Selector de fecha"]'
+    find(".driver-date-calendar").click
     page.execute_script <<~JS, date
       const input = document.querySelector('[data-driver-pwa-target="dateInput"]');
       input.value = arguments[0];
@@ -179,8 +185,120 @@ class DriverNavigationTest < ApplicationSystemTestCase
       });
     JS
     assert_text "Conectate para validar la fecha"
-    click_button "Cliente pendiente"
+    find('button[data-stop-id]', text: "Cliente pendiente", match: :first).click
     assert_button "Solo consulta", disabled: true
+  ensure
+    browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+  end
+
+  test "una hoja abierta deja de permitir cierres al cruzar medianoche en la zona de la empresa" do
+    browser = page.driver.browser
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
+    page.execute_script("window.dispatchEvent(new Event('offline'))")
+    find('button[data-stop-id]', text: "Cliente pendiente", match: :first).click
+    assert_button "Cerrar parada"
+    page.execute_script <<~JS
+      Date.now = () => Date.parse('#{(Date.current + 1).iso8601}T02:30:00Z');
+      const root = document.querySelector('[data-controller="driver-pwa"]');
+      window.Stimulus.getControllerForElementAndIdentifier(root, 'driver-pwa').refreshOperationalState();
+    JS
+    assert_button "Cerrar parada"
+    click_button "Cerrar parada"
+    page.execute_script <<~JS
+      Date.now = () => Date.parse('#{(Date.current + 1).iso8601}T00:01:00-03:00');
+    JS
+    within "dialog[open]" do
+      click_button "Guardar cierre"
+      click_button "Cancelar"
+    end
+    count = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => done((await OfflineDB.listOperations()).length));
+    JS
+    assert_equal 0, count
+    page.execute_script <<~JS
+      const root = document.querySelector('[data-controller="driver-pwa"]');
+      window.Stimulus.getControllerForElementAndIdentifier(root, 'driver-pwa').refreshOperationalState();
+    JS
+    assert_button "Solo consulta", disabled: true
+    assert_text "Conectate para validar la jornada"
+    assert_no_button "Cerrar parada"
+    valid = page.evaluate_script <<~JS
+      (() => {
+        const root = document.querySelector('[data-controller="driver-pwa"]');
+        const controller = window.Stimulus.getControllerForElementAndIdentifier(root, 'driver-pwa');
+        controller.serverClock = { time: Date.parse('#{(Date.current + 1).iso8601}T00:01:00-03:00'), monotonic: performance.now() };
+        Date.now = () => Date.parse('#{Date.current.iso8601}T12:00:00-03:00');
+        return controller.isOperationalDate();
+      })()
+    JS
+    assert_not valid
+  ensure
+    browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+  end
+
+  test "al reabrir sin conexión una hoja de ayer no habilita cierres ni pierde pendientes" do
+    browser = page.driver.browser
+    page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      navigator.serviceWorker.ready.then(() => navigator.serviceWorker.controller ? done(true) :
+        navigator.serviceWorker.addEventListener('controllerchange', () => done(true), { once: true }));
+    JS
+    page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => {
+        const context = JSON.parse(localStorage.getItem('rutahoy:offline-context'));
+        const snapshot = await OfflineDB.loadSnapshot('#{Date.current.iso8601}');
+        snapshot.date = '#{(Date.current - 1).iso8601}';
+        snapshot.operational_date = snapshot.date;
+        await OfflineDB.saveSnapshot(snapshot.date, snapshot);
+        await OfflineDB.enqueueOperation({ operation_id: crypto.randomUUID(), date: snapshot.date, action_type: 'start_route',
+          payload: { delivery_route_id: #{@route.id} }, created_at: Date.now() });
+        context.date = snapshot.date; context.operationalDate = snapshot.date;
+        localStorage.setItem('rutahoy:offline-context', JSON.stringify(context));
+        done(true);
+      });
+    JS
+    Net::HTTP.get_response(URI("#{ENV.fetch('PWA_NETWORK_GATE_URL')}/offline")) if ENV["PWA_NETWORK_GATE_URL"].present?
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
+    page.refresh
+    assert_text "Sin confirmar (1)"
+    find('button[data-stop-id]', text: "Cliente pendiente", match: :first).click
+    assert_button "Solo consulta", disabled: true
+    count = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => done((await OfflineDB.listOperations()).length));
+    JS
+    assert_equal 1, count
+  ensure
+    Net::HTTP.get_response(URI("#{ENV.fetch('PWA_NETWORK_GATE_URL')}/online")) if ENV["PWA_NETWORK_GATE_URL"].present?
+    browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+  end
+
+  test "un rechazo de una parada confirmada no permite reintentar el cierre" do
+    stop = @route.stops.find_by!(status: "delivered")
+    browser = page.driver.browser
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
+    page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => {
+        await OfflineDB.enqueueOperation({ operation_id: crypto.randomUUID(), date: '#{Date.current.iso8601}',
+          action_type: 'close_stop', sync_state: 'rejected', error_message: 'Ya estaba cerrado', payload: { stop_id: #{stop.id} } });
+        const root = document.querySelector('[data-controller="driver-pwa"]');
+        const controller = window.Stimulus.getControllerForElementAndIdentifier(root, 'driver-pwa');
+        await controller.loadRoutes(); await controller.updatePendingBadge(); done(true);
+      });
+    JS
+    check "Ver realizadas"
+    click_button "Cliente atendido"
+    assert_button "Cierre registrado", disabled: true
+    assert_no_button "Reintentar cierre"
+    click_button "Volver"
+    click_button "Incidencias"
+    assert_text "Ya estaba cerrado"
+    find('button[aria-label="Día siguiente"]').click
+    assert_text "Ya estaba cerrado"
+    assert_text "Conectate para actualizar las incidencias"
   ensure
     browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
   end
@@ -216,7 +334,7 @@ class DriverNavigationTest < ApplicationSystemTestCase
     JS
     page.refresh
     assert_text "Sin confirmar (2)"
-    assert_button "Con resultado 2"
+    check "Ver realizadas"
     click_button "Cliente sin ubicación"
     click_button "Cerrar parada"
     within "dialog[open]" do
@@ -229,6 +347,7 @@ class DriverNavigationTest < ApplicationSystemTestCase
       assert_field "Bultos pendientes"
       click_button "Cancelar"
     end
+    click_button "Volver"
     find('button[aria-label="Día anterior"]').click
     assert_text "Cliente pendiente"
     assert_text "Sin confirmar (2)"
@@ -253,16 +372,44 @@ class DriverNavigationTest < ApplicationSystemTestCase
     browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
   end
 
-  test "mapa muestra la vuelta y conserva en el listado visitas sin coordenadas" do
-    click_button "Ver mapa"
+  test "mapa muestra todas las rutas y conserva en Lista visitas sin coordenadas" do
+    click_button "Mapa"
     assert_selector ".maplibregl-map", wait: 20
-    assert_selector ".rh-pin.is-route", count: 2, wait: 20
-    assert_selector ".rh-pin.is-attended", count: 1
-    assert_selector ".rh-pin.is-route:not(.is-attended)", text: "1"
+    page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      const root = document.querySelector('[data-controller="driver-pwa"]');
+      const map = window.Stimulus.getControllerForElementAndIdentifier(root, 'driver-pwa').map;
+      const started = performance.now();
+      const wait = () => {
+        if (map?.isStyleLoaded() && map.areTilesLoaded()) done(true);
+        else if (performance.now() - started < 5000) setTimeout(wait, 100);
+        else done(false);
+      };
+      wait();
+    JS
+    page.save_screenshot(Rails.root.join("tmp", "driver-map-mobile.png")) if ENV["RUTAHOY_MOBILE_SCREENSHOT"]
+    assert_selector ".driver-map-pin", count: 3, wait: 20
+    assert_selector ".driver-map-pin.is-done", count: 1
+    assert_text "1 visita sin ubicación disponible en Lista"
+    find(".driver-map-pin", match: :first).click
+    assert_button "Ver visita"
+    page.driver.browser.execute_cdp("Emulation.setDeviceMetricsOverride", width: 320, height: 640, deviceScaleFactor: 1, mobile: true)
+    assert page.evaluate_script("document.documentElement.scrollWidth <= window.innerWidth")
+    assert page.evaluate_script("document.querySelector('.driver-map-card').getBoundingClientRect().bottom <= document.querySelector('nav[aria-label=\"Navegación del repartidor\"]').getBoundingClientRect().top")
+    assert page.evaluate_async_script(<<~JS)
+      const done = arguments[arguments.length - 1];
+      const started = performance.now();
+      const check = () => {
+        const cardTop = document.querySelector('.driver-map-card').getBoundingClientRect().top;
+        const visible = Array.from(document.querySelectorAll('.driver-map-pin')).every(pin => pin.getBoundingClientRect().bottom <= cardTop);
+        if (visible || performance.now() - started > 3000) done(visible);
+        else setTimeout(check, 50);
+      };
+      check();
+    JS
+    page.save_screenshot(Rails.root.join("tmp", "driver-map-small.png")) if ENV["RUTAHOY_MOBILE_SCREENSHOT"]
+    click_button "Lista"
     assert_text "Cliente sin ubicación"
-    find('select[aria-label="Seleccionar vuelta"]').select "Vuelta 2"
-    assert_selector ".rh-pin.is-route", count: 1, wait: 20
-    click_button "Ocultar mapa"
     assert_no_selector ".maplibregl-map"
   end
 end

@@ -409,6 +409,21 @@
               </div>
             <% end %>
 
+            <%= form_with model: @selected_route, url: admin_delivery_route_path(@selected_route), method: :patch,
+                  class: "grid grid-cols-2 gap-2 items-end" do |form| %>
+              <label class="rh-field m-0 text-[12px]">Repartidor
+                <%= form.collection_select :driver_id, @drivers, :id, :name, { include_blank: "Sin repartidor" },
+                      { disabled: !@selected_route.editable?, class: "rh-select text-[12px]" } %>
+              </label>
+              <% if current_company.use_vehicles? %>
+                <label class="rh-field m-0 text-[12px]">Vehículo
+                  <%= form.collection_select :vehicle_id, @vehicles, :id, :display_name, { include_blank: "Sin vehículo" },
+                        { disabled: !@selected_route.editable?, class: "rh-select text-[12px]" } %>
+                </label>
+              <% end %>
+              <%= form.submit "Guardar asignación", disabled: !@selected_route.editable?, class: "btn-ghost text-[12px] min-h-[34px] col-span-2" %>
+            <% end %>
+
             <% if @selected_route.exceeds_capacity? %>
               <div class="px-3 py-2 rounded-lg text-[12px] font-semibold" style="background:var(--amberbg);color:var(--amber);">
                 <% if current_company.water_delivery? %>Capacidad de la ruta excedida. Revisá el vehículo asignado.<% else %>Capacidad excedida: <%= @selected_route.total_packages %> bultos / <%= @selected_route.total_weight_kg %> kg<% end %>

@@ -130,6 +130,22 @@ export const OfflineDB = {
     return rec?.data || null
   },
 
+  async saveResolutions(resolutions) {
+    const db = await openDB()
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("cache", "readwrite")
+      resolutions.forEach((resolution) => tx.objectStore("cache").put({ key: `resolution:${resolution.operation_id}`, data: resolution }))
+      tx.oncomplete = resolve
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error || new Error("No se pudieron guardar las resoluciones"))
+    })
+  },
+
+  async listResolutions() {
+    const records = await withStore("cache", "readonly", (s) => s.getAll())
+    return (records || []).filter((record) => record.key.startsWith("resolution:")).map((record) => record.data)
+  },
+
   async saveFreshSnapshot(date, snapshot, mergeOperations, current) {
     const db = await openDB()
     return new Promise((resolve, reject) => {

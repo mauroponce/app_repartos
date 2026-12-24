@@ -49,6 +49,7 @@
           root.dataset.driverPwaBusinessTypeValue = context.businessType;
           root.dataset.driverPwaDateValue = context.date;
           root.dataset.driverPwaOperationalDateValue = context.operationalDate || '';
+          root.dataset.driverPwaTimeZoneValue = context.timeZone || '';
           root.dataset.driverPwaTodayUrlValue = '/repartidor/hoy.json?date=' + encodeURIComponent(context.date);
           root.dataset.offlineShell = 'true';
           const water = context.businessType === 'water_delivery';

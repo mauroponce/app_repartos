@@ -26,8 +26,8 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     fill_in "password", with: "password123"
     click_button "Ingresar"
     click_button "Cliente dinámico"
-    within "article", text: "Cliente dinámico" do
-      click_button "Cerrar parada"
+    within ".driver-detail-sheet" do
+      click_button "Registrar venta"
     end
   end
 
@@ -73,6 +73,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     within "dialog[open]" do
       click_button "Cancelar"
     end
+    click_button "Volver"
     page.evaluate_async_script <<~JS
       const done = arguments[arguments.length - 1];
       navigator.serviceWorker.ready.then(() => {
@@ -90,7 +91,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     JS
     assert cached
     click_button "Cliente dinámico"
-    click_button "Cerrar parada"
+    click_button "Registrar venta"
     browser = page.driver.browser
     browser.execute_cdp("Network.enable")
     set_network(browser, offline: true)
@@ -113,7 +114,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_text "Cliente de ayer"
     assert_text "Sin confirmar"
     find('button[aria-label="Día siguiente"]').click
-    click_button "Con resultado 1"
+    check "Ver realizadas"
     click_button "Cliente dinámico"
     assert_text "Soda × 1"
     before = offline_journey_state
@@ -139,7 +140,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     page.execute_script("window.dispatchEvent(new Event('online'))")
     assert_selector 'html[data-sync-waiting="true"]', visible: :all, wait: 20
     find('button[aria-label="Día siguiente"]').click
-    assert_button "Con resultado 1"
+    assert_text "1 de"
     find('button[aria-label="Día anterior"]').click
     assert_text "Cliente de ayer"
     page.execute_script("window.releaseJourneySync()")
@@ -167,6 +168,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     within "dialog[open]" do
       click_button "Cancelar"
     end
+    click_button "Volver"
     assert_text "Cliente dinámico"
     page.evaluate_async_script <<~JS
       const done = arguments[arguments.length - 1];
@@ -383,8 +385,8 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     browser.execute_cdp("Network.enable")
     set_network(browser, offline: true)
     show_stop "Cliente dinámico"
-    within "article", text: "Cliente dinámico" do
-      click_button "Cerrar parada"
+    within ".driver-detail-sheet" do
+      click_button "Registrar venta"
     end
     within "dialog[open]" do
       find("summary", text: "+ Agregar producto").click
@@ -403,8 +405,8 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_text "Cliente parcial"
     assert_text "Sin confirmar"
     show_stop "Cliente parcial"
-    within "article", text: "Cliente parcial" do
-      click_button "Cerrar parada"
+    within ".driver-detail-sheet" do
+      click_button "Registrar venta"
     end
     within "dialog[open]" do
       find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
@@ -440,8 +442,8 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_equal 2, restored["operations"]
     assert_equal 2, restored["evidences"]
     show_stop "Cliente deudor"
-    within "article", text: "Cliente deudor" do
-      click_button "Cerrar parada"
+    within ".driver-detail-sheet" do
+      click_button "Registrar venta"
     end
     within "dialog[open]" do
       find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
@@ -454,8 +456,8 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     end
     assert_no_selector "dialog[open]"
     show_stop "Cliente saldo a favor"
-    within "article", text: "Cliente saldo a favor" do
-      click_button "Cerrar parada"
+    within ".driver-detail-sheet" do
+      click_button "Registrar venta"
     end
     within "dialog[open]" do
       assert_text "Saldo a favor anterior"
@@ -463,8 +465,8 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     end
     assert_no_selector "dialog[open]"
     show_stop "Cliente sin consumo"
-    within "article", text: "Cliente sin consumo" do
-      click_button "Cerrar parada"
+    within ".driver-detail-sheet" do
+      click_button "Registrar venta"
     end
     within "dialog[open]" do
       find("summary", text: "+ Agregar producto").click
@@ -475,8 +477,8 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     end
     assert_no_selector "dialog[open]"
     show_stop "Cliente reprogramado"
-    within "article", text: "Cliente reprogramado" do
-      click_button "Cerrar parada"
+    within ".driver-detail-sheet" do
+      click_button "Registrar venta"
     end
     within "dialog[open]" do
       find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
@@ -501,7 +503,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     fill_in "email_address", with: @driver.email_address
     fill_in "password", with: "password123"
     click_button "Ingresar"
-    assert_button "Con resultado 6", wait: 30
+    assert_text "6 de", wait: 30
     assert_no_text "Sin confirmar", wait: 30
     assert_text "Al día", wait: 30
     assert_equal [ "delivered", "partially_delivered", "no_purchase" ], [ @stop.reload.status, partial_stop.reload.status, debtor_stop.reload.status ]
@@ -551,8 +553,8 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       fill_in "password", with: "password123"
       click_button "Ingresar"
       show_stop "Cliente saldo desconocido"
-      within "article", text: "Cliente saldo desconocido" do
-        click_button "Cerrar parada"
+      within ".driver-detail-sheet" do
+        click_button "Registrar venta"
       end
       within "dialog[open]" do
         assert_text "Saldo inicial sin confirmar"
@@ -802,7 +804,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     fill_in "email_address", with: @driver.email_address
     fill_in "password", with: "password123"
     click_button "Ingresar"
-    click_button "Con resultado 1", wait: 30
+    check "Ver realizadas", wait: 30
     click_button "Cliente dinámico"
     assert_text "Cierre registrado", wait: 30
     assert_no_text "Sin confirmar", wait: 30
@@ -835,7 +837,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     fill_in "email_address", with: @driver.email_address
     fill_in "password", with: "password123"
     click_button "Ingresar"
-    click_button "Con resultado 1", wait: 30
+    check "Ver realizadas", wait: 30
     click_button "Cliente dinámico"
     assert_text "Cierre registrado", wait: 30
     assert_no_text "Sin confirmar", wait: 30
@@ -870,7 +872,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
     page.refresh
     assert_text "Sin confirmar"
-    click_button "Con resultado 1"
+    check "Ver realizadas"
     click_button "Cliente dinámico"
     assert_text "Agua embotellada × 1"
     assert_equal "pending", @stop.reload.status
@@ -903,8 +905,8 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
   def open_dynamic_stop(stop_id)
     click_button "Volver" if has_button?("Volver", wait: 0)
     find(%(button[data-action="driver-pwa#selectStop"][data-stop-id="#{stop_id}"])).click
-    within "article", text: "Cliente dinámico" do
-      click_button "Cerrar parada"
+    within ".driver-detail-sheet" do
+      click_button "Registrar venta"
     end
   end
   private

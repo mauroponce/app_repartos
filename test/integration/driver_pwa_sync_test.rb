@@ -354,10 +354,19 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     post session_path, params: { email_address: @other_driver.email_address, password: "password123" }
     get resolutions_driver_sync_operations_path, params: { operation_ids: [ duplicate ] }, as: :json
     assert_empty response.parsed_body["resolved"]
+    get resolutions_driver_sync_operations_path, as: :json
+    assert_empty response.parsed_body.fetch("details")
     delete session_path
     post session_path, params: { email_address: @driver.email_address, password: "password123" }
     get resolutions_driver_sync_operations_path, params: { operation_ids: [ duplicate ] }, as: :json
     assert_equal [ duplicate ], response.parsed_body["resolved"]
+    detail = response.parsed_body.fetch("details").sole
+    assert_equal "Mismo cierre y cobro", detail.fetch("resolution_reason")
+    assert_equal @route.scheduled_date.iso8601, detail.fetch("date")
+    assert_equal @customer.display_name, detail.fetch("customer_name")
+    assert detail.fetch("error_message").present?
+    get resolutions_driver_sync_operations_path, as: :json
+    assert_equal [ duplicate ], response.parsed_body.fetch("resolved")
   end
 
   test "conciliar un duplicado de agua no repite venta cobros ni envases" do

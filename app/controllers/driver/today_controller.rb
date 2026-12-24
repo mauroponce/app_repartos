@@ -37,6 +37,7 @@ module Driver
       {
         date: @date.iso8601,
         operational_date: @today.iso8601,
+        time_zone: current_company.time_zone,
         company_name: current_company.name,
         snapshot_version: 2,
         business_type: current_company.business_type,

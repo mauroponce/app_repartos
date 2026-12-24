@@ -21,6 +21,7 @@ class DriverDateNavigationTest < ActionDispatch::IntegrationTest
       assert_response :success
       assert_equal [ route.id ], response.parsed_body.fetch("routes").pluck("id")
       assert_equal Date.current.iso8601, response.parsed_body.fetch("operational_date")
+      assert_equal @company.time_zone, response.parsed_body.fetch("time_zone")
     end
     get driver_today_path(date: Date.current + 2), as: :json
     assert_empty response.parsed_body.fetch("routes")

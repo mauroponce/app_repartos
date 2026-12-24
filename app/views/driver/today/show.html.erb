@@ -5,6 +5,7 @@
      data-driver-pwa-business-type-value="<%= current_company.business_type %>"
      data-driver-pwa-date-value="<%= @date.iso8601 %>"
      data-driver-pwa-operational-date-value="<%= @today&.iso8601 %>"
+     data-driver-pwa-time-zone-value="<%= current_company.time_zone unless @offline_shell %>"
      data-driver-pwa-today-url-value="<%= driver_today_path(date: @date.iso8601, format: :json) %>"
      data-driver-pwa-sync-url-value="<%= driver_sync_operations_path %>"
      data-driver-pwa-direct-upload-url-value="<%= driver_direct_uploads_path %>">
@@ -37,13 +38,13 @@
   </div>
 
   <div class="driver-date-bar" aria-label="Fecha del reparto">
-    <button type="button" class="driver-date-arrow" aria-label="Día anterior" data-driver-pwa-target="datePrevious" data-action="driver-pwa#previousDate">‹</button>
-    <label class="driver-date-calendar">
+    <button type="button" class="driver-date-arrow" aria-label="Día anterior" data-driver-pwa-target="datePrevious" data-action="driver-pwa#previousDate"><%= lucide_icon("ChevronLeft", size: 20) %></button>
+    <label class="driver-date-calendar rh-dayctrl-date">
       <span data-driver-pwa-target="dateLabel"><%= short_es_date(@date) %></span>
-      <%= lucide_icon("CalendarDays", size: 15) %>
+      <%= lucide_icon("Calendar", size: 17) %>
       <input type="date" class="rh-datetime-native" aria-label="Seleccionar fecha" value="<%= @date.iso8601 %>" data-driver-pwa-target="dateInput" data-action="change->driver-pwa#selectDate">
     </label>
-    <button type="button" class="driver-date-arrow" aria-label="Día siguiente" data-driver-pwa-target="dateNext" data-action="driver-pwa#nextDate">›</button>
+    <button type="button" class="driver-date-arrow" aria-label="Día siguiente" data-driver-pwa-target="dateNext" data-action="driver-pwa#nextDate"><%= lucide_icon("ChevronRight", size: 20) %></button>
     <button type="button" class="driver-date-today" data-driver-pwa-target="dateToday" data-action="driver-pwa#goToday" hidden>Hoy</button>
   </div>
 
@@ -51,9 +52,16 @@
     <div class="rh-card p-6 text-center text-[13px]" style="color:var(--muted);">Cargando tus rutas…</div>
   </div>
 
+  <div class="driver-detail-backdrop" data-driver-detail-backdrop hidden data-action="click->driver-pwa#closeStopSheet keydown.esc->driver-pwa#backToStops">
+    <section class="driver-detail-sheet" role="dialog" aria-modal="true" aria-labelledby="driver-detail-title" data-action="click->driver-pwa#keepStopSheet">
+      <div class="driver-detail-sheet-head"><h2 id="driver-detail-title" data-driver-detail-title></h2><button type="button" aria-label="Volver" title="Volver" data-action="driver-pwa#backToStops"><%= lucide_icon("X", size: 22) %></button></div>
+      <div class="driver-detail-sheet-body" data-driver-detail-body></div>
+    </section>
+  </div>
+
   <nav aria-label="Navegación del repartidor" class="fixed bottom-0 left-0 right-0 z-20 border-t flex justify-center" style="background:var(--surface);border-color:var(--stroke);padding-bottom:env(safe-area-inset-bottom);">
     <div class="flex w-full max-w-lg p-1 gap-1">
-      <% [["route", "Mi ruta", "Route"], ["stops", "Paradas", "ListChecks"], ["issues", "Incidencias", "CircleAlert"]].each do |section, label, icon| %>
+      <% [["stops", "Lista", "List"], ["map", "Mapa", "Map"], ["issues", "Incidencias", "CircleAlert"]].each do |section, label, icon| %>
         <button type="button" data-action="driver-pwa#selectSection" data-section="<%= section %>" class="driver-nav flex-1 rounded-lg py-1 text-[11px] font-semibold flex flex-col items-center gap-0.5" aria-pressed="false">
           <%= lucide_icon(icon, size: 19) %><span><%= label %></span><b class="driver-incident-count" hidden></b>
         </button>

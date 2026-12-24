@@ -89,8 +89,8 @@ class SyncReconciliationTest < ApplicationSystemTestCase
     admin = company.users.create!(name: "Admin", email_address: "reconcile-admin@test.com", password: "password123", role: "admin")
     driver = company.users.create!(name: "Chofer", email_address: "reconcile-driver@test.com", password: "password123", role: "driver")
     customer = company.customers.create!(name: "Cliente conciliación", street: "Mitre", locality: locality)
-    route = company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
-    stop = company.stops.create!(customer: customer, delivery_route: route, scheduled_date: Date.current, amount_to_collect: 5000)
+    route = company.delivery_routes.create!(scheduled_date: Date.current - 1, driver: driver, status: "published")
+    stop = company.stops.create!(customer: customer, delivery_route: route, scheduled_date: route.scheduled_date, amount_to_collect: 5000)
     first = SecureRandom.uuid
     duplicate = SecureRandom.uuid
     payload = { stop_id: stop.id, status: "delivered", collected_amount: "5000", payment_method: "cash" }
@@ -107,7 +107,7 @@ class SyncReconciliationTest < ApplicationSystemTestCase
       enqueue_result = page.evaluate_async_script <<~JS, duplicate, payload.stringify_keys
         const done = arguments[arguments.length - 1];
         import('lib/offline_db').then(async ({ OfflineDB, generateUuid }) => {
-          await OfflineDB.enqueueClosure({ operation_id: arguments[0], action_type: 'close_stop', payload: arguments[1], created_at: Date.now() },
+          await OfflineDB.enqueueClosure({ operation_id: arguments[0], date: '#{(Date.current - 1).iso8601}', action_type: 'close_stop', payload: arguments[1], created_at: Date.now() },
             [{ evidence_uuid: generateUuid(), operation_id: arguments[0], stop_id: arguments[1].stop_id, kind: 'attachment', filename: 'duplicado.pdf', blob: new Blob(['%PDF prueba'], { type: 'application/pdf' }), created_at: Date.now() }]);
           window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller="driver-pwa"]'), 'driver-pwa').syncNow();
           done('ok');
@@ -115,6 +115,11 @@ class SyncReconciliationTest < ApplicationSystemTestCase
       JS
       assert_equal "ok", enqueue_result
       assert_text "Atención (1)", wait: 20
+      click_button "Incidencias"
+      assert_text "Cierre rechazado"
+      assert_text (Date.current - 1).iso8601
+      assert_text "Motivo del rechazo"
+      assert_no_button "Reintentar cierre"
     end
 
     Capybara.using_session(:reconcile_admin) do
@@ -122,6 +127,8 @@ class SyncReconciliationTest < ApplicationSystemTestCase
       fill_in "email_address", with: admin.email_address
       fill_in "password", with: "password123"
       click_button "Ingresar"
+      assert_current_path admin_planning_path
+      visit admin_planning_path(date: route.scheduled_date)
       assert_text "Operaciones del repartidor que requieren atención"
       click_link "Revisar"
       assert_text "Los datos operativos coinciden"
@@ -137,6 +144,9 @@ class SyncReconciliationTest < ApplicationSystemTestCase
     Capybara.using_session(:reconcile_driver) do
       find("[data-driver-pwa-target='pendingBadge']").click
       assert_text "Al día", wait: 25
+      click_button "Incidencias"
+      assert_text "Cierre conciliado"
+      assert_text "Mismo cierre y cobro"
       find("button[title='Cerrar sesión']").click
       assert_current_path login_path
     end

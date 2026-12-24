@@ -2,9 +2,15 @@ module Driver
   class SyncOperationsController < BaseController
     def resolutions
       ids = Array(params[:operation_ids]).first(100)
-      resolved = current_company.sync_operations.where(user: current_user, operation_id: ids)
-        .where.not(resolved_at: nil).pluck(:operation_id)
-      render json: { resolved: resolved }
+      scope = current_company.sync_operations.where(user: current_user).where.not(resolved_at: nil)
+      scope = scope.where(operation_id: ids) if ids.any?
+      resolved = scope.includes(:delivery_route, stop: :customer).map do |operation|
+        { operation_id: operation.operation_id, date: operation.delivery_route&.scheduled_date&.iso8601,
+          customer_name: operation.stop&.customer&.display_name,
+          error_message: operation.error_message, resolution_reason: operation.resolution_reason,
+          resolved_at: operation.resolved_at.iso8601 }
+      end
+      render json: { resolved: resolved.map { |item| item[:operation_id] }, details: resolved }
     end
 
     def create

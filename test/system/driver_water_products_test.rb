@@ -20,8 +20,26 @@ class DriverWaterProductsTest < ApplicationSystemTestCase
     fill_in "password", with: "password123"
     click_button "Ingresar"
     click_button "Cliente móvil"
-    within "article", text: "Cliente móvil" do
-      click_button "Cerrar parada"
+    within ".driver-detail-sheet" do
+      click_button "Registrar venta"
+    end
+  end
+
+  test "detalle de agua prioriza datos y accesos de cierre" do
+    within "dialog[open]" do
+      click_button "Cancelar"
+    end
+    assert_text "Consumo habitual"
+    assert_text "Deuda"
+    assert_text "Envases en poder"
+    assert_button "Registrar venta"
+    assert_button "No necesitaba agua"
+    assert_button "No atendió / Otro motivo"
+    page.driver.browser.execute_cdp("Emulation.setDeviceMetricsOverride", width: 375, height: 840, deviceScaleFactor: 1, mobile: true)
+    page.save_screenshot(Rails.root.join("tmp", "driver-water-detail-mobile.png")) if ENV["RUTAHOY_MOBILE_SCREENSHOT"]
+    click_button "No necesitaba agua"
+    within "dialog[open]" do
+      assert_equal "no_purchase", find('[data-driver-pwa-target="statusInput"]', visible: :all).value
     end
   end
 
