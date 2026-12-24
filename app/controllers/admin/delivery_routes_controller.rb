@@ -7,45 +7,47 @@ module Admin
       date = parse_scheduled_date(params[:scheduled_date] || params.dig(:delivery_route, :scheduled_date))
       driver = current_company.drivers.find_by(id: params.dig(:delivery_route, :driver_id))
 
-      if driver
-        existing = current_company.delivery_routes.for_date(date).where(driver_id: driver.id, status: %w[draft published]).order(:id).first
-        if existing
-          redirect_to admin_planning_path(date: date, route_id: existing.id)
-          return
+      create_route = lambda do
+        if driver
+          scope = current_company.delivery_routes.for_date(date).where(driver_id: driver.id)
+          scope = current_company.water_delivery? ? scope.active : scope.where(status: %w[draft published])
+          existing = scope.order(:id).first
+          next [ existing, false ] if existing
         end
+
+        vehicle = current_company.vehicles.find_by(id: params.dig(:delivery_route, :vehicle_id)) ||
+                  (current_company.use_vehicles? && driver&.usual_vehicle&.status == "active" ? driver.usual_vehicle : nil)
+        route = current_company.delivery_routes.create!(scheduled_date: date, driver: driver, vehicle: vehicle,
+          name: params.dig(:delivery_route, :name).presence,
+          departure_time: params.dig(:delivery_route, :departure_time).presence || current_company.default_departure_time,
+          origin_type: current_company.depot_coordinates ? "depot" : "first_stop",
+          return_to_depot: current_company.depot_coordinates.present? && current_company.return_to_depot?)
+        route.record_event!(kind: "created",
+          description: "Ruta borrador creada#{driver ? " para #{driver.name}" : ''}#{vehicle ? " · #{vehicle.display_name}" : ''}", actor: current_user)
+        [ route, true ]
       end
-
-      vehicle = current_company.vehicles.find_by(id: params.dig(:delivery_route, :vehicle_id)) ||
-                (current_company.use_vehicles? && driver&.usual_vehicle&.status == "active" ? driver.usual_vehicle : nil)
-
-      route = current_company.delivery_routes.create!(
-        scheduled_date: date,
-        driver: driver,
-        vehicle: vehicle,
-        name: params.dig(:delivery_route, :name).presence,
-        departure_time: params.dig(:delivery_route, :departure_time).presence || current_company.default_departure_time,
-        origin_type: current_company.depot_coordinates ? "depot" : "first_stop",
-        return_to_depot: current_company.depot_coordinates.present? && current_company.return_to_depot?
-      )
-
-      route.record_event!(
-        kind: "created",
-        description: "Ruta borrador creada#{driver ? " para #{driver.name}" : ''}#{vehicle ? " · #{vehicle.display_name}" : ''}",
-        actor: current_user
-      )
-
-      redirect_to admin_planning_path(date: date, route_id: route.id), notice: "Ruta borrador creada."
+      route, created = current_company.water_delivery? ? current_company.with_lock(&create_route) : create_route.call
+      redirect_to admin_planning_path(date: date, route_id: route.id), notice: ("Ruta borrador creada." if created)
     rescue ActiveRecord::RecordInvalid => e
       redirect_to admin_planning_path(date: date), alert: e.record.errors.full_messages.to_sentence
     end
 
     def update
       ActiveRecord::Base.transaction do
+        current_company.lock! if current_company.water_delivery?
         return reject_changed_route unless lock_route_and_stops! && @route.editable?
         if @route.stops.any?(&:closed?) && route_params[:driver_id].present? && route_params[:driver_id].to_i != @route.driver_id
           redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
             alert: "La ruta tiene entregas cerradas. Reasigná sólo las pendientes."
           return
+        end
+        if current_company.water_delivery? && route_params[:driver_id].present? && route_params[:driver_id].to_i != @route.driver_id
+          others = current_company.delivery_routes.for_date(@route.scheduled_date).active.where(driver_id: route_params[:driver_id]).where.not(id: @route.id).includes(:stops)
+          if others.any? { |route| !route.editable? || route.stops.any?(&:closed?) }
+            redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
+              alert: "El repartidor ya tiene una ruta en curso, finalizada o con visitas cerradas."
+            return
+          end
         end
         old_driver_id = @route.driver_id
         old_driver_name = @route.driver&.name || "Sin repartidor"
@@ -121,7 +123,8 @@ module Admin
 
     def reassign
       ActiveRecord::Base.transaction do
-      return reject_changed_route unless lock_route_and_stops! && @route.editable?
+        current_company.lock! if current_company.water_delivery?
+        return reject_changed_route unless lock_route_and_stops! && @route.editable?
         new_driver = current_company.drivers.find_by(id: params[:driver_id])
         if @route.stops.any?(&:closed?) && new_driver&.id != @route.driver_id
           redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
@@ -134,6 +137,8 @@ module Admin
         redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
           notice: "Asignación actualizada."
       end
+    rescue ArgumentError => e
+      redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id), alert: e.message
     end
 
     def events
@@ -145,6 +150,7 @@ module Admin
     def destroy
       date = @route.scheduled_date
       ActiveRecord::Base.transaction do
+        current_company.lock! if current_company.water_delivery?
         return reject_changed_route unless lock_route_and_stops! && @route.editable?
         if @route.stops.any?(&:closed?)
           redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),

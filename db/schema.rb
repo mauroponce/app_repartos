@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_140000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_150000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -828,6 +828,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_140000) do
     t.integer "water_pending_12l_count", default: 0, null: false
     t.string "water_plan_source", default: "manual", null: false
     t.boolean "dynamic_delivery_required", default: false, null: false
+    t.bigint "water_usual_driver_id"
+    t.integer "water_usual_order"
+    t.boolean "water_schedule_snapshot", default: false, null: false
     t.index ["closed_by_id"], name: "index_stops_on_closed_by_id"
     t.index ["company_id", "id"], name: "index_stops_on_company_id_and_id", unique: true
     t.index ["company_id", "scheduled_date", "customer_schedule_id"], name: "index_stops_unique_daily_schedule", unique: true, where: "(customer_schedule_id IS NOT NULL)"
@@ -837,6 +840,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_140000) do
     t.index ["customer_schedule_id"], name: "index_stops_on_customer_schedule_id"
     t.index ["delivery_route_id", "position"], name: "index_stops_on_delivery_route_id_and_position"
     t.index ["delivery_route_id"], name: "index_stops_on_delivery_route_id"
+    t.index ["water_usual_driver_id"], name: "index_stops_on_water_usual_driver_id"
     t.check_constraint "\"position\" >= 0", name: "stops_nonnegative_position"
     t.check_constraint "failure_reason IS NULL OR (failure_reason::text = ANY (ARRAY['absent'::character varying::text, 'closed'::character varying::text, 'rejected'::character varying::text, 'address_not_found'::character varying::text, 'other'::character varying::text]))", name: "stops_valid_failure_reason"
     t.check_constraint "payment_method IS NULL OR (payment_method::text = ANY (ARRAY['cash'::character varying::text, 'transfer'::character varying::text, 'check'::character varying::text, 'other'::character varying::text]))", name: "stops_valid_payment_method"
@@ -844,6 +848,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_140000) do
     t.check_constraint "time_window_mode::text = ANY (ARRAY['any'::character varying::text, 'morning'::character varying::text, 'afternoon'::character varying::text, 'preferred'::character varying::text, 'window'::character varying::text])", name: "stops_valid_time_window_mode"
     t.check_constraint "water_plan_source::text = ANY (ARRAY['manual'::character varying, 'automatic'::character varying]::text[])", name: "stops_valid_water_plan_source"
     t.check_constraint "water_planned_20l >= 0 AND water_planned_12l >= 0 AND water_delivered_20l >= 0 AND water_delivered_12l >= 0 AND water_returned_20l >= 0 AND water_returned_12l >= 0 AND water_pending_20l_count >= 0 AND water_pending_12l_count >= 0 AND (water_unit_price_20l IS NULL OR water_unit_price_20l >= 0::numeric) AND (water_unit_price_12l IS NULL OR water_unit_price_12l >= 0::numeric)", name: "stops_valid_water_quantities"
+    t.check_constraint "water_usual_order IS NULL OR water_usual_order > 0", name: "stops_water_usual_order_positive"
   end
 
   create_table "support_accesses", force: :cascade do |t|
@@ -1187,6 +1192,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_140000) do
   add_foreign_key "stops", "customers"
   add_foreign_key "stops", "delivery_routes"
   add_foreign_key "stops", "users", column: "closed_by_id"
+  add_foreign_key "stops", "users", column: "water_usual_driver_id", on_delete: :nullify
   add_foreign_key "support_accesses", "companies"
   add_foreign_key "support_accesses", "users", column: "represented_user_id"
   add_foreign_key "support_accesses", "users", column: "super_admin_id"

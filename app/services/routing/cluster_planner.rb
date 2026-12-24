@@ -10,6 +10,10 @@ module Routing
     end
 
     def call
+      if @company.water_delivery?
+        return WaterSchedulePlanner.new(company: @company, scheduled_date: @date, stops: @target_stops).call
+      end
+
       return [] if @target_stops && @target_stops.empty?
 
       unassigned = if @target_stops

@@ -19,7 +19,7 @@ module Planning
 
       future_stops.each do |stop|
         schedule_valid = @customer.active? && stop.customer_schedule&.active? && stop.customer_schedule.occurs_on?(stop.scheduled_date)
-        if !schedule_valid && untouched_draft_or_unassigned?(stop)
+        if !@customer.company.water_delivery? && !schedule_valid && untouched_draft_or_unassigned?(stop)
           affected_draft_routes << stop.delivery_route if stop.delivery_route&.status == "draft"
           stop.destroy!
         else
@@ -29,7 +29,7 @@ module Planning
       end
 
       stops_to_reroute = []
-      if @customer.usual_driver_id != @previous_usual_driver_id
+      if !@customer.company.water_delivery? && @customer.usual_driver_id != @previous_usual_driver_id
         remaining_stops.each do |stop|
           next if @customer.company.water_delivery? && !untouched_draft_or_unassigned?(stop)
 
@@ -71,7 +71,6 @@ module Planning
 
     def sync_water_automatic_stop!(stop)
       company = @customer.company
-      schedule = stop.customer_schedule
       planned_20l = company.water_sizes.include?(20) ? @customer.water_usual_20l : 0
       planned_12l = company.water_sizes.include?(12) ? @customer.water_usual_12l : 0
       stop.sync_automatic_water_plan!(
@@ -81,10 +80,10 @@ module Planning
         water_unit_price_12l: stop.water_unit_price_12l,
         amount_to_collect: planned_20l * stop.water_unit_price_20l.to_d + planned_12l * stop.water_unit_price_12l.to_d,
         notes: @customer.notes,
-        time_window_mode: schedule.effective_time_window_mode,
-        preferred_time: schedule.effective_preferred_time,
-        window_start: schedule.effective_window_start,
-        window_end: schedule.effective_window_end
+        time_window_mode: stop.time_window_mode,
+        preferred_time: stop.preferred_time,
+        window_start: stop.window_start,
+        window_end: stop.window_end
       )
     end
 

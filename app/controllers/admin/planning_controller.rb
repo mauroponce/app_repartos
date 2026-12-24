@@ -5,11 +5,11 @@ module Admin
 
       if @date >= Date.current
         Planning::MaterializeDayStops.new(company: current_company, scheduled_date: @date).call
-        unassign_inactive_driver_routes!
+        unassign_inactive_driver_routes! unless current_company.water_delivery?
       end
 
       @routes = load_day_routes
-      if @date >= Date.current && @routes.select { |r| r.driver_id.present? && r.editable? }.group_by(&:driver_id).any? { |_, list| list.size > 1 }
+      if !current_company.water_delivery? && @date >= Date.current && @routes.select { |r| r.driver_id.present? && r.editable? }.group_by(&:driver_id).any? { |_, list| list.size > 1 }
         Planning::ConsolidateDriverRoutes.new(company: current_company, scheduled_date: @date).call
         @routes = load_day_routes
       end
@@ -17,7 +17,7 @@ module Admin
       @unassigned_stops = current_company.stops
         .for_date(@date)
         .unassigned
-        .includes(:deliveries, :stop_product_lines, customer: [ :locality, :usual_driver ])
+        .includes(:deliveries, :stop_product_lines, :water_usual_driver, customer: [ :locality, :usual_driver ])
         .order(:id)
         .to_a
 
@@ -119,7 +119,7 @@ module Admin
           )
         end
         redirect_to admin_planning_path(date: date, tab: "all"),
-          notice: "Se planificaron #{routes.size} ruta(s) con heurística de zona + 2-opt."
+          notice: current_company.water_delivery? ? "Se prepararon #{routes.size} ruta(s) según los recorridos habituales." : "Se planificaron #{routes.size} ruta(s) con heurística de zona + 2-opt."
       else
         redirect_to admin_planning_path(date: date, tab: "all"),
           alert: "No se pudieron armar rutas automáticas. Verificá que haya paradas pendientes y repartidores activos disponibles."
@@ -278,7 +278,7 @@ module Admin
             name: stop.customer.display_name,
             address: stop.customer.full_address,
             time_window: stop.effective_time_window_label,
-            usual_driver: stop.customer.usual_driver&.name,
+            usual_driver: stop.planning_usual_driver&.name,
             lat: stop.customer.latitude.to_f,
             lon: stop.customer.longitude.to_f
           }

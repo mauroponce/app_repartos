@@ -8,6 +8,28 @@ module Planning
     end
 
     def call
+      return reassign unless @route.company.water_delivery?
+
+      @route.company.with_lock do
+        stop_ids = @route.stops.order(:id).pluck(:id)
+        @route.stops.where(id: stop_ids).order(:id).each(&:lock!)
+        @route.lock!
+        unless @route.editable? && @route.stops.order(:id).pluck(:id) == stop_ids
+          raise ArgumentError, "La ruta cambió; actualizá la planificación antes de reasignarla."
+        end
+        if @new_driver && @new_driver.id != @route.driver_id
+          others = @route.company.delivery_routes.for_date(@route.scheduled_date).active.where(driver_id: @new_driver.id).where.not(id: @route.id).includes(:stops)
+          if others.any? { |route| !route.editable? || route.stops.any?(&:closed?) }
+            raise ArgumentError, "El repartidor ya tiene una ruta en curso, finalizada o con visitas cerradas."
+          end
+        end
+        reassign
+      end
+    end
+
+    private
+
+    def reassign
       old_driver_id = @route.driver_id
       old_driver_name = @route.driver&.name || "Sin repartidor"
       old_vehicle_id = @route.vehicle_id

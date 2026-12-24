@@ -54,7 +54,8 @@ module Admin
 
     def create
       @new_absence = @driver.driver_absences.new(absence_params.merge(company: current_company))
-      if @new_absence.save
+      saved = current_company.water_delivery? ? current_company.with_lock { @new_absence.save } : @new_absence.save
+      if saved
         if @new_absence.replacement_driver.present? && ActiveModel::Type::Boolean.new.cast(params[:reassign_existing_routes])
           current_company.delivery_routes
             .where(driver_id: @driver.id, scheduled_date: @new_absence.starts_on..@new_absence.ends_on, status: %w[draft published])
@@ -74,7 +75,11 @@ module Admin
 
     def destroy
       absence = @driver.driver_absences.find(params[:id])
-      absence.destroy!
+      if current_company.water_delivery?
+        current_company.with_lock { absence.destroy! }
+      else
+        absence.destroy!
+      end
       redirect_to admin_driver_absences_path(@driver), notice: "Ausencia eliminada."
     end
 

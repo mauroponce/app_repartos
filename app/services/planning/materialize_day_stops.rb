@@ -6,12 +6,21 @@ module Planning
     end
 
     def call
+      return materialize unless @company.water_delivery?
+
+      @company.with_lock { materialize }
+    end
+
+    private
+
+    def materialize
       schedules = @company.customer_schedules
         .active
         .for_weekday(@date.cwday)
         .joins(:customer)
         .where(customers: { active: true })
         .includes(customer: :customer_products)
+      schedules = schedules.lock if @company.water_delivery?
 
       existing_schedule_ids = @company.stops
         .for_date(@date)
@@ -29,11 +38,14 @@ module Planning
         price_20l = @company.water_delivery? ? CustomerProducts::PriceResolver.historical(customer: customer, size: 20, products: historical_products) : @company.water_price_20l
         price_12l = @company.water_delivery? ? CustomerProducts::PriceResolver.historical(customer: customer, size: 12, products: historical_products) : @company.water_price_12l
         stop = nil
-        Stop.transaction do
+        Stop.transaction(requires_new: true) do
           stop = @company.stops.create!(
             scheduled_date: @date,
             customer: customer,
             customer_schedule: schedule,
+            water_schedule_snapshot: @company.water_delivery?,
+            water_usual_driver_id: @company.water_delivery? ? (schedule.usual_driver_id || customer.usual_driver_id) : nil,
+            water_usual_order: @company.water_delivery? ? schedule.usual_order : nil,
             status: "pending",
             packages_count: @company.water_delivery? ? nil : customer.default_packages_count,
             weight_kg: @company.water_delivery? ? nil : customer.default_weight_kg,

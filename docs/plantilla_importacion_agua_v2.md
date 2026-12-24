@@ -120,3 +120,7 @@ La operación es interna: no habilita endpoints ni interfaz de Super Admin, geoc
 ## Pruebas y PostgreSQL
 
 Los tests que revierten y reaplican migraciones pueden dejar planes preparados de PostgreSQL incompatibles con el esquema y provocar `ActiveRecord::PreparedStatementCacheExpired` en otros tests de la suite. Es una fragilidad preexistente, no específica del parser. Ejecutar pruebas en una base de test aislada y nueva, siguiendo el README; para diagnosticar la suite completa puede deshabilitarse `prepared_statements` en la conexión de test. No utilizar una base de desarrollo o producción.
+
+### Uso de los recorridos importados
+
+Cada recurrencia importada conserva su repartidor y orden habitual por día; una visita nueva toma una copia de ambos y de la franja horaria. El repartidor efectivo puede cambiar por cobertura de ausencia o reasignación puntual sin alterar la recurrencia. Los órdenes informados se usan al crear una ruta; las visitas sin orden se ubican después. Los borradores existentes conservan su secuencia operativa y las nuevas visitas se agregan al final. Si la ruta del repartidor está publicada o no hay repartidor disponible, la visita queda sin asignar. Las modificaciones posteriores de recorridos no reemplazan los datos congelados en visitas ya materializadas.

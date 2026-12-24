@@ -125,6 +125,7 @@ module Admin
       old_route = @stop.delivery_route
       new_route = nil
       ActiveRecord::Base.transaction do
+        current_company.lock! if current_company.water_delivery?
         @stop.lock!
         old_route = @stop.delivery_route
         if @stop.closed? || @stop.status != "pending" && @stop.status != "skipped"
@@ -172,6 +173,7 @@ module Admin
       target_route = nil
       affected_routes = []
       ActiveRecord::Base.transaction do
+        current_company.lock! if current_company.water_delivery?
         stops.sort_by(&:id).each(&:lock!)
         if stops.any? { |stop| stop.closed? || stop.status != "pending" && stop.status != "skipped" }
           stops.first.errors.add(:base, "Una visita cambió de estado; actualizá la planificación antes de reasignar el lote.")
@@ -545,8 +547,11 @@ module Admin
       elsif target.start_with?("driver:")
         driver = current_company.drivers.find_by(id: target.delete_prefix("driver:"))
         return nil unless driver
-        existing = current_company.delivery_routes.for_date(date).where(driver_id: driver.id, status: %w[draft published]).order(:id).first
-        return existing if existing
+        routes = current_company.delivery_routes.for_date(date).where(driver_id: driver.id)
+        routes = current_company.water_delivery? ? routes.active : routes.where(status: %w[draft published])
+        existing = routes.order(:id).first
+        return existing if existing&.editable?
+        return nil if existing
 
         vehicle = current_company.use_vehicles? && driver.usual_vehicle&.status == "active" ? driver.usual_vehicle : nil
         departure = driver.shift_for(date)&.dig("start").presence || current_company.default_departure_time

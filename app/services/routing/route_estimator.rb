@@ -5,7 +5,7 @@ module Routing
       @company = delivery_route.company
     end
 
-    def call(optimize: false)
+    def call(optimize: false, only_stop_ids: nil)
       ActiveRecord::Base.transaction do
         @route.stops.order(:id).each(&:lock!)
         @route.lock!
@@ -32,11 +32,12 @@ module Routing
 
         ActiveRecord::Base.transaction do
           evaluation.stop_timings.each_with_index do |timing, index|
-            timing.stop.update!(
-              position: index + 1,
-              estimated_arrival_time: TimeWindowEvaluator.format_clock(timing.service_start_minutes),
-              out_of_window: timing.out_of_window
-            )
+            next if only_stop_ids && !only_stop_ids.include?(timing.stop.id)
+
+            attributes = { estimated_arrival_time: TimeWindowEvaluator.format_clock(timing.service_start_minutes),
+              out_of_window: timing.out_of_window }
+            attributes[:position] = index + 1 unless only_stop_ids
+            timing.stop.update!(attributes)
           end
 
           @route.update!(

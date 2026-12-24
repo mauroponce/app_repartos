@@ -192,6 +192,9 @@
               <div class="rh-all-assigned">Todas las paradas están asignadas.</div>
             <% end %>
           <% else %>
+            <% if current_company.water_delivery? %>
+              <p class="text-[12px]" style="color:var(--amber);">Algunas visitas no tienen repartidor disponible o su ruta ya está publicada. Asignalas desde administración.</p>
+            <% end %>
             <% @unassigned_stops.each do |stop| %>
               <article class="rh-stop-card is-unassigned"
                        data-stop-id="<%= stop.id %>"
@@ -234,6 +237,7 @@
 
                     <div class="flex items-center flex-wrap gap-1.5 mt-1.5">
                       <span class="pill pill-grey"><%= stop.effective_time_window_label %></span>
+                      <% if current_company.water_delivery? && stop.water_usual_order %><span class="pill pill-grey">Orden habitual: <%= stop.water_usual_order %></span><% end %>
                       <% if current_company.uses_remitos? && stop.packages_count.present? %>
                         <span class="pill pill-grey"><%= stop.packages_count %> bultos</span>
                       <% end %>
@@ -250,10 +254,11 @@
                           <span class="pill pill-blue">Agua: <%= stop.water_planned_20l %> × 20 L · <%= stop.water_planned_12l %> × 12 L</span>
                         <% end %>
                       <% end %>
-                      <% if stop.customer.usual_driver %>
+                      <% usual_driver = stop.planning_usual_driver %>
+                      <% if usual_driver %>
                         <span class="pill pill-grey">
-                          Habitual: <%= stop.customer.usual_driver.name %>
-                          <% unless stop.customer.usual_driver.active? %>
+                          Habitual: <%= usual_driver.name %>
+                          <% unless usual_driver.active? %>
                             <span style="color:#dc2626;">(Inactivo)</span>
                           <% end %>
                         </span>
@@ -465,6 +470,7 @@
                             </span>
                           <% end %>
                           <span class="pill pill-grey"><%= stop.effective_time_window_label %></span>
+                          <% if current_company.water_delivery? && stop.water_usual_order %><span class="pill pill-grey">Orden habitual: <%= stop.water_usual_order %></span><% end %>
                           <% if current_company.uses_remitos? && stop.packages_count.present? %>
                             <span class="pill pill-grey"><%= stop.packages_count %> bultos</span>
                           <% end %>
