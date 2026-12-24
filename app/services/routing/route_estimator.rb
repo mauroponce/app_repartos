@@ -27,7 +27,15 @@ module Routing
           return_to_depot: @route.return_to_depot
         )
 
-        ordered_stops = optimize ? TwoOptOptimizer.new(evaluator).optimize(stops) : stops
+        ordered_stops = if optimize && @company.water_delivery?
+          located = stops.select { |stop| stop.customer.located? }
+          optimized = TwoOptOptimizer.new(evaluator).optimize(located).each
+          stops.map { |stop| stop.customer.located? ? optimized.next : stop }
+        elsif optimize
+          TwoOptOptimizer.new(evaluator).optimize(stops)
+        else
+          stops
+        end
         evaluation = evaluator.evaluate(ordered_stops)
 
         ActiveRecord::Base.transaction do

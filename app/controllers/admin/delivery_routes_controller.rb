@@ -94,8 +94,11 @@ module Admin
         return reject_changed_route unless lock_route_and_stops! && @route.editable?
         Routing::RouteEstimator.new(@route).call(optimize: true)
       end
-      redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
-        notice: "Secuencia optimizada (Haversine AMBA + ventanas + 2-opt)."
+      notice = "Secuencia optimizada (Haversine AMBA + ventanas + 2-opt)."
+      if current_company.water_delivery? && @route.stops.where.not(status: "skipped").includes(:customer).any? { |stop| !stop.customer.located? }
+        notice += " Las visitas sin coordenadas conservan su posición; las distancias y horarios son aproximados."
+      end
+      redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id), notice: notice
     end
 
     def publish

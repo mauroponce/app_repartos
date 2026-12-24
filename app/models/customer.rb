@@ -70,12 +70,15 @@ class Customer < ApplicationRecord
   end
 
   def coordinates
-    return nil unless latitude.present? && longitude.present?
+    return nil unless located?
     [ latitude.to_f, longitude.to_f ]
   end
 
   def located?
-    latitude.present? && longitude.present?
+    return false unless latitude.present? && longitude.present?
+    return true unless company&.water_delivery?
+
+    latitude.between?(-90, 90) && longitude.between?(-180, 180)
   end
 
   def water_account_balance

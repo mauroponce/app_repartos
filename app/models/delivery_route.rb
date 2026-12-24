@@ -121,7 +121,7 @@ class DeliveryRoute < ApplicationRecord
     problems << "Asigná un vehículo activo" if company.use_vehicles? && (vehicle.blank? || vehicle.status != "active")
     operational_stops = stops.reject { |stop| stop.status == "skipped" }
     problems << "Agregá al menos una parada" if operational_stops.empty?
-    problems << "Revisá ubicaciones sin confirmar" if operational_stops.any? { |stop| stop.customer.location_status != "confirmed" || !stop.customer.located? }
+    problems << "Revisá ubicaciones sin confirmar" if !company.water_delivery? && operational_stops.any? { |stop| stop.customer.location_status != "confirmed" || !stop.customer.located? }
     problems << "Corregí paradas de otra fecha" if operational_stops.any? { |stop| stop.scheduled_date != scheduled_date }
     conflicts = company.delivery_routes.for_date(scheduled_date).where(status: %w[published in_progress]).where.not(id: id)
     problems << "El repartidor ya tiene otra ruta publicada" if driver_id.present? && conflicts.where(driver_id: driver_id).exists?

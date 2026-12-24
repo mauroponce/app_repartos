@@ -66,6 +66,12 @@
 <% end %>
 
 <% if @pending_location_routes.any? %>
+  <% if current_company.water_delivery? %>
+    <% pending_count = @pending_location_routes.flat_map(&:last).map(&:customer_id).uniq.size %>
+    <section class="mx-5 mt-3 text-[12.5px]" style="color:var(--muted);" aria-label="Ubicaciones pendientes">
+      <%= pending_count %> <%= pending_count == 1 ? "cliente tiene" : "clientes tienen" %> ubicaciones pendientes de revisión. Podés publicar las rutas.
+    </section>
+  <% else %>
   <section class="mx-5 mt-3 rh-card p-3 text-[12.5px]" style="background:var(--amberbg);color:var(--amber);" aria-label="Ubicaciones pendientes de publicación">
     <strong>No se pueden publicar estas rutas hasta confirmar las ubicaciones:</strong>
     <% @pending_location_routes.each do |route, stops| %>
@@ -76,6 +82,7 @@
       <% end %>
     <% end %>
   </section>
+  <% end %>
 <% end %>
 
 <% if @rejected_sync_operations.any? %>

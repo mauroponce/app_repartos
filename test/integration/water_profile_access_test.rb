@@ -10,6 +10,48 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     post session_path, params: { email_address: @admin.email_address, password: "Password123!" }
   end
 
+  test "publica visitas sin coordenadas y el repartidor descarga domicilio y cierra" do
+    @company.update!(use_vehicles: false)
+    driver = @company.users.create!(name: "Chofer", email_address: "sin-pin@test.com", password: "Password123!", role: "driver")
+    customer = @company.customers.create!(name: "Sin pin", street: "Mitre", street_number: "123", locality: Locality.find_by!(name: "Acceso Agua"))
+    customer.customer_schedules.create!(company: @company, weekday: Date.current.cwday, starts_on: Date.current, interval_weeks: 1, usual_driver: driver, usual_order: 1)
+    post admin_auto_plan_path(date: Date.current)
+    route = @company.delivery_routes.find_by!(driver: driver, scheduled_date: Date.current)
+    stop = route.stops.sole
+    get admin_planning_path(date: Date.current)
+    assert_select "section[aria-label='Ubicaciones pendientes']", text: /1 cliente tiene/
+    post publish_admin_delivery_route_path(route)
+    assert_equal "published", route.reload.status
+
+    delete session_path
+    post session_path, params: { email_address: driver.email_address, password: "Password123!" }
+    get driver_today_path(date: Date.current), as: :json
+    snapshot = response.parsed_body.fetch("routes").first.fetch("stops").first
+    assert_includes snapshot.fetch("address"), "Mitre 123"
+    assert_nil snapshot["google_maps_url"]
+    assert_nil snapshot["waze_url"]
+    post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: {
+      stop_id: stop.id, payload_version: 2, water_visit_version: stop.water_visit_version, status: "no_purchase", payments: { cash: "0", transfer: "0" }
+    } }, as: :json
+    assert_response :success
+    assert_equal "no_purchase", stop.reload.status
+  end
+
+  test "publicación masiva de agua respeta las demás validaciones" do
+    @company.update!(use_vehicles: false)
+    driver = @company.users.create!(name: "Chofer", email_address: "masiva-sin-pin@test.com", password: "Password123!", role: "driver")
+    locality = Locality.find_by!(name: "Acceso Agua")
+    customer = @company.customers.create!(name: "Pendiente", street: "Mitre", locality: locality,
+      latitude: -34.7, longitude: -58.4, location_status: "needs_review")
+    ready = @company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "draft")
+    blocked = @company.delivery_routes.create!(scheduled_date: Date.current, status: "draft")
+    [ ready, blocked ].each { |route| @company.stops.create!(scheduled_date: Date.current, customer: customer, delivery_route: route) }
+    post admin_publish_all_planning_path(date: Date.current)
+    assert_equal "published", ready.reload.status
+    assert_equal "draft", blocked.reload.status
+    assert_includes blocked.publication_errors, "Asigná un repartidor"
+  end
+
   test "water profile cannot access generic deliveries or imports through guessed URLs" do
     get admin_deliveries_path
     assert_response :not_found

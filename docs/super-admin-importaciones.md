@@ -8,7 +8,7 @@ Cargá un único XLSX de hasta 5 MB y seleccioná «Validar archivo». La revisi
 
 Comprobá los valores anteriores y propuestos. Si la información de la empresa cambia durante la revisión, elegí «Revisar nuevamente», inspeccioná el resultado y confirmá de forma explícita. La confirmación usa el archivo y la revisión aprobados, conserva los movimientos y visitas históricos y no geocodifica ni publica rutas. Repetir una confirmación devuelve el mismo resultado.
 
-El lote y su archivo privado vencen a los siete días; un trabajo diario elimina los vencidos. La auditoría confirmada permanece en el historial de la empresa y registra al Super Admin real. Después de importar, confirmar ubicaciones, revisar repartidores, preparar la jornada y publicar recorridos. El circuito no está disponible durante impersonación ni para administradores de la distribuidora.
+El lote y su archivo privado vencen a los siete días; un trabajo diario elimina los vencidos. La auditoría confirmada permanece en el historial de la empresa y registra al Super Admin real. Después de importar, revisar ubicaciones y repartidores, preparar la jornada y publicar recorridos. Las ubicaciones pendientes no impiden publicar. El circuito no está disponible durante impersonación ni para administradores de la distribuidora.
 
 ### Ubicaciones después de importar
 

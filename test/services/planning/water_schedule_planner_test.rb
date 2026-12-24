@@ -98,6 +98,20 @@ class Planning::WaterSchedulePlannerTest < ActiveSupport::TestCase
     assert_equal [ 2, 1 ], [ first.reload.usual_order, second.reload.usual_order ]
   end
 
+  test "optimización conserva posiciones sin coordenadas" do
+    @company.update!(use_vehicles: false)
+    first = customer("Sin ubicación A", driver: @juan)
+    middle = customer("Ubicado", driver: @juan)
+    middle.update!(latitude: -34.7, longitude: -58.4, location_status: "needs_review")
+    last = customer("Sin ubicación B", driver: @juan)
+    [ first, middle, last ].each_with_index { |client, index| schedule(client, driver: @juan, order: index + 1) }
+    materialize(@date)
+    route = @company.delivery_routes.find_by!(driver: @juan, scheduled_date: @date)
+    assert_empty route.publication_errors
+    Routing::RouteEstimator.new(route).call(optimize: true)
+    assert_equal [ first.id, middle.id, last.id ], route.stops.reload.ordered.pluck(:customer_id)
+  end
+
   test "conserva visitas omitidas y aísla las empresas" do
     own = customer("Omitido", driver: @juan)
     recurrence = schedule(own, driver: @juan)

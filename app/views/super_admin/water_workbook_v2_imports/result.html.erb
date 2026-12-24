@@ -12,7 +12,7 @@
     <li>Aperturas monetarias: <%= summary.fetch("monetary_openings", "No disponible") %></li>
     <li>Aperturas de envases: <%= summary.fetch("container_openings", "No disponible") %></li>
   </ul>
-  <h2 class="font-semibold">Próximos pasos</h2><p>Confirmar ubicaciones, revisar repartidores, preparar la jornada y publicar recorridos.</p>
+  <h2 class="font-semibold">Próximos pasos</h2><p>Revisar ubicaciones y repartidores, preparar la jornada y publicar recorridos. Las ubicaciones pendientes no impiden publicar.</p>
   <%= form_with url: impersonate_super_admin_company_path(@company), method: :post do %>
     <%= label_tag :reason, "Motivo del acceso de soporte" %>
     <%= text_field_tag :reason, nil, required: true, class: "rh-input" %>
