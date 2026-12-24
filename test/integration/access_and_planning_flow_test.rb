@@ -240,32 +240,52 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     assert_equal "completed", route.reload.status
   end
 
-  test "recurring page renders weekly and biweekly customer schedules and uses Spanish routes" do
-    assert_equal "/ingresar", login_path
-    assert_equal "/admin/repartos", admin_planning_path
-    assert_equal "/admin/recurrentes", admin_recurring_path
-    assert_equal "/admin/repartos/tabla", admin_tracking_path
-    assert_equal "/admin/historial", admin_history_path
-    assert_equal "/admin/clientes", admin_customers_path
-    assert_equal "/repartidor/hoy", driver_today_path
-
+  test "customers show and filter recurring schedules and old URL redirects" do
     customer = @company_a.customers.create!(name: "Panadería Central", street: "Meeks", street_number: "120", locality: @loc)
     customer.customer_schedules.create!(company: @company_a, weekday: 1, interval_weeks: 1)
-    customer.customer_schedules.create!(company: @company_a, weekday: 4, interval_weeks: 2)
+    customer.customer_schedules.create!(company: @company_a, weekday: 4, interval_weeks: 2, usual_driver: @driver_a, usual_order: 3)
+    other = @company_a.customers.create!(name: "Cliente puntual", street: "Meeks", locality: @loc)
+    other.customer_schedules.create!(company: @company_a, weekday: 2, interval_weeks: 1, active: false)
 
     sign_in_as(@admin_a)
-    get admin_recurring_path(weekday: 1)
+    get "/admin/recurrentes"
+    assert_redirected_to admin_customers_path
+    get admin_customers_path(recurrence: "with")
     assert_response :success
     assert_includes response.body, "Panadería Central"
-    assert_includes response.body, "Semanal"
-    get admin_recurring_path(weekday: 4)
+    assert_includes response.body, "quincenal"
+    assert_includes response.body, "Repartidor A"
+    assert_includes response.body, "Orden 3"
+    assert_includes response.body, "Próxima visita"
+    assert_not_includes response.body, "Cliente puntual"
+    assert_select "a[href='/admin/recurrentes']", count: 0
+    get admin_customers_path(recurrence: "without")
+    assert_includes response.body, "Cliente puntual"
+    assert_not_includes response.body, "Panadería Central"
+  end
+
+  test "editing customer preserves per-day recurrence and updates its next visit" do
+    customer = @company_a.customers.create!(name: "Comercio", street: "Meeks", locality: @loc)
+    monday = Date.current.next_occurring(:monday)
+    first = customer.customer_schedules.create!(company: @company_a, weekday: 1, interval_weeks: 2, starts_on: monday, usual_driver: @driver_a, usual_order: 3)
+    second = customer.customer_schedules.create!(company: @company_a, weekday: 4, interval_weeks: 1)
+    sign_in_as(@admin_a)
+    get edit_admin_customer_path(customer)
     assert_response :success
-    assert_includes response.body, "Quincenal"
-    assert_select "header.moduleLine nav.modTabs" do
-      assert_select "a.modTab.is-active[href='#{admin_planning_path}'] svg use[href='#ic-Route']"
-      assert_select "a.modTab[href='#{admin_customers_path}'] svg use[href='#ic-Truck']"
-      assert_select "button.modTab.is-disabled[disabled]", text: /Analizar\s+Próximamente/
-    end
+    assert_select "select[name='schedule_rules[1][interval_weeks]'] option[selected][value='2']"
+    patch admin_customer_path(customer), params: {
+      customer: { name: customer.name, street: customer.street, locality_id: @loc.id },
+      work_mode: "visit", schedule_weekdays: [ "1", "4" ],
+      schedule_rules: {
+        "1" => { interval_weeks: "2", usual_driver_id: @driver_a.id, usual_order: "3", next_visit: (monday + 14.days).iso8601, time_window_mode: "any" },
+        "4" => { interval_weeks: "1", usual_driver_id: "", usual_order: "", time_window_mode: "any" }
+      }
+    }
+    assert_redirected_to admin_customers_path
+    assert_equal monday + 14.days, first.reload.starts_on
+    assert_equal @driver_a.id, first.usual_driver_id
+    assert_equal 3, first.usual_order
+    assert_equal 1, second.reload.interval_weeks
   end
 
   test "tracking and history pages render active routes using scheduled_date and vehicle display_name" do

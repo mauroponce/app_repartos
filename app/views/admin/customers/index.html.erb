@@ -9,7 +9,7 @@
     end
     indicator = @sort == key ? (@direction == "asc" ? "↑" : "↓") : "↕"
     link_to safe_join([ label, tag.span(indicator, "aria-hidden": true) ], " "),
-      admin_customers_path(q: @query, sort: key, direction: direction),
+      admin_customers_path(q: @query, recurrence: @recurrence, sort: key, direction: direction),
       data: { turbo_frame: "_top" },
       class: "inline-flex items-center gap-1 text-inherit no-underline hover:underline"
   end
@@ -45,6 +45,7 @@
           <div id="customer-suggestions" role="listbox" class="hidden absolute z-20 top-full mt-1 w-full rounded-lg border shadow-lg max-h-64 overflow-y-auto"
                style="background:var(--surface);border-color:var(--stroke);" data-customer-search-target="suggestions"></div>
         </div>
+        <%= select_tag :recurrence, options_for_select([[ "Todos los clientes", "all" ], [ "Con reparto recurrente", "with" ], [ "Sin reparto recurrente", "without" ]], @recurrence), aria: { label: "Filtrar por recurrencia" }, class: "rh-select w-auto", onchange: "this.form.requestSubmit()" %>
       <% end %>
       <button type="button" class="btn-primary" hidden data-customer-bulk-assignment-target="button" data-action="customer-bulk-assignment#open">Asignar a Repartidor</button>
     </div>
@@ -96,14 +97,22 @@
                     <% active_scheds = c.customer_schedules.select(&:active?) %>
                     <% if active_scheds.any? %>
                       <% active_scheds.sort_by(&:weekday).each do |s| %>
-                        <%= status_pill(s.label_with_time, :blue) %>
+                        <div>
+                          <%= status_pill(s.label_with_time, :blue) %>
+                          <span class="text-[11.5px]" style="color:var(--muted);"><%= "Semanal" if s.interval_weeks == 1 %><%= " · #{s.usual_driver.name}" if s.usual_driver %><%= " · Orden #{s.usual_order}" if s.usual_order %></span>
+                        </div>
                       <% end %>
                     <% else %>
                       <span class="text-[12px]" style="color:var(--muted);">Solo visitas puntuales</span>
                     <% end %>
                   </div>
                   <div class="text-[11.5px]" style="color:var(--muted);">
-                    <%= active_scheds.any? ? "Visitas Recurrentes" : c.effective_time_window_label %>
+                    <% if active_scheds.any? %>
+                      <% next_visit = active_scheds.filter_map(&:next_visit_on).min %>
+                      <%= next_visit ? "Próxima visita: #{es_date(next_visit)}" : "Sin próxima visita programada" %>
+                    <% else %>
+                      <%= c.effective_time_window_label %>
+                    <% end %>
                   </div>
                 </td>
                 <td>
@@ -140,7 +149,7 @@
       </div>
     <% else %>
       <div class="p-12 text-center">
-        <div class="font-bold text-[15px] mb-1"><%= @query.present? ? "Sin coincidencias" : "Todavía no cargaste clientes" %></div>
+        <div class="font-bold text-[15px] mb-1"><%= (@query.present? || @recurrence != "all") ? "Sin coincidencias" : "Todavía no cargaste clientes" %></div>
         <p class="text-[13px] mb-5" style="color:var(--muted);"><%= current_company.water_delivery? ? "Cargá tu primer cliente manualmente." : "Cargá tu primer cliente manualmente o importá un padrón en Excel." %></p>
         <div class="inline-flex gap-2">
           <%= link_to "Importar clientes", new_admin_customer_import_path, class: "btn-ghost" unless current_company.water_delivery? %>
@@ -152,8 +161,8 @@
         <nav class="flex items-center justify-between gap-3 px-5 py-4 border-t" style="border-color:var(--stroke);" aria-label="Páginas de clientes">
           <span class="text-[12.5px]" style="color:var(--muted);">Página <%= @page %> de <%= (@total.to_f / 20).ceil %></span>
           <div class="flex gap-2">
-            <% if @page > 1 %><%= link_to "Anterior", admin_customers_path(q: @query, page: @page - 1), class: "btn-ghost" %><% end %>
-            <% if @page * 20 < @total %><%= link_to "Siguiente", admin_customers_path(q: @query, page: @page + 1), class: "btn-ghost" %><% end %>
+            <% if @page > 1 %><%= link_to "Anterior", admin_customers_path(q: @query, recurrence: @recurrence, sort: @sort, direction: @direction, page: @page - 1), class: "btn-ghost" %><% end %>
+            <% if @page * 20 < @total %><%= link_to "Siguiente", admin_customers_path(q: @query, recurrence: @recurrence, sort: @sort, direction: @direction, page: @page + 1), class: "btn-ghost" %><% end %>
           </div>
         </nav>
       <% end %>

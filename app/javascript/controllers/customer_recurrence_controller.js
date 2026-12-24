@@ -76,6 +76,7 @@ export default class extends Controller {
   }
 
   syncTimeCard(card, cardEnabled) {
+    card.querySelectorAll("[data-schedule-field]").forEach((field) => { field.disabled = !cardEnabled })
     const modeSelect = card.querySelector("select[data-time-mode]")
     const mode = modeSelect ? modeSelect.value : "any"
 

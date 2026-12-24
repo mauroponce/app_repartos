@@ -8,7 +8,7 @@ Al dar de alta un cliente nuevo o incorporar uno ya existente en la distribuidor
 
 ## Jornada
 
-- En Recurrentes se organiza la frecuencia; en Repartos / Mapa se preparan y asignan visitas, se revisan pines, repartidor y vehículo y se publica la ruta. El consumo habitual es una estimación; una cantidad confirmada representa un pedido confirmado.
+- En Clientes se organiza la frecuencia; en Repartos / Mapa se preparan y asignan visitas, se revisan pines, repartidor y vehículo y se publica la ruta. El consumo habitual es una estimación; una cantidad confirmada representa un pedido confirmado.
 - La PWA registra las cantidades entregadas y los envases devueltos. En las visitas dinámicas habilitadas también admite productos adicionales con precios y configuración congelados; la activación comercial permanece deshabilitada. Una visita sin compra puede registrar retiro o pago de deuda sin generar venta ni reintento automático.
 - Una entrega parcial requiere cantidades pendientes expresamente confirmadas y fecha de reprogramación. También se pueden registrar no entrega y reprogramación. Las visitas y cobros anteriores conservan su historia.
 - Se admite efectivo, transferencia o ambos. El efectivo se acredita; la transferencia queda pendiente hasta revisión administrativa. Una transferencia pendiente no reduce la deuda confirmada. Ante posible duplicación de un cobro, se pide confirmación y motivo.

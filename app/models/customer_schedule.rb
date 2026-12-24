@@ -52,6 +52,11 @@ class CustomerSchedule < ApplicationRecord
     (weeks_diff % interval_weeks).zero?
   end
 
+  def next_visit_on(from: Date.current)
+    start = [ from, starts_on ].max
+    (0..13).map { |offset| start + offset.days }.find { |date| occurs_on?(date) }
+  end
+
   def effective_usual_driver
     usual_driver || customer.usual_driver
   end

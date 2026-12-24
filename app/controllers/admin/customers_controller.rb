@@ -8,6 +8,10 @@ module Admin
       @sort = %w[created_at name locality].include?(params[:sort].to_s) ? params[:sort].to_s : "created_at"
       @direction = %w[asc desc].include?(params[:direction].to_s) ? params[:direction].to_s : (@sort == "created_at" ? "desc" : "asc")
       scope = current_company.customers.search(@query)
+      @recurrence = %w[with without].include?(params[:recurrence]) ? params[:recurrence] : "all"
+      schedule_customers = current_company.customer_schedules.active.select(:customer_id)
+      scope = scope.where(id: schedule_customers) if @recurrence == "with"
+      scope = scope.where.not(id: schedule_customers) if @recurrence == "without"
       @total = scope.count
       @page = [ params[:page].to_i, 1 ].max
       @page = [ @page, [ (@total.to_f / 20).ceil, 1 ].max ].min
@@ -31,7 +35,7 @@ module Admin
         sort_orders << street_order.public_send(@direction)
       end
       sort_orders << Customer.arel_table[:id].public_send(@sort == "created_at" ? @direction : "asc")
-      @customers = scope.includes(:locality, :usual_driver, :customer_schedules)
+      @customers = scope.includes(:locality, :usual_driver, customer_schedules: :usual_driver)
         .order(*sort_orders).limit(20).offset((@page - 1) * 20)
       if current_company.water_delivery?
         @account_balances = current_company.water_account_entries.where(customer_id: @customers.select(:id)).group(:customer_id).sum(:amount)
@@ -147,7 +151,7 @@ module Admin
           previous_usual_driver_id: previous_usual_driver_id
         ).call
         route = current_company.delivery_routes.joins(:stops).find_by(id: params[:planning_route_id], stops: { customer_id: @customer.id }) if params[:planning_route_id].present?
-        target = route ? admin_planning_path(date: route.scheduled_date, route_id: route.id) : (request.referer&.include?(admin_recurring_path) ? request.referer : admin_customers_path)
+        target = route ? admin_planning_path(date: route.scheduled_date, route_id: route.id) : admin_customers_path
         redirect_to target, notice: "Cliente actualizado."
       else
         load_form_collections
@@ -161,8 +165,7 @@ module Admin
         customer: @customer,
         previous_usual_driver_id: @customer.usual_driver_id
       ).call
-      target = request.referer&.include?(admin_recurring_path) ? request.referer : admin_customers_path
-      redirect_to target, notice: @customer.active? ? "Cliente activado." : "Cliente desactivado."
+      redirect_to admin_customers_path, notice: @customer.active? ? "Cliente activado." : "Cliente desactivado."
     end
 
     # Consulta puntual a LocationIQ (solo al presionar "Buscar en el mapa")
@@ -386,9 +389,30 @@ module Admin
 
       selected_weekdays.each do |day|
         sched = existing[day] || customer.customer_schedules.new(company: current_company, weekday: day)
-        sched.interval_weeks = interval
+        rule = rules_param.respond_to?(:[]) ? rules_param[day.to_s] : nil
+        sched.interval_weeks = rule&.key?(:interval_weeks) ? rule[:interval_weeks].to_i : interval
+        if rule&.key?(:usual_driver_id)
+          driver_id = rule[:usual_driver_id].presence
+          driver = current_company.drivers.find_by(id: driver_id) if driver_id
+          if driver_id && !driver
+            customer.errors.add(:base, "#{CustomerSchedule::WEEKDAYS[day]}: repartidor inválido.")
+            return false
+          end
+          sched.usual_driver = driver
+          sched.usual_order = rule[:usual_order].presence
+        end
         sched.starts_on ||= starts_on
         sched.starts_on = starts_on if params[:schedule_starts_on].present?
+        if rule&.[](:next_visit).present?
+          begin
+            next_visit = Date.iso8601(rule[:next_visit])
+            raise ArgumentError unless next_visit.cwday == day
+            sched.starts_on = next_visit
+          rescue ArgumentError
+            customer.errors.add(:base, "#{CustomerSchedule::WEEKDAYS[day]}: la próxima visita debe ser una fecha válida de ese día.")
+            return false
+          end
+        end
         sched.active = true
 
         if rules_param.respond_to?(:[]) && (rule = rules_param[day.to_s]).present?

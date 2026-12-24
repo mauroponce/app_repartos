@@ -156,13 +156,6 @@
       <input type="hidden" name="schedule_weekdays[]" value="">
 
       <div data-customer-recurrence-target="daysBlock" <%= "hidden" if work_mode == "one_off" %>>
-        <% if current_company.water_delivery? %>
-          <label class="rh-field mt-3"><span>Frecuencia de reparto</span>
-            <%= select_tag :schedule_interval_weeks,
-              options_for_select(CustomerSchedule::INTERVALS.map { |weeks, label| [label, weeks] }, params[:schedule_interval_weeks].presence || active_schedules.first&.interval_weeks || 1),
-              class: "rh-select" %>
-          </label>
-        <% end %>
         <b class="rh-recurrence-caption">Días de visita</b>
         <div class="rh-weekday-row" role="group" aria-label="Días de visita">
           <% CustomerSchedule::WEEKDAY_SHORT.each do |day_num, short_label| %>
@@ -200,6 +193,20 @@
                      data-weekday-input
                      <%= "disabled" unless day_enabled %>>
 
+              <div class="grid grid-cols-2 gap-2.5 mb-2">
+                <label class="rh-field"><span>Frecuencia</span>
+                  <%= select_tag "schedule_rules[#{day_num}][interval_weeks]", options_for_select(CustomerSchedule::INTERVALS.map { |weeks, label| [ label, weeks ] }, submitted["interval_weeks"] || sched&.interval_weeks || 1), class: "rh-select", disabled: !day_enabled, data: { schedule_field: true } %>
+                </label>
+                <label class="rh-field"><span>Repartidor de <%= day_name %></span>
+                  <%= select_tag "schedule_rules[#{day_num}][usual_driver_id]", options_for_select([[ "Usar repartidor habitual", "" ]] + @drivers.map { |driver| [ "#{driver.name}#{' (Inactivo)' unless driver.active?}", driver.id ] }, submitted.fetch("usual_driver_id", sched&.usual_driver_id)), class: "rh-select", disabled: !day_enabled, data: { schedule_field: true } %>
+                </label>
+                <label class="rh-field"><span>Cambiar próxima visita</span>
+                  <%= date_field_tag "schedule_rules[#{day_num}][next_visit]", submitted["next_visit"], class: "rh-input", disabled: !day_enabled, data: { schedule_field: true } %>
+                </label>
+                <label class="rh-field"><span>Orden habitual</span>
+                  <%= number_field_tag "schedule_rules[#{day_num}][usual_order]", submitted.fetch("usual_order", sched&.usual_order), min: 1, class: "rh-input", disabled: !day_enabled, data: { schedule_field: true } %>
+                </label>
+              </div>
               <label class="rh-field">
                 <span class="text-[13px] font-bold"><%= day_name %></span>
                 <%= select_tag "schedule_rules[#{day_num}][time_window_mode]",

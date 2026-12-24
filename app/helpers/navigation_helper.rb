@@ -6,10 +6,9 @@ module NavigationHelper
         label: "Repartos",
         icon: "Route",
         path: admin_planning_path,
-        controllers: %w[planning recurring delivery_routes stops tracking incidents history route_reconciliations],
+        controllers: %w[planning delivery_routes stops tracking incidents history route_reconciliations],
         items: [
           { label: "Repartos", path: admin_planning_path, icon: "Route", controllers: %w[planning tracking delivery_routes stops route_reconciliations] },
-          { label: "Recurrentes", path: admin_recurring_path, icon: "Calendar", controllers: %w[recurring] },
           {
             label: "Incidencias",
             path: admin_incidents_path,
