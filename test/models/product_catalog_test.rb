@@ -113,8 +113,15 @@ class ProductCatalogTest < ActiveSupport::TestCase
       stop_lines_migration = CreateStopProductLines.new
       stop_lines_migration.down
       customer_products_migration.down
+      connection = ActiveRecord::Base.connection
+      connection.remove_foreign_key :route_load_movements, :products
+      connection.remove_foreign_key :route_load_movements, :returnable_container_types
+      connection.remove_foreign_key :commercial_opportunities, :products
       migration.down
       migration.up
+      connection.add_foreign_key :route_load_movements, :products
+      connection.add_foreign_key :route_load_movements, :returnable_container_types
+      connection.add_foreign_key :commercial_opportunities, :products
       customer_products_migration.up
       stop_lines_migration.up
       dynamic_migration.up

@@ -43,7 +43,7 @@ class DriverNavigationTest < ApplicationSystemTestCase
     assert_text "Cliente sin ubicación"
     assert_no_text "Cliente atendido"
     fill_in "Buscar cliente o domicilio", with: ""
-    find('button[data-stop-id]', text: "Cliente pendiente", match: :first).click
+    find("button[data-stop-id]", text: "Cliente pendiente", match: :first).click
     assert_button "Cerrar parada"
     page.save_screenshot(Rails.root.join("tmp", "driver-stop-mobile.png")) if ENV["RUTAHOY_MOBILE_SCREENSHOT"]
     click_button "Volver"
@@ -64,7 +64,7 @@ class DriverNavigationTest < ApplicationSystemTestCase
     find('button[aria-label="Día siguiente"]').click
     assert_selector 'button[data-section="map"][aria-pressed="true"]'
     click_button "Lista"
-    find('button[data-stop-id]', text: "Cliente pendiente", match: :first).click
+    find("button[data-stop-id]", text: "Cliente pendiente", match: :first).click
     assert_text "Solo consulta"
     assert_button "Solo consulta", disabled: true
     assert_no_button "Iniciar ruta"
@@ -73,7 +73,7 @@ class DriverNavigationTest < ApplicationSystemTestCase
     find('button[aria-label="Día siguiente"]').click
     assert_text "No tenés rutas publicadas para esta fecha"
     click_button "Hoy"
-    find('button[data-stop-id]', text: "Cliente pendiente", match: :first).click
+    find("button[data-stop-id]", text: "Cliente pendiente", match: :first).click
     assert_button "Cerrar parada"
   end
 
@@ -84,7 +84,7 @@ class DriverNavigationTest < ApplicationSystemTestCase
     stop.update_columns(status: "delivered")
     find('button[aria-label="Día anterior"]').click
     assert_text "Cliente pendiente"
-    find('button[data-stop-id]', text: "Cliente pendiente", match: :first).click
+    find("button[data-stop-id]", text: "Cliente pendiente", match: :first).click
     assert_button "Cierre registrado", disabled: true
     assert_no_button "Iniciar ruta"
   end
@@ -185,7 +185,7 @@ class DriverNavigationTest < ApplicationSystemTestCase
       });
     JS
     assert_text "Conectate para validar la fecha"
-    find('button[data-stop-id]', text: "Cliente pendiente", match: :first).click
+    find("button[data-stop-id]", text: "Cliente pendiente", match: :first).click
     assert_button "Solo consulta", disabled: true
   ensure
     browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
@@ -195,7 +195,7 @@ class DriverNavigationTest < ApplicationSystemTestCase
     browser = page.driver.browser
     browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
     page.execute_script("window.dispatchEvent(new Event('offline'))")
-    find('button[data-stop-id]', text: "Cliente pendiente", match: :first).click
+    find("button[data-stop-id]", text: "Cliente pendiente", match: :first).click
     assert_button "Cerrar parada"
     page.execute_script <<~JS
       Date.now = () => Date.parse('#{(Date.current + 1).iso8601}T02:30:00Z');
@@ -239,6 +239,7 @@ class DriverNavigationTest < ApplicationSystemTestCase
 
   test "al reabrir sin conexión una hoja de ayer no habilita cierres ni pierde pendientes" do
     browser = page.driver.browser
+    browser.execute_cdp("Network.enable")
     page.evaluate_async_script <<~JS
       const done = arguments[arguments.length - 1];
       navigator.serviceWorker.ready.then(() => navigator.serviceWorker.controller ? done(true) :
@@ -261,9 +262,25 @@ class DriverNavigationTest < ApplicationSystemTestCase
     JS
     Net::HTTP.get_response(URI("#{ENV.fetch('PWA_NETWORK_GATE_URL')}/offline")) if ENV["PWA_NETWORK_GATE_URL"].present?
     browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
-    page.refresh
+    # CDP no corta la red del service worker; reabrimos el shell que guardó en Cache Storage.
+    shell = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      caches.match('/repartidor/offline').then(async response => done(response && await response.text()));
+    JS
+    assert shell.present?
+    page.execute_script("document.open(); document.write(arguments[0]); document.close()", shell)
+    assert_selector '[data-offline-shell="true"]', visible: :all
+    page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      Promise.all([import('@hotwired/stimulus'), import('@hotwired/stimulus-loading')]).then(([stimulus, loading]) => {
+        window.Stimulus?.stop();
+        window.Stimulus = stimulus.Application.start();
+        loading.eagerLoadControllersFrom('controllers', window.Stimulus);
+        done(true);
+      });
+    JS
     assert_text "Sin confirmar (1)"
-    find('button[data-stop-id]', text: "Cliente pendiente", match: :first).click
+    find("button[data-stop-id]", text: "Cliente pendiente", match: :first).click
     assert_button "Solo consulta", disabled: true
     count = page.evaluate_async_script <<~JS
       const done = arguments[arguments.length - 1];
@@ -298,9 +315,49 @@ class DriverNavigationTest < ApplicationSystemTestCase
     assert_text "Ya estaba cerrado"
     find('button[aria-label="Día siguiente"]').click
     assert_text "Ya estaba cerrado"
-    assert_text "Conectate para actualizar las incidencias"
+    assert_text "Cierre rechazado"
   ensure
     browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+  end
+
+  test "un fallo al consultar conciliaciones no bloquea operaciones nuevas" do
+    result = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => {
+        const root = document.querySelector('[data-controller="driver-pwa"]');
+        const controller = window.Stimulus.getControllerForElementAndIdentifier(root, 'driver-pwa');
+        await OfflineDB.enqueueOperation({ operation_id: crypto.randomUUID(), date: '#{Date.current.iso8601}',
+          action_type: 'start_route', payload: { delivery_route_id: #{@route.id} }, created_at: Date.now() });
+        const originalFetch = window.fetch.bind(window);
+        window.fetch = (url, options) => String(url).includes('/resoluciones') ? Promise.resolve({ status: 503, ok: false }) : originalFetch(url, options);
+        await controller.syncNow();
+        window.fetch = originalFetch;
+        done((await OfflineDB.listOperations()).length);
+      }).catch(error => done(String(error)));
+    JS
+    assert_equal 0, result
+    assert_equal "in_progress", @route.reload.status
+  end
+
+  test "las conciliaciones quedan en historial sin alertas pendientes" do
+    page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => {
+        await OfflineDB.saveResolutions([{ operation_id: crypto.randomUUID(), date: '#{Date.current.iso8601}',
+          resolved_at: new Date().toISOString(), customer_name: 'Cliente conciliado', error_message: 'Duplicado',
+          resolution_reason: 'Ya registrado' }]);
+        const controller = window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller="driver-pwa"]'), 'driver-pwa');
+        await controller.updatePendingBadge();
+        done(true);
+      });
+    JS
+    click_button "Incidencias"
+    assert_text "No tenés incidencias pendientes"
+    assert_no_text "Cliente conciliado"
+    assert_selector ".driver-incident-count[hidden]", visible: :all
+    find("summary", text: "Historial de incidencias").click
+    assert_text "Cliente conciliado"
+    assert_text "Ya registrado"
   end
 
   test "reabre reparto general offline y sincroniza cierres de dos jornadas" do
@@ -411,5 +468,89 @@ class DriverNavigationTest < ApplicationSystemTestCase
     click_button "Lista"
     assert_text "Cliente sin ubicación"
     assert_no_selector ".maplibregl-map"
+  end
+
+  test "cincuenta visitas conservan mapa, selección y búsqueda al sincronizar" do
+    locality = @route.stops.first.customer.locality
+    46.times do |index|
+      customer = @route.company.customers.create!(name: "Visita extra #{index + 1}", street: "Mitre",
+        locality: locality, latitude: -34.62 - index * 0.0001, longitude: -58.42 - index * 0.0001)
+      @route.company.stops.create!(customer: customer, delivery_route: @route, scheduled_date: Date.current, position: index + 4)
+    end
+    page.refresh
+    assert_text "1 de 50 con resultado"
+    [ [ 320, 640 ], [ 375, 840 ], [ 390, 844 ] ].each do |width, height|
+      page.driver.browser.execute_cdp("Emulation.setDeviceMetricsOverride", width: width, height: height, deviceScaleFactor: 1, mobile: true)
+      assert page.evaluate_script("document.documentElement.scrollWidth <= window.innerWidth"), "Desborde a #{width} × #{height}"
+    end
+    click_button "Mapa"
+    assert_selector ".driver-map-pin", count: 49, visible: :all
+    assert_selector ".driver-map-pin", minimum: 1
+    find("button[aria-label='Visita siguiente']").click
+    centered = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller="driver-pwa"]'), 'driver-pwa');
+      setTimeout(() => {
+        const stop = controller.mapStops.find(({ stop }) => stop.id === controller.selectedStopId).stop;
+        const center = controller.map.getCenter();
+        done(Math.abs(center.lng - Number(stop.longitude)) < 0.0001 && Math.abs(center.lat - Number(stop.latitude)) < 0.0001);
+      }, 400);
+    JS
+    assert centered
+    state = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      const root = document.querySelector('[data-controller="driver-pwa"]');
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(root, 'driver-pwa');
+      controller.map.jumpTo({ center: [-58.45, -34.65], zoom: 14 });
+      const map = controller.map, gps = controller.geolocateControl, selected = controller.selectedStopId;
+      controller.syncNow().then(() => done({ sameMap: controller.map === map, sameGps: controller.geolocateControl === gps,
+        selected: controller.selectedStopId === selected, zoom: controller.map.getZoom(), lng: controller.map.getCenter().lng }));
+    JS
+    assert state["sameMap"] && state["sameGps"] && state["selected"], state.inspect
+    assert_in_delta 14, state["zoom"], 0.01
+    assert_in_delta(-58.45, state["lng"], 0.0001)
+    browser = page.driver.browser
+    browser.execute_cdp("Network.enable")
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
+    assert_selector ".maplibregl-map"
+    find("button[aria-label='Visita siguiente']").click
+    assert_button "Ver visita"
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+    click_button "Lista"
+    fill_in "Buscar cliente o domicilio", with: "Visita extra 40"
+    assert_selector "button.driver-stop", count: 1
+    focused = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller="driver-pwa"]'), 'driver-pwa');
+      const input = document.querySelector('[aria-label="Buscar nombre o domicilio"]');
+      input.focus();
+      controller.syncNow().then(() => done(document.activeElement === input && input.value === 'Visita extra 40'));
+    JS
+    assert focused
+    find("button.driver-stop", text: "Visita extra 40").click
+    click_button "Cerrar parada"
+    within "dialog[open]" do
+      fill_in "Observaciones", with: "Conservar borrador"
+      page.execute_script <<~JS
+        const files = new DataTransfer();
+        files.items.add(new File(['%PDF-1.4 prueba'], 'evidencia.pdf', { type: 'application/pdf' }));
+        document.querySelector('[data-driver-pwa-target=attachmentsInput]').files = files.files;
+      JS
+    end
+    preserved = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller="driver-pwa"]'), 'driver-pwa');
+      controller.syncNow().then(() => done({ open: controller.closeDialogTarget.open,
+        notes: controller.driverNotesTarget.value, files: controller.attachmentsInputTarget.files.length }));
+    JS
+    assert_equal({ "open" => true, "notes" => "Conservar borrador", "files" => 1 }, preserved)
+    click_button "Cancelar"
+    click_button "Volver"
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
+    assert_text "Sin conexión"
+    find("button.driver-stop", text: "Visita extra 40").click
+    assert_text "Visita extra 40"
+  ensure
+    browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
   end
 end

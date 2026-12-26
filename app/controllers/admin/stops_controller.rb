@@ -134,7 +134,7 @@ module Admin
         end
         new_route = resolve_target_route(@stop.scheduled_date)
         new_route&.lock!
-        if new_route && !new_route.editable?
+        if new_route && !new_route.editable? && !(params[:from_tracking] == "1" && @stop.pending_revisit? && new_route.status == "in_progress")
           @stop.errors.add(:base, "La ruta de destino ya no admite cambios.")
           raise ActiveRecord::RecordInvalid.new(@stop)
         end
@@ -154,7 +154,9 @@ module Admin
 
       tab = params[:tab].presence
       target_route_id = tab == "all" ? nil : (new_route&.id || old_route&.id)
-      redirect_to admin_planning_path(date: @stop.scheduled_date, tab: tab, route_id: target_route_id),
+      destination = params[:from_tracking] == "1" ? admin_tracking_path(date: @stop.scheduled_date) :
+        admin_planning_path(date: @stop.scheduled_date, tab: tab, route_id: target_route_id)
+      redirect_to destination,
         notice: new_route ? "Parada asignada a #{new_route.display_name}." : "Parada quitada de la ruta."
     rescue ActiveRecord::RecordInvalid => e
       redirect_to admin_planning_path(date: @stop.scheduled_date), alert: e.record.errors.full_messages.to_sentence
@@ -443,7 +445,7 @@ module Admin
       @product_lines = @stop.stop_product_lines.where(operational: true).includes(:returnable_container_type).order(:id)
       @container_movements = @stop.water_container_movements.includes(:returnable_container_type).order(:id)
       @original_sale = @stop.water_account_entries.find_by(kind: "sale")
-      operations = @stop.sync_operations.where(action: "close_stop", status: "applied").to_a
+      operations = @stop.sync_operations.where(action: %w[close_stop create_sale], status: "applied").to_a
       @original_payload = operations.first.payload if operations.one?
       @corrections = @stop.water_closure_corrections.includes(:actor, water_container_movements: :returnable_container_type).order(:id)
       @evidences = @stop.stop_evidences.includes(file_attachment: :blob)
@@ -542,7 +544,8 @@ module Admin
       target = params[:assign_target].to_s
       if target.start_with?("route:")
         route = current_company.delivery_routes.find_by(id: target.delete_prefix("route:"))
-        return route if route&.editable? && route.scheduled_date == date
+        allowed = route&.editable? || (params[:from_tracking] == "1" && @stop.pending_revisit? && route&.status == "in_progress")
+        return route if allowed && route.scheduled_date == date
         return nil
       elsif target.start_with?("driver:")
         driver = current_company.drivers.find_by(id: target.delete_prefix("driver:"))

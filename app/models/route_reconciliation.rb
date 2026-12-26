@@ -10,13 +10,22 @@ class RouteReconciliation < ApplicationRecord
 
   def needs_review?(stops: nil)
     stops ||= delivery_route.stops.where.not(status: "skipped").to_a
-    collections_snapshot != self.class.snapshot_for(stops)
+    collections_snapshot != self.class.snapshot_for(stops, route: delivery_route) ||
+      (load_snapshot.present? && self.class.load_quantities(load_snapshot.fetch("confirmed", {})) !=
+        self.class.load_quantities(Water::RouteLoad.new(delivery_route).summary.as_json))
   end
 
-  def self.snapshot_for(stops)
+  def self.load_quantities(summary)
+    data = summary.deep_stringify_keys
+    %w[products containers].to_h do |kind|
+      [ kind, data.fetch(kind, []).map { |row| row.except("name", "unit", "suggested") }.sort_by { |row| row.fetch("id") } ]
+    end
+  end
+
+  def self.snapshot_for(stops, route: nil)
     stops = stops.to_a
-    if stops.first&.company&.water_delivery?
-      return {
+    if (route&.company || stops.first&.company)&.water_delivery?
+      snapshot = {
         "version" => 2,
         "stops" => stops.each_with_object({}) do |stop, snapshot|
           snapshot[stop.id.to_s] = {
@@ -28,6 +37,11 @@ class RouteReconciliation < ApplicationRecord
           }
         end
       }
+      independent = route&.water_payments&.where(stop_id: nil)&.order(:id)&.map do |payment|
+        [ payment.id, payment.amount.to_s("F"), payment.method, payment.status, payment.source ]
+      end || []
+      snapshot["independent_payments"] = independent if independent.any?
+      return snapshot
     end
 
     stops.each_with_object({}) do |stop, snapshot|

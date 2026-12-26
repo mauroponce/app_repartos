@@ -32,7 +32,7 @@
             Sin horario
           <% end %>
         </span>
-        <%= stop_status_badge(stop.status) %>
+        <%= stop_status_badge(stop.status) %><% if stop.pending_revisit? %><span class="pill pill-amber">Volver más tarde</span><% end %>
       </div>
       <div class="mt-2 space-y-1 text-[11.5px]"><%= render "admin/tracking/visit_detail", route: route, stop: stop %></div>
     </div>

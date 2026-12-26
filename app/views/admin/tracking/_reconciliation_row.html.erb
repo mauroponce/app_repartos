@@ -1,8 +1,8 @@
 <% stops = route.stops.reject { |stop| stop.status == "skipped" } %>
       <% reconciliation = route.route_reconciliation %>
-      <% ready = stops.any? && stops.all?(&:closed?) %>
+      <% ready = (stops.any? || route.water_payments.any?) && stops.all?(&:closed?) %>
       <% cash = if route.company.water_delivery?
-        stops.flat_map(&:water_payments).select { |p| p.source == "driver" && p.method == "cash" && p.status == "confirmed" }.sum(&:amount)
+        route.water_payments.select { |payment| payment.source == "driver" && payment.method == "cash" && payment.status == "confirmed" }.sum(&:amount)
       else
         stops.select { |stop| stop.payment_method == "cash" }.sum { |stop| stop.collected_amount.to_d }
       end %>

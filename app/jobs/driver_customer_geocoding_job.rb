@@ -1,0 +1,24 @@
+class DriverCustomerGeocodingJob < ApplicationJob
+  queue_as :geocoding
+  limits_concurrency to: 1, key: ->(*_args) { "locationiq" }, group: "locationiq", duration: 20.minutes
+  retry_on Geocoding::LocationiqClient::RateLimitError, Geocoding::LocationiqClient::TemporaryError,
+    wait: :polynomially_longer, attempts: 5
+
+  def perform(customer_id, locationiq_client: nil)
+    customer = Customer.find_by(id: customer_id)
+    return unless customer&.company&.water_delivery? && customer.location_status == "unlocated"
+    address = [ customer.street, customer.street_number, customer.locality_id ]
+    client = locationiq_client || Geocoding::LocationiqClient.new(raise_errors: true)
+    return unless client.configured?
+
+    candidate = client.forward_geocode(street: customer.street, street_number: customer.street_number,
+      locality: customer.locality, province_name: customer.locality.province_name, limit: 1).first
+    return unless candidate
+
+    customer.with_lock do
+      next unless customer.location_status == "unlocated" &&
+        [ customer.street, customer.street_number, customer.locality_id ] == address
+      customer.apply_location!(latitude: candidate.latitude, longitude: candidate.longitude, status: "confirmed")
+    end
+  end
+end

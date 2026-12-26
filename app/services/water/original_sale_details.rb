@@ -5,7 +5,7 @@ module Water
       return unless entry.kind == "sale" && stop
 
       operation = stop.sync_operations.find do |item|
-        item.action == "close_stop" && item.status == "applied" && item.payload["payload_version"].to_i == 3
+        %w[close_stop create_sale].include?(item.action) && item.status == "applied" && item.payload["payload_version"].to_i == 3
       end
       entries = operation&.payload&.fetch("product_lines", nil)
       return unless entries.is_a?(Array)

@@ -7,6 +7,10 @@ import { operationalDateIsCurrent } from "lib/operational_date"
 
 const MAX_EVIDENCE_FILE_SIZE = 10 * 1024 * 1024
 const ALLOWED_EVIDENCE_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"]
+const ROUTE_COLORS = ["#245fd8", "#187653", "#9b6315", "#8b4bc4"]
+const COMPLETED_STATUSES = ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"]
+const SUCCESS_STATUSES = ["delivered", "no_purchase", "partially_delivered"]
+const MAP_PADDING = { top: 48, right: 80, bottom: 240, left: 48 }
 
 function moneyToCents(value) {
   const match = String(value ?? "0").match(/^(-?)(\d+)(?:\.(\d{1,2}))?$/)
@@ -33,7 +37,11 @@ export default class extends Controller {
     "failureBox", "failureReason", "partialBox", "pendingPackages", "pendingMerchandise", "rescheduleBox", "rescheduleDate",
     "collectedAmount", "paymentMethod", "collectionException", "collectionExceptionConfirm", "collectionExceptionReason", "receiverName", "driverNotes", "attachmentsInput",
     "waterBox", "waterBalances", "waterPending", "waterDelivered20", "waterDelivered12", "waterReturned20", "waterReturned12",
-    "waterAddProduct", "dynamicWater", "legacyWater", "waterSaleTotal", "waterPartialBox", "waterPending20", "waterPending12", "genericCollectionBox", "waterAccountSummary", "waterCash", "waterTransfer", "waterTransferReference", "waterOverpaymentReason", "waterOverpaymentConfirm"
+    "waterAddProduct", "dynamicWater", "legacyWater", "waterSaleTotal", "waterPartialBox", "waterPending20", "waterPending12", "genericCollectionBox", "waterAccountSummary", "waterCash", "waterTransfer", "waterTransferReference", "waterOverpaymentReason", "waterOverpaymentConfirm",
+    "opportunityDialog", "opportunitySearch", "opportunityCustomers", "opportunityForm", "opportunityCustomerName", "opportunityProducts", "opportunityDate", "opportunityNotes", "opportunityRoute", "opportunityPayment", "opportunityReturns", "opportunityCash", "opportunityTransfer", "opportunityReference", "opportunityWarning", "opportunityLoadWarning", "opportunitySubmit",
+    "collectionDialog", "collectionSearch", "collectionCustomers", "collectionForm", "collectionCustomerName", "collectionBalance", "collectionRoute", "collectionCash", "collectionTransfer", "collectionReference", "collectionReceiptBox", "collectionReceipt", "collectionSubmit",
+    "newCustomerAction", "newCustomerDialog", "newCustomerFields", "newCustomerName", "newCustomerStreet", "newCustomerNumber", "newCustomerLocality", "newCustomerPhone", "newCustomerDetails", "newCustomerNotes", "newCustomerLocationStatus", "newCustomerMatches", "newCustomerNext", "newCustomerResult", "newCustomerSchedule", "newCustomerWeekday", "newCustomerInterval", "newCustomerFooter", "newCustomerSubmit",
+    "loadDialog", "loadRoute", "loadContents", "loadReplenishment", "loadItems", "loadKind", "loadOrigin", "loadReason", "loadSubmit", "loadWarning"
   ]
   static values = {
     companyId: Number,
@@ -44,7 +52,9 @@ export default class extends Controller {
     timeZone: String,
     todayUrl: String,
     syncUrl: String,
-    directUploadUrl: String
+    directUploadUrl: String,
+    opportunitiesUrl: String,
+    customerLocationUrl: String
   }
 
   async connect() {
@@ -64,6 +74,13 @@ export default class extends Controller {
     this.stopSearch = ""
     this.selectedStopId = null
     this.syncing = false
+    this.opportunityCatalog = await OfflineDB.loadOpportunityCatalog()
+    if (this.opportunityCatalog && !this.opportunityIdentityMatches(this.opportunityCatalog)) this.opportunityCatalog = null
+    await this.mergeLocalCustomers()
+    this.opportunityCustomer = null
+    this.collectionCustomer = null
+    this.collectionResult = null
+    this.opportunityMode = "order"
     this.retryDelay = 1000
     this.accountChanged = false
     this.syncIssues = []
@@ -106,6 +123,7 @@ export default class extends Controller {
     this.onOnline = () => {
       this.updateNetworkStatus()
       this.updatePendingBadge()
+      this.loadOpportunityCatalog()
       this.syncNow()
     }
     this.onOffline = () => { this.updateNetworkStatus(); this.updatePendingBadge() }
@@ -120,6 +138,7 @@ export default class extends Controller {
       return
     }
     await this.loadRoutes()
+    if (navigator.onLine) await this.loadOpportunityCatalog()
     await this.updatePendingBadge()
     if (navigator.onLine) this.syncNow()
   }
@@ -227,7 +246,7 @@ export default class extends Controller {
 
   refreshOperationalState() {
     this.updateNetworkStatus()
-    if (this.snapshot) this.renderRoutes()
+    if (this.snapshot) this.refreshVisibleRoutes()
   }
 
   async loadRoutes() {
@@ -255,7 +274,7 @@ export default class extends Controller {
         this.companyDateTarget.textContent = `${date} · ${cached.company_name || ""}`
       }
       this.updateDateControls()
-      this.renderRoutes()
+      this.refreshVisibleRoutes()
     } else if (cached) {
       this.showError("La ruta guardada usa una versión anterior. Conectate para actualizarla; tus cierres pendientes siguen guardados.")
     }
@@ -279,7 +298,7 @@ export default class extends Controller {
           if (this.errorMessageTarget.textContent === "Conectate para validar la fecha de esta hoja. Los registros pendientes siguen guardados.") this.dismissError()
           this.snapshot = merged
           this.updateDateControls()
-          this.renderRoutes()
+          this.refreshVisibleRoutes()
           try {
             await OfflineDB.saveFreshSnapshot(date, fresh,
               (snapshot, operations) => this.mergeOperationsIntoSnapshot(snapshot, operations), current)
@@ -294,22 +313,673 @@ export default class extends Controller {
     }
 
     if (current() && !this.snapshot) {
-      if (this.section === "issues") this.renderRoutes()
-      else this.routesContainerTarget.innerHTML = `<div class="rh-card p-8 text-center"><div class="font-bold text-[15px] mb-1">No hay datos guardados para esta fecha</div><p class="text-[13px]" style="color:var(--muted);">Conectate para descargar la jornada.</p></div>`
+      this.renderRoutes()
     }
   }
 
   async mergePendingIntoSnapshot(snapshot) {
+    for (const route of snapshot.routes || []) {
+      if (!route.load_confirmed) continue
+      route.load = structuredClone(route.load_confirmed)
+      delete route.load_confirmed
+      delete route.load_projected_operations
+    }
     return this.mergeOperationsIntoSnapshot(snapshot, await OfflineDB.listOperations())
   }
 
+  opportunityIdentityMatches(catalog) {
+    return Number(catalog.company_id) === this.companyIdValue && Number(catalog.user_id) === this.userIdValue
+  }
+
+  async loadOpportunityCatalog() {
+    if (!navigator.onLine || !this.opportunitiesUrlValue || this.accountChanged || this.businessTypeValue !== "water_delivery") return
+    try {
+      const response = await fetch(this.opportunitiesUrlValue, { headers: { Accept: "application/json" },
+        cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15000) })
+      if (response.status === 403) {
+        this.opportunityCatalog = null
+        await OfflineDB.saveOpportunityCatalog(null)
+        if (this.section === "stops") {
+          this.routesContainerTarget.querySelector(".driver-opportunity-action")?.remove()
+          if (this.snapshot?.load_control_mode === "off") this.routesContainerTarget.querySelector(".driver-quick-actions")?.remove()
+          this.refreshDetailAvailability()
+        }
+        return
+      }
+      if (response.status === 401 || response.type === "opaqueredirect") return this.showSessionExpired()
+      if (!response.ok) return
+      const catalog = await response.json()
+      if (!this.opportunityIdentityMatches(catalog)) return this.lockForAccountChange()
+      this.opportunityCatalog = catalog
+      await OfflineDB.saveOpportunityCatalog(catalog)
+      await this.mergeLocalCustomers()
+      if (this.active && this.section === "stops") {
+        const host = this.routesContainerTarget
+        const pending = host.querySelector("[data-driver-opportunities-pending]")
+        if (!pending) this.renderRoutes()
+        else {
+          let button = host.querySelector(".driver-opportunity-action")
+          if (catalog.permissions.orders || catalog.permissions.sales) {
+            if (!button) {
+              button = document.createElement("button")
+              button.type = "button"
+              button.className = "driver-opportunity-action"
+              button.dataset.action = "driver-pwa#openOpportunity"
+              host.insertBefore(button, pending)
+            }
+            button.textContent = catalog.permissions.orders ? "+ Nuevo pedido" : "+ Nueva venta"
+          } else button?.remove()
+          let quick = host.querySelector(".driver-quick-actions")
+          if (this.quickActionsHtml() && !quick) {
+            quick = document.createElement("details")
+            quick.className = "driver-quick-actions"
+            host.insertBefore(quick, pending)
+          }
+          if (quick) {
+            if (this.quickActionsHtml()) quick.innerHTML = this.quickActionsContent()
+            else quick.remove()
+          }
+          this.refreshDetailAvailability()
+        }
+        this.renderCommercialSuggestions()
+      }
+    } catch (_error) {
+      // El catálogo autorizado guardado sigue disponible sin conexión.
+    }
+  }
+
+  async openOpportunity() {
+    if (!this.opportunityCatalog && navigator.onLine) await this.loadOpportunityCatalog()
+    const permissions = this.opportunityCatalog?.permissions
+    if (!permissions?.orders && !permissions?.sales) return this.showError("Conectate para descargar clientes y precios autorizados.")
+    this.opportunityMode = permissions.orders ? "order" : "sale"
+    this.opportunityCustomer = null
+    this.commercialSelection = null
+    this.opportunityDialogTarget.querySelector("form").reset()
+    this.opportunityFormTarget.hidden = true
+    this.opportunitySearchTarget.value = ""
+    this.opportunityCustomersTarget.innerHTML = ""
+    this.opportunityDateTarget.value = this.dateValue >= this.operationalDateValue ? this.dateValue : this.operationalDateValue
+    this.updateOpportunityMode()
+    this.opportunityDialogTarget.showModal()
+    this.newCustomerActionTarget.hidden = !permissions.customers
+    this.opportunitySearchTarget.focus()
+  }
+
+  closeOpportunity() { this.opportunityDialogTarget.close() }
+
+  localCustomerFromOperation(op) {
+    const payload = op.payload || {}
+    const locality = this.opportunityCatalog?.localities?.find((item) => item.id === Number(payload.locality_id))
+    return { id: `local:${op.operation_id}`, creation_operation_id: op.operation_id,
+      name: payload.name, phone: payload.phone,
+      address: [payload.street, payload.street_number, locality?.name].filter(Boolean).join(" "),
+      account_opening_known: true, account_balance: "0", pending_transfers: "0",
+      special_prices: {}, container_balances: [], pending_visits: [] }
+  }
+
+  async mergeLocalCustomers() {
+    if (!this.opportunityCatalog) return
+    const pending = (await OfflineDB.listOperations()).filter((op) => op.action_type === "create_customer" &&
+      !["rejected", "superseded"].includes(op.sync_state))
+    this.opportunityCatalog.customers = this.opportunityCatalog.customers.filter((item) => !String(item.id).startsWith("local:"))
+    this.opportunityCatalog.customers.push(...pending.map((op) => this.localCustomerFromOperation(op)))
+  }
+
+  openNewCustomer() {
+    if (!this.opportunityCatalog?.permissions?.customers) return this.showError("El alta de clientes no está habilitada.")
+    this.closeOpportunity()
+    this.newCustomerDialogTarget.querySelector("form").reset()
+    this.newCustomerCoordinates = null
+    this.newCustomer = null
+    this.resolvingCustomerOp = null
+    this.newCustomerSubmitTarget.textContent = "Guardar cliente"
+    this.newCustomerFieldsTarget.hidden = false
+    this.newCustomerNextTarget.hidden = true
+    this.newCustomerFooterTarget.hidden = false
+    this.newCustomerScheduleTarget.hidden = true
+    this.newCustomerLocationStatusTarget.textContent = "Podés guardar sin ubicación. Se buscará automáticamente al sincronizar."
+    this.newCustomerLocalityTarget.innerHTML = '<option value="">Elegí una localidad</option>' +
+      (this.opportunityCatalog.localities || []).map((item) => `<option value="${item.id}">${this.esc(item.name)}</option>`).join("")
+    this.newCustomerLocalityTarget.value = String(this.opportunityCatalog.default_locality_id || "")
+    this.newCustomerNextTarget.querySelector('[data-new-customer-next="sale"]').hidden = !this.opportunityCatalog.permissions.sales
+    this.newCustomerNextTarget.querySelector('[data-new-customer-next="order"]').hidden = !this.opportunityCatalog.permissions.orders
+    this.newCustomerNextTarget.querySelector('[data-new-customer-next="schedule"]').hidden = !this.opportunityCatalog.permissions.recurrence
+    this.newCustomerDialogTarget.showModal()
+    this.newCustomerNameTarget.focus()
+  }
+
+  closeNewCustomer() { this.newCustomerDialogTarget.close() }
+
+  showNewCustomerMatches(event) {
+    if ([this.newCustomerStreetTarget, this.newCustomerNumberTarget, this.newCustomerLocalityTarget].includes(event?.currentTarget)) {
+      this.newCustomerCoordinates = null
+      this.newCustomerLocationStatusTarget.textContent = "Podés guardar sin ubicación. Se buscará automáticamente al sincronizar."
+    }
+    const name = this.newCustomerNameTarget.value.trim().toLocaleLowerCase("es-AR")
+    const phone = this.newCustomerPhoneTarget.value.replace(/\D/g, "")
+    const street = `${this.newCustomerStreetTarget.value} ${this.newCustomerNumberTarget.value}`.trim().toLocaleLowerCase("es-AR")
+    const matches = (this.opportunityCatalog?.customers || []).filter((item) => {
+      const existingPhone = (item.phone || "").replace(/\D/g, "")
+      return phone.length >= 6 && existingPhone === phone || name.length >= 4 && item.name.toLocaleLowerCase("es-AR").includes(name) ||
+        street.length >= 6 && item.address.toLocaleLowerCase("es-AR").includes(street)
+    }).slice(0, 5)
+    this.newCustomerMatchesTarget.innerHTML = matches.length ? '<strong class="text-[12px]">¿Ya existe?</strong>' +
+      matches.map((item) => `<button type="button" data-customer-match-id="${this.esc(String(item.id))}" data-action="driver-pwa#selectNewCustomerMatch"><strong>${this.esc(item.name)}</strong><small>${this.esc(item.address)}</small></button>`).join("") : ""
+  }
+
+  async selectNewCustomerMatch(event) {
+    const id = event.currentTarget.dataset.customerMatchId
+    if (this.resolvingCustomerOp) {
+      if (String(id).startsWith("local:")) return this.showError("Esperá a que se confirme el otro cliente antes de usarlo.")
+      try {
+        await OfflineDB.resolveRejectedCustomer(this.resolvingCustomerOp.operation_id, Number(id))
+        this.resolvingCustomerOp = null
+        this.closeNewCustomer()
+        await this.updatePendingBadge()
+        if (navigator.onLine) this.syncNow()
+      } catch (_error) { this.showError("No se pudo vincular el cliente. Los datos siguen guardados.") }
+      return
+    }
+    this.closeNewCustomer()
+    await this.openOpportunity()
+    this.selectOpportunityCustomerById(id)
+  }
+
+  async geocodeNewCustomer() {
+    const street = this.newCustomerStreetTarget.value.trim()
+    const localityId = this.newCustomerLocalityTarget.value
+    if (!street || !localityId) return this.showError("Completá domicilio y localidad antes de buscar.")
+    if (!navigator.onLine) return this.showError("La búsqueda de domicilio necesita conexión. Podés guardar el cliente sin ubicación.")
+    this.newCustomerLocationStatusTarget.textContent = "Buscando domicilio…"
+    try {
+      const response = await fetch(this.customerLocationUrlValue, { method: "POST", redirect: "manual",
+        signal: AbortSignal.timeout(15000), headers: { "Content-Type": "application/json",
+          "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content, Accept: "application/json" },
+        body: JSON.stringify({ street, street_number: this.newCustomerNumberTarget.value.trim(), locality_id: localityId }) })
+      if (!response.ok) throw new Error((await response.json()).error || "No se pudo buscar el domicilio.")
+      const candidates = (await response.json()).candidates || []
+      this.newCustomerCandidates = candidates
+      this.newCustomerLocationStatusTarget.innerHTML = candidates.length ?
+        '<strong>Elegí el domicilio encontrado:</strong>' + candidates.map((item, index) =>
+          `<button type="button" class="driver-location-candidate" data-candidate-index="${index}" data-action="driver-pwa#selectNewCustomerLocation">${this.esc(item.display_name)}</button>`).join("") :
+        "No encontramos el domicilio. Podés guardar el cliente igual."
+    } catch (error) { this.newCustomerLocationStatusTarget.textContent = error.message || "No se pudo buscar el domicilio." }
+  }
+
+  selectNewCustomerLocation(event) {
+    const candidate = this.newCustomerCandidates?.[Number(event.currentTarget.dataset.candidateIndex)]
+    if (!candidate) return
+    this.newCustomerCoordinates = { latitude: candidate.latitude, longitude: candidate.longitude }
+    this.newCustomerLocationStatusTarget.textContent = `Ubicación lista: ${candidate.display_name}`
+  }
+
+  locateNewCustomer() {
+    if (!navigator.geolocation) return this.showError("Este dispositivo no ofrece ubicación GPS.")
+    this.newCustomerLocationStatusTarget.textContent = "Esperando permiso de ubicación…"
+    navigator.geolocation.getCurrentPosition((position) => {
+      this.newCustomerCoordinates = { latitude: position.coords.latitude, longitude: position.coords.longitude }
+      this.newCustomerLocationStatusTarget.textContent = "Ubicación GPS guardada para este cliente."
+    }, () => { this.newCustomerLocationStatusTarget.textContent = "No se obtuvo la ubicación. Podés guardar el cliente igual." },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 })
+  }
+
+  async submitNewCustomer(event) {
+    event.preventDefault()
+    if (this.newCustomerSubmitting) return
+    if (!this.opportunityCatalog?.permissions?.customers || !this.operationalDateIsCurrent()) {
+      return this.showError("Conectate para validar el alta de clientes.")
+    }
+    const operationId = generateUuid()
+    const payload = { name: this.newCustomerNameTarget.value.trim(), street: this.newCustomerStreetTarget.value.trim(),
+      street_number: this.newCustomerNumberTarget.value.trim() || null, locality_id: Number(this.newCustomerLocalityTarget.value),
+      phone: this.newCustomerPhoneTarget.value.trim() || null, address_details: this.newCustomerDetailsTarget.value.trim() || null,
+      notes: this.newCustomerNotesTarget.value.trim() || null, ...this.newCustomerCoordinates,
+      duplicate_confirmed: !!this.resolvingCustomerOp }
+    if (!payload.name || !payload.street || !payload.locality_id) return this.showError("Completá nombre, domicilio y localidad.")
+    this.newCustomerSubmitting = true
+    this.newCustomerSubmitTarget.disabled = true
+    try {
+      const operation = { operation_id: operationId, action_type: "create_customer", date: this.operationalDateValue,
+        client_recorded_at: new Date().toISOString(), payload, created_at: Date.now() }
+      if (this.resolvingCustomerOp) {
+        await OfflineDB.resolveRejectedCustomer(this.resolvingCustomerOp.operation_id, null, operation)
+        this.resolvingCustomerOp = null
+        this.closeNewCustomer()
+        await this.mergeLocalCustomers()
+        await this.updatePendingBadge()
+        if (navigator.onLine) this.syncNow()
+        return
+      }
+      await OfflineDB.enqueueOperation(operation)
+      this.newCustomer = this.localCustomerFromOperation(operation)
+      this.opportunityCatalog.customers.push(this.newCustomer)
+      this.newCustomerFieldsTarget.hidden = true
+      this.newCustomerNextTarget.hidden = false
+      this.newCustomerFooterTarget.hidden = true
+      this.newCustomerResultTarget.textContent = `${payload.name} · Guardado en el teléfono, pendiente de sincronización.`
+      await this.updatePendingBadge()
+      if (navigator.onLine) this.syncNow()
+    } catch (_error) { this.showError("No se pudo guardar el cliente en el teléfono. Revisá el almacenamiento disponible.") }
+    finally { this.newCustomerSubmitting = false; this.newCustomerSubmitTarget.disabled = false }
+  }
+
+  async continueNewCustomer(event) {
+    const mode = event.currentTarget.dataset.newCustomerNext
+    if (mode === "schedule") { this.newCustomerScheduleTarget.hidden = false; return }
+    const id = this.newCustomer?.id
+    this.closeNewCustomer()
+    await this.openOpportunity()
+    this.opportunityMode = mode
+    this.selectOpportunityCustomerById(id)
+    this.updateOpportunityMode()
+  }
+
+  async saveNewCustomerSchedule() {
+    if (!this.newCustomer) return
+    const operation = { operation_id: generateUuid(), action_type: "create_schedule", date: this.operationalDateValue,
+      client_recorded_at: new Date().toISOString(), created_at: Date.now(),
+      payload: { customer_id: this.newCustomer.id, customer_creation_operation_id: this.newCustomer.creation_operation_id,
+        weekday: Number(this.newCustomerWeekdayTarget.value), interval_weeks: Number(this.newCustomerIntervalTarget.value),
+        starts_on: this.operationalDateValue } }
+    try {
+      await OfflineDB.enqueueOperation(operation)
+      this.closeNewCustomer()
+      await this.updatePendingBadge()
+      if (navigator.onLine) this.syncNow()
+    } catch (_error) { this.showError("No se pudo guardar la recurrencia en el teléfono.") }
+  }
+
+  async resolveCustomerConflict(event) {
+    const op = (this.pendingOperations || []).find((item) => item.operation_id === event.currentTarget.dataset.customerOperationId)
+    if (!op || op.action_type !== "create_customer" || !op.payload?.duplicate_candidate_ids?.length) return
+    if (navigator.onLine) await this.loadOpportunityCatalog()
+    this.openNewCustomer()
+    this.resolvingCustomerOp = op
+    this.newCustomerNameTarget.value = op.payload.name || ""
+    this.newCustomerStreetTarget.value = op.payload.street || ""
+    this.newCustomerNumberTarget.value = op.payload.street_number || ""
+    this.newCustomerLocalityTarget.value = String(op.payload.locality_id || "")
+    this.newCustomerPhoneTarget.value = op.payload.phone || ""
+    this.newCustomerDetailsTarget.value = op.payload.address_details || ""
+    this.newCustomerNotesTarget.value = op.payload.notes || ""
+    this.newCustomerCoordinates = op.payload.latitude && op.payload.longitude ?
+      { latitude: op.payload.latitude, longitude: op.payload.longitude } : null
+    this.newCustomerSubmitTarget.textContent = "Crear de todos modos"
+    this.showNewCustomerMatches()
+  }
+
+  async openCollection(event) {
+    if (!this.opportunityCatalog && navigator.onLine) await this.loadOpportunityCatalog()
+    if (!this.opportunityCatalog?.permissions?.collections) return this.showError("Conectate para descargar clientes y saldos autorizados.")
+    this.collectionResult = null
+    this.collectionCustomer = null
+    this.collectionDialogTarget.querySelector("form").reset()
+    this.collectionFormTarget.hidden = true
+    this.collectionCustomersTarget.innerHTML = ""
+    const routes = (this.snapshot?.routes || []).filter((route) => ["published", "in_progress", "completed"].includes(route.status))
+    if (!this.isOperationalDate() || !routes.length) return this.showError("Necesitás una ruta asignada de la jornada para rendir el cobro.")
+    this.collectionRouteTarget.innerHTML = routes.map((route, index) =>
+      '<option value="' + route.id + '">' + this.esc(route.name || "Ruta " + (index + 1)) + '</option>').join("")
+    const routeId = event?.currentTarget?.dataset?.collectionRouteId
+    if (routeId && routes.some((route) => String(route.id) === routeId)) this.collectionRouteTarget.value = routeId
+    this.collectionDialogTarget.showModal()
+    const customerId = Number(event?.currentTarget?.dataset?.collectionCustomerId)
+    if (customerId) this.selectCollectionCustomerById(customerId)
+    else this.collectionSearchTarget.focus()
+  }
+
+  closeCollection() { this.collectionDialogTarget.close() }
+
+  searchCollectionCustomers() {
+    const query = this.collectionSearchTarget.value.trim().toLocaleLowerCase("es-AR")
+    if (!query) {
+      this.collectionCustomersTarget.innerHTML = '<p class="text-[12px]" style="color:var(--muted)">Escribí para buscar un cliente.</p>'
+      return
+    }
+    const matches = (this.opportunityCatalog?.customers || []).filter((customer) =>
+      [customer.name, customer.phone, customer.address].some((value) => String(value || "").toLocaleLowerCase("es-AR").includes(query))).slice(0, 20)
+    this.collectionCustomersTarget.innerHTML = matches.length ? matches.map((customer) =>
+      '<button type="button" data-collection-customer-id="' + customer.id + '" data-action="driver-pwa#selectCollectionCustomer"><strong>' +
+      this.esc(customer.name) + '</strong><small>' + this.esc(customer.address) + '</small></button>').join("") :
+      '<p class="text-[12px]">No encontramos clientes con esa búsqueda.</p>'
+  }
+
+  selectCollectionCustomer(event) {
+    this.selectCollectionCustomerById(Number(event.currentTarget.dataset.collectionCustomerId))
+  }
+
+  selectCollectionCustomerById(id) {
+    this.collectionCustomer = this.opportunityCatalog.customers.find((customer) => customer.id === id)
+    if (!this.collectionCustomer) return this.showError("El cliente ya no está disponible.")
+    this.collectionCustomersTarget.innerHTML = ""
+    this.collectionFormTarget.hidden = false
+    this.collectionCustomerNameTarget.innerHTML = '<strong>' + this.esc(this.collectionCustomer.name) + '</strong><div>' +
+      this.esc(this.collectionCustomer.address) + '</div><button type="button" class="btn-link mt-1" data-action="driver-pwa#changeCollectionCustomer">Cambiar cliente</button>'
+    this.refreshCollectionBalance()
+  }
+
+  changeCollectionCustomer() {
+    this.collectionCustomer = null
+    this.collectionFormTarget.hidden = true
+    this.searchCollectionCustomers()
+    this.collectionSearchTarget.focus()
+  }
+
+  collectionAvailableCents() {
+    if (!this.collectionCustomer?.account_opening_known) return null
+    let localPayments = 0n
+    let localSales = 0n
+    try {
+      for (const op of this.pendingOperations || []) {
+        if (["rejected", "superseded"].includes(op.sync_state)) continue
+        const payload = op.payload || {}
+        let stop = null
+        if (op.action_type === "close_stop") {
+          stop = (this.snapshot?.routes || []).flatMap((route) => route.stops || [])
+            .find((item) => item.id === Number(payload.stop_id))
+        }
+        const customerId = stop?.customer_id || payload.customer_id
+        if (Number(customerId) !== this.collectionCustomer.id) continue
+        if (op.action_type === "create_sale") {
+          localSales += (payload.products || []).reduce((sum, item) =>
+            sum + BigInt(item.quantity) * moneyToCents(item.unit_price), 0n)
+        } else if (op.action_type === "close_stop") {
+          if (Array.isArray(payload.product_lines)) {
+            localSales += payload.product_lines.reduce((sum, line) =>
+              sum + BigInt(line.delivered_quantity || 0) * moneyToCents(line.unit_price), 0n)
+          } else if (stop) {
+            localSales += waterSaleCents(stop, payload)
+          } else if (Number(payload.water_delivered_20l || 0) || Number(payload.water_delivered_12l || 0)) {
+            return null
+          }
+        }
+        if (["create_sale", "close_stop", "collect_payment"].includes(op.action_type)) {
+          localPayments += moneyToCents(payload.payments?.cash || 0) + moneyToCents(payload.payments?.transfer || 0)
+        }
+      }
+      return { confirmed: moneyToCents(this.collectionCustomer.account_balance),
+        transfers: moneyToCents(this.collectionCustomer.pending_transfers), localPayments, localSales }
+    } catch (_error) { return null }
+  }
+
+  refreshCollectionBalance() {
+    const values = this.collectionAvailableCents()
+    if (!values) {
+      this.collectionBalanceTarget.textContent = this.collectionCustomer?.account_opening_known ?
+        "No se puede calcular el saldo local. Sincronizá la jornada antes de cobrar." :
+        "Saldo sin confirmar. Conectate y pedí revisión a administración."
+      return
+    }
+    const available = values.confirmed - values.transfers + values.localSales - values.localPayments
+    this.collectionBalanceTarget.textContent = "Saldo confirmado: $" + centsToMoney(values.confirmed) +
+      " · Transferencias a confirmar: $" + centsToMoney(values.transfers) +
+      " · Ventas guardadas en el teléfono: $" + centsToMoney(values.localSales) +
+      " · Cobros guardados en el teléfono: $" + centsToMoney(values.localPayments) +
+      " · Disponible estimado: $" + centsToMoney(available > 0n ? available : 0n)
+    this.collectionReceiptBoxTarget.hidden = !(Number(this.collectionTransferTarget.value) > 0)
+  }
+
+  async submitCollection(event) {
+    event.preventDefault()
+    if (this.collectionSubmitting || !this.collectionCustomer) return
+    const values = this.collectionAvailableCents()
+    if (!values) return this.showError("El saldo del cliente no está confirmado.")
+    let cash, transfer
+    try {
+      cash = moneyToCents(this.collectionCashTarget.value || 0)
+      transfer = moneyToCents(this.collectionTransferTarget.value || 0)
+    } catch (_error) { return this.showError("Ingresá importes válidos con hasta dos decimales.") }
+    const available = values.confirmed - values.transfers + values.localSales - values.localPayments
+    if (cash < 0n || transfer < 0n || cash + transfer <= 0n || cash + transfer > available) {
+      return this.showError("El cobro debe ser positivo y no superar la deuda disponible.")
+    }
+    const receipt = this.collectionReceiptTarget.files[0]
+    if (receipt && (transfer <= 0n || !ALLOWED_EVIDENCE_TYPES.includes(receipt.type) ||
+      receipt.size < 1 || receipt.size > MAX_EVIDENCE_FILE_SIZE)) {
+      return this.showError("El comprobante debe acompañar una transferencia y ser una imagen o PDF de hasta 10 MB.")
+    }
+    const routeId = Number(this.collectionRouteTarget.value)
+    const route = (this.snapshot?.routes || []).find((item) => item.id === routeId)
+    if (!route || !this.isOperationalDate()) return this.showError("Conectate para validar la jornada del cobro.")
+    this.collectionSubmitting = true
+    this.collectionSubmitTarget.disabled = true
+    try {
+      const operation = { operation_id: generateUuid(), action_type: "collect_payment",
+        date: route.scheduled_date || this.operationalDateValue, client_recorded_at: new Date().toISOString(),
+        payload: { customer_id: this.collectionCustomer.id, delivery_route_id: routeId,
+          scheduled_date: route.scheduled_date || this.operationalDateValue,
+          payments: { cash: centsToMoney(cash), transfer: centsToMoney(transfer) },
+          reference: this.collectionReferenceTarget.value.trim() || null }, created_at: Date.now() }
+      const attachments = receipt ? [{ evidence_uuid: generateUuid(), operation_id: operation.operation_id,
+        kind: "payment_receipt", date: operation.date, filename: receipt.name, blob: receipt }] : []
+      await OfflineDB.enqueueClosure(operation, attachments, null, null)
+      this.pendingOpportunities = [ ...(this.pendingOpportunities || []), operation ]
+      this.closeCollection()
+      await this.updatePendingBadge()
+      if (this.section === "stops") this.renderRoutes()
+      if (navigator.onLine) this.syncNow()
+    } catch (_error) {
+      this.showError("No se pudo guardar el cobro en el teléfono. Revisá el almacenamiento disponible.")
+    } finally {
+      this.collectionSubmitting = false
+      this.collectionSubmitTarget.disabled = false
+    }
+  }
+
+  changeOpportunityMode(event) {
+    const mode = event.currentTarget.dataset.opportunityMode
+    if (!(mode === "order" ? this.opportunityCatalog?.permissions?.orders : this.opportunityCatalog?.permissions?.sales)) return
+    this.opportunityMode = mode
+    this.updateOpportunityMode()
+  }
+
+  updateOpportunityMode() {
+    const sale = this.opportunityMode === "sale"
+    this.opportunityDialogTarget.querySelectorAll("[data-opportunity-mode]").forEach((button) => {
+      button.hidden = !(button.dataset.opportunityMode === "order" ? this.opportunityCatalog?.permissions?.orders : this.opportunityCatalog?.permissions?.sales)
+      button.setAttribute("aria-pressed", String(button.dataset.opportunityMode === this.opportunityMode))
+    })
+    this.opportunityDateTarget.value = sale ? this.operationalDateValue : this.opportunityDateTarget.value || this.operationalDateValue
+    this.opportunityDateTarget.min = this.operationalDateValue
+    this.opportunityDateTarget.readOnly = sale
+    this.opportunityDateTarget.style.pointerEvents = sale ? "none" : ""
+    this.opportunityRouteTarget.hidden = !sale
+    this.opportunityReturnsTarget.hidden = !sale
+    this.opportunityPaymentTarget.hidden = !sale
+    this.opportunitySubmitTarget.textContent = sale ? "Registrar venta" : "Guardar pedido"
+    const routeSelect = this.opportunityRouteTarget.querySelector("select")
+    const routes = (this.snapshot?.routes || []).filter((route) => ["published", "in_progress", "completed"].includes(route.status))
+    routeSelect.innerHTML = routes.map((route) => `<option value="${route.id}">${this.esc(route.name)}</option>`).join("")
+    this.refreshOpportunityWarning()
+    if (this.opportunityCustomer) this.refreshOpportunityPayment()
+  }
+
+  searchOpportunityCustomers() {
+    const query = this.opportunitySearchTarget.value.trim().toLocaleLowerCase("es-AR")
+    if (!query) {
+      this.opportunityCustomersTarget.innerHTML = '<p class="text-[12px]" style="color:var(--muted)">Escribí para buscar un cliente existente.</p>'
+      return
+    }
+    const matches = (this.opportunityCatalog?.customers || []).filter((customer) =>
+      `${customer.name} ${customer.phone || ""} ${customer.address}`.toLocaleLowerCase("es-AR").includes(query)).slice(0, 20)
+    this.opportunityCustomersTarget.innerHTML = matches.length ? matches.map((customer) =>
+      `<button type="button" data-opportunity-customer-id="${customer.id}" data-action="driver-pwa#selectOpportunityCustomer"><strong>${this.esc(customer.name)}</strong><small>${this.esc(customer.address)}</small></button>`).join("") :
+      '<p class="text-[12px]">No encontramos ese cliente. Podés crear uno nuevo si tenés permiso.</p>'
+  }
+
+  selectOpportunityCustomer(event) {
+    this.selectOpportunityCustomerById(event.currentTarget.dataset.opportunityCustomerId)
+  }
+
+  selectOpportunityCustomerById(id) {
+    this.opportunityCustomer = this.opportunityCatalog.customers.find((item) => String(item.id) === String(id))
+    if (!this.opportunityCustomer) return
+    this.newCustomerActionTarget.hidden = true
+    this.opportunityCustomersTarget.innerHTML = ""
+    this.opportunityFormTarget.hidden = false
+    this.opportunityCustomerNameTarget.innerHTML = `<strong>${this.esc(this.opportunityCustomer.name)}</strong><div>${this.esc(this.opportunityCustomer.address)}</div><button type="button" class="btn-link mt-1" data-action="driver-pwa#changeOpportunityCustomer">Cambiar cliente</button>`
+    this.renderOpportunityProducts()
+    this.renderOpportunityReturns()
+    this.updateOpportunityMode()
+  }
+
+  changeOpportunityCustomer() {
+    this.opportunityCustomer = null
+    this.opportunityFormTarget.hidden = true
+    this.newCustomerActionTarget.hidden = !this.opportunityCatalog?.permissions?.customers
+    this.searchOpportunityCustomers()
+    this.opportunitySearchTarget.focus()
+  }
+
+  opportunityPrice(product) {
+    return this.opportunityCustomer?.special_prices?.[String(product.id)] ?? product.price
+  }
+
+  renderOpportunityProducts() {
+    this.opportunityProductsTarget.innerHTML = (this.opportunityCatalog?.products || []).map((product) => {
+      const price = this.opportunityPrice(product)
+      return `<label class="driver-opportunity-product"><span><strong>${this.esc(product.name)}</strong><small>${price == null ? "Precio sin configurar" : `$${this.esc(price)} · ${this.esc(product.sale_unit)}`}</small></span><input type="number" min="0" step="1" inputmode="numeric" value="0" aria-label="Cantidad de ${this.esc(product.name)}" data-opportunity-product-id="${product.id}" data-action="input->driver-pwa#refreshOpportunityPayment" ${price == null ? "disabled" : ""}></label>`
+    }).join("")
+  }
+
+  renderOpportunityReturns() {
+    const balances = this.opportunityCustomer?.container_balances || []
+    this.opportunityReturnsTarget.innerHTML = `<strong class="text-[13px]">Envases devueltos</strong>${(this.opportunityCatalog?.container_types || []).map((type) => {
+      const balance = balances.find((item) => item.type_id === type.id)
+      return `<label class="driver-opportunity-product"><span><strong>${this.esc(type.name)}</strong><small>${balance?.known ? `Saldo: ${balance.quantity}` : "Saldo sin confirmar"}</small></span><input type="number" min="0" step="1" inputmode="numeric" value="0" aria-label="${this.esc(type.name)} devueltos" data-opportunity-return-id="${type.id}" ${balance?.known ? "" : "disabled"}></label>`
+    }).join("")}`
+  }
+
+  refreshOpportunityWarning() {
+    if (!this.opportunityCustomer) return
+    const date = this.opportunityDateTarget.value
+    const pending = this.opportunityCustomer.pending_visits?.find((visit) => visit.date === date)
+    const local = (this.pendingOpportunities || []).find((op) => op.payload?.customer_id === this.opportunityCustomer.id && op.payload?.scheduled_date === date && op.sync_state !== "rejected")
+    const warning = pending ? `Ya hay una visita pendiente para esta fecha.${pending.own_route && this.findStop(pending.id) ? ` <button type="button" class="btn-link" data-existing-stop-id="${pending.id}" data-action="driver-pwa#useExistingOpportunityVisit">Usar visita</button>` : " Consultala con administración."}` :
+      local ? "Ya guardaste una operación para este cliente y fecha; está pendiente de sincronización." : ""
+    this.opportunityWarningTarget.innerHTML = warning
+    this.opportunityWarningTarget.hidden = !warning
+  }
+
+  useExistingOpportunityVisit(event) {
+    const id = Number(event.currentTarget.dataset.existingStopId)
+    this.closeOpportunity()
+    this.selectedStopId = id
+    this.showStopSheet()
+  }
+
+  refreshOpportunityPayment() {
+    if (!this.opportunityCustomer) return
+    const entries = this.selectedOpportunityProducts()
+    const routeId = Number(this.opportunityRouteTarget.querySelector("select")?.value)
+    const shortages = this.loadShortages(routeId, entries.map((item) => [item.product_id, item.quantity]))
+    this.opportunityLoadWarningTarget.hidden = this.opportunityMode !== "sale" || !shortages.length
+    this.opportunityLoadWarningTarget.textContent = shortages.length ? this.loadShortageMessage(shortages) : ""
+    let sale = 0n
+    try { sale = entries.reduce((total, item) => total + BigInt(item.quantity) * moneyToCents(item.unit_price), 0n) } catch (_error) { return }
+    const account = this.opportunityPaymentTarget.querySelector("[data-opportunity-account]")
+    if (!this.opportunityCustomer.account_opening_known) {
+      account.textContent = "Saldo sin confirmar. Conectate y pedí revisión antes de vender."
+      return
+    }
+    const balance = moneyToCents(this.opportunityCustomer.account_balance || 0)
+    const pending = moneyToCents(this.opportunityCustomer.pending_transfers || 0)
+    account.textContent = `Venta: $${centsToMoney(sale)} · Saldo: $${centsToMoney(balance)} · Transferencias pendientes: $${centsToMoney(pending)}`
+    const extra = this.opportunityPaymentTarget.querySelector("[data-opportunity-overpayment]")
+    try {
+      const paid = moneyToCents(this.opportunityCashTarget.value || 0) + moneyToCents(this.opportunityTransferTarget.value || 0)
+      extra.hidden = paid <= (balance + sale - pending > 0n ? balance + sale - pending : 0n)
+    } catch (_error) { extra.hidden = true }
+  }
+
+  selectedOpportunityProducts() {
+    return Array.from(this.opportunityProductsTarget.querySelectorAll("[data-opportunity-product-id]"))
+      .filter((input) => Number(input.value) > 0).map((input) => {
+        const product = this.opportunityCatalog.products.find((item) => item.id === Number(input.dataset.opportunityProductId))
+        return { product_id: product.id, quantity: Number(input.value), unit_price: this.opportunityPrice(product) }
+      })
+  }
+
+  async submitOpportunity(event) {
+    event.preventDefault()
+    if (this.opportunitySubmitting || !this.opportunityCustomer) return
+    const sale = this.opportunityMode === "sale"
+    const date = this.opportunityDateTarget.value
+    if (!this.operationalDateIsCurrent() || !date || date < this.operationalDateValue || sale && date !== this.operationalDateValue) {
+      return this.showError("Conectate para validar la jornada y la fecha de entrega.")
+    }
+    const existing = this.opportunityCustomer.pending_visits?.some((visit) => visit.date === date) ||
+      (await OfflineDB.listOperations()).some((op) => ["create_order", "create_sale"].includes(op.action_type) && op.sync_state !== "rejected" && op.payload?.customer_id === this.opportunityCustomer.id && op.payload?.scheduled_date === date)
+    if (existing) return this.showError("Ya hay una visita u operación pendiente para ese cliente y fecha. Usá la visita existente.")
+    const products = this.selectedOpportunityProducts()
+    if (!products.length || products.some((item) => !Number.isSafeInteger(item.quantity) || item.quantity <= 0 || item.unit_price == null)) {
+      return this.showError("Elegí productos con precio confirmado y cantidades enteras positivas.")
+    }
+    const payload = { customer_id: this.opportunityCustomer.id,
+      customer_creation_operation_id: this.opportunityCustomer.creation_operation_id || null,
+      scheduled_date: date, products,
+      notes: this.opportunityNotesTarget.value.trim() || null }
+    if (this.commercialSelection?.customer_id === this.opportunityCustomer.id) {
+      payload.commercial_opportunity_id = this.commercialSelection.id
+      payload.commercial_source_signature = this.commercialSelection.source_signature
+    }
+    if (sale) {
+      const routeId = Number(this.opportunityRouteTarget.querySelector("select").value)
+      if (!routeId || !this.opportunityCustomer.account_opening_known) return this.showError("Necesitás una ruta activa y un saldo confirmado para entregar ahora.")
+      const shortages = this.loadShortages(routeId, products.map((item) => [item.product_id, item.quantity]))
+      if (this.snapshot?.load_control_mode === "strict" && shortages.length) return this.showError(this.loadShortageMessage(shortages))
+      const unknownContainer = products.some((item) => {
+        const product = this.opportunityCatalog.products.find((entry) => entry.id === item.product_id)
+        return product.returnable_container_type_id && !product.historical_key &&
+          !this.opportunityCustomer.container_balances.some((balance) => balance.type_id === product.returnable_container_type_id && balance.known)
+      })
+      if (unknownContainer) return this.showError("El saldo de envases no está confirmado. Conectate y pedí revisión a administración.")
+      const returns = Array.from(this.opportunityReturnsTarget.querySelectorAll("[data-opportunity-return-id]"))
+        .filter((input) => Number(input.value) > 0).map((input) => ({ container_type_id: Number(input.dataset.opportunityReturnId), quantity: Number(input.value) }))
+      if (returns.some((item) => !Number.isSafeInteger(item.quantity) || item.quantity < 0)) return this.showError("Revisá los envases devueltos.")
+      try {
+        const cash = moneyToCents(this.opportunityCashTarget.value || 0)
+        const transfer = moneyToCents(this.opportunityTransferTarget.value || 0)
+        if (cash < 0n || transfer < 0n) throw new Error("Importe inválido")
+      } catch (_error) { return this.showError("Revisá los importes cobrados.") }
+      const extra = this.opportunityPaymentTarget.querySelector("[data-opportunity-overpayment]")
+      const confirm = this.opportunityPaymentTarget.querySelector("[data-opportunity-overpayment-confirm]")
+      const reason = this.opportunityPaymentTarget.querySelector("[data-opportunity-overpayment-reason]")
+      if (!extra.hidden && (!confirm.checked || !reason.value.trim())) return this.showError("Confirmá el cobro adicional e indicá el motivo.")
+      Object.assign(payload, { delivery_route_id: routeId, container_returns: returns,
+        payments: { cash: this.opportunityCashTarget.value || "0", transfer: this.opportunityTransferTarget.value || "0" },
+        transfer_reference: this.opportunityReferenceTarget.value.trim() || null,
+        overpayment_confirmed: !extra.hidden && confirm.checked, overpayment_reason: reason.value.trim() || null })
+    }
+    this.opportunitySubmitting = true
+    this.opportunitySubmitTarget.disabled = true
+    try {
+      const operation = { operation_id: generateUuid(), action_type: sale ? "create_sale" : "create_order",
+        date: this.operationalDateValue, client_recorded_at: new Date().toISOString(), payload, created_at: Date.now() }
+      await OfflineDB.enqueueOperation(operation)
+      if (sale && this.snapshot) this.projectPendingLoad(this.snapshot, operation)
+      this.pendingOpportunities = [ ...(this.pendingOpportunities || []), operation ]
+      this.closeOpportunity()
+      await this.updatePendingBadge()
+      if (this.section === "stops") this.renderRoutes()
+      if (navigator.onLine) this.syncNow()
+    } catch (_error) {
+      this.showError("No se pudo guardar la operación en el teléfono. Revisá el almacenamiento disponible.")
+    } finally {
+      this.opportunitySubmitting = false
+      this.opportunitySubmitTarget.disabled = false
+    }
+  }
+
   mergeOperationsIntoSnapshot(snapshot, pendingOps) {
+    snapshot.local_revisit_ids ||= []
     pendingOps.forEach((op) => {
       if (op.sync_state === "superseded") return
       if (op.sync_state === "rejected") {
-        if (op.action_type === "close_stop") {
+        if (["close_stop", "postpone_stop"].includes(op.action_type)) {
           snapshot.routes.forEach((route) => {
-            const stop = route.stops.find((item) => item.id === op.payload.stop_id)
+            const stop = route.stops.find((item) => Number(item.id) === Number(op.payload.stop_id))
             if (stop) {
               stop.pending_sync = false
               stop.sync_error = op.error_message || "Operación rechazada"
@@ -318,13 +988,32 @@ export default class extends Controller {
         }
         return
       }
-      if (op.action_type === "close_stop") {
+      this.projectPendingLoad(snapshot, op)
+      if (op.action_type === "postpone_stop") {
+        if (snapshot.local_revisit_ids.includes(op.operation_id)) return
+        const route = snapshot.routes.find((item) => item.stops.some((stop) => Number(stop.id) === Number(op.payload.stop_id)))
+        const stop = route?.stops.find((item) => Number(item.id) === Number(op.payload.stop_id))
+        if (stop?.status === "pending") {
+          snapshot.local_revisit_ids.push(op.operation_id)
+          stop.postponed_at = op.client_recorded_at || new Date(op.created_at).toISOString()
+          stop.postponement_reason = op.payload.reason || null
+          stop.postponement_time = op.payload.suggested_time || null
+          stop.postponement_count = Number(stop.postponement_count || 0) + 1
+          stop.postponement_pending = true
+          stop.position = Math.max(...route.stops.map((item) => Number(item.position || 0))) + 1
+          route.stops.sort((a, b) => Number(a.position) - Number(b.position) || Number(a.id) - Number(b.id))
+        }
+      } else if (op.action_type === "close_stop") {
         const p = op.payload
         if (snapshot.business_type === "water_delivery" && (p.payload_version === 3 || Array.isArray(p.product_lines))) {
           snapshot.routes.forEach((route) => {
             const stop = route.stops.find((item) => Number(item.id) === Number(p.stop_id))
             if (stop) {
               this.applyLocalDynamicOperation(snapshot, stop, p)
+              stop.postponed_at = null
+              stop.postponement_reason = null
+              stop.postponement_time = null
+              stop.postponement_pending = false
               stop.pending_sync = true
             }
           })
@@ -335,6 +1024,10 @@ export default class extends Controller {
           const stop = r.stops.find((s) => s.id === p.stop_id)
           if (stop) {
             stop.status = p.status
+            stop.postponed_at = null
+            stop.postponement_reason = null
+            stop.postponement_time = null
+            stop.postponement_pending = false
             stop.collected_amount = p.collected_amount
             stop.payment_method = p.payment_method
             stop.failure_reason = p.failure_reason
@@ -367,6 +1060,126 @@ export default class extends Controller {
     return snapshot
   }
 
+  projectPendingLoad(snapshot, op) {
+    if (snapshot.load_control_mode === "off") return
+    if (!["replenish_load", "close_stop", "create_sale"].includes(op.action_type)) return
+    const payload = op.payload || {}
+    const route = (snapshot.routes || []).find((item) => item.id === Number(payload.delivery_route_id) ||
+      (op.action_type === "close_stop" && item.stops?.some((stop) => stop.id === Number(payload.stop_id))))
+    if (!route?.load) return
+    if (!route.load_confirmed) route.load_confirmed = structuredClone(route.load)
+    route.load_projected_operations ||= []
+    if (route.load_projected_operations.includes(op.operation_id)) return
+    route.load_projected_operations.push(op.operation_id)
+    route.load.projected = true
+    if (op.action_type === "replenish_load") {
+      const kind = payload.kind || "replenishment"
+      for (const item of payload.items || []) {
+        const product = this.loadProductRow(route, Number(item.product_id), snapshot)
+        if (!product) continue
+        const count = Number(item.quantity || 0)
+        if (kind === "replenishment") { product.loaded += count; product.replenished = Number(product.replenished || 0) + count }
+        else if (kind === "customer_return") product.recovered_products = Number(product.recovered_products || 0) + count
+        else if (["loss", "breakage"].includes(kind)) product.lost += count
+        product.available += ["loss", "breakage"].includes(kind) ? -count : count
+      }
+      return
+    }
+    if (!["close_stop", "create_sale"].includes(op.action_type)) return
+    const stop = route.stops?.find((item) => item.id === Number(payload.stop_id))
+    let quantities = []
+    if (op.action_type === "create_sale") quantities = (payload.products || []).map((item) =>
+      [Number(item.product_id), Number(item.quantity || 0)])
+    else if (Array.isArray(payload.product_lines)) quantities = payload.product_lines.map((item) =>
+      [Number(item.product_id), Number(item.delivered_quantity || 0)])
+    else if (stop) quantities = (stop.dynamic_catalog?.products || []).filter((item) => item.historical_key).map((item) =>
+      [item.id, Number(payload[`water_delivered_${item.historical_key.replace("water_", "")}`] || 0)])
+    for (const [id, count] of quantities) {
+      const product = this.loadProductRow(route, id, snapshot)
+      if (!product || !Number.isFinite(count) || count <= 0) continue
+      product.delivered += count
+      product.available -= count
+    }
+    const returns = Array.isArray(payload.container_returns) ? payload.container_returns.map((item) =>
+      [Number(item.container_type_id), Number(item.quantity || 0)]) :
+      (stop?.dynamic_catalog?.products || []).filter((item) => item.historical_key && item.returnable_container_type_id).map((item) =>
+        [item.returnable_container_type_id, Number(payload[`water_returned_${item.historical_key.replace("water_", "")}`] || 0)])
+    for (const [id, count] of returns) {
+      if (!count) continue
+      let row = route.load.containers.find((item) => item.id === id)
+      if (!row) {
+        const type = this.opportunityCatalog?.container_types?.find((item) => item.id === id)
+        row = { id, name: type?.name || `Envase #${id}`, loaded: 0, recovered: 0, returned: 0, lost: 0, expected: 0 }
+        route.load.containers.push(row)
+      }
+      row.recovered += count
+      row.expected += count
+    }
+  }
+
+  loadProductRow(route, id, snapshot) {
+    let row = route.load.products.find((item) => item.id === id)
+    if (row) return row
+    const catalog = (snapshot.load_catalog || this.opportunityCatalog?.products || []).find((item) => item.id === id)
+    if (!catalog) return null
+    row = { id, name: catalog.name, unit: catalog.sale_unit, suggested: 0,
+      initial: 0, replenished: 0, loaded: 0, recovered_products: 0, adjusted: 0,
+      delivered: 0, returned: 0, lost: 0, available: 0 }
+    route.load.products.push(row)
+    return row
+  }
+
+  openLoad() {
+    const routes = (this.snapshot?.routes || []).filter((route) => route.load)
+    if (!routes.length) return this.showError("Conectate para descargar la carga de tus rutas.")
+    this.loadRouteTarget.innerHTML = routes.map((route) =>
+      `<option value="${route.id}">${this.esc(route.name)}</option>`).join("")
+    this.loadDialogTarget.showModal()
+    this.renderLoad()
+  }
+
+  closeLoad() { this.loadDialogTarget.close() }
+
+  renderLoad() {
+    if (!this.loadDialogTarget.open) return
+    const route = (this.snapshot?.routes || []).find((item) => item.id === Number(this.loadRouteTarget.value))
+    if (!route?.load) return
+    const rows = route.load.products.map((row) => `<div class="rh-card p-3 mb-2 text-[13px]"><strong>${this.esc(row.name)}</strong><div>Cargado ${row.loaded} · Entregado ${row.delivered} · <strong>Disponible ${row.available}</strong></div>${row.recovered_products ? `<small>Devuelto por clientes ${row.recovered_products}</small>` : ""}</div>`).join("")
+    const containers = route.load.containers.map((row) => `<div class="text-[13px] py-1">${this.esc(row.name)} · recuperados ${row.recovered} · esperados ${row.expected}</div>`).join("")
+    this.loadContentsTarget.innerHTML = `${route.load.projected ? '<p class="text-[12px]" style="color:var(--amber)">Cantidades proyectadas: incluyen operaciones guardadas en este teléfono.</p>' : '<p class="text-[12px]" style="color:var(--muted)">Cantidades confirmadas por el servidor.</p>'}${rows || '<p class="text-[13px]">Todavía no hay mercadería registrada.</p>'}<h3 class="font-bold text-[13px] mt-3">Envases vacíos recuperados</h3>${containers || '<p class="text-[13px]">Sin envases recuperados.</p>'}`
+    this.loadReplenishmentTarget.hidden = route.load_reconciled || !this.isOperationalDate()
+    const products = (this.snapshot?.load_catalog || []).filter((item) => item.id && item.name)
+    this.loadItemsTarget.innerHTML = products.map((item) => `<label class="rh-field"><span>${this.esc(item.name)}</span><input type="number" min="0" step="1" inputmode="numeric" class="rh-input" data-load-product-id="${item.id}" aria-label="Reposición de ${this.esc(item.name)}"></label>`).join("")
+  }
+
+  async submitLoadReplenishment(event) {
+    event.preventDefault()
+    if (this.loadSubmitting) return
+    const route = (this.snapshot?.routes || []).find((item) => item.id === Number(this.loadRouteTarget.value))
+    if (!route || !this.isOperationalDate()) return this.showError("Conectate para validar la jornada.")
+    const items = [...this.loadItemsTarget.querySelectorAll("[data-load-product-id]")].filter((input) => Number(input.value) > 0).map((input) =>
+      ({ product_id: Number(input.dataset.loadProductId), quantity: Number(input.value) }))
+    if (!items.length || items.some((item) => !Number.isSafeInteger(item.quantity))) return this.showError("Indicá cantidades enteras positivas.")
+    const kind = this.loadKindTarget.value
+    if (["loss", "breakage"].includes(kind) && !this.loadReasonTarget.value.trim()) return this.showError("Indicá el motivo de la pérdida o rotura.")
+    if (!this.loadOriginTarget.value.trim()) return this.showError("Indicá el origen del movimiento.")
+    this.loadSubmitting = true
+    this.loadSubmitTarget.disabled = true
+    try {
+      const operation = { operation_id: generateUuid(), action_type: "replenish_load", date: this.dateValue,
+        client_recorded_at: new Date().toISOString(), created_at: Date.now(),
+        payload: { delivery_route_id: route.id, kind, origin: this.loadOriginTarget.value.trim(),
+          reason: this.loadReasonTarget.value.trim() || null, items } }
+      await OfflineDB.enqueueClosure(operation, [], null, (snapshot, op) => this.mergeOperationsIntoSnapshot(snapshot, [op]))
+      await this.updatePendingBadge()
+      this.snapshot = await this.mergePendingIntoSnapshot(await OfflineDB.loadSnapshot(this.dateValue))
+      this.renderLoad()
+      this.loadReplenishmentTarget.open = false
+      if (navigator.onLine) this.syncNow()
+    } catch (_error) { this.showError("No se pudo guardar la reposición en el teléfono.") }
+    finally { this.loadSubmitting = false; this.loadSubmitTarget.disabled = false }
+  }
+
   applyLocalWaterOperation(snapshot, payload) {
     const allStops = (snapshot.routes || []).flatMap((route) => route.stops || [])
     const target = allStops.find((stop) => stop.id === Number(payload.stop_id))
@@ -395,6 +1208,13 @@ export default class extends Controller {
   toggleCompleted(event) {
     this.showCompleted = event.currentTarget.checked
     this.renderRoutes()
+  }
+
+  toggleRevisits() {
+    this.showRevisitsOnly = !this.showRevisitsOnly
+    this.renderStopGroups()
+    const button = this.routesContainerTarget.querySelector("[data-driver-revisits-toggle]")
+    if (button) button.setAttribute("aria-pressed", String(this.showRevisitsOnly))
   }
 
   searchStops(event) {
@@ -432,53 +1252,231 @@ export default class extends Controller {
     if (!backdrop) return
     if (!selected) return this.backToStops()
     backdrop.querySelector("[data-driver-detail-title]").textContent = selected.stop.customer_name
-    backdrop.querySelector("[data-driver-detail-body]").innerHTML = this.renderStopCard(selected.stop, selected.index, selected.route, routes.length)
+    this.detailHtml = this.renderStopCard(selected.stop, selected.index, selected.route, routes.length)
+    backdrop.querySelector("[data-driver-detail-body]").innerHTML = this.detailHtml
     backdrop.hidden = false
     backdrop.querySelector("[aria-label='Volver']")?.focus()
+  }
+
+  refreshVisibleRoutes() {
+    const routes = this.snapshot?.routes || []
+    const screen = this.routesContainerTarget
+    this.updateIncidentBadge()
+    if (!this.snapshot || !routes.length || this.section === "issues" ||
+        (this.section === "map" && !screen.querySelector("[data-driver-map]")) ||
+        (this.section === "stops" && !screen.querySelector("[data-driver-stop-groups]"))) {
+      this.renderRoutes()
+      return
+    }
+    const stops = routes.flatMap((route) => route.stops)
+    const done = stops.filter((stop) => COMPLETED_STATUSES.includes(stop.status)).length
+    const progress = screen.querySelector("[role='progressbar']")
+    const count = screen.querySelector(".driver-progress-head span")
+    if (count) count.textContent = `${done} de ${stops.length} con resultado`
+    if (progress) {
+      progress.setAttribute("aria-valuenow", String(done))
+      progress.setAttribute("aria-valuemax", String(stops.length))
+      progress.firstElementChild.style.width = `${stops.length ? done / stops.length * 100 : 0}%`
+    }
+    this.refreshDetailAvailability()
+    if (this.hasLoadDialogTarget && this.loadDialogTarget.open) this.renderLoad()
+    if (this.section === "map") {
+      this.updateMapStops(routes)
+    } else {
+      const pending = screen.querySelector(".driver-list-tools strong")
+      if (pending) pending.textContent = `${stops.length - done} pendientes`
+      const revisitButton = screen.querySelector("[data-driver-revisits-toggle]")
+      const revisitCount = stops.filter((stop) => stop.status === "pending" && stop.postponed_at).length
+      if (revisitButton) {
+        revisitButton.hidden = !revisitCount && !this.showRevisitsOnly
+        revisitButton.textContent = `↻ ${revisitCount} ${revisitCount === 1 ? "repaso" : "repasos"}`
+      }
+      const scroll = window.scrollY
+      this.renderStopGroups()
+      if (window.scrollY !== scroll) window.scrollTo(0, scroll)
+    }
+  }
+
+  updateIncidentBadge() {
+    const badge = this.element.querySelector('.driver-nav[data-section="issues"] .driver-incident-count')
+    if (!badge) return
+    const count = (this.snapshot?.incidents || []).filter((incident) => ["open", "in_progress"].includes(incident.status)).length +
+      this.syncIssues.filter((issue) => !issue.resolved_at).length
+    badge.hidden = !count
+    badge.textContent = count
+  }
+
+  refreshDetailAvailability() {
+    const backdrop = this.element.querySelector("[data-driver-detail-backdrop]")
+    if (!backdrop || backdrop.hidden) return
+    const active = document.activeElement
+    if (backdrop.querySelector("[data-driver-detail-body]")?.contains(active) && active?.matches("input, textarea, select")) return
+    const routes = this.snapshot?.routes || []
+    const selected = routes.flatMap((route) => route.stops.map((stop, index) => ({ stop, route, index }))).find(({ stop }) => stop.id === this.selectedStopId)
+    if (!selected) return this.backToStops()
+    const html = this.renderStopCard(selected.stop, selected.index, selected.route, routes.length)
+    if (html === this.detailHtml) return
+    const body = backdrop.querySelector("[data-driver-detail-body]")
+    const scroll = body.scrollTop
+    body.innerHTML = html
+    this.detailHtml = html
+    body.scrollTop = scroll
   }
 
   renderRoutes() {
     this.destroyMap()
     const routes = this.snapshot?.routes || []
     const incidents = this.snapshot?.incidents || []
+    const activeIncidents = incidents.filter((incident) => ["open", "in_progress"].includes(incident.status))
     this.element.querySelectorAll(".driver-nav").forEach((button) => {
       const selected = button.dataset.section === this.section
       button.setAttribute("aria-pressed", String(selected))
       button.style.background = selected ? "#e8f1ff" : "transparent"
       button.style.color = selected ? "#245fd8" : "var(--muted)"
       if (button.dataset.section === "issues") {
-        const count = incidents.filter((incident) => ["open", "in_progress"].includes(incident.status)).length
+        const count = activeIncidents.length + this.syncIssues.filter((issue) => !issue.resolved_at).length
         const badge = button.querySelector(".driver-incident-count")
         badge.hidden = !count
         badge.textContent = count
       }
     })
     if (this.section === "issues") {
-      const syncIssues = this.syncIssues.map((item) => `<div class="rh-card p-4 mb-2"><strong>${item.resolved_at ? "Cierre conciliado" : "Cierre rechazado"}</strong>${item.customer_name ? `<div class="text-[13px]">${this.esc(item.customer_name)}</div>` : ""}<div class="text-[13px]">Jornada: ${this.esc(item.date || "No disponible")}</div><div class="text-[13px]">Motivo del rechazo: ${this.esc(item.error_message || "No disponible")}</div>${item.resolved_at ? `<div class="text-[13px]">Resolución: ${this.esc(item.resolution_reason || "Conciliado como duplicado")}</div>` : '<div class="text-[13px]">Avisá a administración para resolverlo.</div>'}</div>`).join("")
-      this.routesContainerTarget.innerHTML = `<h1 class="font-bold text-[22px] mb-4">Mis incidencias</h1>${syncIssues}${!Array.isArray(this.snapshot?.incidents) ? '<div class="rh-card p-6 text-center">Conectate para actualizar las incidencias.</div>' : incidents.length ? incidents.map((incident) => `<div class="rh-card p-4 mb-2"><strong>${this.esc(incident.subject)}</strong><div class="text-[13px]" style="color:var(--muted);">${this.esc(incident.cause)} · ${this.esc(incident.status_label)}</div></div>`).join("") : '<div class="rh-card p-6 text-center">No tenés incidencias para esta jornada.</div>'}`
+      const historyOpen = this.routesContainerTarget.querySelector(".driver-issue-history")?.open
+      const scroll = window.scrollY
+      const issueCard = (item) => `<div class="rh-card p-4 mb-2"><strong>${item.resolved_at ? "Cierre conciliado" : item.receipt ? "Comprobante rechazado" : item.evidence ? "Evidencia rechazada" : item.load ? "Movimiento de carga rechazado" : item.collection ? "Cobro rechazado" : item.commercial ? "Sugerencia rechazada" : "Cierre rechazado"}</strong>${item.customer_name ? `<div class="text-[13px]">${this.esc(item.customer_name)}</div>` : ""}<div class="text-[13px]">Jornada: ${this.esc(item.date || "No disponible")}</div><div class="text-[13px]">Motivo del rechazo: ${this.esc(item.error_message || "No disponible")}</div>${item.resolved_at ? `<div class="text-[13px]">Resolución: ${this.esc(item.resolution_reason || "Conciliado como duplicado")}</div>` : '<div class="text-[13px]">Avisá a administración para resolverlo.</div>'}</div>`
+      const pending = this.syncIssues.filter((item) => !item.resolved_at).map(issueCard).join("") + activeIncidents.map((incident) => `<div class="rh-card p-4 mb-2"><strong>${this.esc(incident.subject)}</strong><div class="text-[13px]" style="color:var(--muted);">${this.esc(incident.cause)} · ${this.esc(incident.status_label)}</div></div>`).join("")
+      const history = this.syncIssues.filter((item) => item.resolved_at).map(issueCard).join("") + incidents.filter((item) => !["open", "in_progress"].includes(item.status)).map((incident) => `<div class="rh-card p-4 mb-2"><strong>${this.esc(incident.subject)}</strong><div class="text-[13px]">${this.esc(incident.status_label)}</div></div>`).join("")
+      this.routesContainerTarget.innerHTML = `<h1 class="font-bold text-[22px] mb-4">Mis incidencias</h1>${pending || '<div class="rh-card p-6 text-center">No tenés incidencias pendientes.</div>'}${history ? `<details class="driver-issue-history"><summary>Historial de incidencias</summary>${history}</details>` : ""}`
+      const details = this.routesContainerTarget.querySelector(".driver-issue-history")
+      if (details) details.open = !!historyOpen
+      if (window.scrollY !== scroll) window.scrollTo(0, scroll)
       return
     }
+    const opportunityPermissions = this.opportunityCatalog?.permissions || {}
+    const opportunityButton = this.section === "stops" && (this.snapshot?.business_type || this.businessTypeValue) === "water_delivery" &&
+      (opportunityPermissions.orders || opportunityPermissions.sales) ?
+      `<button type="button" class="driver-opportunity-action" data-action="driver-pwa#openOpportunity">${opportunityPermissions.orders ? "+ Nuevo pedido" : "+ Nueva venta"}</button>` : ""
+    const quickActions = this.section === "stops" ? this.quickActionsHtml() : ""
+    const commercial = this.section === "stops" ? `<div data-driver-commercial>${this.nearbyCommercialHtml()}</div>` : ""
+    const pendingOpportunityCards = `<div data-driver-opportunities-pending>${this.pendingOpportunityHtml()}</div>`
     if (!this.snapshot) {
-      this.routesContainerTarget.innerHTML = '<div class="rh-card p-8 text-center"><div class="font-bold text-[15px] mb-1">No hay datos guardados para esta fecha</div><p class="text-[13px]" style="color:var(--muted);">Conectate para descargar la jornada.</p></div>'
+      this.routesContainerTarget.innerHTML = `${opportunityButton}${quickActions}${commercial}${pendingOpportunityCards}<div class="rh-card p-8 text-center"><div class="font-bold text-[15px] mb-1">No hay datos guardados para esta fecha</div><p class="text-[13px]" style="color:var(--muted);">Conectate para descargar la jornada.</p></div>`
       return
     }
     if (!routes.length) {
-      this.routesContainerTarget.innerHTML = `<div class="rh-card p-8 text-center"><div class="font-bold">No tenés rutas publicadas para ${this.isOperationalDate() ? "hoy" : "esta fecha"}</div></div>`
+      this.routesContainerTarget.innerHTML = `${opportunityButton}${quickActions}${commercial}${pendingOpportunityCards}<div class="rh-card p-8 text-center"><div class="font-bold">No tenés rutas publicadas para ${this.isOperationalDate() ? "hoy" : "esta fecha"}</div></div>`
       return
     }
-    const doneStatuses = ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"]
+    const doneStatuses = COMPLETED_STATUSES
     const allStops = routes.flatMap((route) => route.stops.map((stop, index) => ({ stop, route, index })))
     const done = allStops.filter(({ stop }) => doneStatuses.includes(stop.status)).length
     const header = `<div class="driver-progress-head"><h1>Mis visitas</h1><span>${done} de ${allStops.length} con resultado</span></div><div class="driver-progress rounded-full" role="progressbar" aria-label="Visitas realizadas" aria-valuenow="${done}" aria-valuemin="0" aria-valuemax="${allStops.length}" style="background:#dfe6ef;"><div class="h-full rounded-full" style="background:#245fd8;width:${allStops.length ? done / allStops.length * 100 : 0}%"></div></div>`
     if (this.section === "map") {
-      this.routesContainerTarget.innerHTML = `<div class="driver-map-screen">${header}<div class="driver-map" data-driver-map aria-label="Mapa de visitas"></div><button type="button" class="driver-map-center" data-action="driver-pwa#centerMap" aria-label="Centrar mapa">◎</button><div class="driver-map-card" data-driver-map-card></div></div>`
+      this.routesContainerTarget.innerHTML = `<div class="driver-map-screen">${header}${this.snapshot?.load_control_mode !== "off" ? '<button type="button" class="driver-load-access" data-action="driver-pwa#openLoad">Mi carga</button>' : ""}<div class="driver-map" data-driver-map aria-label="Mapa de visitas"></div><button type="button" class="driver-map-center" data-action="driver-pwa#centerMap" aria-label="Centrar mapa">◎</button><div class="driver-map-card" data-driver-map-card></div></div>`
       this.renderMap(routes)
       if (!this.element.querySelector("[data-driver-detail-backdrop]")?.hidden) this.showStopSheet()
       return
     }
-    this.routesContainerTarget.innerHTML = `${header}<label class="driver-search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" placeholder="Buscar cliente o domicilio" aria-label="Buscar nombre o domicilio" value="${this.esc(this.stopSearch)}" data-action="input->driver-pwa#searchStops"></label><div class="driver-list-tools"><strong>${allStops.length - done} pendientes</strong><label class="driver-completed-toggle"><input type="checkbox" aria-label="Mostrar realizadas" ${this.showCompleted ? "checked" : ""} data-action="change->driver-pwa#toggleCompleted"><span>Ver realizadas</span></label></div><div data-driver-stop-groups></div>`
+    const revisitCount = allStops.filter(({ stop }) => stop.status === "pending" && stop.postponed_at).length
+    this.routesContainerTarget.innerHTML = `${header}${opportunityButton}${quickActions}${commercial}${pendingOpportunityCards}<label class="driver-search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" placeholder="Buscar cliente o domicilio" aria-label="Buscar nombre o domicilio" value="${this.esc(this.stopSearch)}" data-action="input->driver-pwa#searchStops"></label><div class="driver-list-tools"><strong>${allStops.length - done} pendientes</strong><button type="button" class="driver-revisits-toggle" data-driver-revisits-toggle data-action="driver-pwa#toggleRevisits" aria-pressed="${!!this.showRevisitsOnly}" ${revisitCount || this.showRevisitsOnly ? "" : "hidden"}>↻ ${revisitCount} ${revisitCount === 1 ? "repaso" : "repasos"}</button><label class="driver-completed-toggle"><input type="checkbox" aria-label="Mostrar realizadas" ${this.showCompleted ? "checked" : ""} data-action="change->driver-pwa#toggleCompleted"><span>Ver realizadas</span></label></div><div data-driver-stop-groups></div>`
     this.renderStopGroups()
     if (!this.element.querySelector("[data-driver-detail-backdrop]")?.hidden) this.showStopSheet()
+  }
+
+  quickActionsHtml() {
+    const collections = this.opportunityCatalog?.permissions?.collections && this.isOperationalDate()
+    const load = this.snapshot?.load_control_mode !== "off" && this.snapshot?.load_control_mode != null
+    if (!collections && !load) return ""
+    return `<details class="driver-quick-actions">${this.quickActionsContent()}</details>`
+  }
+
+  quickActionsContent() {
+    const collections = this.opportunityCatalog?.permissions?.collections && this.isOperationalDate()
+    const load = this.snapshot?.load_control_mode !== "off" && this.snapshot?.load_control_mode != null
+    return `<summary>Acciones rápidas</summary>${collections ? '<button type="button" data-action="driver-pwa#openCollection">Registrar cobro</button>' : ""}${load ? '<button type="button" data-action="driver-pwa#openLoad">Mi carga</button>' : ""}`
+  }
+
+  commercialForCustomer(customerId) {
+    return (this.opportunityCatalog?.commercial_suggestions || []).find((item) => item.customer_id === customerId)
+  }
+
+  nearbyCommercialHtml() {
+    if (!this.isOperationalDate() || !this.opportunityCatalog?.permissions?.commercial) return ""
+    const suggestions = (this.opportunityCatalog.commercial_suggestions || [])
+      .filter((item) => item.nearby_distance_km != null).sort((a, b) => a.nearby_distance_km - b.nearby_distance_km)
+    if (!suggestions.length) return ""
+    return `<details class="driver-commercial-nearby"><summary>Oportunidades cerca del recorrido · ${suggestions.length}</summary><div class="driver-commercial-nearby-list">${suggestions.map((item) => {
+      const customer = this.opportunityCatalog.customers.find((entry) => entry.id === item.customer_id)
+      if (!customer) return ""
+      return `<article class="rh-card p-3 text-[12px]"><strong>${this.esc(customer.name)}</strong><div>${this.esc(customer.address)} · a ~${this.esc(item.nearby_distance_km)} km en distancia estimada, sin calcular tiempo de viaje</div><p>${this.esc(item.explanation)}</p>${this.commercialActionsHtml(item, customer)}</article>`
+    }).join("")}</div></details>`
+  }
+
+  commercialActionsHtml(item, customer) {
+    const digits = String(customer.phone || "").replace(/\D/g, "")
+    const whatsappDigits = digits.length === 10 ? `549${digits}` : digits
+    const whatsapp = whatsappDigits.length >= 8 && whatsappDigits.length <= 15 ? `https://wa.me/${whatsappDigits}` : ""
+    const permissions = this.opportunityCatalog?.permissions || {}
+    return `<div class="driver-commercial-actions">${customer.phone ? `<a href="tel:${this.esc(customer.phone)}">Llamar</a>` : ""}${whatsapp ? `<a href="${this.esc(whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}${customer.pendingStopId ? `<button type="button" data-stop-id="${customer.pendingStopId}" data-commercial-id="${item.id}" data-default-status="delivered" data-action="driver-pwa#openCloseModal">Usar esta visita</button>` : permissions.sales ? `<button type="button" data-commercial-id="${item.id}" data-commercial-mode="sale" data-action="driver-pwa#openCommercialAction">Vender ahora</button>` : ""}${permissions.orders ? `<button type="button" data-commercial-id="${item.id}" data-commercial-mode="order" data-action="driver-pwa#openCommercialAction">Programar pedido</button>` : ""}<button type="button" data-commercial-id="${item.id}" data-action="driver-pwa#dismissCommercial">Descartar</button></div>`
+  }
+
+  async openCommercialAction(event) {
+    const item = (this.opportunityCatalog?.commercial_suggestions || []).find((entry) => entry.id === Number(event.currentTarget.dataset.commercialId))
+    if (!item) return
+    const mode = event.currentTarget.dataset.commercialMode
+    if (!this.opportunityCatalog.permissions[mode === "sale" ? "sales" : "orders"]) return
+    await this.openOpportunity()
+    this.commercialSelection = item
+    this.opportunityMode = mode
+    this.selectOpportunityCustomerById(item.customer_id)
+    this.updateOpportunityMode()
+  }
+
+  async dismissCommercial(event) {
+    const item = (this.opportunityCatalog?.commercial_suggestions || []).find((entry) => entry.id === Number(event.currentTarget.dataset.commercialId))
+    if (!item) return
+    try {
+      await OfflineDB.enqueueOperation({ operation_id: generateUuid(), action_type: "mark_commercial_opportunity",
+        date: this.operationalDateValue, client_recorded_at: new Date().toISOString(), created_at: Date.now(),
+        payload: { commercial_opportunity_id: item.id, source_signature: item.source_signature,
+          observed_date: this.operationalDateValue, status: "dismissed" } })
+      this.opportunityCatalog.commercial_suggestions = this.opportunityCatalog.commercial_suggestions.filter((entry) => entry.id !== item.id)
+      await OfflineDB.saveOpportunityCatalog(this.opportunityCatalog)
+      this.renderCommercialSuggestions()
+      await this.updatePendingBadge()
+      if (navigator.onLine) this.syncNow()
+    } catch (_error) { this.showError("No se pudo guardar el descarte en el teléfono.") }
+  }
+
+  renderCommercialSuggestions() {
+    const scroll = window.scrollY
+    const focusedStopId = document.activeElement?.closest(".driver-stop")?.dataset.stopId
+    const holder = this.routesContainerTarget.querySelector("[data-driver-commercial]")
+    if (holder) {
+      const wasOpen = holder.querySelector("details")?.open
+      holder.innerHTML = this.nearbyCommercialHtml()
+      if (wasOpen && holder.querySelector("details")) holder.querySelector("details").open = true
+    }
+    if (this.section === "stops") this.renderStopGroups()
+    if (focusedStopId) this.routesContainerTarget.querySelector(`.driver-stop[data-stop-id='${focusedStopId}']`)?.focus({ preventScroll: true })
+    if (window.scrollY !== scroll) window.scrollTo(0, scroll)
+    this.refreshDetailAvailability()
+  }
+
+  pendingOpportunityHtml() {
+    const pending = (this.pendingOpportunities || []).filter((op) => op.sync_state !== "superseded").map((op) => {
+      const customer = this.opportunityCatalog?.customers?.find((item) => String(item.id) === String(op.payload?.customer_id))
+      const label = op.action_type === "create_customer" ? "Alta de cliente" : op.action_type === "create_schedule" ? "Visita recurrente" :
+        op.action_type === "collect_payment" ? "Cobro" : op.action_type === "create_sale" ? "Venta espontánea" : "Pedido"
+      const amount = op.action_type === "collect_payment" ? " · $" + centsToMoney(
+        moneyToCents(op.payload?.payments?.cash || 0) + moneyToCents(op.payload?.payments?.transfer || 0)) : ""
+      const conflict = op.action_type === "create_customer" && op.sync_state === "rejected" && op.payload?.duplicate_candidate_ids?.length ?
+        `<button type="button" class="btn-link" data-customer-operation-id="${op.operation_id}" data-action="driver-pwa#resolveCustomerConflict">Resolver alta</button>` : ""
+      return `<div class="rh-card p-3 mb-2 text-[12px]"><strong>${label} · ${this.esc(customer?.name || op.payload?.name || "Cliente")}${amount}</strong><div>${this.esc(op.payload?.scheduled_date || op.date || "")} · ${op.sync_state === "rejected" ? "Requiere atención" : "Guardado en el teléfono · sin confirmar"}</div>${conflict}</div>`
+    }).join("")
+    if (!this.collectionResult) return pending
+    const result = this.collectionResult
+    return pending + `<div class="rh-card p-3 mb-2 text-[12px]" style="background:var(--okbg)"><strong>Cobro sincronizado · ${this.esc(result.name)}</strong><div>Efectivo confirmado: $${this.esc(result.cash)} · Transferencia a confirmar: $${this.esc(result.transfer)}</div></div>`
   }
 
   renderStopGroups() {
@@ -490,13 +1488,28 @@ export default class extends Controller {
     const groups = routes.map((route, routeIndex) => {
       const stops = route.stops.map((stop, index) => ({ stop, index })).filter(({ stop }) =>
         (this.showCompleted || !doneStatuses.includes(stop.status)) &&
+        (!this.showRevisitsOnly || (stop.status === "pending" && stop.postponed_at)) &&
         (!query || `${stop.customer_name} ${stop.address}`.toLocaleLowerCase("es-AR").includes(query)))
       const action = !this.isOperationalDate() ? "" : route.status === "published" ? `<button type="button" class="driver-route-action" data-action="driver-pwa#startRoute" data-route-id="${route.id}">Iniciar ruta</button>` : route.status === "in_progress" ? `<button type="button" class="driver-route-action" data-action="driver-pwa#finishRoute" data-route-id="${route.id}">Finalizar ruta</button>` : ""
       if (!stops.length && !action) return ""
       const heading = routes.length > 1 || action ? `<div class="driver-route-heading">${routes.length > 1 ? `<div><strong>Ruta ${routeIndex + 1}</strong>${route.vehicle || route.departure_time ? `<small>${[route.vehicle, route.departure_time].filter(Boolean).map((part) => this.esc(part)).join(" · ")}</small>` : ""}</div>` : "<span></span>"}${action}</div>` : ""
-      return `<section class="driver-route-group">${heading}${stops.length ? `<div class="driver-stop-list">${stops.map(({ stop, index }) => `<button type="button" class="driver-stop" data-action="driver-pwa#selectStop" data-stop-id="${stop.id}"><span class="driver-stop-number ${doneStatuses.includes(stop.status) ? "is-done" : ""}">${doneStatuses.includes(stop.status) ? "✓" : index + 1}</span><span class="driver-stop-info"><strong>${this.esc(stop.customer_name)}</strong><span class="driver-stop-address">${this.esc(stop.address)}</span>${stop.sync_error || stop.pending_sync || (stop.time_window && stop.time_window !== "Sin horario") ? `<span class="driver-time">${this.esc(stop.sync_error ? "Requiere atención" : stop.pending_sync ? "Sin confirmar" : stop.time_window)}</span>` : ""}</span><span class="driver-stop-chevron" aria-hidden="true">›</span></button>`).join("")}</div>` : ""}</section>`
+      return `<section class="driver-route-group" style="--route-color:${ROUTE_COLORS[routeIndex % ROUTE_COLORS.length]}">${heading}${stops.length ? `<div class="driver-stop-list">${stops.map(({ stop, index }) => this.renderStopRow(stop, index)).join("")}</div>` : ""}</section>`
     }).join("")
-    container.innerHTML = groups || `<div class="rh-card p-5 text-center text-[13px]">${query ? "No encontramos visitas con esa búsqueda." : this.showCompleted ? "No hay visitas para mostrar." : "No quedan visitas pendientes."}</div>`
+    const html = groups || `<div class="rh-card p-5 text-center text-[13px]">${query ? "No encontramos visitas con esa búsqueda." : this.showRevisitsOnly ? "No hay repasos pendientes." : this.showCompleted ? "No hay visitas para mostrar." : "No quedan visitas pendientes."}</div>`
+    if (container === this.stopGroupsContainer && html === this.stopGroupsHtml) return
+    const focusedStopId = container.contains(document.activeElement) ? document.activeElement?.closest(".driver-stop")?.dataset.stopId : null
+    container.innerHTML = html
+    if (focusedStopId) container.querySelector(`.driver-stop[data-stop-id='${focusedStopId}']`)?.focus({ preventScroll: true })
+    this.stopGroupsContainer = container
+    this.stopGroupsHtml = html
+  }
+
+  renderStopRow(stop, index) {
+    const success = SUCCESS_STATUSES.includes(stop.status)
+    const failed = ["not_delivered", "rescheduled"].includes(stop.status)
+    const revisit = stop.status === "pending" && !!stop.postponed_at
+    const hint = stop.sync_error ? "Requiere atención" : stop.pending_sync || stop.postponement_pending ? "Sin confirmar" : stop.time_window
+    return `<button type="button" class="driver-stop" data-action="driver-pwa#selectStop" data-stop-id="${stop.id}"><span class="driver-stop-number ${success ? "is-done" : failed ? "is-failed" : ""}">${success ? "✓" : failed ? "!" : index + 1}</span><span class="driver-stop-info"><strong>${this.esc(stop.customer_name)}</strong><span class="driver-stop-address">${this.esc(stop.address)}</span>${revisit ? `<span class="driver-revisit-label">◷ Volver más tarde${stop.postponement_time ? ` · ${this.esc(stop.postponement_time)}` : ""}</span>` : ""}${this.commercialForCustomer(stop.customer_id) ? `<span class="driver-commercial-hint">${this.esc(this.commercialForCustomer(stop.customer_id).explanation)}</span>` : ""}${hint && hint !== "Sin horario" ? `<span class="driver-time">${this.esc(hint)}</span>` : ""}</span><span class="driver-stop-chevron" aria-hidden="true">›</span></button>`
   }
 
   formatDate(value) {
@@ -513,13 +1526,13 @@ export default class extends Controller {
     this.mapBounds = null
     this.geolocateControl = null
     this.userMarker = null
+    this.mapMarkerEntries = null
   }
 
   async renderMap(routes) {
     const generation = this.mapGeneration
     const container = this.element.querySelector("[data-driver-map]")
-    const located = routes.flatMap((route, routeIndex) => route.stops.map((stop, index) => ({ stop, index, routeIndex }))).filter(({ stop }) =>
-      stop.latitude != null && stop.longitude != null && Number.isFinite(Number(stop.latitude)) && Number.isFinite(Number(stop.longitude)) && Math.abs(Number(stop.latitude)) <= 90 && Math.abs(Number(stop.longitude)) <= 180)
+    const located = this.locatedStops(routes)
     this.mapStops = located
     if (located.length && !located.some(({ stop }) => stop.id === this.selectedStopId)) this.selectedStopId = (located.find(({ stop }) => stop.status === "pending") || located[0]).stop.id
     const unlocatedCount = routes.reduce((count, route) => count + route.stops.length, 0) - located.length
@@ -534,37 +1547,23 @@ export default class extends Controller {
       const coords = located.map(({ stop }) => [Number(stop.longitude), Number(stop.latitude)])
       this.map = createMapLibreMap(container, { center: coords[0], zoom: 13 })
       const map = this.map
-      const bounds = new maplibregl.LngLatBounds()
-      const doneStatuses = ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"]
-      const duplicatePins = new Map()
-      located.forEach(({ stop, index, routeIndex }, i) => {
-        const marker = document.createElement("button")
-        marker.type = "button"
-        const done = doneStatuses.includes(stop.status)
-        marker.className = `driver-map-pin${done ? " is-done" : ""}`
-        marker.style.setProperty("--route-color", ["#245fd8", "#187653", "#9b6315", "#8b4bc4"][routeIndex % 4])
-        const label = document.createElement("span")
-        label.textContent = done ? "✓" : String(index + 1)
-        marker.appendChild(label)
-        marker.setAttribute("aria-label", `${index + 1}. ${stop.customer_name}${done ? ", realizada" : ", pendiente"}`)
-        marker.addEventListener("click", () => { this.selectedStopId = stop.id; this.renderMapCard(unlocatedCount) })
-        const key = coords[i].join(",")
-        const duplicate = duplicatePins.get(key) || 0
-        duplicatePins.set(key, duplicate + 1)
-        new maplibregl.Marker({ element: marker, anchor: "bottom", offset: [duplicate * 36, 0] }).setLngLat(coords[i]).addTo(map)
-        marker.setAttribute("aria-label", `${index + 1}. ${stop.customer_name}${done ? ", realizada" : ", pendiente"}`)
-        bounds.extend(coords[i])
-      })
-      if (coords.length > 1) map.fitBounds(bounds, { padding: { top: 48, right: 80, bottom: 185, left: 48 }, maxZoom: 15, duration: 0 })
-      this.mapBounds = bounds
+      this.maplibregl = maplibregl
+      this.mapMarkerEntries = new Map()
+      this.updateMapStops(this.snapshot?.routes || routes)
+      const bounds = this.mapBounds
+      this.mapAutoFit = true
+      if (coords.length > 1) map.fitBounds(bounds, { padding: MAP_PADDING, maxZoom: 15, duration: 0 })
+      map.on("dragstart", () => { this.mapAutoFit = false })
+      map.on("zoomstart", (event) => { if (event.originalEvent) this.mapAutoFit = false })
       this.mapResizeObserver = new ResizeObserver(() => {
         if (generation !== this.mapGeneration || !container.isConnected) return
         map.resize()
-        if (coords.length > 1) map.fitBounds(bounds, { padding: { top: 48, right: 80, bottom: 185, left: 48 }, maxZoom: 15, duration: 0 })
+        if (this.mapAutoFit && this.mapStops.length > 1) map.fitBounds(this.mapBounds, { padding: MAP_PADDING, maxZoom: 15, duration: 0 })
       })
       this.mapResizeObserver.observe(container)
       if (navigator.geolocation) {
         this.geolocateControl = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: true })
+        this.geolocateControl.on("trackuserlocationstart", () => { this.mapAutoFit = false })
         map.addControl(this.geolocateControl, "top-right")
         map.once("load", () => {
           navigator.permissions?.query({ name: "geolocation" }).then((permission) => {
@@ -580,13 +1579,72 @@ export default class extends Controller {
         })
       }
     } catch (_error) {
-      if (container.isConnected) container.textContent = "No se pudo cargar el mapa. Revisá tu conexión."
+      if (container.isConnected) container.innerHTML = 'No se pudo cargar el mapa. <button type="button" class="btn-ghost" data-action="driver-pwa#showList">Ver lista</button>'
     }
+  }
+
+  locatedStops(routes) {
+    return routes.flatMap((route, routeIndex) => route.stops.map((stop, index) => ({ stop, index, routeIndex }))).filter(({ stop }) =>
+      stop.latitude != null && stop.longitude != null && Number.isFinite(Number(stop.latitude)) && Number.isFinite(Number(stop.longitude)) && Math.abs(Number(stop.latitude)) <= 90 && Math.abs(Number(stop.longitude)) <= 180)
+  }
+
+  updateMapStops(routes) {
+    const located = this.locatedStops(routes)
+    this.mapStops = located
+    if (located.length && !located.some(({ stop }) => stop.id === this.selectedStopId)) this.selectedStopId = (located.find(({ stop }) => stop.status === "pending") || located[0]).stop.id
+    const unlocatedCount = routes.reduce((count, route) => count + route.stops.length, 0) - located.length
+    if (this.map && this.mapMarkerEntries) {
+      const nextIds = new Set(located.map(({ stop }) => stop.id))
+      for (const [id, entry] of this.mapMarkerEntries) {
+        if (nextIds.has(id)) continue
+        entry.marker.remove()
+        this.mapMarkerEntries.delete(id)
+      }
+      const duplicates = new Map()
+      const bounds = new this.maplibregl.LngLatBounds()
+      located.forEach(({ stop, index, routeIndex }) => {
+        const coords = [Number(stop.longitude), Number(stop.latitude)]
+        const key = coords.join(",")
+        const duplicate = duplicates.get(key) || 0
+        duplicates.set(key, duplicate + 1)
+        let entry = this.mapMarkerEntries.get(stop.id)
+        if (!entry) {
+          const element = document.createElement("button")
+          element.type = "button"
+          element.addEventListener("click", () => { this.selectedStopId = stop.id; this.updateMapSelection(); this.renderMapCard(unlocatedCount) })
+          const marker = new this.maplibregl.Marker({ element, anchor: "bottom", offset: [duplicate * 36, 0] }).setLngLat(coords).addTo(this.map)
+          entry = { marker, element }
+          this.mapMarkerEntries.set(stop.id, entry)
+        } else {
+          entry.marker.setLngLat(coords)
+          entry.marker.setOffset([duplicate * 36, 0])
+        }
+        const success = SUCCESS_STATUSES.includes(stop.status)
+        const failed = ["not_delivered", "rescheduled"].includes(stop.status)
+        entry.element.className = `driver-map-pin${success ? " is-done" : ""}${failed ? " is-failed" : ""}${stop.status === "pending" && stop.postponed_at ? " is-revisit" : ""}`
+        entry.element.style.setProperty("--route-color", ROUTE_COLORS[routeIndex % ROUTE_COLORS.length])
+        entry.element.textContent = success ? "✓" : failed ? "!" : String(index + 1)
+        entry.element.setAttribute("aria-label", `${index + 1}. ${stop.customer_name}, ${stop.status === "pending" && stop.postponed_at ? "pendiente de repaso" : stop.status === "rescheduled" ? "reprogramada" : stop.status === "not_delivered" ? "no entregada" : success ? "realizada" : "pendiente"}`)
+        bounds.extend(coords)
+      })
+      this.mapBounds = bounds
+      this.updateMapSelection()
+    }
+    this.renderMapCard(unlocatedCount)
+  }
+
+  updateMapSelection() {
+    this.mapMarkerEntries?.forEach(({ element }, id) => element.classList.toggle("is-selected", id === this.selectedStopId))
+  }
+
+  showList() {
+    this.section = "stops"
+    this.renderRoutes()
   }
 
   centerMap() {
     if (!this.map) return
-    const fitVisits = () => { if (this.mapBounds) this.map.fitBounds(this.mapBounds, { padding: { top: 48, right: 80, bottom: 185, left: 48 }, maxZoom: 15 }) }
+    const fitVisits = () => { if (this.mapBounds && this.mapStops?.length) this.map.fitBounds(this.mapBounds, { padding: MAP_PADDING, maxZoom: 15 }) }
     if (!this.geolocateControl) return fitVisits()
     if (!navigator.permissions?.query) return this.geolocateControl.trigger()
     navigator.permissions.query({ name: "geolocation" }).then((permission) => {
@@ -602,8 +1660,12 @@ export default class extends Controller {
     const stop = selected?.stop
     const hint = unlocatedCount ? `<p>${unlocatedCount} ${unlocatedCount === 1 ? "visita sin ubicación disponible" : "visitas sin ubicación disponible"} en Lista</p>` : ""
     const totalStops = this.snapshot.routes.reduce((total, route) => total + route.stops.length, 0)
-    const done = stop && ["delivered", "no_purchase", "partially_delivered", "not_delivered", "rescheduled"].includes(stop.status)
-    card.innerHTML = stop ? `<div class="driver-map-card-main"><span class="driver-stop-number ${done ? "is-done" : ""}">${done ? "✓" : selected.index + 1}</span><div class="driver-map-card-info"><strong>${this.esc(stop.customer_name)}</strong><span>${this.esc(stop.address)}</span></div><span class="driver-map-card-status">${done ? "Con resultado" : "Pendiente"}</span></div><div class="driver-map-card-actions"><button type="button" class="driver-map-step" aria-label="Visita anterior" data-direction="-1" data-action="driver-pwa#cycleMapStop">‹</button><button type="button" class="btn-primary" data-action="driver-pwa#openMapStop">Ver visita</button><button type="button" class="driver-map-step" aria-label="Visita siguiente" data-direction="1" data-action="driver-pwa#cycleMapStop">›</button></div>${hint}` : `${hint}<span>${unlocatedCount === totalStops ? "Todas las visitas están disponibles en Lista." : "Tocá un pin para ver la visita."}</span>`
+    const success = stop && SUCCESS_STATUSES.includes(stop.status)
+    const failed = stop && ["not_delivered", "rescheduled"].includes(stop.status)
+    const status = stop?.status === "pending" && stop.postponed_at ? "Volver más tarde" : stop?.status === "rescheduled" ? "Reprogramada" : failed ? "No entregada" : success ? "Con resultado" : "Pendiente"
+    const revisitInfo = stop?.status === "pending" && stop.postponed_at ? `<p class="driver-revisit-map-info">${stop.postponement_time ? `Horario sugerido: ${this.esc(stop.postponement_time)}` : ""}${stop.postponement_reason ? `${stop.postponement_time ? " · " : ""}${this.esc(stop.postponement_reason)}` : ""}</p>` : ""
+    card.style.setProperty("--route-color", stop ? ROUTE_COLORS[selected.routeIndex % ROUTE_COLORS.length] : ROUTE_COLORS[0])
+    card.innerHTML = stop ? `<div class="driver-map-card-main"><span class="driver-stop-number ${success ? "is-done" : failed ? "is-failed" : ""}">${success ? "✓" : failed ? "!" : selected.index + 1}</span><div class="driver-map-card-info"><strong>${this.esc(stop.customer_name)}</strong><span>${this.esc(stop.address)}</span></div><span class="driver-map-card-status">${status}</span></div>${revisitInfo}<div class="driver-map-card-actions"><button type="button" class="driver-map-step" aria-label="Visita anterior" data-direction="-1" data-action="driver-pwa#cycleMapStop">‹</button><button type="button" class="btn-primary" data-action="driver-pwa#openMapStop">Ver visita</button><button type="button" class="driver-map-step" aria-label="Visita siguiente" data-direction="1" data-action="driver-pwa#cycleMapStop">›</button></div>${hint}` : `${hint}<span>${unlocatedCount === totalStops ? "Todas las visitas están disponibles en Lista." : "Tocá un pin para ver la visita."}</span>`
   }
 
   cycleMapStop(event) {
@@ -611,6 +1673,9 @@ export default class extends Controller {
     const current = this.mapStops.findIndex(({ stop }) => stop.id === this.selectedStopId)
     const next = (current + Number(event.currentTarget.dataset.direction) + this.mapStops.length) % this.mapStops.length
     this.selectedStopId = this.mapStops[next].stop.id
+    this.updateMapSelection()
+    this.mapAutoFit = false
+    this.map?.easeTo({ center: [Number(this.mapStops[next].stop.longitude), Number(this.mapStops[next].stop.latitude)], duration: 300 })
     const unlocatedCount = (this.snapshot?.routes || []).reduce((count, route) => count + route.stops.length, 0) - this.mapStops.length
     this.renderMapCard(unlocatedCount)
   }
@@ -626,7 +1691,7 @@ export default class extends Controller {
       not_delivered: ["No entregado", "pill-amber"],
       rescheduled: ["Reprogramado", "pill-amber"]
     }
-    const [statusLabel, statusClass] = statusMap[stop.status] || ["Pendiente", "pill-grey"]
+    const [statusLabel, statusClass] = stop.status === "pending" && stop.postponed_at ? ["Volver más tarde", "pill-amber"] : statusMap[stop.status] || ["Pendiente", "pill-grey"]
 
     const navButtons = stop.google_maps_url
       ? `<div class="grid grid-cols-2 gap-2 mt-3">
@@ -668,8 +1733,9 @@ export default class extends Controller {
 
     const usualWater = [[stop.water_planned_20l, "20 L"], [stop.water_planned_12l, "12 L"]].filter(([quantity]) => Number(quantity) > 0).map(([quantity, size]) => `${quantity} × ${size}`).join(" · ") || "Sin consumo previsto"
     const waterSummary = waterProfile ? `<div class="driver-water-summary"><div class="driver-water-consumption"><span>Consumo habitual</span><strong>${stop.dynamic_catalog?.additional_products_enabled ? (stop.dynamic_catalog.products.filter((p) => Number(p.planned_quantity) > 0).map((p) => `${this.esc(p.name)} × ${p.planned_quantity}`).join(" · ") || "Sin consumo previsto") : usualWater}</strong></div><div class="driver-water-stats"><div><span>${stop.local_account_projection ? "Saldo proyectado" : "Deuda actual"}</span><strong>${stop.account_opening_known === true ? `$${Number(stop.account_balance || 0).toLocaleString("es-AR")}` : "Pendiente de confirmar"}</strong></div><div><span>Envases en poder</span><strong>${stop.water_balance_20l_known === false ? "?" : stop.water_balance_20l || 0} de 20 L · ${stop.water_balance_12l_known === false ? "?" : stop.water_balance_12l || 0} de 12 L</strong></div></div></div>` : ""
+    const commercial = waterProfile && this.isOperationalDate() ? this.commercialForCustomer(stop.customer_id) : null
     return `
-      <article class="rh-card p-4 driver-visit-card" style="${isClosed ? "opacity:0.86;" : ""}">
+      <article class="rh-card p-4 driver-visit-card" style="--route-color:${ROUTE_COLORS[this.snapshot.routes.indexOf(route) % ROUTE_COLORS.length]};${isClosed ? "opacity:0.86;" : ""}">
         <div class="flex items-start justify-between gap-2 driver-visit-heading">
           <div class="flex items-start gap-2.5 min-w-0">
             <span class="driver-stop-number ${isClosed ? "is-done" : ""}">${isClosed ? "✓" : idx + 1}</span>
@@ -680,7 +1746,7 @@ export default class extends Controller {
           </div>
           <div class="flex flex-col items-end gap-1 shrink-0">
             <span class="pill ${statusClass}">${statusLabel}</span>
-            ${stop.pending_sync ? `<span class="pill pill-grey text-[10.5px]">Sin confirmar</span>` : ""}
+            ${stop.pending_sync || stop.postponement_pending ? `<span class="pill pill-grey text-[10.5px]">Sin confirmar</span>` : ""}
             ${stop.sync_error ? `<span class="pill pill-amber text-[10.5px]">Requiere atención</span>` : ""}
           </div>
         </div>
@@ -688,6 +1754,7 @@ export default class extends Controller {
         ${routeCount > 1 ? `<div class="driver-detail-route">Ruta ${this.snapshot.routes.indexOf(route) + 1} · Visita ${idx + 1}</div>` : ""}
         ${waterContact}
         ${waterSummary}
+        ${commercial ? `<div class="driver-commercial-detail"><strong>Oportunidad</strong><p>${this.esc(commercial.explanation)}</p><small>${this.esc(commercial.suggested_action)}</small>${this.commercialActionsHtml(commercial, { phone: stop.customer_phone, pendingStopId: stop.status === "pending" ? stop.id : null })}</div>` : ""}
         <div class="mt-2 text-[12.5px] space-y-1" style="color:var(--muted);">
           ${stop.time_window && stop.time_window !== "Sin horario" ? `<div>Horario: <strong>${this.esc(stop.time_window)}</strong>${stop.estimated_arrival_time ? ` · ETA ${this.esc(stop.estimated_arrival_time)}` : ""}</div>` : ""}
           ${!waterProfile && metaParts.length ? `<div>${metaParts.join(" · ")}</div>` : ""}
@@ -696,6 +1763,7 @@ export default class extends Controller {
           ${!waterProfile && stop.merchandise_summary ? `<div style="color:var(--text);">${this.esc(stop.merchandise_summary)}</div>` : ""}
           ${waterProfile && Number(stop.pending_transfers || 0) > 0 ? `<div>Transferencias pendientes de confirmación: $${Number(stop.pending_transfers).toLocaleString("es-AR")}</div>` : ""}
           ${stop.notes ? `<div>Nota: ${this.esc(stop.notes)}</div>` : ""}
+          ${stop.status === "pending" && stop.postponed_at && (stop.postponement_reason || stop.postponement_time) ? `<div class="driver-revisit-detail">Repaso${stop.postponement_time ? ` · horario sugerido ${this.esc(stop.postponement_time)}` : ""}${stop.postponement_reason ? ` · ${this.esc(stop.postponement_reason)}` : ""}</div>` : ""}
           ${!stop.local_dynamic_payload && stop.dynamic_catalog?.additional_products_enabled && isClosed ? `<div>Productos: ${stop.dynamic_catalog.products.filter(p => Number(p.delivered_quantity) > 0).map(p => `${this.esc(p.name)} × ${p.delivered_quantity}`).join(" · ") || "Sin compra"}</div>` : ""}
           ${stop.local_dynamic_payload ? `<div>Productos: ${stop.local_dynamic_payload.product_lines.filter(p => Number(p.delivered_quantity) > 0).map(p => `${this.esc(p.name)} × ${p.delivered_quantity}`).join(" · ") || "Sin compra"}</div><div>Cobrado: efectivo $${this.esc(stop.local_dynamic_payload.payments?.cash || "0")} · transferencia pendiente $${this.esc(stop.local_dynamic_payload.payments?.transfer || "0")}</div><div>Envases devueltos: ${stop.local_dynamic_payload.container_returns.map(r => `${this.esc(r.name)} × ${r.quantity}`).join(" · ") || "ninguno"}</div>` : ""}
           ${!stop.local_dynamic_payload && !stop.dynamic_catalog?.additional_products_enabled && (stop.water_planned_20l || stop.water_planned_12l || stop.water_returned_20l || stop.water_returned_12l) && isClosed ? `<div>Entregados: ${stop.water_delivered_20l || 0} × 20 L · ${stop.water_delivered_12l || 0} × 12 L · Vacíos: ${stop.water_returned_20l || 0} / ${stop.water_returned_12l || 0}</div>` : ""}
@@ -705,6 +1773,9 @@ export default class extends Controller {
         ${!waterProfile ? navButtons : ""}
 
         <div class="mt-3 pt-3 border-t driver-detail-actions" style="border-color:var(--stroke);">
+          ${waterProfile && this.opportunityCatalog?.permissions?.collections && this.isOperationalDate() ?
+            '<button type="button" class="btn-ghost min-h-[42px]" data-action="driver-pwa#openCollection" data-collection-customer-id="' +
+            stop.customer_id + '" data-collection-route-id="' + route.id + '">Registrar cobro</button>' : ""}
           <button type="button" class="btn-primary flex-1 min-h-[42px]" ${isClosed || stop.pending_sync || stop.sync_error || !this.isOperationalDate() ? "disabled" : ""}
                   data-action="click->driver-pwa#openCloseModal"
                   data-stop-id="${stop.id}"
@@ -712,6 +1783,7 @@ export default class extends Controller {
             ${isClosed ? "Cierre registrado" : !this.isOperationalDate() ? "Solo consulta" : stop.sync_error ? "Requiere atención" : waterProfile ? "Registrar venta" : "Cerrar parada"}
           </button>
           ${waterProfile && !isClosed && !stop.pending_sync && !stop.sync_error && this.isOperationalDate() ? `<button type="button" class="btn-ghost min-h-[42px]" data-action="click->driver-pwa#openCloseModal" data-stop-id="${stop.id}" data-default-status="no_purchase">No necesitaba agua</button><button type="button" class="btn-ghost min-h-[42px]" data-action="click->driver-pwa#openCloseModal" data-stop-id="${stop.id}" data-default-status="not_delivered">No atendió / Otro motivo</button>` : ""}
+          ${!isClosed && !stop.pending_sync && !stop.sync_error && this.isOperationalDate() ? `<button type="button" class="btn-ghost min-h-[42px]" data-action="driver-pwa#postponeStop" data-stop-id="${stop.id}">Volver más tarde</button><details class="driver-revisit-options"><summary>Agregar motivo u horario</summary><label>Motivo opcional<input type="text" maxlength="500" class="rh-input" data-revisit-reason></label><label>Horario sugerido<input type="time" class="rh-input" data-revisit-time></label><button type="button" class="btn-ghost" data-action="driver-pwa#postponeStop" data-stop-id="${stop.id}">Guardar repaso</button></details>` : ""}
           ${stop.sync_error && !isClosed && this.isOperationalDate() ? `<button type="button" class="btn-ghost min-h-[42px]" data-action="click->driver-pwa#reviewRejectedClosure" data-stop-id="${stop.id}">${waterProfile ? "Revisar cierre" : "Reintentar cierre"}</button>` : ""}
         </div>
       </article>
@@ -719,13 +1791,15 @@ export default class extends Controller {
   }
 
   openCloseModal(event) {
-    this.openCloseModalForStop(parseInt(event.currentTarget.dataset.stopId, 10), event.currentTarget.dataset.defaultStatus)
+    const commercial = (this.opportunityCatalog?.commercial_suggestions || []).find((item) => item.id === Number(event.currentTarget.dataset.commercialId))
+    this.openCloseModalForStop(parseInt(event.currentTarget.dataset.stopId, 10), event.currentTarget.dataset.defaultStatus, commercial)
   }
 
-  openCloseModalForStop(stopId, defaultStatus = "delivered") {
+  openCloseModalForStop(stopId, defaultStatus = "delivered", commercial = null) {
     if (!this.isOperationalDate()) return
     const stop = this.findStop(stopId)
     if (!stop) return
+    this.commercialClosureSelection = commercial
 
     this.dynamicMode = this.isWaterDelivery() && stop.dynamic_catalog?.additional_products_enabled === true
     this.closureVisitVersion = stop.water_visit_version
@@ -849,6 +1923,7 @@ export default class extends Controller {
     this.dynamicProducts.push({ ...product, delivered: 0, pending: 0 })
     this.renderDynamicWater()
     this.updateWaterAccountSummary()
+    this.updateClosureLoadWarning()
   }
 
   inputDynamicQuantity(event) {
@@ -859,6 +1934,7 @@ export default class extends Controller {
     item[input.dataset.dynamicKind] = Number.isSafeInteger(value) && value >= 0 && value <= 2147483647 ? value : -1
     this.updateDynamicBalances()
     this.updateWaterAccountSummary()
+    this.updateClosureLoadWarning()
   }
 
   changeDynamicQuantity(event) {
@@ -1010,6 +2086,7 @@ export default class extends Controller {
     if (this.dynamicMode) {
       this.updateDynamicBalances()
       this.updateWaterAccountSummary()
+      this.updateClosureLoadWarning()
       return
     }
     const stop = this.findStop(Number(this.stopIdTarget.value))
@@ -1022,7 +2099,38 @@ export default class extends Controller {
     if (this.isWaterDelivery()) {
       this.updateWaterBalances(stop)
       this.updateWaterAccountSummary()
+      this.updateClosureLoadWarning()
     }
+  }
+
+  loadShortages(routeId, entries) {
+    const route = (this.snapshot?.routes || []).find((item) => item.id === Number(routeId))
+    if (!route?.load) return []
+    return entries.filter(([, count]) => Number(count) > 0).filter(([id, count]) =>
+      Number(count) > Number(route.load.products.find((item) => item.id === Number(id))?.available || 0))
+      .map(([id, count]) => ({ name: route.load.products.find((item) => item.id === Number(id))?.name ||
+        this.snapshot?.load_catalog?.find((item) => item.id === Number(id))?.name || `Producto #${id}`, count }))
+  }
+
+  loadShortageMessage(shortages) {
+    return `La venta supera la carga registrada: ${shortages.map((item) => item.name).join(", ")}. ${this.snapshot?.load_control_mode === "strict" ? "Registrá una reposición antes de vender." : "La diferencia quedará para revisión."}`
+  }
+
+  closureLoadShortages() {
+    const stop = this.findStop(Number(this.stopIdTarget.value))
+    const route = (this.snapshot?.routes || []).find((item) => item.stops?.some((entry) => entry.id === stop?.id))
+    if (!route) return []
+    const entries = this.dynamicMode ? this.dynamicProducts.map((item) => [item.id, item.delivered]) :
+      (stop.dynamic_catalog?.products || []).filter((item) => item.historical_key).map((item) =>
+        [item.id, Number(this[`waterDelivered${item.historical_key.replace("water_", "")}Target`]?.value || 0)])
+    return this.loadShortages(route.id, entries)
+  }
+
+  updateClosureLoadWarning() {
+    if (!this.hasLoadWarningTarget) return
+    const shortages = this.closureLoadShortages()
+    this.loadWarningTarget.hidden = !shortages.length
+    this.loadWarningTarget.textContent = shortages.length ? this.loadShortageMessage(shortages) : ""
   }
 
   updateWaterAccountSummary() {
@@ -1093,8 +2201,44 @@ export default class extends Controller {
     await this.enqueueRouteAction(routeId, "start_route", "in_progress")
   }
 
+  async postponeStop(event) {
+    if (!this.isOperationalDate()) return
+    const stopId = Number(event.currentTarget.dataset.stopId)
+    const stop = this.findStop(stopId)
+    if (!stop || stop.status !== "pending" || stop.pending_sync || stop.sync_error) return
+    const options = event.currentTarget.closest(".driver-revisit-options")
+    const payload = { stop_id: stopId, reason: options?.querySelector("[data-revisit-reason]")?.value.trim() || "",
+      suggested_time: options?.querySelector("[data-revisit-time]")?.value || "" }
+    event.currentTarget.disabled = true
+    try {
+      const operation = { operation_id: generateUuid(), action_type: "postpone_stop",
+        date: this.dateValue, client_recorded_at: new Date().toISOString(), payload, created_at: Date.now() }
+      await OfflineDB.enqueueOperation(operation,
+      (snapshot, op) => this.mergeOperationsIntoSnapshot(snapshot, [op]))
+      this.snapshot = this.mergeOperationsIntoSnapshot(this.snapshot, [operation])
+      this.backToStops()
+      this.refreshVisibleRoutes()
+      await this.updatePendingBadge()
+      if (navigator.onLine) this.syncNow()
+    } catch (_error) {
+      event.currentTarget.disabled = false
+      this.showError("No se pudo guardar el repaso en el teléfono.")
+    }
+  }
+
   async finishRoute(event) {
     const routeId = parseInt(event.currentTarget.dataset.routeId, 10)
+    const route = this.snapshot?.routes.find((item) => item.id === routeId)
+    const pending = route?.stops.filter((stop) => stop.status === "pending") || []
+    if (pending.length) {
+      const revisits = pending.filter((stop) => stop.postponed_at)
+      this.showError(`Quedan ${pending.length} ${pending.length === 1 ? "visita pendiente" : "visitas pendientes"}${revisits.length ? `, incluidas ${revisits.length} ${revisits.length === 1 ? "para repasar" : "para repasar"}` : ""}. Abrilas para resolverlas o pedí a administración que las reasigne.`)
+      if (revisits.length) {
+        this.showRevisitsOnly = true
+        this.renderStopGroups()
+      }
+      return
+    }
     await this.enqueueRouteAction(routeId, "finish_route", "completed")
   }
 
@@ -1157,6 +2301,10 @@ export default class extends Controller {
       return
     }
     if (this.snapshot?.water_enabled && !(this.dynamicMode ? this.dynamicClosureIsValid(status) : this.waterClosureIsValid(status))) return
+    if (waterProfile && this.snapshot?.load_control_mode === "strict" && this.closureLoadShortages().length) {
+      this.showError(this.loadShortageMessage(this.closureLoadShortages()))
+      return
+    }
     if (waterProfile) {
       let cash, transfer, sale, due
       try {
@@ -1232,6 +2380,7 @@ export default class extends Controller {
 
     const payload = {
       stop_id: stopId,
+      customer_id: this.findStop(stopId)?.customer_id,
       ...(waterProfile ? { payload_version: this.dynamicMode ? 3 : 2, water_visit_version: this.closureVisitVersion } : {}),
       status,
       failure_reason: ["delivered", "no_purchase", "partially_delivered"].includes(status) ? null : this.failureReasonTarget.value,
@@ -1269,6 +2418,10 @@ export default class extends Controller {
       driver_notes: this.driverNotesTarget.value.trim() || null,
       recorded_latitude: coords?.lat ?? null,
       recorded_longitude: coords?.lon ?? null
+    }
+    if (this.commercialClosureSelection?.customer_id === payload.customer_id) {
+      payload.commercial_opportunity_id = this.commercialClosureSelection.id
+      payload.commercial_source_signature = this.commercialClosureSelection.source_signature
     }
 
     if (!this.isOperationalDate() || this.dateValue !== operationDate) {
@@ -1422,20 +2575,24 @@ export default class extends Controller {
             transientFailure = true
             return
           }
-          if (!response.ok) { transientFailure = true; return }
+          if (!response.ok) { transientFailure = true; this.showTransientSyncError("No se pudieron consultar las conciliaciones. Los registros nuevos seguirán sincronizándose.") }
+          else {
           const resolutions = await response.json()
           if (this.accountChanged) return
           resolvedIds = resolutions.resolved || []
           await OfflineDB.saveResolutions((resolutions.details || []).map((item) => ({ ...item,
             date: item.date || ops.find((op) => op.operation_id === item.operation_id)?.date })))
+          }
         } catch (_error) {
           transientFailure = true
-          return
+          this.showTransientSyncError("No se pudieron consultar las conciliaciones. Los registros nuevos seguirán sincronizándose.")
         }
       }
       for (const op of ops) {
         if (this.accountChanged) break
         if (["rejected", "superseded"].includes(op.sync_state)) continue
+        if (op.payload?.customer_creation_operation_id && ops.some((parent) =>
+          parent.operation_id === op.payload.customer_creation_operation_id && parent.sync_state === "rejected")) continue
         try {
           const res = await fetch(this.syncUrlValue, {
             method: "POST",
@@ -1463,6 +2620,12 @@ export default class extends Controller {
           if (res.ok) {
             const data = await res.json()
             if (data.status !== "applied" || String(data.operation_id || "").toLowerCase() !== String(op.operation_id).toLowerCase()) throw new Error("Confirmación inválida")
+            if (op.action_type === "create_customer") {
+              if (!Number.isSafeInteger(Number(data.customer_id)) || Number(data.customer_id) <= 0) throw new Error("Cliente sin identificador confirmado")
+              await OfflineDB.resolveCreatedCustomer(op.operation_id, Number(data.customer_id))
+              const local = this.opportunityCatalog?.customers?.find((item) => item.id === `local:${op.operation_id}`)
+              if (local) local.id = Number(data.customer_id)
+            }
             await this.refreshAndCompleteOperation(op, data.scheduled_date)
           } else if ([400, 404, 409, 422].includes(res.status)) {
             const data = await res.json().catch(() => ({}))
@@ -1471,10 +2634,14 @@ export default class extends Controller {
               break
             }
             const message = data.error_message || data.error || "No se pudo aplicar una operación por datos inválidos."
+            if (op.action_type === "create_customer" && data.duplicate_candidate_ids?.length) {
+              op.payload = { ...op.payload, duplicate_candidate_ids: data.duplicate_candidate_ids }
+            }
             this.showError(`${message} Avisá a administración; el registro permanece en este teléfono.`)
             const date = data.scheduled_date || await OfflineDB.findOperationDate(op)
             this.loadGeneration++
             await OfflineDB.rejectOperationWithSnapshot(op, message, date)
+            op.sync_state = "rejected"
             this.loadGeneration++
           } else {
             this.showTransientSyncError(`Error al sincronizar (${res.status}). Los cambios pendientes se reintentarán automáticamente.`)
@@ -1501,7 +2668,10 @@ export default class extends Controller {
             await OfflineDB.enqueueEvidence(ev)
           }
 
-          const res = await fetch(`/repartidor/paradas/${ev.stop_id}/evidencias`, {
+          const receipt = ev.kind === "payment_receipt"
+          const attachmentUrl = receipt ? `/repartidor/cobros/${ev.operation_id}/comprobante` :
+            `/repartidor/paradas/${ev.stop_id}/evidencias`
+          const res = await fetch(attachmentUrl, {
             method: "POST",
             redirect: "manual",
             signal: AbortSignal.timeout(15000),
@@ -1510,7 +2680,11 @@ export default class extends Controller {
               "X-CSRF-Token": csrf,
               Accept: "application/json"
             },
-            body: JSON.stringify({
+            body: JSON.stringify(receipt ? {
+              client_company_id: this.companyIdValue,
+              client_user_id: this.userIdValue,
+              signed_blob_id: ev.signed_blob_id
+            } : {
               client_company_id: this.companyIdValue,
               client_user_id: this.userIdValue,
               evidence_uuid: ev.evidence_uuid,
@@ -1526,7 +2700,7 @@ export default class extends Controller {
           }
           if (res.ok) {
             const data = await res.json()
-            if (!data.id || (data.evidence_uuid && data.evidence_uuid !== ev.evidence_uuid)) throw new Error("Confirmación de evidencia inválida")
+            if (!data.id || (!receipt && data.evidence_uuid && data.evidence_uuid !== ev.evidence_uuid)) throw new Error("Confirmación de evidencia inválida")
             await OfflineDB.removeEvidence(ev.evidence_uuid)
           } else if ([404, 409, 422].includes(res.status)) {
             const data = await res.json().catch(() => ({}))
@@ -1585,6 +2759,7 @@ export default class extends Controller {
         this.transientSyncMessage = null
       }
       await this.loadRoutes()
+      if (ops.some((op) => ["create_order", "create_sale", "collect_payment", "create_customer", "create_schedule", "mark_commercial_opportunity"].includes(op.action_type))) await this.loadOpportunityCatalog()
     } finally {
       let newOperations = false
       if (!transientFailure && this.active) {
@@ -1626,6 +2801,12 @@ export default class extends Controller {
     this.loadGeneration++
     await OfflineDB.commitSyncedSnapshot(date, snapshot, op.operation_id,
       (fresh, remaining) => this.mergeOperationsIntoSnapshot(fresh, remaining))
+    if (op.action_type === "collect_payment") {
+      this.collectionResult = {
+        name: this.opportunityCatalog?.customers?.find((customer) => customer.id === Number(op.payload?.customer_id))?.name || "Cliente",
+        cash: op.payload?.payments?.cash || "0", transfer: op.payload?.payments?.transfer || "0"
+      }
+    }
     this.loadGeneration++
   }
 
@@ -1664,6 +2845,10 @@ export default class extends Controller {
 
   async updatePendingBadge() {
     const ops = await OfflineDB.listOperations()
+    this.pendingOperations = ops
+    this.pendingOpportunities = ops.filter((op) => ["create_order", "create_sale", "collect_payment", "create_customer", "create_schedule"].includes(op.action_type))
+    const pendingContainer = this.routesContainerTarget.querySelector("[data-driver-opportunities-pending]")
+    if (pendingContainer) pendingContainer.innerHTML = this.pendingOpportunityHtml()
     const evs = await OfflineDB.listEvidences()
     const resolutions = await OfflineDB.listResolutions()
     const resolved = new Set(resolutions.map((item) => item.operation_id))
@@ -1672,13 +2857,19 @@ export default class extends Controller {
       const date = await OfflineDB.findOperationDate(op)
       const snapshot = date && await OfflineDB.loadSnapshot(date)
       const stop = snapshot?.routes?.flatMap((route) => route.stops || []).find((item) => Number(item.id) === Number(op.payload?.stop_id))
-      return { date, customer_name: stop?.customer_name, error_message: op.error_message }
-    })), ...resolutions ]
-    const rejected = ops.filter((item) => item.sync_state === "rejected").length + evs.filter((item) => item.sync_state === "rejected").length
+      const customer = this.opportunityCatalog?.customers?.find((item) => item.id === Number(op.payload?.customer_id))
+      return { date, customer_name: stop?.customer_name || customer?.name,
+        collection: op.action_type === "collect_payment", load: op.action_type === "replenish_load",
+        commercial: op.action_type === "mark_commercial_opportunity",
+        error_message: op.error_message }
+    })), ...evs.filter((ev) => ev.sync_state === "rejected").map((ev) => ({ date: ev.date,
+      evidence: true, receipt: ev.kind === "payment_receipt", error_message: ev.error_message })), ...resolutions ]
+    const rejected = rejectedOps.length + evs.filter((item) => item.sync_state === "rejected").length
     const pending = ops.filter((item) => !["rejected", "superseded"].includes(item.sync_state)).length + evs.filter((item) => item.sync_state !== "rejected").length
     if (this.hasPendingBadgeTarget) {
       this.pendingBadgeTarget.textContent = rejected > 0 ? `Atención (${rejected})` : pending > 0 ? `Sin confirmar (${pending})` : navigator.onLine ? "Al día" : "Sin conexión"
     }
+    this.updateIncidentBadge()
     if (this.section === "issues") this.renderRoutes()
   }
 

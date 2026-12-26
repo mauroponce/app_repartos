@@ -29,7 +29,7 @@
       <%= route.driver&.name || "Sin repartidor asignado" %>
     </span>
   </td>
-  <td class="whitespace-nowrap"><%= stop_status_badge(stop.status) %></td>
+  <td class="whitespace-nowrap"><%= stop_status_badge(stop.status) %><% if stop.pending_revisit? %><div class="text-[11px]" style="color:var(--amber);">Volver más tarde<%= " · #{stop.postponement_time}" if stop.postponement_time.present? %></div><% end %></td>
   <% if stop.company.water_delivery? %>
     <% delivered = water_operational_lines(stop, :delivered_quantity) %>
     <% pending = water_operational_lines(stop, :pending_quantity) %>

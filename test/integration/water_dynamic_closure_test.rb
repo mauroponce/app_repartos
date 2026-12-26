@@ -41,6 +41,31 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_empty audit[:additional_unpriced]
   end
 
+  test "repaso previo conserva versión y permite venta parcial con cobro, envases y reintento" do
+    payload = base_payload.merge(status: "partially_delivered", rescheduled_to_date: (Date.current + 1.day).iso8601)
+    payload[:product_lines][1][:pending_quantity] = 2
+    postponed = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "postpone_stop",
+      payload: { stop_id: @stop.id, reason: "Volver por la tarde" }
+    }).call
+    assert_equal "applied", postponed.operation.status
+    assert_equal payload[:water_visit_version], @stop.reload.water_visit_version
+    closed = close(payload)
+    assert_equal "applied", closed.operation.status, closed.operation.error_message
+    assert_equal "partially_delivered", @stop.reload.status
+    assert_nil @stop.postponed_at
+    assert_equal 1, @stop.postponement_count
+    assert_equal 1, @stop.water_account_entries.where(kind: "sale").count
+    assert_equal 1, @stop.water_payments.where(method: "cash", status: "confirmed").count
+    assert_equal 2, @stop.water_container_movements.count
+    assert_equal 1, @stop.incidents.where(outcome: "partial").count
+    assert_equal "pending", @stop.incidents.find_by!(outcome: "partial").rescheduled_stop.status
+    subsequent = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "postpone_stop", payload: { stop_id: @stop.id }
+    }).call.operation
+    assert_equal "conflict", subsequent.status, subsequent.error_message
+  end
+
   test "repartos rendición y cuenta muestran productos y precios históricos sin mezclar los cobros" do
     extra = @company.products.create!(name: "Producto fraccionario", price: BigDecimal("10.55"))
     token = StopProductLines::SignedProductSnapshot.issue(stop: @stop, product: extra, actor: @driver)
@@ -328,8 +353,10 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
       status: "delivered", payments: { cash: "0" }, product_lines: [
         { product_id: @soda.id, delivered_quantity: 2, pending_quantity: 0, unit_price: "1500" }
       ], container_returns: [] }
-    second = close(retry_payload)
-    assert_equal "applied", second.operation.status, second.operation.error_message
+    travel_to((Date.current + 1).in_time_zone(@company.time_zone).noon) do
+      second = close(retry_payload)
+      assert_equal "applied", second.operation.status, second.operation.error_message
+    end
     assert_equal 3000, retry_stop.reload.water_delivered_value
     assert_equal 3, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
     assert_equal 2, @customer.water_account_entries.where(kind: "sale").count

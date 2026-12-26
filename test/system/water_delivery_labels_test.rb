@@ -15,8 +15,9 @@ class WaterDeliveryLabelsTest < ApplicationSystemTestCase
     fill_in "password", with: "password123"
     click_button "Ingresar"
     assert_current_path driver_today_path
-    within "article", text: "Cliente parcial" do
-      click_button "Cerrar parada"
+    open_driver_visit "Cliente parcial"
+    within "article" do
+      click_button "Registrar venta"
     end
     within "dialog[open]" do
       find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
@@ -28,11 +29,16 @@ class WaterDeliveryLabelsTest < ApplicationSystemTestCase
       page.execute_script("const input = document.querySelector('[data-driver-pwa-target=rescheduleDate]'); input.value = arguments[0]; input.dispatchEvent(new Event('change', { bubbles: true }));", (Date.current + 1.day).iso8601)
       click_button "Guardar cierre"
     end
-    within "article", text: "Cliente parcial" do
+    assert_no_selector "dialog[open]"
+    assert_text "1 de 2 con resultado"
+    check "Ver realizadas"
+    open_driver_visit "Cliente parcial"
+    within "article" do
       assert_text "Entrega parcial"
     end
-    within "article", text: "Cliente entregado" do
-      click_button "Cerrar parada"
+    open_driver_visit "Cliente entregado"
+    within "article" do
+      click_button "Registrar venta"
     end
     within "dialog[open]" do
       select = find("[data-driver-pwa-target='statusInput']", visible: :all)
@@ -40,7 +46,10 @@ class WaterDeliveryLabelsTest < ApplicationSystemTestCase
       assert_equal "Entregado", select.sibling(".rh-cselect-trigger").text
       click_button "Guardar cierre"
     end
-    within "article", text: "Cliente entregado" do
+    assert_no_selector "dialog[open]"
+    assert_text "2 de 2 con resultado"
+    open_driver_visit "Cliente entregado"
+    within "article" do
       assert_text "Entregado"
     end
   end
@@ -66,6 +75,7 @@ class WaterDeliveryLabelsTest < ApplicationSystemTestCase
       }).catch(error => done(String(error)));
     JS
     visit driver_today_path
+    open_driver_visit "Cliente revisión"
     click_button "Revisar cierre"
     within "dialog[open]" do
       result = find("[data-driver-pwa-target='statusInput']", visible: :all)
@@ -93,7 +103,7 @@ class WaterDeliveryLabelsTest < ApplicationSystemTestCase
     pending_customer = company.customers.create!(name: "Cliente pendiente", street: "Sarmiento", locality: locality, water_account_opening_known: true)
     cash_stop = company.stops.create!(customer: cash_customer, delivery_route: route, scheduled_date: Date.current, water_planned_20l: 2, water_unit_price_20l: 8000)
     transfer_stop = company.stops.create!(customer: transfer_customer, delivery_route: route, scheduled_date: Date.current, water_planned_20l: 1, water_unit_price_20l: 5000)
-    company.stops.create!(customer: pending_customer, delivery_route: route, scheduled_date: Date.current, water_planned_20l: 1, water_unit_price_20l: 5000)
+    pending_stop = company.stops.create!(customer: pending_customer, delivery_route: route, scheduled_date: Date.current, water_planned_20l: 1, water_unit_price_20l: 5000)
     Water::RecordPayment.new(customer: cash_customer, actor: admin, amount: 1000, method: "cash", source: "office").call
     Water::RecordPayment.new(customer: transfer_customer, actor: admin, amount: 2000, method: "cash", source: "office").call
     [ [ cash_stop, 2, "10000", "0" ], [ transfer_stop, 1, "0", "3000" ] ].each do |stop, delivered, cash, transfer|
@@ -109,28 +119,36 @@ class WaterDeliveryLabelsTest < ApplicationSystemTestCase
     fill_in "password", with: "password123"
     click_button "Ingresar"
     assert_current_path driver_today_path
-    within "article", text: "Cliente efectivo" do
+    open_driver_visit "Cliente efectivo"
+    within "article" do
       assert_text "Venta realizada $16.000"
       assert_text "Saldo actual: Deuda $5.000"
       assert_no_text "Venta estimada"
       assert_no_text "Previsto:"
     end
-    within "article", text: "Cliente transferencia" do
+    open_driver_visit "Cliente transferencia"
+    within "article" do
       assert_text "Venta realizada $5.000"
       assert_text "Saldo actual: Deuda $3.000"
       assert_text "Transferencias pendientes de confirmación: $3.000"
     end
-    within "article", text: "Cliente pendiente" do
-      assert_text "Venta estimada $5.000"
-      assert_text "Cuenta al día"
+    open_driver_visit "Cliente pendiente"
+    within "article" do
+      assert_text "Consumo habitual"
+      assert_text "1 × 20 L"
+      assert_text "Deuda actual"
     end
+    estimate = page.evaluate_script("window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller=driver-pwa]'), 'driver-pwa').findStop(#{pending_stop.id}).estimated_sale")
+    assert_equal 5000, estimate.to_f
     Water::ReviewTransfer.new(payment: transfer_stop.water_payments.find_by!(method: "transfer"), reviewer: admin, decision: "confirmed").call
     Water::RecordPayment.new(customer: cash_customer, actor: admin, amount: 6000, method: "cash", source: "office").call
     visit driver_today_path
-    within "article", text: "Cliente efectivo" do
+    open_driver_visit "Cliente efectivo"
+    within "article" do
       assert_text "Saldo actual: Saldo a favor $1.000"
     end
-    within "article", text: "Cliente transferencia" do
+    open_driver_visit "Cliente transferencia"
+    within "article" do
       assert_text "Saldo actual: Cuenta al día"
       assert_no_text "Transferencias pendientes"
     end
@@ -139,14 +157,18 @@ class WaterDeliveryLabelsTest < ApplicationSystemTestCase
     browser.execute_cdp("Network.enable")
     browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
     assert_text "Sin conexión"
-    within "article", text: "Cliente pendiente" do
-      click_button "Cerrar parada"
+    open_driver_visit "Cliente pendiente"
+    within "article" do
+      click_button "Registrar venta"
     end
     within "dialog[open]" do
       find("[data-driver-pwa-target='waterCash']").set("5000")
       click_button "Guardar cierre"
     end
-    within "article", text: "Cliente pendiente" do
+    assert_no_selector "dialog[open]"
+    assert_text "3 de 3 con resultado"
+    open_driver_visit "Cliente pendiente"
+    within "article" do
       assert_text "Venta guardada en teléfono $5.000"
       assert_text "Saldo proyectado: Cuenta al día"
       assert_text "Sin confirmar"

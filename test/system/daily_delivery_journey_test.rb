@@ -52,11 +52,14 @@ class DailyDeliveryJourneyTest < ApplicationSystemTestCase
     sign_in(@driver)
     assert_current_path driver_today_path
     assert_text @customer.name
+    open_driver_visit @customer.name
     assert_text "Remito RF-001"
+    click_button "Volver"
     click_button "Iniciar ruta"
     wait_for { route.reload.status == "in_progress" }
     assert_equal "in_progress", route.reload.status
 
+    open_driver_visit @customer.name
     click_button "Cerrar parada"
     within "dialog" do
       amount = find("[data-driver-pwa-target='collectedAmount']", visible: :all)
@@ -65,6 +68,10 @@ class DailyDeliveryJourneyTest < ApplicationSystemTestCase
       choose_option("[data-driver-pwa-target='paymentMethod']", "Efectivo")
       click_button "Guardar cierre"
     end
+    assert_no_selector "dialog[open]"
+    assert_text "1 de 1 con resultado"
+    check "Ver realizadas"
+    open_driver_visit @customer.name
     assert_text "Cierre registrado"
     wait_for { stop.reload.status == "delivered" }
     assert_equal "delivered", stop.reload.status
@@ -82,6 +89,7 @@ class DailyDeliveryJourneyTest < ApplicationSystemTestCase
       downloadThroughput: 0, uploadThroughput: 0)
     assert_text "Sin conexión"
 
+    open_driver_visit @customer.name
     click_button "Cerrar parada"
     within "dialog" do
       click_button "Cobré todo"
@@ -108,13 +116,16 @@ class DailyDeliveryJourneyTest < ApplicationSystemTestCase
     pending = @company.deliveries.create!(customer: @customer, stop: stop, external_code: "EF-002",
       remito_number: "RF-002", scheduled_date: @date, packages_count: 1, amount_to_collect: 500)
     sign_in(@driver)
+    open_driver_visit @customer.name
     assert_text "RF-002"
+    click_button "Volver"
     browser = page.driver.browser
     browser.execute_cdp("Network.enable")
     browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0,
       downloadThroughput: 0, uploadThroughput: 0)
     assert_text "Sin conexión"
 
+    open_driver_visit @customer.name
     click_button "Cerrar parada"
     within "dialog" do
       choose_option("[data-driver-pwa-target='statusInput']", "Entrega parcial")

@@ -15,7 +15,7 @@ class SuperAdminWaterImportLocationsTest < ApplicationSystemTestCase
     assert_current_path super_admin_companies_path
     visit super_admin_company_water_import_location_path(company, audit)
     assert_text "Mitre 123, Banfield"
-    check "Confirmar Casa"
+    find("input[name='location_ids[]']", visible: :all).check
     accept_confirm { click_button "Confirmar ubicaciones seleccionadas" }
     assert_text "Ubicaciones confirmadas"
     assert customer.reload.location_manually_confirmed?

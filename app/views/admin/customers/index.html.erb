@@ -91,7 +91,7 @@
                   <div><%= c.full_street %></div>
                   <div class="text-[12px]" style="color:var(--muted);"><%= c.locality.label %><%= " · #{c.address_details}" if c.address_details.present? %></div>
                 </td>
-                <td><%= es_date(c.created_at) %></td>
+                <td><%= es_date(c.created_at) %><% if c.created_by %><div class="text-[11px]" style="color:var(--muted);">Alta: <%= c.created_by.name %></div><% end %></td>
                 <td>
                   <div class="flex flex-wrap gap-1 mb-1">
                     <% active_scheds = c.customer_schedules.select(&:active?) %>

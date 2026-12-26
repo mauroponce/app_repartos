@@ -7,6 +7,8 @@ class Company < ApplicationRecord
   before_validation :ensure_buenos_aires_time_zone
   before_validation :activate_water_delivery, if: :new_record?
 
+  has_many :commercial_opportunities, dependent: :destroy
+  has_many :intelligent_reports, dependent: :destroy
   has_many :customer_container_balances, dependent: :delete_all
   has_many :stop_product_lines, dependent: :delete_all
   has_many :customer_products, dependent: :delete_all
@@ -32,6 +34,7 @@ class Company < ApplicationRecord
   has_many :water_account_entries, dependent: :restrict_with_error
   has_many :water_payments, dependent: :restrict_with_error
   has_many :route_reconciliations, dependent: :destroy
+  has_many :route_load_movements, dependent: :restrict_with_error
 
   after_create :seed_default_incident_causes!
   after_create :seed_historical_catalog!, if: :water_delivery?
@@ -39,7 +42,18 @@ class Company < ApplicationRecord
 
   validates :name, :province_name, :time_zone, presence: true
   validates :business_type, inclusion: { in: BUSINESS_TYPES }
+  validates :load_control_mode, inclusion: { in: %w[off informative strict] }
+  validates :commercial_min_purchases, numericality: { only_integer: true, in: 4..8 }
+  validates :commercial_delay_multiplier, numericality: { in: 1.3..2.5 }
+  validates :report_email_frequency, inclusion: { in: %w[daily weekly] }
+  validates :report_email_hour, numericality: { only_integer: true, in: 0..23 }
+  validate :valid_report_email_settings
+  validates :load_control_mode, inclusion: { in: %w[off] }, unless: :water_delivery?
   validates :dynamic_delivery_enabled, inclusion: { in: [ false ] }, unless: :water_delivery?
+  validates :driver_orders_enabled, :driver_spontaneous_sales_enabled, :driver_independent_collections_enabled,
+    :driver_customer_creation_enabled, :driver_customer_recurrence_enabled, :commercial_suggestions_enabled,
+    :report_email_enabled,
+    inclusion: { in: [ false ] }, unless: :water_delivery?
   validate :business_type_immutable, on: :update
   validates :default_departure_time, format: { with: /\A([01]\d|2[0-3]):[0-5]\d\z/, message: "debe tener formato HH:MM" }
   validates :default_service_minutes, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 240 }
@@ -62,6 +76,22 @@ class Company < ApplicationRecord
 
   def admins
     users.where(role: "admin")
+  end
+
+  def valid_report_email_settings
+    unless report_email_days.is_a?(Array) && report_email_days.all? { |day| day.is_a?(Integer) && (1..7).cover?(day) }
+      errors.add(:report_email_days, "deben ser días de la semana válidos")
+    end
+    unless report_email_recipients.is_a?(Array) && report_email_recipients.all? { |email| email.is_a?(String) && email.match?(URI::MailTo::EMAIL_REGEXP) }
+      errors.add(:report_email_recipients, "deben ser correos válidos")
+      return
+    end
+    return unless report_email_enabled?
+
+    errors.add(:report_email_recipients, "elegí al menos un administrador activo") if report_email_recipients.empty?
+    permitted = admins.where(active: true).pluck(:email_address).map(&:downcase)
+    errors.add(:report_email_recipients, "sólo pueden ser administradores activos") unless report_email_recipients.all? { |email| permitted.include?(email.downcase) }
+    errors.add(:report_email_days, "elegí al menos un día") if report_email_days.empty?
   end
 
   def water_delivery?

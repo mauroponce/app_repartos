@@ -28,8 +28,9 @@ module Water
         end
         @payment
       end
-      if changed && @payment.stop&.delivery_route
-        DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: @payment.stop.delivery_route, stop: @payment.stop)
+      if changed && (@payment.delivery_route || @payment.stop&.delivery_route)
+        DriverSync::BroadcastTrackingUpdate.after_commit(
+          delivery_route: @payment.delivery_route || @payment.stop.delivery_route, stop: @payment.stop)
       end
       @payment
     end

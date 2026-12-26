@@ -48,6 +48,8 @@ class Stop < ApplicationRecord
   validates :scheduled_date, presence: true
   validates :status, inclusion: { in: STATUSES }
   validates :position, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+  validates :postponement_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+  validates :postponement_time, format: { with: /\A(?:[01]\d|2[0-3]):[0-5]\d\z/ }, allow_blank: true
   validates :failure_reason, inclusion: { in: FAILURE_REASONS.keys }, allow_blank: true
   validates :payment_method, inclusion: { in: PAYMENT_METHODS.keys }, allow_blank: true
   validates :packages_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
@@ -70,6 +72,7 @@ class Stop < ApplicationRecord
 
   before_validation :set_dynamic_delivery_mode, on: :create
   before_update :mark_manually_changed_water_plan
+  before_update :clear_pending_postponement, if: :closing_pending_postponement?
   after_save :sync_legacy_product_lines
 
   def set_dynamic_delivery_mode
@@ -84,6 +87,10 @@ class Stop < ApplicationRecord
 
   def closed?
     %w[delivered no_purchase partially_delivered not_delivered rescheduled].include?(status)
+  end
+
+  def pending_revisit?
+    status == "pending" && postponed_at.present?
   end
 
   def planning_usual_driver
@@ -165,6 +172,16 @@ class Stop < ApplicationRecord
   end
 
   private
+
+  def closing_pending_postponement?
+    postponed_at.present? && will_save_change_to_status? && status != "pending"
+  end
+
+  def clear_pending_postponement
+    self.postponed_at = nil
+    self.postponement_reason = nil
+    self.postponement_time = nil
+  end
 
   def sync_legacy_product_lines
     StopProductLines::LegacyAdapter.sync!(self)

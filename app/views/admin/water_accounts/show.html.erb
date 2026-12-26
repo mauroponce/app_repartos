@@ -133,7 +133,7 @@
               <% payment = item[:payment] %>
               <% label = entry ? { "opening" => "Saldo inicial", "sale" => "Entrega", "payment" => "Pago recibido", "adjustment" => "Ajuste de saldo", "reversal" => "Reversión" }.fetch(entry.kind) : "Pago recibido" %>
               <% sale_details = Water::OriginalSaleDetails.for(entry) if entry&.kind == "sale" %>
-              <% payment_detail = payment && [("#{payment.method == "cash" ? "Efectivo" : "Transferencia"} · #{payment.source == "office" ? "Administración" : "Repartidor"}"), payment.reference.presence, payment.review_reason.presence, payment.reviewed_by&.name].compact.join(" · ") %>
+              <% payment_detail = payment && [("#{payment.method == "cash" ? "Efectivo" : "Transferencia"} · #{payment.source == "office" ? "Administración" : payment.stop_id ? "Visita ##{payment.stop_id}" : "Cobro independiente"}"), payment.actor&.name, payment.delivery_route&.display_name, payment.reference.presence, payment.review_reason.presence, payment.reviewed_by&.name].compact.join(" · ") %>
               <% detail = entry&.kind == "sale" ? "Visita ##{entry.stop_id} · #{entry.actor&.name || 'Repartidor'}" : payment_detail || [entry&.reason.presence, entry&.actor&.name].compact.join(" · ") %>
               <% amount = entry ? entry.amount : payment.amount %>
               <% status_label = payment ? { "pending" => "Pendiente", "confirmed" => "Confirmado", "rejected" => "Rechazado" }.fetch(payment.status) : nil %>

@@ -328,11 +328,16 @@ class DailyDeliveriesTest < ActionDispatch::IntegrationTest
       delivery_route_id: route.id, delivery_ids: original_ids }
     assert_equal route.id, retry_one.reload.delivery_route_id
     route.update!(status: "published", published_at: Time.current)
-    assert_equal "applied", close_visit(retry_one, status: "rescheduled", date: Date.current + 2, collected: 10).operation.status
-    retry_two = @company.stops.for_date(Date.current + 2).find_by!(customer: @customers.first)
+    second_retry_date = retry_one.scheduled_date + 1
+    travel_to((Date.current + 1).in_time_zone(@company.time_zone).noon) do
+      assert_equal "applied", close_visit(retry_one, status: "rescheduled", date: second_retry_date, collected: 10).operation.status
+    end
+    retry_two = @company.stops.for_date(second_retry_date).find_by!(customer: @customers.first)
     assert_equal BigDecimal("197"), retry_two.amount_to_collect
     published_route_for(retry_two)
-    assert_equal "applied", close_visit(retry_two, status: "delivered", collected: 20).operation.status
+    travel_to(second_retry_date.in_time_zone(@company.time_zone).noon) do
+      assert_equal "applied", close_visit(retry_two, status: "delivered", collected: 20).operation.status
+    end
     assert_equal original_ids, retry_two.deliveries.order(:id).pluck(:id)
     assert_equal 6, DeliveryAttempt.count
     assert_equal [ original.id, retry_one.id, retry_two.id ], @company.deliveries.first.visits_in_order.pluck(:id)

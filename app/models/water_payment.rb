@@ -6,6 +6,7 @@ class WaterPayment < ApplicationRecord
 
   belongs_to :customer
   belongs_to :stop, optional: true
+  belongs_to :delivery_route, optional: true
   belongs_to :sync_operation, optional: true
   belongs_to :actor, class_name: "User", optional: true
   belongs_to :reviewed_by, class_name: "User", optional: true
@@ -38,7 +39,7 @@ class WaterPayment < ApplicationRecord
   end
 
   def immutable_payment_details
-    columns = %w[company_id customer_id stop_id sync_operation_id actor_id amount method source reference received_at office_request_id]
+    columns = %w[company_id customer_id stop_id delivery_route_id sync_operation_id actor_id amount method source reference received_at office_request_id]
     if columns.any? { |column| will_save_change_to_attribute?(column) }
       errors.add(:base, "Los datos del pago no se editan; registrá un ajuste")
     end
@@ -59,6 +60,9 @@ class WaterPayment < ApplicationRecord
   def same_company
     errors.add(:customer, "debe pertenecer a la empresa") if customer && customer.company_id != company_id
     errors.add(:stop, "debe pertenecer al cliente") if stop && (stop.company_id != company_id || stop.customer_id != customer_id)
+    errors.add(:delivery_route, "debe pertenecer a la empresa") if delivery_route && delivery_route.company_id != company_id
+    errors.add(:delivery_route, "debe coincidir con la visita") if new_record? && stop && delivery_route && stop.delivery_route_id != delivery_route_id
+    errors.add(:delivery_route, "debe estar asignada al repartidor") if new_record? && source == "driver" && delivery_route && delivery_route.driver_id != actor_id
     errors.add(:sync_operation, "debe pertenecer a la empresa") if sync_operation && sync_operation.company_id != company_id
     errors.add(:sync_operation, "debe corresponder al actor") if sync_operation && actor && sync_operation.user_id != actor.id
     errors.add(:sync_operation, "debe corresponder a la visita") if sync_operation && stop && sync_operation.stop_id.present? && sync_operation.stop_id != stop.id

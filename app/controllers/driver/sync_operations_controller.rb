@@ -28,8 +28,11 @@ module Driver
       render json: {
         operation_id: result.operation.operation_id,
         status: result.operation.status,
-        scheduled_date: result.operation.delivery_route&.scheduled_date&.iso8601,
+        customer_id: result.operation.customer_id,
+        duplicate_candidate_ids: result.operation.payload["duplicate_candidate_ids"],
+        scheduled_date: (result.operation.delivery_route&.scheduled_date || result.operation.stop&.scheduled_date)&.iso8601,
         idempotent_replay: result.idempotent_replay,
+        load_warnings: result.operation.load_warnings,
         error_message: result.operation.error_message
       }, status: result.operation.status == "applied" ? :ok : :unprocessable_entity
     rescue ArgumentError => e

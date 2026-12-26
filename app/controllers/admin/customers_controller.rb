@@ -35,7 +35,7 @@ module Admin
         sort_orders << street_order.public_send(@direction)
       end
       sort_orders << Customer.arel_table[:id].public_send(@sort == "created_at" ? @direction : "asc")
-      @customers = scope.includes(:locality, :usual_driver, customer_schedules: :usual_driver)
+      @customers = scope.includes(:locality, :usual_driver, :created_by, customer_schedules: :usual_driver)
         .order(*sort_orders).limit(20).offset((@page - 1) * 20)
       if current_company.water_delivery?
         @account_balances = current_company.water_account_entries.where(customer_id: @customers.select(:id)).group(:customer_id).sum(:amount)

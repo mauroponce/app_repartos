@@ -2,6 +2,7 @@ module DriverSync
   # Procesamiento idempotente (por operation_id) de operaciones offline-first de la PWA del repartidor.
   class ProcessOperation
     Result = Struct.new(:operation, :idempotent_replay, keyword_init: true)
+    OpportunityRejected = Class.new(StandardError)
 
     def initialize(user:, params:)
       @user = user
@@ -12,7 +13,9 @@ module DriverSync
     def call
       op_id = @params["operation_id"].to_s.strip
       raise ArgumentError, "operation_id es obligatorio" if op_id.blank?
-      if @params["payload"].is_a?(Hash) && @params["payload"]["payload_version"] == 3 && !op_id.match?(/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i)
+      requires_uuid = %w[postpone_stop create_order create_sale collect_payment create_customer create_schedule replenish_load mark_commercial_opportunity].include?(@params["action"].to_s) ||
+        (@params["payload"].is_a?(Hash) && @params["payload"]["payload_version"] == 3)
+      if requires_uuid && !op_id.match?(/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i)
         raise ArgumentError, "operation_id debe ser un UUID válido"
       end
 
@@ -43,6 +46,23 @@ module DriverSync
           apply_finish_route(sync_op, payload)
         when "close_stop"
           apply_close_stop(sync_op, payload, client_time)
+          if sync_op.status == "applied" && sync_op.stop && sync_op.stop.stop_product_lines.where(operational: true, delivered_quantity: 1..).exists?
+            attribute_commercial_opportunity(payload, sync_op.stop, "close_stop")
+          end
+        when "postpone_stop"
+          apply_postpone_stop(sync_op, payload, client_time)
+        when "create_order", "create_sale"
+          apply_opportunity(sync_op, payload, action, client_time)
+        when "collect_payment"
+          DriverSync::CollectPayment.new(company: @company, user: @user, sync_operation: sync_op, payload: payload).call
+        when "create_customer"
+          DriverSync::CreateCustomer.new(company: @company, user: @user, sync_operation: sync_op, payload: payload).call
+        when "create_schedule"
+          DriverSync::CreateSchedule.new(company: @company, user: @user, sync_operation: sync_op, payload: payload).call
+        when "replenish_load"
+          apply_replenish_load(sync_op, payload)
+        when "mark_commercial_opportunity"
+          apply_mark_commercial_opportunity(sync_op, payload)
         else
           sync_op.status = "rejected"
           sync_op.error_message = "Acción desconocida: #{action}"
@@ -62,18 +82,27 @@ module DriverSync
           Rails.error.report(e, handled: true, context: { sync_operation_id: result.operation.id })
         end
       end
+      if !result.idempotent_replay && result.operation.action == "create_customer" && result.operation.status == "applied" &&
+          result.operation.customer&.location_status == "unlocated"
+        DriverCustomerGeocodingJob.perform_later(result.operation.customer_id)
+      end
+      schedule_report_refresh(result.operation) unless result.idempotent_replay
 
       result
     rescue ActiveRecord::RecordNotUnique
       existing = @company.sync_operations.find_by!(operation_id: op_id)
       raise ArgumentError, "La operación pertenece a otro repartidor" if existing.user_id != @user.id
       Result.new(operation: existing, idempotent_replay: true)
-    rescue ActiveRecord::RecordInvalid, ActiveRecord::RangeError, Water::RecordPayment::InvalidPayment, Water::RecordSale::InvalidSale, Water::ApplyClosure::Conflict => e
+    rescue ActiveRecord::RecordInvalid, ActiveRecord::RangeError, Water::RecordPayment::InvalidPayment, Water::RecordSale::InvalidSale,
+      Water::ApplyClosure::Conflict, DriverSync::CreateOpportunity::InvalidOpportunity,
+      DriverSync::CollectPayment::InvalidCollection, DriverSync::CreateCustomer::InvalidCustomer,
+      DriverSync::CreateSchedule::InvalidSchedule, Water::RecordRouteLoad::InvalidLoad, OpportunityRejected => e
       rejected_op = @company.sync_operations.new(
         user: @user,
         operation_id: op_id,
         action: action,
-        payload: payload,
+        payload: e.is_a?(DriverSync::CreateCustomer::PotentialDuplicate) ?
+          payload.merge("duplicate_candidate_ids" => e.customer_ids) : payload,
         client_recorded_at: client_time,
         processed_at: Time.current,
         stop_id: @authorized_stop_id,
@@ -83,10 +112,169 @@ module DriverSync
           ((e.respond_to?(:record) ? e.record.errors.full_messages.to_sentence.presence : nil) || e.message)
       )
       rejected_op.save!
+      schedule_report_refresh(rejected_op)
       Result.new(operation: rejected_op, idempotent_replay: false)
     end
 
     private
+
+    def apply_postpone_stop(sync_op, payload, client_time)
+      stop = @company.stops.find_by(id: payload["stop_id"])
+      unless stop
+        sync_op.status = "rejected"
+        sync_op.error_message = "La visita no está disponible."
+        return
+      end
+      stop.lock!
+      route = stop.delivery_route
+      sync_op.stop = stop
+      sync_op.delivery_route = route
+      unless route && route.driver_id == @user.id
+        sync_op.status = "rejected"
+        sync_op.error_message = "La visita fue reasignada. Actualizá la jornada antes de volver a posponerla."
+        return
+      end
+      route.lock!
+      @authorized_stop_id = stop.id
+      @authorized_route_id = route.id
+      return if reject_future_route(sync_op, route)
+      unless stop.status == "pending"
+        sync_op.status = "conflict"
+        sync_op.error_message = "La visita ya tiene un resultado. El repaso no modificó ese cierre."
+        return
+      end
+      unless route.status.in?(%w[published in_progress])
+        sync_op.status = "rejected"
+        sync_op.error_message = "La ruta ya no admite repasos."
+        return
+      end
+
+      suggested = payload["suggested_time"].to_s.strip
+      unless suggested.blank? || suggested.match?(/\A(?:[01]\d|2[0-3]):[0-5]\d\z/)
+        sync_op.status = "rejected"
+        sync_op.error_message = "El horario sugerido no es válido."
+        return
+      end
+      reason = payload["reason"].to_s.strip.presence
+      if reason && reason.length > 500
+        sync_op.status = "rejected"
+        sync_op.error_message = "El motivo no puede superar 500 caracteres."
+        return
+      end
+      next_position = route.stops.maximum(:position).to_i + 1
+      # El repaso no modifica precios ni productos; se conserva la versión comercial descargada
+      # para que un cierre offline posterior pueda sincronizarse en el mismo orden.
+      stop.update_columns(position: next_position, postponed_at: client_time || Time.current,
+        postponement_reason: reason, postponement_time: suggested.presence,
+        postponement_count: stop.postponement_count + 1)
+      sync_op.status = "applied"
+    end
+
+    def schedule_report_refresh(operation)
+      return unless @company.water_delivery?
+
+      dates = [ operation.processed_at.in_time_zone(@company.time_zone).to_date,
+        operation.delivery_route&.scheduled_date, operation.stop&.scheduled_date ].compact.uniq
+      dates.each do |date|
+        if @company.intelligent_reports.where("period_start <= ? AND period_end >= ?", date, date).exists?
+          RefreshIntelligentReportsJob.perform_later(@company.id, date)
+        end
+      end
+    rescue StandardError => error
+      Rails.error.report(error, handled: true, context: { sync_operation_id: operation.id })
+    end
+
+    def apply_mark_commercial_opportunity(sync_op, payload)
+      unless @company.water_delivery? && @user.driver? && @user.active?
+        raise OpportunityRejected, "Las sugerencias no están habilitadas para este repartidor."
+      end
+      return sync_op.status = "applied" unless @company.commercial_suggestions_enabled?
+
+      item = @company.commercial_opportunities.find_by(id: payload["commercial_opportunity_id"])
+      return sync_op.status = "applied" unless item
+
+      status = payload["status"].to_s
+      raise OpportunityRejected, "Estado de sugerencia inválido." unless status.in?(%w[contacted dismissed])
+      today = Time.current.in_time_zone(@company.time_zone).to_date
+      observed = Date.iso8601(payload["observed_date"].presence || today.iso8601)
+      raise OpportunityRejected, "La jornada de la sugerencia no es válida." unless observed.between?(today - 90.days, today)
+      routes = @company.delivery_routes.where(driver_id: @user.id, scheduled_date: observed).visible_to_driver
+      points = @company.stops.where(delivery_route_id: routes.select(:id)).includes(:customer).filter_map(&:coordinates)
+      assigned = @company.stops.where(delivery_route_id: routes.select(:id), customer_id: item.customer_id).exists?
+      distance = item.customer.coordinates && points.filter_map { |point| Routing::DistanceCalculator.haversine_km(point, item.customer.coordinates) }.min
+      raise OpportunityRejected, "La sugerencia no corresponde a tu recorrido." unless assigned || (distance && distance <= 3)
+
+      if item.status.in?(%w[pending contacted]) && item.source_signature == payload["source_signature"]
+        item.update!(status: status, handled_by: @user, handled_at: Time.current)
+      end
+      sync_op.customer = item.customer
+      sync_op.status = "applied"
+    rescue ArgumentError
+      raise OpportunityRejected, "La jornada de la sugerencia no es válida."
+    end
+
+    def apply_replenish_load(sync_op, payload)
+      route = @company.delivery_routes.where(driver_id: @user.id, status: %w[published in_progress completed])
+        .find_by(id: payload["delivery_route_id"])
+      raise Water::RecordRouteLoad::InvalidLoad, "Elegí una ruta asignada." unless route
+      route.lock!
+      raise Water::RecordRouteLoad::InvalidLoad, "La jornada todavía no comenzó." if
+        route.scheduled_date > Time.current.in_time_zone(@company.time_zone).to_date
+      sync_op.delivery_route = route
+      sync_op.status = "applied"
+      sync_op.save!
+      Water::RecordRouteLoad.new(route: route, actor: @user, kind: payload["kind"].presence || "replenishment",
+        items: payload["items"], origin: payload["origin"], reason: payload["reason"],
+        sync_operation: sync_op, occurred_at: sync_op.client_recorded_at || Time.current).call
+    end
+
+    def check_route_load(sync_op, stop, payload)
+      return true if @company.load_control_mode == "off"
+
+      quantities = if payload["product_lines"].is_a?(Array)
+        payload["product_lines"].to_h { |line| [ line["product_id"].to_i, line["delivered_quantity"].to_i ] }
+      else
+        @company.products.where(historical_key: %w[water_20l water_12l]).to_h do |product|
+          [ product.id, payload["water_delivered_#{product.historical_key.delete_prefix('water_')}"].to_i ]
+        end
+      end
+      shortages = Water::RouteLoad.new(stop.delivery_route).shortages_for(quantities)
+      return true if shortages.empty?
+
+      sync_op.load_warnings = shortages
+      return true if @company.load_control_mode == "informative"
+
+      sync_op.status = "rejected"
+      sync_op.error_message = "La venta supera la carga disponible: #{shortages.map { |item| item[:name] }.join(', ')}. Pedí una reposición."
+      false
+    end
+
+    def apply_opportunity(sync_op, payload, action, client_time)
+      stop, closure = DriverSync::CreateOpportunity.new(company: @company, user: @user, payload: payload, action: action).call
+      sync_op.stop = stop
+      sync_op.customer = stop.customer
+      sync_op.delivery_route = stop.delivery_route
+      if action == "create_order"
+        sync_op.status = "applied"
+        attribute_commercial_opportunity(payload, stop, action)
+        return
+      end
+
+      sync_op.payload = closure
+      apply_close_stop(sync_op, closure, client_time)
+      raise OpportunityRejected, sync_op.error_message || "No se pudo registrar la venta." unless sync_op.status == "applied"
+      attribute_commercial_opportunity(payload, stop, action)
+    end
+
+    def attribute_commercial_opportunity(payload, stop, action)
+      return unless @company.commercial_suggestions_enabled?
+
+      item = @company.commercial_opportunities.find_by(id: payload["commercial_opportunity_id"], customer_id: stop.customer_id)
+      return unless item&.status.in?(%w[pending contacted]) && item.source_signature == payload["commercial_source_signature"]
+
+      item.update!(status: "converted", result_stop: stop, result_action: action,
+        handled_by: @user, handled_at: Time.current)
+    end
 
     def reject_future_route(sync_op, route)
       return false if route.scheduled_date <= Time.current.in_time_zone(@company.time_zone).to_date
@@ -386,6 +574,7 @@ module DriverSync
       end
 
       sale_value = water_closure.sale_value
+      return unless check_route_load(sync_op, stop, payload)
       confirmed_due = [ stop.customer.water_account_balance + sale_value, 0.to_d ].max
       projected_due = [ confirmed_due - stop.customer.water_pending_transfers, 0.to_d ].max
       if payment_amounts.sum(&:last) > projected_due &&

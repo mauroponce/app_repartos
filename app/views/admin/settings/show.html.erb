@@ -39,6 +39,34 @@
 
     <hr style="border-color:var(--stroke)">
 
+    <% if @company.water_delivery? %>
+      <div class="space-y-3">
+        <h2 class="text-[16px] font-bold">Operaciones del repartidor</h2>
+        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :driver_orders_enabled %> Permitir crear pedidos para planificar</label>
+        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :driver_spontaneous_sales_enabled %> Permitir ventas fuera del recorrido</label>
+        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :driver_independent_collections_enabled %> Permitir cobranzas independientes</label>
+        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :driver_customer_creation_enabled %> Permitir alta de clientes desde el reparto</label>
+        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :driver_customer_recurrence_enabled %> Permitir configurar visitas recurrentes</label>
+        <label class="rh-field"><span>Control de carga durante la jornada</span><%= f.select :load_control_mode, [["Sin control", "off"], ["Informativo: advertir y registrar diferencias", "informative"], ["Estricto: impedir ventas que superen la carga", "strict"]], {}, class: "rh-select" %></label>
+        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :commercial_suggestions_enabled %> Mostrar oportunidades comerciales basadas en compras reales</label>
+        <details class="text-[13px]"><summary>Umbrales de sugerencias</summary><div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+          <label class="rh-field"><span>Compras mínimas para analizar</span><%= f.select :commercial_min_purchases, [["4 compras", 4], ["5 compras", 5], ["6 compras", 6], ["8 compras", 8]], {}, class: "rh-select" %></label>
+          <label class="rh-field"><span>Demora para sugerir reposición</span><%= f.select :commercial_delay_multiplier, [["50% más que lo habitual", 1.5], ["80% más que lo habitual", 1.8], ["El doble de lo habitual", 2.0]], {}, class: "rh-select" %></label>
+        </div></details>
+        <details class="text-[13px]"><summary>Informe inteligente por correo</summary><div class="space-y-3 mt-3">
+          <label class="flex items-center gap-2"><%= f.check_box :report_email_enabled %> Enviar informe automáticamente</label>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="rh-field"><span>Frecuencia</span><%= f.select :report_email_frequency, [["Diario", "daily"], ["Semanal", "weekly"]], {}, class: "rh-select" %></label>
+            <label class="rh-field"><span>Hora local</span><%= f.select :report_email_hour, (0..23).map { |hour| [ format("%02d:00", hour), hour ] }, {}, class: "rh-select" %></label>
+          </div>
+          <div><strong>Días de envío</strong><div class="flex flex-wrap gap-3 mt-1"><% %w[Lunes Martes Miércoles Jueves Viernes Sábado Domingo].each_with_index do |label, index| %><label class="flex items-center gap-1"><%= check_box_tag "company[report_email_days][]", index + 1, @company.report_email_days.include?(index + 1) %><%= label %></label><% end %></div><%= hidden_field_tag "company[report_email_days][]", "" %></div>
+          <div><strong>Destinatarios (administradores activos)</strong><div class="flex flex-wrap gap-3 mt-1"><% @company.admins.where(active: true).order(:name).each do |admin| %><label class="flex items-center gap-1"><%= check_box_tag "company[report_email_recipients][]", admin.email_address, @company.report_email_recipients.include?(admin.email_address) %><%= admin.name %></label><% end %></div><%= hidden_field_tag "company[report_email_recipients][]", "" %></div>
+          <p style="color:var(--muted)">El envío diario se sugiere al finalizar la jornada. El correo muestra el resumen y requiere iniciar sesión para abrir detalles.</p>
+        </div></details>
+      </div>
+      <hr style="border-color:var(--stroke)">
+    <% end %>
+
     <div class="space-y-3">
       <h2 class="text-[16px] font-bold">Reparto de agua en bidones</h2>
       <% if @company.water_delivery? %>

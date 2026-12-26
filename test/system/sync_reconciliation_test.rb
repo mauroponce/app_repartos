@@ -145,6 +145,8 @@ class SyncReconciliationTest < ApplicationSystemTestCase
       find("[data-driver-pwa-target='pendingBadge']").click
       assert_text "Al día", wait: 25
       click_button "Incidencias"
+      assert_text "No tenés incidencias pendientes"
+      find("summary", text: "Historial de incidencias").click
       assert_text "Cierre conciliado"
       assert_text "Mismo cierre y cobro"
       find("button[title='Cerrar sesión']").click

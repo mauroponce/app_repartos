@@ -130,6 +130,15 @@ export const OfflineDB = {
     return rec?.data || null
   },
 
+  async saveOpportunityCatalog(data) {
+    return withStore("cache", "readwrite", (s) => s.put({ key: "opportunities", data, saved_at: Date.now() }))
+  },
+
+  async loadOpportunityCatalog() {
+    const record = await withStore("cache", "readonly", (s) => s.get("opportunities"))
+    return record?.data || null
+  },
+
   async saveResolutions(resolutions) {
     const db = await openDB()
     return new Promise((resolve, reject) => {
@@ -203,6 +212,62 @@ export const OfflineDB = {
   async enqueueOperation(op, updateSnapshot) {
     if (updateSnapshot) return this.enqueueClosure(op, [], null, updateSnapshot)
     return withStore("operations", "readwrite", (s) => s.add(op))
+  },
+
+  async resolveCreatedCustomer(operationId, customerId) {
+    const db = await openDB()
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["operations", "cache"], "readwrite")
+      const store = tx.objectStore("operations")
+      const query = store.getAll()
+      query.onsuccess = () => {
+        query.result.forEach((op) => {
+          if (op.payload?.customer_creation_operation_id !== operationId) return
+          store.put({ ...op, payload: { ...op.payload, customer_id: customerId } })
+        })
+        const cached = tx.objectStore("cache").get("opportunities")
+        cached.onsuccess = () => {
+          if (!cached.result?.data) return
+          const catalog = cached.result.data
+          catalog.customers = (catalog.customers || []).map((item) => item.id === `local:${operationId}` ?
+            { ...item, id: customerId } : item)
+          tx.objectStore("cache").put(cached.result)
+        }
+      }
+      tx.oncomplete = resolve
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error || new Error("No se pudo vincular el cliente nuevo"))
+    })
+  },
+
+  async resolveRejectedCustomer(operationId, customerId, replacementOperation = null) {
+    const db = await openDB()
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["operations", "cache"], "readwrite")
+      const store = tx.objectStore("operations")
+      const original = store.get(operationId)
+      original.onsuccess = () => {
+        if (!original.result || original.result.sync_state !== "rejected") { tx.abort(); return }
+        const query = store.getAll()
+        query.onsuccess = () => {
+          const nextId = replacementOperation?.operation_id
+          query.result.forEach((op) => {
+            if (op.payload?.customer_creation_operation_id !== operationId) return
+            store.put({ ...op, payload: { ...op.payload,
+              customer_id: nextId ? `local:${nextId}` : customerId,
+              customer_creation_operation_id: nextId || null } })
+          })
+          if (replacementOperation) store.add(replacementOperation)
+          store.delete(operationId)
+          tx.objectStore("cache").put({ key: `customer_resolution:${operationId}`,
+            data: { original: original.result, replacement_operation_id: nextId || null,
+              existing_customer_id: customerId || null, resolved_at: new Date().toISOString() } })
+        }
+      }
+      tx.oncomplete = resolve
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error || new Error("No se pudo resolver el alta pendiente"))
+    })
   },
 
   async enqueueClosure(op, evidences, revisingOperationId, updateSnapshot) {

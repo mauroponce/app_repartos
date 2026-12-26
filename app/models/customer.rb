@@ -12,6 +12,7 @@ class Customer < ApplicationRecord
   }.freeze
 
   belongs_to :locality
+  belongs_to :created_by, class_name: "User", optional: true
   belongs_to :usual_driver, class_name: "User", optional: true
   has_many :customer_container_balances, dependent: :destroy
   has_many :customer_products, dependent: :destroy
@@ -21,6 +22,7 @@ class Customer < ApplicationRecord
   has_many :water_container_movements, dependent: :restrict_with_error
   has_many :water_account_entries, dependent: :restrict_with_error
   has_many :water_payments, dependent: :restrict_with_error
+  has_many :commercial_opportunities, dependent: :destroy
 
   accepts_nested_attributes_for :customer_schedules, allow_destroy: true, reject_if: :all_blank
 
@@ -39,6 +41,7 @@ class Customer < ApplicationRecord
   validate :validate_coordinates_and_confirmation
   validate :validate_locality_in_company_province
   validate :validate_usual_driver_tenant
+  validate :validate_creator_tenant
   validate :validate_water_usual_sizes
   before_validation :invalidate_changed_address
   before_validation :normalize_blank_water_name
@@ -163,6 +166,10 @@ class Customer < ApplicationRecord
     if usual_driver.company_id != company_id
       errors.add(:usual_driver, "debe pertenecer a la misma empresa")
     end
+  end
+
+  def validate_creator_tenant
+    errors.add(:created_by, "debe pertenecer a la misma empresa") if created_by && created_by.company_id != company_id
   end
 
   def validate_water_usual_sizes

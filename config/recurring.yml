@@ -10,6 +10,12 @@
 #     schedule: at 5am every day
 
 development:
+  send_intelligent_reports:
+    class: SendIntelligentReportsJob
+    schedule: every hour at minute 5
+  refresh_commercial_opportunities:
+    class: RefreshCommercialOpportunitiesJob
+    schedule: every day at 5am
   purge_expired_water_workbook_v2_drafts:
     class: PurgeExpiredWaterWorkbookV2DraftsJob
     schedule: every day at 4am
@@ -19,6 +25,12 @@ development:
     schedule: every day at 3am
 
 production:
+  send_intelligent_reports:
+    class: SendIntelligentReportsJob
+    schedule: every hour at minute 5
+  refresh_commercial_opportunities:
+    class: RefreshCommercialOpportunitiesJob
+    schedule: every day at 5am
   purge_expired_water_workbook_v2_drafts:
     class: PurgeExpiredWaterWorkbookV2DraftsJob
     schedule: every day at 4am

@@ -27,6 +27,19 @@
     const same = await probe(1, 1, "read")
     const protectedLogout = await probe(1, 1, "clear-pending")
     const multiDate = await probe(1, 1, "multi-date")
+    const opportunityWrite = await probe(1, 1, "opportunity-write")
+    const opportunityRead = await probe(1, 1, "opportunity-read")
+    const otherOpportunity = await probe(1, 2, "opportunity-read")
+    const customerDependency = await probe(3, 3, "customer-dependency")
+    const customerClear = await probe(3, 3, "customer-clear")
+    const loadWrite = await probe(4, 4, "load-write")
+    const loadRead = await probe(4, 4, "load-read")
+    const loadOther = await probe(4, 5, "load-read")
+    const loadClear = await probe(4, 4, "load-clear")
+    const revisitWrite = await probe(5, 5, "revisit-write")
+    const revisitRead = await probe(5, 5, "revisit-read")
+    const revisitOther = await probe(5, 6, "revisit-read")
+    const revisitClear = await probe(5, 5, "revisit-clear")
     const otherResolution = await probe(1, 2, "read")
     const companyResolution = await probe(2, 1, "read")
     // Simular una migración futura sin cambiar la versión de producción.
@@ -96,12 +109,17 @@
       }
     })
     await new Promise((resolve) => { const request = indexedDB.deleteDatabase("rutahoy_driver_pwa_v1"); request.onsuccess = resolve })
-    const valid = first.ok && multiDate.ok && otherResolution.resolutions === 0 && companyResolution.resolutions === 0 && duplicate.rejected && duplicate.routeRejected && duplicate.evidenceRejected && duplicate.rolledBack && duplicate.quantity === 2 && duplicate.evidences === 1 && other.snapshot === null && other.operations === 0 &&
+    const valid = first.ok && multiDate.ok && opportunityWrite.ok && customerDependency.ok && customerClear.ok &&
+      revisitWrite.ok && revisitRead.ok && !revisitOther.ok && revisitClear.ok &&
+      loadWrite.duplicateRejected && loadRead.available === 6 && loadRead.operation?.payload?.items?.[0]?.quantity === 4 &&
+      loadOther.available === undefined && !loadOther.operation && loadClear.ok && opportunityRead.catalog?.customers?.[0]?.id === 7 &&
+      opportunityRead.operation?.payload?.scheduled_date === "2026-12-24" && otherOpportunity.catalog === null && !otherOpportunity.operation &&
+      otherResolution.resolutions === 0 && companyResolution.resolutions === 0 && duplicate.rejected && duplicate.routeRejected && duplicate.evidenceRejected && duplicate.rolledBack && duplicate.quantity === 2 && duplicate.evidences === 1 && other.snapshot === null && other.operations === 0 &&
       otherCompany.snapshot === null && otherCompany.operations === 0 &&
       same.snapshot?.secret === "empresa 1" && same.operations === 1 && protectedLogout.rejected &&
       protectedLogout.operations === 1 && protectedLogout.snapshot?.secret === "empresa 1" && cleared.ok &&
       after.snapshot === null && after.operations === 0 && legacy.count === 1 && legacyStillPresent && upgradePreserves
-    document.querySelector("#result").textContent = valid ? "PASS: aislamiento, cierre y actualización de IndexedDB" : `FAIL: ${JSON.stringify({ first, duplicate, other, otherCompany, same, protectedLogout, upgradePreserves, cleared, after, legacy, legacyStillPresent })}`
+    document.querySelector("#result").textContent = valid ? "PASS: aislamiento, operaciones y catálogo de IndexedDB" : `FAIL: ${JSON.stringify({ first, duplicate, other, otherCompany, same, opportunityRead, otherOpportunity, protectedLogout, upgradePreserves, cleared, after, legacy, legacyStillPresent })}`
   } catch (error) {
     document.querySelector("#result").textContent = `FAIL: ${error.message}`
   }

@@ -50,6 +50,72 @@
         resolutions.some((item) => item.operation_id === first.operation_id && item.resolution_reason === "Duplicado") }
       await OfflineDB.removeOperation(second.operation_id)
       await OfflineDB.removeEvidence("date-evidence")
+    } else if (action === "opportunity-write") {
+      await OfflineDB.saveOpportunityCatalog({ company_id: 1, user_id: 1, customers: [{ id: 7, name: "Cliente" }] })
+      await OfflineDB.enqueueOperation({ operation_id: "opportunity-one", action_type: "create_order", date: "2026-12-20",
+        payload: { customer_id: 7, scheduled_date: "2026-12-24", products: [{ product_id: 4, quantity: 2, unit_price: "1000" }] } })
+      result = { ok: true }
+    } else if (action === "opportunity-read") {
+      result = { catalog: await OfflineDB.loadOpportunityCatalog(),
+        operation: (await OfflineDB.listOperations()).find((op) => op.operation_id === "opportunity-one") }
+    } else if (action === "customer-dependency") {
+      await OfflineDB.saveOpportunityCatalog({ customers: [{ id: "local:new-one", name: "Cliente local" }] })
+      await OfflineDB.enqueueOperation({ operation_id: "new-one", action_type: "create_customer", payload: { name: "Cliente local" } })
+      await OfflineDB.enqueueOperation({ operation_id: "sale-one", action_type: "create_sale", payload: {
+        customer_id: "local:new-one", customer_creation_operation_id: "new-one", products: [{ product_id: 3, quantity: 1 }] } })
+      await OfflineDB.resolveCreatedCustomer("new-one", 42)
+      const mapped = (await OfflineDB.listOperations()).find((item) => item.operation_id === "sale-one")
+      const catalog = await OfflineDB.loadOpportunityCatalog()
+      await OfflineDB.enqueueOperation({ operation_id: "new-two", action_type: "create_customer", sync_state: "rejected",
+        payload: { name: "Cliente compartido", duplicate_candidate_ids: [7] } })
+      await OfflineDB.enqueueOperation({ operation_id: "order-two", action_type: "create_order", payload: {
+        customer_id: "local:new-two", customer_creation_operation_id: "new-two", products: [{ product_id: 3, quantity: 2 }] } })
+      await OfflineDB.resolveRejectedCustomer("new-two", 7)
+      const operations = await OfflineDB.listOperations()
+      const linked = operations.find((item) => item.operation_id === "order-two")
+      result = { ok: mapped?.payload.customer_id === 42 && catalog.customers[0].id === 42 &&
+        linked?.payload.customer_id === 7 && linked?.payload.customer_creation_operation_id === null &&
+        !operations.some((item) => item.operation_id === "new-two") }
+    } else if (action === "customer-clear") {
+      for (const op of await OfflineDB.listOperations()) await OfflineDB.removeOperation(op.operation_id)
+      result = { ok: (await OfflineDB.listOperations()).length === 0 }
+    } else if (action === "revisit-write") {
+      const operation = { operation_id: "revisit-one", action_type: "postpone_stop", date: "2026-12-20",
+        client_recorded_at: "2026-12-20T15:00:00Z", payload: { stop_id: 11, reason: "Cerrado", suggested_time: "16:30" }, created_at: Date.now() }
+      await OfflineDB.saveSnapshot(operation.date, { date: operation.date, routes: [{ id: 7, stops: [{ id: 11, position: 1, status: "pending" }] }] })
+      await OfflineDB.enqueueOperation(operation, (snapshot) => {
+        snapshot.routes[0].stops[0].position = 2
+        snapshot.routes[0].stops[0].postponement_time = operation.payload.suggested_time
+        return snapshot
+      })
+      result = { ok: true }
+    } else if (action === "revisit-read") {
+      const snapshot = await OfflineDB.loadSnapshot("2026-12-20")
+      const operation = (await OfflineDB.listOperations()).find((item) => item.operation_id === "revisit-one")
+      result = { ok: snapshot?.routes?.[0]?.stops?.[0]?.position === 2 &&
+        snapshot.routes[0].stops[0].postponement_time === "16:30" && operation?.payload.reason === "Cerrado" }
+    } else if (action === "revisit-clear") {
+      await OfflineDB.removeOperation("revisit-one")
+      await OfflineDB.clearIdentity()
+      result = { ok: true }
+    } else if (action === "load-write") {
+      await OfflineDB.saveSnapshot("2026-12-20", { routes: [{ id: 9, load: { products: [{ id: 3, available: 2 }] } }] })
+      const operation = { operation_id: "load-one", action_type: "replenish_load", date: "2026-12-20",
+        payload: { delivery_route_id: 9, kind: "replenishment", origin: "Depósito", items: [{ product_id: 3, quantity: 4 }] } }
+      await OfflineDB.enqueueClosure(operation, [], null, (snapshot) => {
+        snapshot.routes[0].load.products[0].available += 4
+        return snapshot
+      })
+      let duplicateRejected = false
+      try { await OfflineDB.enqueueOperation(operation) } catch (_) { duplicateRejected = true }
+      result = { duplicateRejected }
+    } else if (action === "load-read") {
+      result = { available: (await OfflineDB.loadSnapshot("2026-12-20"))?.routes?.[0]?.load?.products?.[0]?.available,
+        operation: (await OfflineDB.listOperations()).find((item) => item.operation_id === "load-one") }
+    } else if (action === "load-clear") {
+      await OfflineDB.removeOperation("load-one")
+      await OfflineDB.clearIdentity()
+      result = { ok: true }
     } else if (action === "clear-pending") {
       let rejected = false
       try { await OfflineDB.clearIdentity() } catch (_) { rejected = true }
@@ -57,6 +123,7 @@
         snapshot: await OfflineDB.loadSnapshot("2026-12-20") }
     } else if (action === "clear") {
       await OfflineDB.removeOperation("operation-one")
+      await OfflineDB.removeOperation("opportunity-one")
       await OfflineDB.clearIdentity()
       OfflineDB.setIdentity(1, 2)
       result = { ok: (await OfflineDB.loadSnapshot("2026-12-20")) === null }

@@ -46,10 +46,14 @@ module NavigationHelper
       {
         key: :analyze,
         label: "Analizar",
-        disabled: true,
-        badge: "Próximamente",
-        controllers: [],
-        items: []
+        path: admin_intelligent_reports_path,
+        disabled: !current_company&.water_delivery?,
+        badge: current_company&.water_delivery? ? nil : "Próximamente",
+        controllers: %w[commercial_opportunities intelligent_reports],
+        items: current_company&.water_delivery? ? [
+          { label: "Informe inteligente", path: admin_intelligent_reports_path, icon: "ChartColumn", controllers: %w[intelligent_reports] },
+          { label: "Oportunidades", path: admin_commercial_opportunities_path, icon: "Lightbulb", controllers: %w[commercial_opportunities] }
+        ] : []
       }
     ]
   end

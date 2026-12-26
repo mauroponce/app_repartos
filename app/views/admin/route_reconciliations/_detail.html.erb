@@ -21,6 +21,15 @@
       <div>Efectivo esperado <%= show_amount.call(@reconciliation.expected_cash) %> · Contado <%= show_amount.call(@reconciliation.counted_cash) %> · Diferencia <%= show_amount.call(@reconciliation.difference) %></div>
       <% if @reconciliation.reason.present? %><div>Motivo: <%= @reconciliation.reason %></div><% end %>
       <% if @reconciliation.needs_review? %><div style="color:var(--amber);">Hubo movimientos o confirmaciones después de rendir. Efectivo actual: <%= show_amount.call(@expected_cash) %> (variación <%= show_amount.call(@expected_cash - @reconciliation.expected_cash) %>); cobros confirmados actuales: <%= show_amount.call(@collected_total) %> (variación <%= show_amount.call(@collected_total - @reconciliation.collected_total) %>). Revisá el detalle sin alterar la rendición original.</div><% end %>
+      <% if @reconciliation.load_snapshot.present? %>
+        <div>Mercadería y envases recibidos: <%= @reconciliation.load_snapshot.fetch("differences", []).empty? ? "sin diferencias" : "con diferencias" %>.</div>
+        <% @reconciliation.load_snapshot.fetch("differences", []).each do |item| %><div style="color:var(--amber);"><%= item["item"] %>: <%= item["difference"] > 0 ? "+" : "" %><%= item["difference"] %></div><% end %>
+        <% if @reconciliation.load_snapshot["reason"].present? %><div>Motivo físico: <%= @reconciliation.load_snapshot["reason"] %></div><% end %>
+        <details><summary>Ver conteo físico</summary>
+          <% @reconciliation.load_snapshot.fetch("confirmed", {}).fetch("products", []).each do |row| %><div><%= row["name"] %> · esperado <%= row["available"] %> · recibido <%= @reconciliation.load_snapshot.fetch("counted_products", {})[row["id"].to_s] %></div><% end %>
+          <% @reconciliation.load_snapshot.fetch("confirmed", {}).fetch("containers", []).each do |row| %><div><%= row["name"] %> (vacíos) · esperado <%= row["expected"] %> · recibido <%= @reconciliation.load_snapshot.fetch("counted_containers", {})[row["id"].to_s] %></div><% end %>
+        </details>
+      <% end %>
     </div>
   <% elsif @can_confirm %>
     <%= form_with url: confirm_reconciliation_admin_delivery_route_path(@route), method: :post, data: { turbo_frame: "_top" }, class: "rh-card p-4 space-y-3" do |f| %>
@@ -31,12 +40,57 @@
       <h2 class="font-bold">Confirmar efectivo</h2>
       <label class="rh-field"><span>Efectivo contado (ARS)</span><%= f.number_field :counted_cash, min: 0, step: 0.01, required: true, class: "rh-input" %></label>
       <label class="rh-field"><span>Motivo si hay diferencia</span><%= f.text_area :reason, class: "rh-textarea" %></label>
+      <% if @load_summary %>
+        <h3 class="font-bold">Mercadería recibida</h3>
+        <% @load_summary[:products].each do |row| %>
+          <label class="rh-field"><span><%= row[:name] %> · esperado <%= row[:available] %></span><%= number_field_tag "product_counts[#{row[:id]}]", [row[:available], 0].max, min: 0, required: true, class: "rh-input" %></label>
+        <% end %>
+        <h3 class="font-bold">Envases vacíos recibidos</h3>
+        <% @load_summary[:containers].each do |row| %>
+          <label class="rh-field"><span><%= row[:name] %> · esperado <%= row[:expected] %></span><%= number_field_tag "container_counts[#{row[:id]}]", [row[:expected], 0].max, min: 0, required: true, class: "rh-input" %></label>
+        <% end %>
+        <label class="rh-field"><span>Motivo si hay diferencia física</span><%= text_area_tag :load_reason, nil, class: "rh-textarea" %></label>
+      <% end %>
       <%= f.submit "Confirmar rendición", class: "btn-primary" %>
     <% end %>
   <% else %>
     <div class="rh-card p-4 text-[13px]" style="color:var(--amber);">Cerrá y sincronizá todas las visitas de esta ruta antes de rendir.</div>
   <% end %>
   <% if current_company.water_delivery? %>
+  <% if @load_summary %>
+    <div class="rh-card p-4 text-[13px] space-y-3">
+      <h2 class="font-bold">Carga de la ruta</h2>
+      <p>La sugerencia toma las visitas planificadas. Registrá la carga efectiva, incluso si es distinta.</p>
+      <% @load_summary[:products].each do |row| %>
+        <div><strong><%= row[:name] %></strong> · sugerido <%= row[:suggested] %> · inicial <%= row[:initial] %> · reposiciones <%= row[:replenished] %> · recuperado <%= row[:recovered_products] %> · entregado <%= row[:delivered] %> · devuelto al depósito <%= row[:returned] %> · merma <%= row[:lost] %> · ajustes <%= row[:adjusted] %> · <strong>disponible <%= row[:available] %></strong></div>
+      <% end %>
+      <% if @load_summary[:containers].any? %><h3 class="font-bold">Envases vacíos</h3><% @load_summary[:containers].each do |row| %><div><%= row[:name] %> · recuperados <%= row[:recovered] %> · esperados <%= row[:expected] %></div><% end %><% end %>
+      <% if @load_movements.any? %><details><summary>Historial de movimientos</summary><% @load_movements.each do |movement| %><div><%= l(movement.occurred_at, format: :short) %> · <%= movement.actor.name %> · <%= movement.kind.humanize %> · <%= movement.product&.name || movement.returnable_container_type&.name %> × <%= movement.quantity %> · <%= movement.origin %><%= " · #{movement.reason}" if movement.reason.present? %></div><% end %></details><% end %>
+      <% if @load_warnings.any? %><div style="color:var(--amber);"><strong>Ventas que superaron la carga registrada</strong><% @load_warnings.each do |operation| %><div>Visita #<%= operation.stop_id %> · <%= l(operation.created_at, format: :short) %> · <%= operation.load_warnings.map { |item| "#{item['name']}: #{item['requested']} vendidos, #{item['available']} disponibles" }.join(" · ") %></div><% end %></div><% end %>
+    </div>
+    <% unless @reconciliation %>
+      <div class="rh-card p-4 text-[13px] space-y-3"><h2 class="font-bold">Registrar mercadería</h2>
+        <%= form_with url: record_load_admin_delivery_route_path(@route), method: :post, class: "space-y-2" do %>
+          <label class="rh-field"><span>Movimiento</span><%= select_tag :kind, options_for_select([["Carga inicial", "initial"], ["Reposición", "replenishment"], ["Producto devuelto por cliente", "customer_return"], ["Devolución al depósito", "return_to_depot"], ["Pérdida", "loss"], ["Rotura", "breakage"], ["Ajuste autorizado a favor", "adjustment_in"], ["Ajuste autorizado en contra", "adjustment_out"]]), class: "rh-select" %></label>
+          <% @load_products.each_with_index do |product, index| %>
+            <div class="grid grid-cols-[1fr_88px] gap-2 items-center"><%= hidden_field_tag "items[#{index}][product_id]", product.id %><span><%= product.name %> <small>(sugerido <%= @load_summary[:products].find { |row| row[:id] == product.id }&.fetch(:suggested, 0) || 0 %>)</small></span><%= number_field_tag "items[#{index}][quantity]", nil, min: 0, inputmode: "numeric", class: "rh-input", aria: { label: "Cantidad de #{product.name}" } %></div>
+          <% end %>
+          <label class="rh-field"><span>Origen o destino</span><%= text_field_tag :origin, "Depósito", required: true, class: "rh-input" %></label>
+          <label class="rh-field"><span>Motivo si hay pérdida o rotura</span><%= text_field_tag :reason, nil, class: "rh-input" %></label>
+          <%= submit_tag "Registrar movimiento", class: "btn-primary" %>
+        <% end %>
+        <details><summary>Registrar envases vacíos</summary>
+          <%= form_with url: record_load_admin_delivery_route_path(@route), method: :post, class: "space-y-2 mt-2" do %>
+            <label class="rh-field"><span>Movimiento</span><%= select_tag :kind, options_for_select([["Vacíos cargados", "container_load"], ["Vacíos devueltos al depósito", "container_return"], ["Pérdida", "loss"], ["Rotura", "breakage"], ["Ajuste autorizado a favor", "adjustment_in"], ["Ajuste autorizado en contra", "adjustment_out"]]), class: "rh-select" %></label>
+            <% @load_container_types.each_with_index do |type, index| %><div class="grid grid-cols-[1fr_88px] gap-2 items-center"><%= hidden_field_tag "items[#{index}][returnable_container_type_id]", type.id %><span><%= type.name %></span><%= number_field_tag "items[#{index}][quantity]", nil, min: 0, inputmode: "numeric", class: "rh-input", aria: { label: "Cantidad de #{type.name}" } %></div><% end %>
+            <label class="rh-field"><span>Origen o destino</span><%= text_field_tag :origin, "Depósito", required: true, class: "rh-input" %></label>
+            <label class="rh-field"><span>Motivo si hay pérdida o rotura</span><%= text_field_tag :reason, nil, class: "rh-input" %></label>
+            <%= submit_tag "Registrar envases", class: "btn-primary" %>
+          <% end %>
+        </details>
+      </div>
+    <% end %>
+  <% end %>
   <div class="rh-card p-4 text-[13px] space-y-2">
     <h2 class="font-bold">Productos entregados</h2>
     <% if @delivered_products.empty? %><p>Sin productos entregados.</p><% end %>
@@ -46,6 +100,14 @@
   <div class="rh-card overflow-x-auto"><table class="rh-table"><thead><tr><th>Visita</th><th>Resultado</th><th>Venta real</th><th>Efectivo</th><th>Transferencia confirmada</th><th>A revisar</th></tr></thead><tbody>
     <% @stops.each do |stop| %><tr><td><%= stop.customer.display_name %> · #<%= stop.id %></td><td><%= Stop::STATUS_LABELS[stop.status] %></td><td><%= show_amount.call(current_company.water_delivery? ? water_effective_sale(stop) : stop.water_delivered_value) %></td><td><%= show_amount.call(@route_payments.select { |p| p.stop_id == stop.id && p.method == "cash" && p.source == "driver" }.sum(&:amount)) %></td><td><%= show_amount.call(@route_payments.select { |p| p.stop_id == stop.id && p.method == "transfer" && p.status == "confirmed" && p.source == "driver" }.sum(&:amount)) %></td><td><%= show_amount.call(@route_payments.select { |p| p.stop_id == stop.id && p.method == "transfer" && p.status == "pending" && p.source == "driver" }.sum(&:amount)) %></td></tr><% end %>
   </tbody></table></div>
+  <% independent = @route_payments.select { |payment| payment.stop_id.nil? } %>
+  <% if independent.any? %>
+    <div class="rh-card p-4 text-[13px] space-y-2"><h2 class="font-bold">Cobranzas independientes</h2>
+      <% independent.each do |payment| %>
+        <div><%= l(payment.received_at, format: :short) %> · <%= payment.customer.display_name %> · <%= payment.actor&.name %> · <%= payment.method == "cash" ? "Efectivo" : "Transferencia" %> <%= show_amount.call(payment.amount) %> · <%= payment.status == "pending" ? "A confirmar" : "Confirmado" %><%= " · #{payment.reference}" if payment.reference.present? %></div>
+      <% end %>
+    </div>
+  <% end %>
   <% else %>
   <div class="rh-card overflow-x-auto"><table class="rh-table"><thead><tr><th>Visita</th><th>Resultado</th><th>Cobrado</th><th>Medio</th><th>Saldo entregado</th></tr></thead><tbody>
     <% @stops.each do |stop| %><tr><td><%= stop.customer.display_name %> · #<%= stop.id %></td><td><%= Stop::STATUS_LABELS[stop.status] %></td><td><%= show_amount.call(stop.collected_amount || 0) %></td><td><%= Stop::PAYMENT_METHODS[stop.payment_method] || "—" %></td><td><%= show_amount.call(stop.water_delivered_balance) %></td></tr><% end %>

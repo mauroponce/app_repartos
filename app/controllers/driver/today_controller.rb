@@ -12,7 +12,7 @@ module Driver
         .for_date(@date)
         .where(driver_id: current_user.id)
         .visible_to_driver
-        .includes(:vehicle, stops: [ { customer: :locality }, :stop_evidences, :attempted_deliveries, :water_payments ])
+        .includes(:vehicle, :route_reconciliation, stops: [ { customer: :locality }, :stop_evidences, :attempted_deliveries, :water_payments ])
         .order(:departure_time, :id)
 
       if current_company.water_delivery?
@@ -45,6 +45,10 @@ module Driver
         water_sizes: current_company.water_sizes,
         water_enabled: current_company.water_enabled?,
         company_id: current_company.id,
+        load_control_mode: current_company.water_delivery? ? current_company.load_control_mode : "off",
+        **(current_company.water_delivery? && current_company.load_control_mode != "off" ? {
+          load_catalog: current_company.products.where(active: true).order(:position, :id).pluck(:id, :name, :sale_unit).map { |id, name, unit| { id: id, name: name, unit: unit } }
+        } : {}),
         user_id: current_user.id,
         driver_name: current_user.name,
         fetched_at: Time.current.iso8601,
@@ -61,12 +65,18 @@ module Driver
             departure_time: route.departure_time,
             estimated_finish_time: route.estimated_finish_time,
             vehicle: route.vehicle&.display_name,
+            **(current_company.water_delivery? && current_company.load_control_mode != "off" ?
+              { load: Water::RouteLoad.new(route).summary, load_reconciled: route.route_reconciliation.present? } : {}),
             stops: route.stops.map do |stop|
               {
                 id: stop.id,
                 customer_id: stop.customer_id,
                 position: stop.position,
                 status: stop.status,
+                postponed_at: stop.postponed_at&.iso8601,
+                postponement_reason: stop.postponement_reason,
+                postponement_time: stop.postponement_time,
+                postponement_count: stop.postponement_count,
                 customer_name: stop.customer.display_name,
                 customer_phone: stop.customer.phone,
                 address: stop.customer.full_address,

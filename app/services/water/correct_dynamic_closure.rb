@@ -220,7 +220,7 @@ module Water
     end
 
     def original_state!
-      operations = @stop.sync_operations.where(action: "close_stop", status: "applied").to_a
+      operations = @stop.sync_operations.where(action: %w[close_stop create_sale], status: "applied").to_a
       raise InvalidCorrection, "No se pudo identificar el cierre original." unless operations.one?
       operation = operations.first
       payload = operation.payload

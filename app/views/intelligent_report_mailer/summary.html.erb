@@ -1,0 +1,13 @@
+<div style="max-width:600px;margin:auto;padding:20px;font-family:Arial,sans-serif;color:#183153;line-height:1.5">
+  <h1 style="font-size:22px">Informe de <%= @company.name %></h1>
+  <p><%= @data[:executive] %></p>
+  <% if @data[:preliminary] %><p style="color:#9a5d00"><strong>Preliminar:</strong> hay datos pendientes de sincronización o cierre.</p><% end %>
+  <h2 style="font-size:17px">Resultados</h2>
+  <p>Ventas: <strong><%= number_to_currency(@data.dig(:metrics, :sales), unit: "$", separator: ",", delimiter: ".") %></strong><br>
+    Efectivo: <strong><%= number_to_currency(@data.dig(:metrics, :cash), unit: "$", separator: ",", delimiter: ".") %></strong><br>
+    Transferencias confirmadas: <strong><%= number_to_currency(@data.dig(:metrics, :transfers), unit: "$", separator: ",", delimiter: ".") %></strong><br>
+    Transferencias pendientes: <strong><%= number_to_currency(@data.dig(:metrics, :transfers_pending), unit: "$", separator: ",", delimiter: ".") %></strong></p>
+  <% if @data[:alerts].any? %><h2 style="font-size:17px">Para revisar</h2><ul><% @data[:alerts].each do |alert| %><li><%= alert[:text] %> <%= alert[:action] %></li><% end %></ul><% end %>
+  <% if @data[:recommendations].any? %><h2 style="font-size:17px">Próxima jornada</h2><ul><% @data[:recommendations].first(3).each do |item| %><li><%= item[:customer] %>: <%= item[:action] %></li><% end %></ul><% end %>
+  <p><%= link_to "Ver informe completo en RutaHoy", admin_intelligent_reports_url(kind: @report.period_kind, date: @report.period_start) %></p>
+</div>

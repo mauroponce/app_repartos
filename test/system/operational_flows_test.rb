@@ -56,9 +56,11 @@ class OperationalFlowsTest < ApplicationSystemTestCase
 
     switch_account @driver
     visit driver_today_path(date: @date)
+    open_driver_visit "Almacén Norte"
     assert_text "2 entregas"
+    click_button "Volver"
     click_button "Iniciar ruta"
-    assert_text "En curso"
+    open_driver_visit "Almacén Norte"
     click_button "Cerrar parada"
     within "dialog[open]" do
       fill_in "Cobrado ($)", with: "150"
@@ -67,6 +69,9 @@ class OperationalFlowsTest < ApplicationSystemTestCase
       fill_in "Observaciones", with: "Cobro completo"
       click_button "Guardar cierre"
     end
+    assert_no_selector "dialog[open]"
+    check "Ver realizadas"
+    open_driver_visit "Almacén Norte"
     assert_text "Entregado"
     assert_no_text "Sin confirmar"
     assert_text "Al día"
@@ -100,8 +105,11 @@ class OperationalFlowsTest < ApplicationSystemTestCase
 
     switch_account @driver
     visit driver_today_path(date: @date)
+    open_driver_visit "Almacén Norte"
     assert_text "R-REPRO"
+    click_button "Volver"
     click_button "Iniciar ruta"
+    open_driver_visit "Almacén Norte"
     click_button "Cerrar parada"
     within "dialog[open]" do
       choose_native_select "[data-driver-pwa-target='statusInput']", "rescheduled"
@@ -109,6 +117,9 @@ class OperationalFlowsTest < ApplicationSystemTestCase
       choose_native_select "[data-driver-pwa-target='failureReason']", "closed"
       click_button "Guardar cierre"
     end
+    assert_no_selector "dialog[open]"
+    check "Ver realizadas"
+    open_driver_visit "Almacén Norte"
     assert_text "Reprogramado"
     assert_no_text "Sin confirmar"
     assert_text "Al día"
@@ -137,6 +148,7 @@ class OperationalFlowsTest < ApplicationSystemTestCase
     switch_account @driver
     visit driver_today_path(date: @date)
     click_button "Iniciar ruta"
+    open_driver_visit "Almacén Norte"
     click_button "Cerrar parada"
     within "dialog[open]" do
       choose_native_select "[data-driver-pwa-target='statusInput']", "not_delivered"
@@ -144,6 +156,9 @@ class OperationalFlowsTest < ApplicationSystemTestCase
       fill_in "Observaciones", with: "No atendieron el timbre"
       click_button "Guardar cierre"
     end
+    assert_no_selector "dialog[open]"
+    check "Ver realizadas"
+    open_driver_visit "Almacén Norte"
     assert_text "No entregado"
     assert_no_text "Sin confirmar"
     assert_text "Al día"
@@ -163,6 +178,7 @@ class OperationalFlowsTest < ApplicationSystemTestCase
     route = @company.delivery_routes.create!(scheduled_date: @date, driver: @driver, status: "published")
     @company.stops.create!(customer: @customer, scheduled_date: @date, delivery_route: route)
     login_as @driver
+    open_driver_visit "Almacén Norte"
     click_button "Cerrar parada"
     within "dialog[open]" do
       result = find("[data-driver-pwa-target='statusInput']", visible: :all)
@@ -176,6 +192,8 @@ class OperationalFlowsTest < ApplicationSystemTestCase
       find(".rh-cselect-option", text: "Transferencia").click
       first("button[data-action='driver-pwa#closeModal']").click
     end
+    click_button "Volver"
+    open_driver_visit "Almacén Norte"
     click_button "Cerrar parada"
     within "dialog[open]" do
       result = find("[data-driver-pwa-target='statusInput']", visible: :all)

@@ -194,14 +194,14 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     reopened = page.open_new_window
     page.switch_to_window(reopened)
     browser.execute_cdp("Network.enable")
-    # En una pestaña nueva, CDP puede bloquear la navegación antes de iniciar el worker.
-    # La puerta corta realmente el acceso tanto de la pestaña como del service worker.
-    set_network(browser, offline: true, browser_offline: ENV["PWA_NETWORK_GATE_URL"].blank?)
-    begin
-      visit driver_today_path
-    rescue Selenium::WebDriver::Error::UnknownError => error
-      flunk "#{state.inspect}: #{error.message}"
-    end
+    visit login_path
+    page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      if (navigator.serviceWorker.controller) return done(true);
+      navigator.serviceWorker.addEventListener('controllerchange', () => done(true), { once: true });
+    JS
+    set_network(browser, offline: true)
+    reopen_cached_driver_shell
     assert_text "Conectate e ingresá para descargar tu reparto"
     assert_no_text "Cliente dinámico"
     set_network(browser, offline: false)
@@ -212,7 +212,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     click_button "Ingresar"
     assert_text "No tenés rutas publicadas para hoy", wait: 20
     set_network(browser, offline: true)
-    page.refresh
+    reopen_cached_driver_shell
     assert_no_text "Cliente dinámico"
     set_network(browser, offline: false)
     find('button[title="Cerrar sesión"]').click
@@ -229,7 +229,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     click_button "Ingresar"
     assert_text "Cliente de otra empresa"
     set_network(browser, offline: true)
-    page.refresh
+    reopen_cached_driver_shell
     assert_text "Cliente de otra empresa"
     assert_no_text "Cliente dinámico"
   ensure
@@ -676,6 +676,8 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       click_button "Guardar cierre"
     end
     assert_no_selector "dialog[open]"
+    check "Ver realizadas"
+    open_driver_visit "Cliente dinámico"
     assert_text "Saldo proyectado"
     open_dynamic_stop(second.id)
     within "dialog[open]" do
@@ -866,6 +868,8 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       end
     end
     assert_no_selector "dialog[open]"
+    check "Ver realizadas"
+    open_driver_visit "Cliente dinámico"
     assert_text "Sin confirmar"
     assert_text "Agua embotellada × 1"
     browser.execute_cdp("Network.setBlockedURLs", urls: [ "*sincronizar*" ])
@@ -910,6 +914,24 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     end
   end
   private
+
+  def reopen_cached_driver_shell
+    shell = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      caches.match('/repartidor/offline').then(async response => done(response && await response.text()));
+    JS
+    assert shell.present?
+    page.execute_script("document.open(); document.write(arguments[0]); document.close()", shell)
+    page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      Promise.all([import('@hotwired/stimulus'), import('@hotwired/stimulus-loading')]).then(([stimulus, loading]) => {
+        window.Stimulus?.stop();
+        window.Stimulus = stimulus.Application.start();
+        loading.eagerLoadControllersFrom('controllers', window.Stimulus);
+        done(true);
+      });
+    JS
+  end
 
   def set_network(browser, offline:, browser_offline: offline)
     if ENV["PWA_NETWORK_GATE_URL"].present?

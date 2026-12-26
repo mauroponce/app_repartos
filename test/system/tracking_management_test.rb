@@ -25,8 +25,10 @@ class TrackingManagementTest < ApplicationSystemTestCase
     assert_current_path(/search=Prueba/)
     click_link "Limpiar filtros"
     assert_text "Cliente Prueba"
+    assert_no_link "Limpiar filtros"
     select "Pendiente", from: "visit_status"
     assert_text "1 visita encontrada"
+    assert_current_path(/visit_status=pending/)
     stop.update!(status: "delivered", completed_at: Time.current)
     page.execute_script("Turbo.renderStreamMessage('<turbo-stream action=\"update\" target=\"tracking-refresh-signal\"><template>1</template></turbo-stream>')")
     assert_text "No hay visitas que coincidan con los filtros"

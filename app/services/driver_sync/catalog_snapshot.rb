@@ -35,7 +35,8 @@ module DriverSync
         end,
         container_types: @types.map do |type|
           balance = @balances[[ stop.customer_id, type.id ]]
-          { id: type.id, name: type.name, opening_known: balance&.opening_known? || false,
+          { id: type.id, name: type.name, historical_key: type.historical_key,
+            opening_known: balance&.opening_known? || false,
             quantity: balance&.opening_known? ? balance.quantity : nil,
             requires_initial_balance: type.historical_key.blank? && !balance&.opening_known? }
         end

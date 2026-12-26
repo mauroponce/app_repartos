@@ -56,11 +56,15 @@ class DemoWaterTest < ApplicationSystemTestCase
       fill_in "password", with: "driverpassword123"
       click_button "Ingresar"
       assert_current_path driver_today_path
-      assert_text "Venta estimada $21.000", wait: 30
+      selected_stop_id = first("button.driver-stop")["data-stop-id"]
+      first("button.driver-stop").click
+      assert_text "Consumo habitual", wait: 30
+      estimate = page.evaluate_script("window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller=driver-pwa]'), 'driver-pwa').findStop(#{selected_stop_id}).estimated_sale")
+      assert_equal 21_000, estimate.to_f
       save_screenshot(screenshots.join("repartidor-desktop.png"))
       page.driver.browser.manage.window.resize_to(390, 844)
       save_screenshot(screenshots.join("repartidor.png"))
-      first(:button, "Cerrar parada").click
+      first(:button, "Registrar venta").click
       within "dialog" do
         assert_text "Productos entregados"
         assert_text "Bidón de agua de 20 L"
@@ -69,6 +73,9 @@ class DemoWaterTest < ApplicationSystemTestCase
         find("[data-driver-pwa-target='waterCash']").set("7000")
         click_button "Guardar cierre"
       end
+      assert_no_selector "dialog[open]"
+      check "Ver realizadas"
+      find("button[data-stop-id='#{selected_stop_id}']").click
       assert_text "Cierre registrado"
       assert_equal "confirmed", company.water_payments.order(:id).last.status
     end

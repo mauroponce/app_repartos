@@ -17,6 +17,8 @@ class DeliveryRoute < ApplicationRecord
   belongs_to :vehicle, optional: true
   has_many :stops, -> { order(:position, :id) }, dependent: :nullify
   has_many :sync_operations, dependent: :nullify
+  has_many :route_load_movements, dependent: :restrict_with_error
+  has_many :water_payments, dependent: :restrict_with_error
   has_many :incidents, -> { order(reported_at: :desc, id: :desc) }, dependent: :destroy
   has_many :delivery_route_events, -> { order(occurred_at: :desc, id: :desc) }, dependent: :destroy
 
@@ -60,7 +62,7 @@ class DeliveryRoute < ApplicationRecord
     if routes.first&.company&.water_delivery?
       ActiveRecord::Associations::Preloader.new(records: operational_stops, associations: :stop_product_lines).call
       product_summary = Water::OperationalProductSummary.new(operational_stops)
-      payments = routes.first.company.water_payments.where(stop_id: operational_stops.map(&:id), source: "driver")
+      payments = routes.first.company.water_payments.where(delivery_route_id: routes.map(&:id), source: "driver")
       cash = payments.where(method: "cash", status: "confirmed").sum(:amount)
       transfer_confirmed = payments.where(method: "transfer", status: "confirmed").sum(:amount)
       transfer_pending = payments.where(method: "transfer", status: "pending").sum(:amount)

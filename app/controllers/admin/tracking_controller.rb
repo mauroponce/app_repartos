@@ -21,6 +21,7 @@ module Admin
           :vehicle,
           :incidents,
           :route_reconciliation,
+          :water_payments,
           stops: [
             { customer: :locality },
             :closed_by,
@@ -56,6 +57,7 @@ module Admin
       else
         all_routes
       end
+      @revisit_routes = all_routes.select { |route| route.driver_id.present? && route.status.in?(%w[published in_progress]) }
       @stop_rows = @routes.flat_map do |route|
         route.stops.reject { |stop| stop.status == "skipped" }.map { |stop| [ route, stop ] }
       end.sort_by do |route, stop|
@@ -76,6 +78,8 @@ module Admin
         @stop_rows.select! { |_, stop| [ stop.customer.display_name, stop.customer.full_address ].any? { |value| value.to_s.downcase.include?(query) } }
       end
       @stop_rows.select! { |_, stop| stop.status == @visit_status } if @visit_status
+      @revisit_history = current_company.sync_operations.where(action: "postpone_stop", status: "applied", stop_id: @stop_rows.map { |_, stop| stop.id })
+        .includes(:user).order(:processed_at, :id).group_by(&:stop_id)
 
       @day_totals = DeliveryRoute.build_day_totals(@routes)
       @day_open_incidents_count = current_company.incidents.active_cases.where(scheduled_date: @date).count
@@ -90,6 +94,8 @@ module Admin
     private
 
     def arrival_sort_value(stop)
+      return stop.postponement_time || "23:59" if stop.pending_revisit?
+
       eta = stop.estimated_arrival_time.to_s
       return eta if eta.match?(/\A(?:[01]\d|2[0-3]):[0-5]\d\z/)
 

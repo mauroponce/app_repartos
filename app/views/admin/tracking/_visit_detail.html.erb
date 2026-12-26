@@ -22,6 +22,23 @@
     <% if stop.receiver_name.present? %><div><strong>Recibió:</strong> <%= stop.receiver_name %></div><% end %>
     <% if stop.driver_notes.present? %><div><span style="color:var(--muted);">Obs:</span> <%= stop.driver_notes %></div><% end %>
     <% if stop.notes.present? %><div><span style="color:var(--muted);">Nota:</span> <%= stop.notes %></div><% end %>
+    <% if stop.postponement_count.positive? %>
+      <div><strong>Repasos: <%= stop.postponement_count %></strong><%= stop.pending_revisit? ? " · pendiente" : " · resultado: #{Stop::STATUS_LABELS.fetch(stop.status, stop.status)}" %></div>
+      <% if stop.pending_revisit? %>
+        <% if stop.postponement_time.present? %><div>Horario sugerido: <%= stop.postponement_time %></div><% end %>
+        <% if stop.postponement_reason.present? %><div>Motivo: <%= stop.postponement_reason %></div><% end %>
+      <% end %>
+      <% (@revisit_history || {}).fetch(stop.id, []).each do |attempt| %>
+        <div class="text-[11px]" style="color:var(--muted);"><%= attempt.processed_at&.in_time_zone(stop.company.time_zone)&.strftime("%d/%m %H:%M") %> · <%= attempt.user.name %><%= attempt.payload["reason"].present? ? " · #{attempt.payload['reason']}" : "" %></div>
+      <% end %>
+      <% if stop.pending_revisit? && @revisit_routes.present? %>
+        <%= form_with url: assign_admin_stop_path(stop), method: :patch, class: "flex gap-2 items-center mt-2" do %>
+          <%= hidden_field_tag :from_tracking, "1" %>
+          <%= select_tag :assign_target, options_for_select(@revisit_routes.reject { |candidate| candidate.id == route.id }.map { |candidate| [candidate.display_name, "route:#{candidate.id}"] }), class: "rh-input text-xs", aria: { label: "Reasignar repaso a otra ruta" } %>
+          <%= button_tag "Reasignar", class: "btn-link", disabled: @revisit_routes.one? %>
+        <% end %>
+      <% end %>
+    <% end %>
     <% stop.stop_evidences.each do |evidence| %>
       <% label = evidence.kind == "signature" ? "Firma" : "Foto" %>
       <% if evidence.file.attached? %>

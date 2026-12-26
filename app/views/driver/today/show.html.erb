@@ -8,6 +8,8 @@
      data-driver-pwa-time-zone-value="<%= current_company.time_zone unless @offline_shell %>"
      data-driver-pwa-today-url-value="<%= driver_today_path(date: @date.iso8601, format: :json) %>"
      data-driver-pwa-sync-url-value="<%= driver_sync_operations_path %>"
+     data-driver-pwa-opportunities-url-value="<%= driver_opportunities_path %>"
+     data-driver-pwa-customer-location-url-value="<%= driver_customer_location_path %>"
      data-driver-pwa-direct-upload-url-value="<%= driver_direct_uploads_path %>">
 
   <header class="sticky top-0 z-10 px-4 py-3 border-b flex items-center justify-between gap-2"
@@ -52,12 +54,131 @@
     <div class="rh-card p-6 text-center text-[13px]" style="color:var(--muted);">Cargando tus rutas…</div>
   </div>
 
+  <dialog data-driver-pwa-target="loadDialog" class="driver-opportunity-dialog" aria-labelledby="driver-load-title">
+    <div class="driver-opportunity-form">
+      <div class="driver-opportunity-head"><h2 id="driver-load-title">Mi carga</h2><button type="button" class="btn-icon" aria-label="Cerrar" data-action="driver-pwa#closeLoad"><%= lucide_icon("X", size: 20) %></button></div>
+      <div class="driver-opportunity-body space-y-3">
+        <label class="rh-field"><span>Ruta</span><select class="rh-select" data-driver-pwa-target="loadRoute" data-action="change->driver-pwa#renderLoad"></select></label>
+        <div data-driver-pwa-target="loadContents" aria-live="polite"></div>
+        <details data-driver-pwa-target="loadReplenishment"><summary>Registrar movimiento</summary>
+          <form data-action="submit->driver-pwa#submitLoadReplenishment" class="space-y-3 mt-3">
+            <label class="rh-field"><span>Tipo</span><select class="rh-select" data-driver-pwa-target="loadKind"><option value="replenishment">Reposición del depósito</option><option value="customer_return">Producto devuelto por cliente</option><option value="loss">Pérdida</option><option value="breakage">Rotura</option></select></label>
+            <div data-driver-pwa-target="loadItems" class="space-y-2"></div>
+            <label class="rh-field"><span>Origen</span><input class="rh-input" required value="Depósito" data-driver-pwa-target="loadOrigin"></label>
+            <label class="rh-field"><span>Motivo si hay pérdida o rotura</span><input class="rh-input" data-driver-pwa-target="loadReason"></label>
+            <button type="submit" class="btn-primary w-full min-h-[44px]" data-driver-pwa-target="loadSubmit">Guardar movimiento</button>
+          </form>
+        </details>
+      </div>
+    </div>
+  </dialog>
+
   <div class="driver-detail-backdrop" data-driver-detail-backdrop hidden data-action="click->driver-pwa#closeStopSheet keydown.esc->driver-pwa#backToStops">
     <section class="driver-detail-sheet" role="dialog" aria-modal="true" aria-labelledby="driver-detail-title" data-action="click->driver-pwa#keepStopSheet">
       <div class="driver-detail-sheet-head"><h2 id="driver-detail-title" data-driver-detail-title></h2><button type="button" aria-label="Volver" title="Volver" data-action="driver-pwa#backToStops"><%= lucide_icon("X", size: 22) %></button></div>
       <div class="driver-detail-sheet-body" data-driver-detail-body></div>
     </section>
   </div>
+
+  <dialog data-driver-pwa-target="opportunityDialog" class="driver-opportunity-dialog" aria-labelledby="driver-opportunity-title">
+    <form data-action="submit->driver-pwa#submitOpportunity" class="driver-opportunity-form">
+      <div class="driver-opportunity-head">
+        <h2 id="driver-opportunity-title">Nueva operación</h2>
+        <button type="button" class="btn-icon" aria-label="Cerrar" data-action="driver-pwa#closeOpportunity"><%= lucide_icon("X", size: 20) %></button>
+      </div>
+      <div class="driver-opportunity-body">
+        <div class="driver-opportunity-modes" aria-label="Tipo de operación">
+          <button type="button" data-opportunity-mode="order" data-action="driver-pwa#changeOpportunityMode">Programar pedido</button>
+          <button type="button" data-opportunity-mode="sale" data-action="driver-pwa#changeOpportunityMode">Entregar ahora</button>
+        </div>
+        <label class="rh-field"><span>Cliente existente</span><input type="search" class="rh-input" autocomplete="off" placeholder="Nombre, teléfono o domicilio" data-driver-pwa-target="opportunitySearch" data-action="input->driver-pwa#searchOpportunityCustomers"></label>
+        <div data-driver-pwa-target="opportunityCustomers" class="driver-opportunity-customers" aria-live="polite"></div>
+        <button type="button" class="btn-link text-[13px]" data-driver-pwa-target="newCustomerAction" data-action="driver-pwa#openNewCustomer">+ Nuevo cliente</button>
+        <div data-driver-pwa-target="opportunityForm" hidden class="space-y-4">
+          <div class="rh-card p-3 text-[13px]" data-driver-pwa-target="opportunityCustomerName"></div>
+          <div data-driver-pwa-target="opportunityWarning" hidden role="alert" class="text-[12px] p-3 rounded-xl" style="background:var(--amberbg);color:var(--amber);"></div>
+          <div class="space-y-2"><strong class="text-[13px]">Productos</strong><div data-driver-pwa-target="opportunityProducts"></div></div>
+          <p data-driver-pwa-target="opportunityLoadWarning" hidden role="status" class="text-[12px]" style="color:var(--amber);"></p>
+          <label class="rh-field"><span>Fecha de entrega</span><input type="date" class="rh-input" required data-driver-pwa-target="opportunityDate" data-action="change->driver-pwa#refreshOpportunityWarning"></label>
+          <label class="rh-field" data-driver-pwa-target="opportunityRoute"><span>Ruta de la jornada</span><select class="rh-select" data-opportunity-route-select data-action="change->driver-pwa#refreshOpportunityPayment"></select></label>
+          <div data-driver-pwa-target="opportunityReturns" class="space-y-2"></div>
+          <div data-driver-pwa-target="opportunityPayment" class="space-y-3">
+            <strong class="text-[13px]">Cobro</strong>
+            <p class="text-[12px] m-0" data-opportunity-account></p>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="rh-field"><span>Efectivo ($)</span><input type="number" min="0" step="0.01" inputmode="decimal" class="rh-input" data-driver-pwa-target="opportunityCash" data-action="input->driver-pwa#refreshOpportunityPayment"></label>
+              <label class="rh-field"><span>Transferencia ($)</span><input type="number" min="0" step="0.01" inputmode="decimal" class="rh-input" data-driver-pwa-target="opportunityTransfer" data-action="input->driver-pwa#refreshOpportunityPayment"></label>
+            </div>
+            <label class="rh-field"><span>Referencia de transferencia (opcional)</span><input type="text" class="rh-input" data-driver-pwa-target="opportunityReference"></label>
+            <p class="text-[12px] m-0" style="color:var(--muted);">Lo que no cobres queda en cuenta corriente.</p>
+            <div data-opportunity-overpayment hidden class="rh-card p-3 space-y-2">
+              <p class="text-[12px] m-0">El cobro supera el saldo estimado o hay transferencias pendientes.</p>
+              <label class="rh-field"><span>Motivo del cobro adicional</span><input type="text" class="rh-input" data-opportunity-overpayment-reason></label>
+              <label class="text-[12px]"><input type="checkbox" data-opportunity-overpayment-confirm> Revisé el saldo y confirmo este cobro</label>
+            </div>
+          </div>
+          <label class="rh-field"><span>Observaciones (opcional)</span><textarea rows="2" class="rh-textarea" data-driver-pwa-target="opportunityNotes"></textarea></label>
+        </div>
+      </div>
+      <div class="driver-opportunity-footer"><button type="submit" class="btn-primary w-full min-h-[48px]" data-driver-pwa-target="opportunitySubmit">Guardar pedido</button></div>
+    </form>
+  </dialog>
+
+  <dialog data-driver-pwa-target="newCustomerDialog" class="driver-opportunity-dialog" aria-labelledby="driver-new-customer-title">
+    <form data-action="submit->driver-pwa#submitNewCustomer" class="driver-opportunity-form">
+      <div class="driver-opportunity-head"><h2 id="driver-new-customer-title">Nuevo cliente</h2><button type="button" class="btn-icon" aria-label="Cerrar" data-action="driver-pwa#closeNewCustomer"><%= lucide_icon("X", size: 20) %></button></div>
+      <div class="driver-opportunity-body space-y-3">
+        <div data-driver-pwa-target="newCustomerFields" class="space-y-3">
+          <label class="rh-field"><span>Nombre y apellido o razón social</span><input class="rh-input" required maxlength="120" autocomplete="name" data-driver-pwa-target="newCustomerName" data-action="input->driver-pwa#showNewCustomerMatches"></label>
+          <label class="rh-field"><span>Domicilio</span><input class="rh-input" required maxlength="140" autocomplete="street-address" placeholder="Calle" data-driver-pwa-target="newCustomerStreet" data-action="input->driver-pwa#showNewCustomerMatches"></label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="rh-field"><span>Altura (opcional)</span><input class="rh-input" maxlength="30" inputmode="numeric" data-driver-pwa-target="newCustomerNumber" data-action="input->driver-pwa#showNewCustomerMatches"></label>
+            <label class="rh-field"><span>Localidad</span><select class="rh-select" required data-driver-pwa-target="newCustomerLocality" data-action="change->driver-pwa#showNewCustomerMatches"></select></label>
+          </div>
+          <label class="rh-field"><span>Teléfono (opcional)</span><input type="tel" class="rh-input" autocomplete="tel" data-driver-pwa-target="newCustomerPhone" data-action="input->driver-pwa#showNewCustomerMatches"></label>
+          <label class="rh-field"><span>Piso, departamento o referencia (opcional)</span><input class="rh-input" data-driver-pwa-target="newCustomerDetails"></label>
+          <label class="rh-field"><span>Observaciones (opcional)</span><textarea rows="2" class="rh-textarea" data-driver-pwa-target="newCustomerNotes"></textarea></label>
+          <div class="grid grid-cols-2 gap-2"><button type="button" class="btn-ghost min-h-[42px]" data-action="driver-pwa#geocodeNewCustomer">Buscar en el mapa</button><button type="button" class="btn-ghost min-h-[42px]" data-action="driver-pwa#locateNewCustomer">Usar mi ubicación</button></div>
+          <div class="text-[12px]" style="color:var(--muted);" data-driver-pwa-target="newCustomerLocationStatus">Podés guardar sin ubicación.</div>
+          <div data-driver-pwa-target="newCustomerMatches" class="driver-opportunity-customers" aria-live="polite"></div>
+        </div>
+        <div data-driver-pwa-target="newCustomerNext" hidden class="space-y-3">
+          <p class="rh-card p-3 text-[13px]" data-driver-pwa-target="newCustomerResult"></p>
+          <button type="button" class="btn-primary w-full min-h-[44px]" data-new-customer-next="sale" data-action="driver-pwa#continueNewCustomer">Vender ahora</button>
+          <button type="button" class="btn-ghost w-full min-h-[44px]" data-new-customer-next="order" data-action="driver-pwa#continueNewCustomer">Programar pedido</button>
+          <button type="button" class="btn-ghost w-full min-h-[44px]" data-new-customer-next="schedule" data-action="driver-pwa#continueNewCustomer">Configurar visita recurrente</button>
+          <div data-driver-pwa-target="newCustomerSchedule" hidden class="space-y-2">
+            <div class="grid grid-cols-2 gap-2"><label class="rh-field"><span>Día</span><select class="rh-select" data-driver-pwa-target="newCustomerWeekday"><% CustomerSchedule::WEEKDAYS.each do |day, label| %><option value="<%= day %>"><%= label %></option><% end %></select></label><label class="rh-field"><span>Frecuencia</span><select class="rh-select" data-driver-pwa-target="newCustomerInterval"><option value="1">Semanal</option><option value="2">Quincenal</option></select></label></div>
+            <button type="button" class="btn-primary w-full min-h-[44px]" data-action="driver-pwa#saveNewCustomerSchedule">Guardar recurrencia</button>
+          </div>
+          <button type="button" class="btn-link w-full min-h-[40px]" data-action="driver-pwa#closeNewCustomer">Finalizar</button>
+        </div>
+      </div>
+      <div class="driver-opportunity-footer" data-driver-pwa-target="newCustomerFooter"><button type="submit" class="btn-primary w-full min-h-[48px]" data-driver-pwa-target="newCustomerSubmit">Guardar cliente</button></div>
+    </form>
+  </dialog>
+
+  <dialog data-driver-pwa-target="collectionDialog" class="driver-opportunity-dialog" aria-labelledby="driver-collection-title">
+    <form data-action="submit->driver-pwa#submitCollection" class="driver-opportunity-form">
+      <div class="driver-opportunity-head"><h2 id="driver-collection-title">Registrar cobro</h2><button type="button" class="btn-icon" aria-label="Cerrar" data-action="driver-pwa#closeCollection"><%= lucide_icon("X", size: 20) %></button></div>
+      <div class="driver-opportunity-body">
+        <label class="rh-field"><span>Cliente</span><input type="search" class="rh-input" autocomplete="off" placeholder="Nombre, teléfono o domicilio" data-driver-pwa-target="collectionSearch" data-action="input->driver-pwa#searchCollectionCustomers"></label>
+        <div data-driver-pwa-target="collectionCustomers" class="driver-opportunity-customers" aria-live="polite"></div>
+        <div data-driver-pwa-target="collectionForm" hidden class="space-y-3">
+          <div class="rh-card p-3 text-[13px]" data-driver-pwa-target="collectionCustomerName"></div>
+          <p class="text-[12px]" data-driver-pwa-target="collectionBalance"></p>
+          <label class="rh-field"><span>Ruta de la jornada</span><select class="rh-select" data-driver-pwa-target="collectionRoute"></select></label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="rh-field"><span>Efectivo ($)</span><input type="number" min="0" step="0.01" inputmode="decimal" class="rh-input" data-driver-pwa-target="collectionCash" data-action="input->driver-pwa#refreshCollectionBalance"></label>
+            <label class="rh-field"><span>Transferencia ($)</span><input type="number" min="0" step="0.01" inputmode="decimal" class="rh-input" data-driver-pwa-target="collectionTransfer" data-action="input->driver-pwa#refreshCollectionBalance"></label>
+          </div>
+          <label class="rh-field"><span>Referencia u observación (opcional)</span><input type="text" class="rh-input" data-driver-pwa-target="collectionReference"></label>
+          <label class="rh-field" data-driver-pwa-target="collectionReceiptBox" hidden><span>Comprobante (opcional)</span><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="rh-input" data-driver-pwa-target="collectionReceipt"></label>
+        </div>
+      </div>
+      <div class="driver-opportunity-footer"><button type="submit" class="btn-primary w-full min-h-[48px]" data-driver-pwa-target="collectionSubmit">Guardar cobro</button></div>
+    </form>
+  </dialog>
 
   <nav aria-label="Navegación del repartidor" class="fixed bottom-0 left-0 right-0 z-20 border-t flex justify-center" style="background:var(--surface);border-color:var(--stroke);padding-bottom:env(safe-area-inset-bottom);">
     <div class="flex w-full max-w-lg p-1 gap-1">
@@ -268,7 +389,7 @@
       </div>
 
       <div class="px-5 py-3.5 border-t flex <%= "flex-wrap" if current_company.water_delivery? %> justify-end gap-2" style="border-color:var(--stroke);">
-        <% if current_company.water_delivery? %><span class="w-full text-[12px] font-semibold" data-driver-pwa-target="waterSaleTotal" data-offline-water-only aria-live="polite"></span><% end %>
+        <% if current_company.water_delivery? %><span class="w-full text-[12px] font-semibold" data-driver-pwa-target="waterSaleTotal" data-offline-water-only aria-live="polite"></span><span class="w-full text-[12px]" style="color:var(--amber);" data-driver-pwa-target="loadWarning" hidden role="status"></span><% end %>
         <button type="button" class="btn-ghost" data-action="driver-pwa#closeModal">Cancelar</button>
         <button type="submit" class="btn-primary flex-1">Guardar cierre</button>
       </div>

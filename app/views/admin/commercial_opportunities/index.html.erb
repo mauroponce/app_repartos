@@ -1,0 +1,37 @@
+<% content_for :title, "Oportunidades comerciales" %>
+<header class="rh-header"><h1>Oportunidades comerciales</h1></header>
+<div class="rh-page"><div class="rh-page-stack">
+  <% unless current_company.commercial_suggestions_enabled? %>
+    <div class="rh-card p-4 text-[13px]">Las sugerencias están desactivadas. <%= link_to "Activarlas en Configuración", admin_settings_path, class: "btn-link" %>.</div>
+  <% end %>
+  <p class="text-[13px]" style="color:var(--muted)">Basadas en compras confirmadas. Una posible pérdida es una señal para contactar al cliente, no una certeza. Se actualizan diariamente.</p>
+  <div class="rh-card p-4 text-[13px]">Clientes recuperados tras posible pérdida: <strong><%= @recovered %></strong> · Pedidos desde sugerencias: <strong><%= @orders %></strong> · Ventas realizadas: <strong><%= @sales %></strong> · Facturación real atribuida (con precio conocido): <strong><%= number_to_currency(@revenue, unit: "$", separator: ",", delimiter: ".") %></strong> · Conversión entre atendidas: <strong><%= @conversion_rate %>%</strong></div>
+  <%= form_with url: admin_commercial_opportunities_path, method: :get, class: "rh-card p-4 flex flex-wrap gap-2" do |f| %>
+    <%= f.search_field :q, value: @query, placeholder: "Nombre, teléfono o domicilio", class: "rh-input", aria: { label: "Buscar clientes" } %>
+    <%= f.select :kind, [["Todos los tipos", ""]] + CommercialOpportunity::KIND_LABELS.map { |key, label| [label, key] }, { selected: @kind }, class: "rh-select" %>
+    <%= f.select :status, [["Pendientes", "pending"], ["Contactadas", "contacted"], ["Convertidas", "converted"], ["Descartadas", "dismissed"], ["Vencidas", "expired"]], { selected: @status }, class: "rh-select" %>
+    <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :upcoming, { checked: @upcoming }, "1", "0" %> Próximos repartos (7 días)</label>
+    <%= f.submit "Filtrar", class: "btn-ghost" %>
+  <% end %>
+  <div class="space-y-2">
+    <% @opportunities.each do |opportunity| %>
+      <article class="rh-card p-4 space-y-2 text-[13px]">
+        <div class="flex items-center justify-between gap-2"><strong><%= opportunity.customer.display_name %></strong><span class="pill pill-blue"><%= opportunity.label %></span></div>
+        <div style="color:var(--muted)"><%= opportunity.customer.full_address %></div>
+        <p><%= opportunity.explanation %></p>
+        <p><strong>Acción:</strong> <%= opportunity.suggested_action %></p>
+        <% if opportunity.result_stop %><p>Resultado: <%= link_to "Ver visita", admin_reports_path(route_id: opportunity.result_stop.delivery_route_id), class: "btn-link" if opportunity.result_stop.delivery_route_id %><%= " Pedido sin planificar" unless opportunity.result_stop.delivery_route_id %></p><% end %>
+        <div class="flex flex-wrap gap-3 items-center">
+          <%= link_to "Ver cliente", edit_admin_customer_path(opportunity.customer), class: "btn-link" %>
+          <% if opportunity.customer.phone.present? %><%= link_to "Llamar", "tel:#{opportunity.customer.phone}", class: "btn-link" %><% end %>
+          <% if opportunity.status.in?(%w[pending contacted]) %>
+            <%= button_to "Contactada", admin_commercial_opportunity_path(opportunity), method: :patch, params: { status: "contacted" }, class: "btn-link" %>
+            <%= button_to "Descartar", admin_commercial_opportunity_path(opportunity), method: :patch, params: { status: "dismissed" }, class: "btn-link" %>
+          <% end %>
+        </div>
+      </article>
+    <% end %>
+    <% if @opportunities.empty? %><div class="rh-card p-5 text-[13px]">No hay sugerencias para estos filtros.</div><% end %>
+  </div>
+  <% if @page > 1 || @total > @page * 30 %><div class="flex gap-3"><%= link_to "Anterior", admin_commercial_opportunities_path(q: @query, kind: @kind, status: @status, upcoming: @upcoming ? 1 : 0, page: @page - 1), class: "btn-ghost" if @page > 1 %><%= link_to "Siguiente", admin_commercial_opportunities_path(q: @query, kind: @kind, status: @status, upcoming: @upcoming ? 1 : 0, page: @page + 1), class: "btn-ghost" if @total > @page * 30 %></div><% end %>
+</div></div>

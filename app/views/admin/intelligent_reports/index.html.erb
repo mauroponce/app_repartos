@@ -1,0 +1,49 @@
+<% content_for :title, "Informe inteligente" %>
+<header class="rh-header"><h1>Informe inteligente</h1></header>
+<div class="rh-page"><div class="rh-page-stack space-y-4">
+  <%= form_with url: admin_intelligent_reports_path, method: :get, class: "rh-card p-4 flex flex-wrap gap-2 items-end" do |f| %>
+    <label class="rh-field"><span>Período</span><%= f.select :kind, [["Diario", "daily"], ["Semanal", "weekly"]], { selected: @kind }, class: "rh-select" %></label>
+    <label class="rh-field"><span>Fecha</span><%= f.date_field :date, value: @start, max: Time.current.in_time_zone(current_company.time_zone).to_date, class: "rh-input" %></label>
+    <%= f.submit "Ver informe", class: "btn-primary" %>
+  <% end %>
+  <p class="text-[12px]" style="color:var(--muted)">Del <%= l(@report.period_start) %> al <%= l(@report.period_end) %> · Actualizado <%= l(@report.generated_at.in_time_zone(current_company.time_zone), format: :short) %></p>
+  <% if @report.send_attempted_at %><p class="text-[12px]" style="color:var(--muted)">Correo: <%= @report.sent_at ? "enviado" : "intento pendiente de revisión" %>.</p><% end %>
+  <section class="rh-card p-5 space-y-2">
+    <h2 class="text-[17px] font-bold">Resumen ejecutivo</h2>
+    <p><%= @data[:executive] %></p>
+    <% if @data[:preliminary] %><p role="status" style="color:var(--amber)">Preliminar: algunas rutas o visitas siguen abiertas. Las operaciones guardadas en teléfonos aparecerán después de sincronizar.</p><% end %>
+    <% if @data[:comparison] %><p class="text-[13px]" style="color:var(--muted)">Comparación con <%= @data.dig(:comparison, :periods) %> <%= @kind == "weekly" ? "semanas" : "jornadas del mismo día" %> de semanas anteriores y volumen de visitas similar.</p><% end %>
+    <% if @data[:comparison] %><p class="text-[13px]">Promedio comparable: ventas <%= number_to_currency(@data.dig(:comparison, :sales_average), unit: "$", separator: ",", delimiter: ".") %> · cobros confirmados <%= number_to_currency(@data.dig(:comparison, :collections_average), unit: "$", separator: ",", delimiter: ".") %>.</p><% end %>
+  </section>
+  <section class="rh-card p-5 space-y-2">
+    <h2 class="text-[17px] font-bold">Resultados comerciales</h2>
+    <p>Ventas realizadas: <strong><%= number_to_currency(@data.dig(:metrics, :sales), unit: "$", separator: ",", delimiter: ".") %></strong> · Clientes atendidos: <strong><%= @data.dig(:metrics, :served) %></strong> · Compraron: <strong><%= @data.dig(:metrics, :buyers) %></strong></p>
+    <p>Sin compra: <%= @data.dig(:metrics, :no_purchase) %> · Fallidas o reprogramadas: <%= @data.dig(:metrics, :failed) %> · Pendientes: <%= @data.dig(:metrics, :pending_visits) %></p>
+    <p>Ventas espontáneas: <%= @data.dig(:metrics, :spontaneous_sales) %> · Clientes nuevos: <%= @data.dig(:metrics, :new_customers) %> · Pedidos creados: <%= @data.dig(:metrics, :future_orders) %></p>
+    <p>Clientes recuperados desde sugerencias: <%= @data.dig(:metrics, :recovered_customers) %> · Sugerencias con resultado comercial: <%= @data.dig(:metrics, :recommendation_sales) %></p>
+    <% if @data.dig(:metrics, :products).present? %><p><strong>Productos más vendidos:</strong> <%= @data.dig(:metrics, :products).sort_by { |_name, count| -count }.first(8).map { |name, count| "#{name}: #{count}" }.join(" · ") %></p><% end %>
+    <p><%= link_to "Ver visitas y repartos", admin_reports_path(from: @start, to: @report.period_end), class: "btn-link" %></p>
+  </section>
+  <section class="rh-card p-5 space-y-2">
+    <h2 class="text-[17px] font-bold">Cobranzas</h2>
+    <p>Efectivo recibido: <strong><%= number_to_currency(@data.dig(:metrics, :cash), unit: "$", separator: ",", delimiter: ".") %></strong> · Transferencias confirmadas: <strong><%= number_to_currency(@data.dig(:metrics, :transfers), unit: "$", separator: ",", delimiter: ".") %></strong></p>
+    <p>Transferencias pendientes: <%= number_to_currency(@data.dig(:metrics, :transfers_pending), unit: "$", separator: ",", delimiter: ".") %> · Cobranzas independientes: <%= number_to_currency(@data.dig(:metrics, :independent_collections), unit: "$", separator: ",", delimiter: ".") %></p>
+    <p>Cobros aplicables a deuda previa: <%= number_to_currency(@data.dig(:metrics, :prior_debt_collections), unit: "$", separator: ",", delimiter: ".") %> (hasta el saldo conocido al inicio del período).</p>
+    <p>Ventas no cubiertas por cobros en esas visitas (estimado): <%= number_to_currency(@data.dig(:metrics, :credit_sales), unit: "$", separator: ",", delimiter: ".") %> · Deuda conocida: <%= number_to_currency(@data.dig(:metrics, :debt_start), unit: "$", separator: ",", delimiter: ".") %> → <%= number_to_currency(@data.dig(:metrics, :debt_end), unit: "$", separator: ",", delimiter: ".") %></p>
+    <% if @data.dig(:metrics, :debt_unknown_customers).positive? %><p class="text-[12px]" style="color:var(--muted)">Hay <%= @data.dig(:metrics, :debt_unknown_customers) %> clientes sin saldo inicial conocido; no se incluyen en la deuda conocida.</p><% end %>
+    <p><%= link_to "Ver cuentas y movimientos", admin_water_accounts_path, class: "btn-link" %></p>
+  </section>
+  <section class="rh-card p-5 space-y-2">
+    <h2 class="text-[17px] font-bold">Situaciones que requieren atención</h2>
+    <% if @data[:alerts].empty? %><p>No hay problemas relevantes registrados.</p><% end %>
+    <% @data[:alerts].each do |alert| %><p><strong><%= alert[:text] %></strong> <%= alert[:action] %> <%= link_to "Ver detalle", { "reports" => admin_reports_path(from: @start, to: @report.period_end), "reconciliations" => admin_route_reconciliations_path, "incidents" => admin_incidents_path, "accounts" => admin_water_accounts_path, "opportunities" => admin_commercial_opportunities_path }.fetch(alert[:target]), class: "btn-link" %></p><% end %>
+    <% if @data[:missing].any? %><details class="text-[12px]"><summary>Datos pendientes o incompletos</summary><ul class="list-disc pl-5"><% @data[:missing].each do |item| %><li><%= item %></li><% end %></ul></details><% end %>
+  </section>
+  <section class="rh-card p-5 space-y-2">
+    <h2 class="text-[17px] font-bold">Recomendaciones para mañana</h2>
+    <% if @data[:recommendations].empty? %><p>No hay recomendaciones respaldadas por compras suficientes.</p><% end %>
+    <% @data[:recommendations].each do |item| %><p><strong><%= link_to item[:customer], edit_admin_customer_path(item[:customer_id]), class: "btn-link" %></strong>: <%= item[:reason] %> <%= item[:action] %></p><% end %>
+    <% if @data[:upcoming_orders].any? %><p><strong>Pedidos próximos:</strong> <%= safe_join(@data[:upcoming_orders].map { |item| link_to("#{item[:customer]} (#{item[:date]})", edit_admin_customer_path(item[:customer_id]), class: "btn-link") }, " · ") %></p><% end %>
+    <p><%= link_to "Ver todas las oportunidades", admin_commercial_opportunities_path, class: "btn-link" %></p>
+  </section>
+</div></div>

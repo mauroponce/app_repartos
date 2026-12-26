@@ -71,7 +71,7 @@ module Admin
       else
         "Cuenta al día"
       end
-      @entries = @customer.water_account_entries.includes(:actor, { stop: [ :stop_product_lines, :sync_operations ] }, payment: { receipt_attachment: :blob }).order(id: :desc).limit(100).to_a
+      @entries = @customer.water_account_entries.includes(:actor, { stop: [ :stop_product_lines, :sync_operations ] }, payment: [ :actor, :delivery_route, { receipt_attachment: :blob } ]).order(id: :desc).limit(100).to_a
       running = @account_balance
       @running_balances = @entries.to_h do |entry|
         balance_after = running
@@ -80,7 +80,7 @@ module Admin
       end
       @projected_balance = @account_balance - @pending_amount
       @movement_filter = params[:filter].presence_in(%w[all charge payment adjust]) || "all"
-      @payments = @customer.water_payments.where(status: %w[pending rejected]).includes(:actor, :reviewed_by, receipt_attachment: :blob).order(id: :desc).limit(100).to_a
+      @payments = @customer.water_payments.where(status: %w[pending rejected]).includes(:actor, :reviewed_by, :delivery_route, receipt_attachment: :blob).order(id: :desc).limit(100).to_a
       @pending_payments = @payments.select { |payment| payment.method == "transfer" && payment.status == "pending" }
       @account_history = (
         @entries.map { |entry| { entry: entry, payment: entry.payment, date: entry.occurred_at, id: entry.id } } +
@@ -241,6 +241,10 @@ module Admin
         stops = stops.where(delivery_route_id: route.id)
       end
       stops = stops.includes(:customer, :water_payments, :stop_product_lines, delivery_route: :driver).order(:scheduled_date, :id)
+      independent = current_company.water_payments.where(stop_id: nil, source: "driver")
+        .joins(:delivery_route).where(delivery_routes: { scheduled_date: from..to })
+      independent = independent.where(delivery_route_id: route.id) if params[:delivery_route_id].present?
+      independent = independent.includes(:customer, :actor, :delivery_route).order(:id)
       csv = CSV.generate(col_sep: ";", encoding: "UTF-8") do |out|
         out << [ "Fecha visita", "ID visita", "Código cliente", "Cliente", "Ruta", "Repartidor", "Resultado",
           "Previstos 20 L", "Previstos 12 L", "Entregados 20 L", "Entregados 12 L",
@@ -263,6 +267,15 @@ module Admin
             amount.call("cash", "confirmed", "driver"), amount.call("transfer", "confirmed", "driver"),
             amount.call("transfer", "pending", "driver"), office, product_text.call(products.planned),
             product_text.call(products.delivered), product_text.call(products.pending), sale.nil? ? "No" : "Sí" ].map { |value| safe_csv(value) }
+        end
+        independent.each do |payment|
+          out << [ payment.delivery_route.scheduled_date.iso8601, nil, payment.customer.external_code,
+            payment.customer.display_name, payment.delivery_route.display_name, payment.actor&.name,
+            "Cobro independiente", *Array.new(9),
+            payment.method == "cash" ? decimal_csv(payment.amount) : nil,
+            payment.method == "transfer" && payment.status == "confirmed" ? decimal_csv(payment.amount) : nil,
+            payment.method == "transfer" && payment.status == "pending" ? decimal_csv(payment.amount) : nil,
+            nil, payment.reference, nil, nil, nil ].map { |value| safe_csv(value) }
         end
       end
       send_data "\uFEFF#{csv}", filename: "visitas_agua_#{from}_#{to}.csv", type: "text/csv; charset=utf-8"

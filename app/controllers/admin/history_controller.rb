@@ -33,6 +33,7 @@ module Admin
           .includes(
             :driver,
             :vehicle,
+            :water_payments,
             :delivery_route_events,
             { incidents: { stop: :customer } },
             stops: [
@@ -45,7 +46,7 @@ module Admin
             ]
           )
           .find(params[:route_id])
-        @selected_route_summary = summarize_stops(@selected_route.stops)
+        @selected_route_summary = summarize_stops(@selected_route.stops, route: @selected_route)
 
         if turbo_frame_request_id == "drawer"
           render partial: "route_drawer", locals: { route: @selected_route, summary: @selected_route_summary }
@@ -62,11 +63,11 @@ module Admin
       @page = [ params[:page].to_i, 1 ].max
       @total_pages = [ (routes_count / 100.0).ceil, 1 ].max
       @routes = filtered_scope
-        .includes(:driver, :vehicle, stops: [ { customer: :locality }, :water_payments, { stop_product_lines: :product }, { stop_evidences: { file_attachment: :blob } } ])
+        .includes(:driver, :vehicle, :water_payments, stops: [ { customer: :locality }, :water_payments, { stop_product_lines: :product }, { stop_evidences: { file_attachment: :blob } } ])
         .order(scheduled_date: :desc, departure_time: :desc, id: :desc)
         .limit(100).offset((@page - 1) * 100).to_a
 
-      @route_summaries = @routes.index_with { |route| summarize_stops(route.stops) }.transform_keys(&:id)
+      @route_summaries = @routes.index_with { |route| summarize_stops(route.stops, route: route) }.transform_keys(&:id)
       @period_summary = summarize_period(filtered_scope).merge(routes_count: routes_count)
       if current_company.water_delivery?
         @product_sales = product_sales(filtered_scope)
@@ -94,7 +95,7 @@ module Admin
         pending: counts.fetch("pending", 0), amount_to_collect: stops.sum(:amount_to_collect)
       }
       if current_company.water_delivery?
-        payments = current_company.water_payments.where(stop_id: stops.select(:id), source: "driver")
+        payments = current_company.water_payments.where(delivery_route_id: routes.select(:id), source: "driver")
         grouped = payments.group(:method, :status).sum(:amount)
         by_method = {
           "cash" => grouped.fetch([ "cash", "confirmed" ], 0.to_d),
@@ -122,10 +123,11 @@ module Admin
       Water::ProductSales.new(company: current_company, stops: stops).grouped
     end
 
-    def summarize_stops(stops)
+    def summarize_stops(stops, route: nil)
       operational = stops.reject { |s| s.status == "skipped" }
       if current_company.water_delivery?
-        payments = operational.flat_map(&:water_payments).select { |p| p.source == "driver" }
+        payments = route ? route.water_payments.select { |payment| payment.source == "driver" } :
+          operational.flat_map(&:water_payments).select { |payment| payment.source == "driver" }
         by_method = {
           "cash" => payments.select { |p| p.method == "cash" && p.status == "confirmed" }.sum(&:amount),
           "transfer" => payments.select { |p| p.method == "transfer" && p.status == "confirmed" }.sum(&:amount),

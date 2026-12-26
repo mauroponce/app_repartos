@@ -44,6 +44,8 @@ Rails.application.routes.draw do
 
   # Panel Administración de Empresa (multi-tenant)
   namespace :admin, path: "admin", path_names: { new: "nuevo", edit: "editar" } do
+    get "oportunidades", to: "commercial_opportunities#index", as: :commercial_opportunities
+    patch "oportunidades/:id", to: "commercial_opportunities#update", as: :commercial_opportunity
     get "repartos", to: "planning#show", as: :planning
     resources :products, path: "productos", only: %i[index new create edit update] do
       patch :toggle, on: :member
@@ -68,6 +70,7 @@ Rails.application.routes.draw do
     get "rendiciones", to: "route_reconciliations#index", as: :route_reconciliations
     get "historial", to: "history#legacy", as: :history
     get "repartos/reportes", to: "history#index", as: :reports
+    get "analizar/informe", to: "intelligent_reports#index", as: :intelligent_reports
     get "cuentas", to: "water_accounts#index", as: :water_accounts
     get "cuentas/exportar", to: "water_accounts#export_customers", as: :export_water_accounts
     get "envases-agua/exportar", to: "water_accounts#export_containers", as: :export_water_containers
@@ -101,6 +104,7 @@ Rails.application.routes.draw do
         get :events, path: "historial-eventos"
         get :reconciliation, path: "rendicion", to: "route_reconciliations#show"
         post :confirm_reconciliation, path: "rendicion", to: "route_reconciliations#create"
+        post :record_load, path: "carga", to: "route_load_movements#create"
       end
     end
 
@@ -178,7 +182,11 @@ Rails.application.routes.draw do
   # PWA Repartidores (offline-first)
   namespace :driver, path: "repartidor", path_names: { new: "nuevo", edit: "editar" } do
     get "hoy", to: "today#show", as: :today
+    get "oportunidades", to: "opportunities#index", as: :opportunities
+    get "sugerencias", to: "commercial_opportunities#index", as: :commercial_opportunities
+    post "clientes/ubicacion", to: "customer_locations#create", as: :customer_location
     post "cargas-directas", to: "direct_uploads#create", as: :direct_uploads
+    post "cobros/:operation_id/comprobante", to: "payment_receipts#create", as: :payment_receipt
     resources :sync_operations, path: "sincronizar", only: %i[create] do
       get :resolutions, on: :collection, path: "resoluciones"
     end

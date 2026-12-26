@@ -2,9 +2,10 @@ module Water
   class RecordPayment
     class InvalidPayment < StandardError; end
 
-    def initialize(customer:, amount:, method:, actor:, source:, stop: nil, sync_operation: nil, reference: nil, receipt_blob: nil, office_request_id: nil, received_on: nil)
+    def initialize(customer:, amount:, method:, actor:, source:, stop: nil, delivery_route: nil, sync_operation: nil, reference: nil, receipt_blob: nil, office_request_id: nil, received_on: nil)
       @customer, @amount, @method, @actor = customer, amount, method, actor
       @source, @stop, @sync_operation, @reference, @receipt_blob = source, stop, sync_operation, reference, receipt_blob
+      @delivery_route = delivery_route || stop&.delivery_route
       @office_request_id = office_request_id.presence
       @received_on = received_on.presence
     end
@@ -19,8 +20,9 @@ module Water
       raise InvalidPayment, "El pago no corresponde a este cliente." if @stop && (@stop.company_id != @customer.company_id || @stop.customer_id != @customer.id)
       raise InvalidPayment, "La operación no corresponde a esta empresa." if @sync_operation && @sync_operation.company_id != @customer.company_id
       raise InvalidPayment, "El actor no corresponde a esta empresa." if @actor.company_id != @customer.company_id
-      if @source == "driver" && (!@actor.driver? || @stop.nil? || @stop.delivery_route&.driver_id != @actor.id)
-        raise InvalidPayment, "El repartidor sólo puede registrar pagos de sus visitas asignadas."
+      if @source == "driver" && (!@actor.driver? || @delivery_route&.driver_id != @actor.id ||
+          (@stop.nil? && (!@customer.company.driver_independent_collections_enabled? || @sync_operation&.action != "collect_payment")))
+        raise InvalidPayment, "El repartidor sólo puede registrar cobros autorizados de su ruta."
       end
       if @source == "office" && !@actor.admin?
         raise InvalidPayment, "Sólo administración puede registrar anticipos o pagos fuera de ruta."
@@ -58,7 +60,7 @@ module Water
           end
         end
         payment = @customer.water_payments.build(
-          company: @customer.company, stop: @stop, sync_operation: @sync_operation,
+          company: @customer.company, stop: @stop, delivery_route: @delivery_route, sync_operation: @sync_operation,
           actor: @actor, amount: amount, method: @method,
           status: @method == "cash" ? "confirmed" : "pending",
           source: @source, reference: @reference, received_at: received_at,

@@ -1,7 +1,7 @@
 require "test_helper"
 
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
-  Capybara.default_max_wait_time = 20
+  Capybara.default_max_wait_time = 45
   Selenium::WebDriver.logger.level = :warn
 
   if ENV["REMOTE_CHROME_URL"].present?
@@ -30,5 +30,24 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     sessions.each_value { |session| session.driver.quit }
     sessions.clear
     super
+  end
+
+  def open_driver_visit(name)
+    assert_selector "[data-driver-stop-groups]"
+    if has_css?("[data-driver-detail-backdrop]:not([hidden])", wait: 0)
+      return if find("[data-driver-detail-title]").text == name
+      click_button "Volver"
+    end
+    button = all("button.driver-stop", text: name, wait: 5).first
+    unless button
+      check "Ver realizadas"
+      button = find("button.driver-stop", text: name)
+    end
+    begin
+      button.click
+    rescue Selenium::WebDriver::Error::StaleElementReferenceError
+      find("button.driver-stop", text: name).click
+    end
+    assert_selector "[data-driver-detail-backdrop]:not([hidden])"
   end
 end

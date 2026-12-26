@@ -31,7 +31,7 @@ class LocationAndCustomerNavigationTest < ApplicationSystemTestCase
     assert_equal "", find("input[name='customer[latitude]']", visible: :all).value
     click_button "Mitre 100, Banfield"
     assert_text "Domicilio seleccionado"
-    assert_equal "1", find("input[name='confirm_location']", visible: :all).value
+    assert_equal "1", find("input[name='manual_location_selected']", visible: :all).value
     click_button "Guardar cambios"
     assert_text "Cliente actualizado"
     assert_equal "confirmed", @customer.reload.location_status
@@ -46,9 +46,9 @@ class LocationAndCustomerNavigationTest < ApplicationSystemTestCase
     JS
     click_button "Buscar en el mapa"
     click_button "Mitre 100, Banfield"
-    assert_equal "1", find("input[name='confirm_location']", visible: :all).value
+    assert_equal "1", find("input[name='manual_location_selected']", visible: :all).value
     fill_in "customer[street]", with: "Belgrano"
-    assert_equal "0", find("input[name='confirm_location']", visible: :all).value
+    assert_equal "0", find("input[name='manual_location_selected']", visible: :all).value
     assert_equal "", find("input[name='customer[latitude]']", visible: :all).value
     click_button "Guardar cambios"
     assert_text "Cliente actualizado"
