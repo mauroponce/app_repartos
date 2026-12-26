@@ -1,0 +1,49 @@
+<div class="mx-auto w-full max-w-[900px] px-4 py-6 sm:px-6 space-y-4 text-sm">
+  <% action_labels = { "start_route" => "Inicio de ruta", "finish_route" => "Fin de ruta", "postpone_stop" => "Repaso", "create_order" => "Pedido", "create_sale" => "Venta espontánea", "collect_payment" => "Cobranza", "create_customer" => "Alta de cliente", "create_schedule" => "Recurrencia", "replenish_load" => "Movimiento de carga", "mark_commercial_opportunity" => "Sugerencia comercial" } %>
+  <% decision_labels = { "retry" => "Reintentada", "link" => "Vinculada", "link_customer" => "Alta vinculada", "discard" => "Descartada" } %>
+  <% evidence_labels = { "photo" => "foto", "signature" => "firma", "attachment" => "archivo", "payment_receipt" => "comprobante" } %>
+  <%= link_to "← Volver a Repartos", admin_planning_path(date: @operation.delivery_route&.scheduled_date), class: "btn-link" %>
+  <header class="rh-card p-5">
+    <h1 class="text-2xl font-bold">Conciliar operación del repartidor</h1>
+    <p class="mt-2"><strong>Tipo:</strong> <%= action_labels.fetch(@operation.action, "Operación") %> · <strong>Estado:</strong> <%= @operation.status == "conflict" ? "En conflicto" : "Rechazada" %> · <%= @operation.user.name %></p>
+    <p><strong>Registrada:</strong> <%= @operation.client_recorded_at ? l(@operation.client_recorded_at, format: :short) : "Sin fecha en el teléfono" %> · <strong>Sincronizada:</strong> <%= l(@operation.processed_at || @operation.created_at, format: :short) %></p>
+    <p><strong>Jornada:</strong> <%= @operation.delivery_route&.scheduled_date || @operation.stop&.scheduled_date || @operation.payload["scheduled_date"] || "Sin identificar" %></p>
+    <p class="mt-2" style="color:var(--amber)"><%= @operation.error_message %></p>
+  </header>
+  <section class="rh-card p-5">
+    <h2 class="font-bold">Datos originales</h2>
+    <pre class="mt-3 overflow-x-auto whitespace-pre-wrap break-all text-xs"><%= JSON.pretty_generate(@operation.payload) %></pre>
+    <% if @candidates.any? %>
+      <h3 class="mt-4 font-semibold">Operaciones válidas posibles</h3>
+      <% @candidates.each do |candidate| %>
+        <details class="mt-2 rounded-lg p-3" style="background:var(--secondary)">
+          <summary><%= candidate.operation_id %> · <%= l(candidate.processed_at || candidate.created_at, format: :short) %></summary>
+          <pre class="mt-2 overflow-x-auto whitespace-pre-wrap break-all text-xs"><%= JSON.pretty_generate(candidate.payload) %></pre>
+        </details>
+      <% end %>
+    <% end %>
+    <% if @operation.sync_operation_evidences.any? %>
+      <h3 class="mt-4 font-semibold">Evidencias recibidas</h3>
+      <% @operation.sync_operation_evidences.with_attached_file.each do |evidence| %>
+        <% if evidence.file.attached? %><p><%= link_to "Ver #{evidence_labels.fetch(evidence.kind, "archivo")}", rails_blob_path(evidence.file, disposition: "inline"), target: "_blank", rel: "noopener", class: "btn-link" %></p><% end %>
+      <% end %>
+    <% end %>
+  </section>
+  <section class="rh-card p-5">
+    <h2 class="font-bold">Resolución</h2>
+    <% if @operation.resolved_at? %>
+      <p class="mt-2">Conciliada por <%= @operation.resolved_by&.name %> el <%= l(@operation.resolved_at, format: :short) %>. <%= decision_labels.fetch(@operation.resolution_decision, "Resuelta") %>: <%= @operation.resolution_reason %></p>
+      <% if @operation.confirmed_operation %><p>Operación válida: <%= @operation.confirmed_operation.operation_id %></p><% end %>
+      <% if @operation.customer %><p>Cliente vinculado: <%= @operation.customer.display_name %></p><% end %>
+    <% else %>
+      <%= form_with url: resolve_admin_sync_operation_path(@operation), method: :patch, class: "mt-3 space-y-3" do |f| %>
+        <label class="rh-field"><span>Decisión</span><%= f.select :resolution_decision, [["Corregir y reintentar", "retry"], ["Vincular con operación válida", "link"], ["Vincular alta con cliente existente", "link_customer"], ["Descartar con motivo", "discard"]], {}, class: "rh-input" %></label>
+        <label class="rh-field"><span>Datos corregidos en JSON (sólo para reintentar; vacío conserva el original)</span><%= f.text_area :corrected_payload, rows: 8, class: "rh-textarea", placeholder: JSON.pretty_generate(@operation.payload) %></label>
+        <label class="rh-field"><span>UUID de operación válida (sólo para vincular)</span><%= f.text_field :confirmed_operation_id, class: "rh-input" %></label>
+        <% if @operation.action == "create_customer" %><label class="rh-field"><span>ID de cliente existente (sólo para vincular alta)</span><%= f.number_field :customer_id, class: "rh-input" %></label><% end %>
+        <label class="rh-field"><span>Motivo y revisión de importes/evidencias</span><%= f.text_area :resolution_reason, required: true, rows: 3, class: "rh-textarea" %></label>
+        <%= f.submit "Confirmar resolución", class: "btn-primary" %>
+      <% end %>
+    <% end %>
+  </section>
+</div>

@@ -174,6 +174,7 @@ module DriverSync
       return unless @company.water_delivery?
 
       dates = [ operation.processed_at.in_time_zone(@company.time_zone).to_date,
+        operation.client_recorded_at&.in_time_zone(@company.time_zone)&.to_date,
         operation.delivery_route&.scheduled_date, operation.stop&.scheduled_date ].compact.uniq
       dates.each do |date|
         if @company.intelligent_reports.where("period_start <= ? AND period_end >= ?", date, date).exists?
@@ -250,7 +251,8 @@ module DriverSync
     end
 
     def apply_opportunity(sync_op, payload, action, client_time)
-      stop, closure = DriverSync::CreateOpportunity.new(company: @company, user: @user, payload: payload, action: action).call
+      stop, closure = DriverSync::CreateOpportunity.new(company: @company, user: @user, payload: payload, action: action,
+        recorded_at: client_time).call
       sync_op.stop = stop
       sync_op.customer = stop.customer
       sync_op.delivery_route = stop.delivery_route

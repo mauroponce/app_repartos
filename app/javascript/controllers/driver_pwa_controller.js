@@ -334,8 +334,11 @@ export default class extends Controller {
   async loadOpportunityCatalog() {
     if (!navigator.onLine || !this.opportunitiesUrlValue || this.accountChanged || this.businessTypeValue !== "water_delivery") return
     try {
-      const response = await fetch(this.opportunitiesUrlValue, { headers: { Accept: "application/json" },
+      const headers = { Accept: "application/json" }
+      if (this.opportunityCatalog?._etag) headers["If-None-Match"] = this.opportunityCatalog._etag
+      const response = await fetch(this.opportunitiesUrlValue, { headers,
         cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15000) })
+      if (response.status === 304) return
       if (response.status === 403) {
         this.opportunityCatalog = null
         await OfflineDB.saveOpportunityCatalog(null)
@@ -350,6 +353,7 @@ export default class extends Controller {
       if (!response.ok) return
       const catalog = await response.json()
       if (!this.opportunityIdentityMatches(catalog)) return this.lockForAccountChange()
+      catalog._etag = response.headers.get("ETag")
       this.opportunityCatalog = catalog
       await OfflineDB.saveOpportunityCatalog(catalog)
       await this.mergeLocalCustomers()
@@ -411,7 +415,7 @@ export default class extends Controller {
   localCustomerFromOperation(op) {
     const payload = op.payload || {}
     const locality = this.opportunityCatalog?.localities?.find((item) => item.id === Number(payload.locality_id))
-    return { id: `local:${op.operation_id}`, creation_operation_id: op.operation_id,
+    return { id: `local:${op.operation_id}`, creation_operation_id: op.operation_id, created_by_driver: true,
       name: payload.name, phone: payload.phone,
       address: [payload.street, payload.street_number, locality?.name].filter(Boolean).join(" "),
       account_opening_known: true, account_balance: "0", pending_transfers: "0",
@@ -460,6 +464,7 @@ export default class extends Controller {
     const phone = this.newCustomerPhoneTarget.value.replace(/\D/g, "")
     const street = `${this.newCustomerStreetTarget.value} ${this.newCustomerNumberTarget.value}`.trim().toLocaleLowerCase("es-AR")
     const matches = (this.opportunityCatalog?.customers || []).filter((item) => {
+      if (this.resolvingCustomerOp && String(item.id).startsWith("local:")) return false
       const existingPhone = (item.phone || "").replace(/\D/g, "")
       return phone.length >= 6 && existingPhone === phone || name.length >= 4 && item.name.toLocaleLowerCase("es-AR").includes(name) ||
         street.length >= 6 && item.address.toLocaleLowerCase("es-AR").includes(street)
@@ -847,7 +852,7 @@ export default class extends Controller {
     const balances = this.opportunityCustomer?.container_balances || []
     this.opportunityReturnsTarget.innerHTML = `<strong class="text-[13px]">Envases devueltos</strong>${(this.opportunityCatalog?.container_types || []).map((type) => {
       const balance = balances.find((item) => item.type_id === type.id)
-      return `<label class="driver-opportunity-product"><span><strong>${this.esc(type.name)}</strong><small>${balance?.known ? `Saldo: ${balance.quantity}` : "Saldo sin confirmar"}</small></span><input type="number" min="0" step="1" inputmode="numeric" value="0" aria-label="${this.esc(type.name)} devueltos" data-opportunity-return-id="${type.id}" ${balance?.known ? "" : "disabled"}></label>`
+      return `<label class="driver-opportunity-product"><span><strong>${this.esc(type.name)}</strong><small>${balance?.known ? `Saldo: ${balance.quantity}` : balance?.tracked_since_creation ? `Entregados desde el alta: ${balance.quantity}` : "Saldo sin confirmar"}</small></span><input type="number" min="0" step="1" inputmode="numeric" value="0" aria-label="${this.esc(type.name)} devueltos" data-opportunity-return-id="${type.id}" ${balance?.known || balance?.tracked_since_creation ? "" : "disabled"}></label>`
     }).join("")}`
   }
 
@@ -931,13 +936,21 @@ export default class extends Controller {
       if (this.snapshot?.load_control_mode === "strict" && shortages.length) return this.showError(this.loadShortageMessage(shortages))
       const unknownContainer = products.some((item) => {
         const product = this.opportunityCatalog.products.find((entry) => entry.id === item.product_id)
-        return product.returnable_container_type_id && !product.historical_key &&
+        return product.returnable_container_type_id && !product.historical_key && !this.opportunityCustomer.created_by_driver &&
           !this.opportunityCustomer.container_balances.some((balance) => balance.type_id === product.returnable_container_type_id && balance.known)
       })
       if (unknownContainer) return this.showError("El saldo de envases no está confirmado. Conectate y pedí revisión a administración.")
       const returns = Array.from(this.opportunityReturnsTarget.querySelectorAll("[data-opportunity-return-id]"))
         .filter((input) => Number(input.value) > 0).map((input) => ({ container_type_id: Number(input.dataset.opportunityReturnId), quantity: Number(input.value) }))
       if (returns.some((item) => !Number.isSafeInteger(item.quantity) || item.quantity < 0)) return this.showError("Revisá los envases devueltos.")
+      if (returns.some((item) => {
+        const balance = this.opportunityCustomer.container_balances.find((entry) => entry.type_id === item.container_type_id)
+        const incoming = products.reduce((total, entry) => {
+          const product = this.opportunityCatalog.products.find((candidate) => candidate.id === entry.product_id)
+          return total + (product.returnable_container_type_id === item.container_type_id ? entry.quantity * product.containers_per_unit : 0)
+        }, 0)
+        return !balance || item.quantity > Number(balance.quantity || 0) + incoming
+      })) return this.showError("El retiro supera los envases entregados desde el alta o el saldo confirmado.")
       try {
         const cash = moneyToCents(this.opportunityCashTarget.value || 0)
         const transfer = moneyToCents(this.opportunityTransferTarget.value || 0)
@@ -977,7 +990,7 @@ export default class extends Controller {
     pendingOps.forEach((op) => {
       if (op.sync_state === "superseded") return
       if (op.sync_state === "rejected") {
-        if (["close_stop", "postpone_stop"].includes(op.action_type)) {
+        if (op.action_type === "close_stop") {
           snapshot.routes.forEach((route) => {
             const stop = route.stops.find((item) => Number(item.id) === Number(op.payload.stop_id))
             if (stop) {
@@ -1343,7 +1356,7 @@ export default class extends Controller {
     if (this.section === "issues") {
       const historyOpen = this.routesContainerTarget.querySelector(".driver-issue-history")?.open
       const scroll = window.scrollY
-      const issueCard = (item) => `<div class="rh-card p-4 mb-2"><strong>${item.resolved_at ? "Cierre conciliado" : item.receipt ? "Comprobante rechazado" : item.evidence ? "Evidencia rechazada" : item.load ? "Movimiento de carga rechazado" : item.collection ? "Cobro rechazado" : item.commercial ? "Sugerencia rechazada" : "Cierre rechazado"}</strong>${item.customer_name ? `<div class="text-[13px]">${this.esc(item.customer_name)}</div>` : ""}<div class="text-[13px]">Jornada: ${this.esc(item.date || "No disponible")}</div><div class="text-[13px]">Motivo del rechazo: ${this.esc(item.error_message || "No disponible")}</div>${item.resolved_at ? `<div class="text-[13px]">Resolución: ${this.esc(item.resolution_reason || "Conciliado como duplicado")}</div>` : '<div class="text-[13px]">Avisá a administración para resolverlo.</div>'}</div>`
+      const issueCard = (item) => `<div class="rh-card p-4 mb-2"><strong>${item.resolved_at ? (item.action === "close_stop" ? "Cierre conciliado" : "Operación resuelta") : item.receipt ? "Comprobante rechazado" : item.evidence ? "Evidencia rechazada" : item.load ? "Movimiento de carga rechazado" : item.collection ? "Cobro rechazado" : item.commercial ? "Sugerencia rechazada" : item.revisit ? "Repaso rechazado" : item.closure ? "Cierre rechazado" : "Operación rechazada"}</strong>${item.customer_name ? `<div class="text-[13px]">${this.esc(item.customer_name)}</div>` : ""}<div class="text-[13px]">Jornada: ${this.esc(item.date || "No disponible")}</div><div class="text-[13px]">Motivo del rechazo: ${this.esc(item.error_message || "No disponible")}</div>${item.resolved_at ? `<div class="text-[13px]">Resolución: ${this.esc(item.resolution_reason || "Conciliada")}</div>` : item.evidence_uuid ? `<div class="flex gap-2 mt-2"><button type="button" class="btn-ghost" data-action="driver-pwa#retryRejectedEvidence" data-evidence-uuid="${this.esc(item.evidence_uuid)}">Reintentar archivo</button><button type="button" class="btn-ghost" data-action="driver-pwa#archiveRejectedEvidence" data-evidence-uuid="${this.esc(item.evidence_uuid)}">Descartar con motivo</button></div>` : '<div class="text-[13px]">Avisá a administración para resolverlo.</div>'}</div>`
       const pending = this.syncIssues.filter((item) => !item.resolved_at).map(issueCard).join("") + activeIncidents.map((incident) => `<div class="rh-card p-4 mb-2"><strong>${this.esc(incident.subject)}</strong><div class="text-[13px]" style="color:var(--muted);">${this.esc(incident.cause)} · ${this.esc(incident.status_label)}</div></div>`).join("")
       const history = this.syncIssues.filter((item) => item.resolved_at).map(issueCard).join("") + incidents.filter((item) => !["open", "in_progress"].includes(item.status)).map((incident) => `<div class="rh-card p-4 mb-2"><strong>${this.esc(incident.subject)}</strong><div class="text-[13px]">${this.esc(incident.status_label)}</div></div>`).join("")
       this.routesContainerTarget.innerHTML = `<h1 class="font-bold text-[22px] mb-4">Mis incidencias</h1>${pending || '<div class="rh-card p-6 text-center">No tenés incidencias pendientes.</div>'}${history ? `<details class="driver-issue-history"><summary>Historial de incidencias</summary>${history}</details>` : ""}`
@@ -1948,7 +1961,7 @@ export default class extends Controller {
     for (const type of this.dynamicReturns) {
       const delivered = this.dynamicProducts.filter((p) => p.returnable_container_type_id === type.id).reduce((sum, p) => sum + p.delivered * Number(p.containers_per_unit || 0), 0)
       const element = this.dynamicWaterTarget.querySelector(`[data-dynamic-balance="${type.id}"]`)
-      if (element) element.textContent = type.opening_known ? `Saldo: ${type.quantity} antes · ${Number(type.quantity) + delivered - type.returned} después` : (type.requires_initial_balance ? "Saldo inicial sin confirmar; pedí su apertura antes de usar este envase." : "Saldo inicial desconocido")
+      if (element) element.textContent = type.opening_known ? `Saldo: ${type.quantity} antes · ${Number(type.quantity) + delivered - type.returned} después` : (type.requires_initial_balance ? "Saldo inicial sin confirmar; pedí su apertura antes de usar este envase." : type.tracked_since_creation ? `Entregados desde el alta: ${type.quantity || 0} antes · ${Number(type.quantity || 0) + delivered - type.returned} después` : "Saldo inicial desconocido")
     }
   }
 
@@ -1970,7 +1983,7 @@ export default class extends Controller {
     }
     for (const type of this.dynamicReturns) {
       const incoming = products.filter((p) => p.returnable_container_type_id === type.id).reduce((sum, p) => sum + p.delivered * Number(p.containers_per_unit || 0), 0)
-      if ((type.requires_initial_balance && (incoming || type.returned)) || (type.opening_known && type.returned > Number(type.quantity) + incoming)) {
+      if ((type.requires_initial_balance && (incoming || type.returned)) || ((type.opening_known || type.tracked_since_creation) && type.returned > Number(type.quantity || 0) + incoming)) {
         this.showError(`Revisá el saldo inicial y las devoluciones de ${type.name}.`)
         return false
       }
@@ -2566,6 +2579,7 @@ export default class extends Controller {
       const ops = await OfflineDB.listOperations()
       initialIds = new Set(ops.map((op) => op.operation_id))
       let resolvedIds = []
+      let resolutionDetails = []
       {
         const url = new URL(`${this.syncUrlValue}/resoluciones`, window.location.origin)
         try {
@@ -2580,7 +2594,8 @@ export default class extends Controller {
           const resolutions = await response.json()
           if (this.accountChanged) return
           resolvedIds = resolutions.resolved || []
-          await OfflineDB.saveResolutions((resolutions.details || []).map((item) => ({ ...item,
+          resolutionDetails = resolutions.details || []
+          await OfflineDB.saveResolutions(resolutionDetails.map((item) => ({ ...item,
             date: item.date || ops.find((op) => op.operation_id === item.operation_id)?.date })))
           }
         } catch (_error) {
@@ -2740,6 +2755,11 @@ export default class extends Controller {
           const resolved = ops.find((op) => op.operation_id === id)
           try {
             if (resolved) {
+              const detail = resolutionDetails.find((item) => item.operation_id === id)
+              if (resolved.action_type === "create_customer" && detail?.customer_id) {
+                await OfflineDB.resolveCreatedCustomer(id, detail.customer_id)
+                this.syncRequested = true
+              }
               await this.refreshAndCompleteOperation(resolved)
               resolvedCount++
             }
@@ -2860,10 +2880,15 @@ export default class extends Controller {
       const customer = this.opportunityCatalog?.customers?.find((item) => item.id === Number(op.payload?.customer_id))
       return { date, customer_name: stop?.customer_name || customer?.name,
         collection: op.action_type === "collect_payment", load: op.action_type === "replenish_load",
+        closure: op.action_type === "close_stop", revisit: op.action_type === "postpone_stop",
         commercial: op.action_type === "mark_commercial_opportunity",
         error_message: op.error_message }
     })), ...evs.filter((ev) => ev.sync_state === "rejected").map((ev) => ({ date: ev.date,
-      evidence: true, receipt: ev.kind === "payment_receipt", error_message: ev.error_message })), ...resolutions ]
+      evidence: true, evidence_uuid: ev.evidence_uuid, receipt: ev.kind === "payment_receipt",
+      error_message: ev.error_message })), ...resolutions,
+      ...(await OfflineDB.listArchivedEvidences()).map((ev) => ({ date: ev.date, evidence: true,
+        receipt: ev.kind === "payment_receipt", error_message: ev.error_message,
+        resolution_reason: ev.resolution_reason, resolved_at: ev.resolved_at })) ]
     const rejected = rejectedOps.length + evs.filter((item) => item.sync_state === "rejected").length
     const pending = ops.filter((item) => !["rejected", "superseded"].includes(item.sync_state)).length + evs.filter((item) => item.sync_state !== "rejected").length
     if (this.hasPendingBadgeTarget) {
@@ -2871,6 +2896,23 @@ export default class extends Controller {
     }
     this.updateIncidentBadge()
     if (this.section === "issues") this.renderRoutes()
+  }
+
+  async retryRejectedEvidence(event) {
+    try {
+      await OfflineDB.retryEvidence(event.currentTarget.dataset.evidenceUuid)
+      await this.updatePendingBadge()
+      if (navigator.onLine) this.syncNow()
+    } catch (error) { this.showError(error.message) }
+  }
+
+  async archiveRejectedEvidence(event) {
+    const reason = window.prompt("Explicá por qué se descarta este archivo. El original quedará guardado en este teléfono.")?.trim()
+    if (!reason) return
+    try {
+      await OfflineDB.archiveRejectedEvidence(event.currentTarget.dataset.evidenceUuid, reason)
+      await this.updatePendingBadge()
+    } catch (error) { this.showError(error.message) }
   }
 
   identityMatches(payload) {

@@ -17,7 +17,18 @@ module ContainerBalances
           next if delivered.zero? && returned.zero?
           type = types.fetch(id)
           balance = stop.customer.customer_container_balances.find_by(returnable_container_type: type)
-          raise InvalidVisit, "Confirmá el saldo inicial de #{type.name}." unless balance && (balance.opening_known? || type.historical_key.present?)
+          if !balance&.opening_known? && type.historical_key.blank? && !stop.customer.created_by_id
+            raise InvalidVisit, "Confirmá el saldo inicial de #{type.name} antes de usar este envase."
+          end
+          unless balance || type.historical_key.blank?
+            raise InvalidVisit, "El saldo de #{type.name} requiere revisión."
+          end
+          unless balance
+            balance = stop.customer.customer_container_balances.new(company: company,
+              returnable_container_type: type, quantity: 0, opening_known: false)
+            balance.ledger_write = true
+            balance.save!
+          end
           if type.historical_key.present?
             suffix = type.historical_key.delete_prefix("water_")
             unless [ balance.quantity, balance.opening_known ] == [ stop.customer.public_send("water_balance_#{suffix}"), stop.customer.public_send("water_balance_#{suffix}_known") ]

@@ -63,6 +63,50 @@ class IntelligentReportsTest < ActionDispatch::IntegrationTest
     assert_equal 0, data.dig(:metrics, :buyers)
   end
 
+  test "dos sugerencias sobre una venta cuentan una sola facturación y ningún pedido pendiente como venta" do
+    route = @company.delivery_routes.create!(driver: @driver, scheduled_date: @date, status: "completed")
+    stop = @company.stops.create!(customer: @customer, delivery_route: route, scheduled_date: @date,
+      status: "delivered", water_planned_20l: 1, water_delivered_20l: 1,
+      water_unit_price_20l: 1000, water_unit_price_12l: 600)
+    Water::RecordSale.new(stop: stop, actor: @driver).call
+    2.times do |index|
+      @company.commercial_opportunities.create!(customer: @customer, key: "duplicada-#{index}",
+        kind: "lapsed", status: "converted", source_signature: "señal-#{index}",
+        explanation: "Compra pendiente", suggested_action: "Consultar", generated_at: @date.noon,
+        handled_at: Time.current, result_stop: stop, result_action: "close_stop")
+    end
+    data = build_report
+    assert_equal 1, data.dig(:metrics, :recommendation_sales)
+    assert_equal 1, data.dig(:metrics, :recovered_customers)
+    assert_equal 1000, data.dig(:metrics, :opportunity_revenue)
+  end
+
+  test "pedido offline se cuenta al registrarse y no se confunde con venta" do
+    @company.update!(driver_orders_enabled: true, commercial_suggestions_enabled: true)
+    @company.intelligent_reports.create!(period_kind: "daily", period_start: @date, period_end: @date)
+    opportunity = @company.commercial_opportunities.create!(customer: @customer, key: "pedido-atrasado",
+      kind: "lapsed", source_signature: "firma-1", explanation: "Consultar compra",
+      suggested_action: "Preguntar", generated_at: @date.noon)
+    water = @company.products.find_by!(historical_key: "water_20l")
+    result = nil
+    assert_enqueued_with(job: RefreshIntelligentReportsJob, args: [ @company.id, @date ]) do
+      result = DriverSync::ProcessOperation.new(user: @driver, params: {
+        operation_id: SecureRandom.uuid, action: "create_order",
+        client_recorded_at: @date.in_time_zone(@company.time_zone).change(hour: 16).iso8601,
+        payload: { customer_id: @customer.id, scheduled_date: (Date.current + 2.days).iso8601,
+          products: [ { product_id: water.id, quantity: 1, unit_price: "1000" } ],
+          commercial_opportunity_id: opportunity.id, commercial_source_signature: opportunity.source_signature }
+      }).call.operation
+    end
+    assert_equal "applied", result.status, result.error_message
+    data = build_report
+    assert_equal 1, data.dig(:metrics, :future_orders)
+    assert_equal 1, data.dig(:metrics, :opportunity_orders)
+    assert_equal 0, data.dig(:metrics, :recommendation_sales)
+    assert_equal 0, data.dig(:metrics, :recovered_customers)
+    assert_equal 0, data.dig(:metrics, :opportunity_revenue)
+  end
+
   test "sólo administración de la empresa ve el informe" do
     login(@driver)
     get admin_intelligent_reports_path

@@ -70,6 +70,30 @@ class RouteLoadControlTest < ActionDispatch::IntegrationTest
     assert_equal "applied", close(@stop, status: "delivered", quantity: 2).operation.status
   end
 
+  test "reposición offline permite venta estricta al sincronizar la jornada siguiente" do
+    date = Date.current - 1.day
+    @route.update!(scheduled_date: date)
+    @stop.update!(scheduled_date: date)
+    customer = @company.customers.create!(name: "Cliente nuevo", street: "Paz", locality: @customer.locality,
+      water_account_opening_known: true)
+    recorded_at = date.in_time_zone(@company.time_zone).change(hour: 16).iso8601
+    replenishment = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "replenish_load", client_recorded_at: recorded_at,
+      payload: { delivery_route_id: @route.id, origin: "Depósito",
+        items: [ { product_id: @water.id, quantity: 2 } ] }
+    }).call.operation
+    assert_equal "applied", replenishment.status, replenishment.error_message
+    sale = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "create_sale", client_recorded_at: recorded_at,
+      payload: { customer_id: customer.id, scheduled_date: date.iso8601, delivery_route_id: @route.id,
+        products: [ { product_id: @water.id, quantity: 1, unit_price: "5000" } ],
+        payments: {}, container_returns: [] }
+    }).call.operation
+    assert_equal "applied", sale.status, sale.error_message
+    assert_equal 1, product_row[:available]
+    assert_equal date, sale.stop.scheduled_date
+  end
+
   test "administración registra mermas y rindes físicos sin alterar ventas" do
     login(@admin)
     post record_load_admin_delivery_route_path(@route), params: { kind: "initial", origin: "Depósito",

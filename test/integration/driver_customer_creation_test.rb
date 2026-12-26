@@ -79,6 +79,62 @@ class DriverCustomerCreationTest < ActionDispatch::IntegrationTest
     assert_equal 1000, customer.water_payments.sole.amount
   end
 
+  test "primera venta de soda registra envases entregados sin inventar saldo previo" do
+    type = @company.returnable_container_types.create!(name: "Sifón")
+    soda = @company.products.create!(name: "Soda", price: 1200, sale_unit: "unit",
+      returnable_container_type: type, containers_per_unit: 1)
+    creation = process("create_customer", customer_payload)
+    customer = creation.operation.customer
+    reference = { customer_creation_operation_id: creation.operation.operation_id,
+      customer_id: "local:#{creation.operation.operation_id}", scheduled_date: Date.current.iso8601,
+      delivery_route_id: @route.id, products: [ { product_id: soda.id, quantity: 2, unit_price: "1200" } ],
+      payments: {}, container_returns: [] }
+    sale = process("create_sale", reference)
+    assert_equal "applied", sale.operation.status, sale.operation.error_message
+    balance = customer.customer_container_balances.find_by!(returnable_container_type: type)
+    assert_equal 2, balance.quantity
+    assert_not balance.opening_known?
+    assert_equal 2, customer.water_container_movements.where(returnable_container_type: type).sum(:delta)
+    another = process("create_sale", reference.merge(container_returns: [ { container_type_id: type.id, quantity: 1 } ]))
+    assert_equal "applied", another.operation.status, another.operation.error_message
+    assert_equal 3, balance.reload.quantity
+    assert_not balance.opening_known?
+    excess = process("create_sale", reference.merge(container_returns: [ { container_type_id: type.id, quantity: 10 } ]))
+    assert_equal "rejected", excess.operation.status
+    assert_match(/saldo de Sifón/, excess.operation.error_message)
+  end
+
+  test "alta offline seguida de primera venta y cobranza conserva la jornada" do
+    @company.update!(driver_independent_collections_enabled: true)
+    date = Date.current - 1.day
+    @route.update!(scheduled_date: date)
+    recorded_at = date.in_time_zone(@company.time_zone).change(hour: 16).iso8601
+    creation_id = SecureRandom.uuid
+    creation = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: creation_id, action: "create_customer", payload: customer_payload,
+      client_recorded_at: recorded_at
+    }).call.operation
+    assert_equal "applied", creation.status
+    customer_ref = { customer_id: "local:#{creation_id}", customer_creation_operation_id: creation_id }
+    sale = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "create_sale", client_recorded_at: recorded_at,
+      payload: customer_ref.merge(scheduled_date: date.iso8601, delivery_route_id: @route.id,
+        products: [ { product_id: @product.id, quantity: 2, unit_price: "1500" } ],
+        payments: {}, container_returns: [])
+    }).call.operation
+    assert_equal "applied", sale.status, sale.error_message
+    collection = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "collect_payment", client_recorded_at: recorded_at,
+      payload: customer_ref.merge(scheduled_date: date.iso8601, delivery_route_id: @route.id,
+        payments: { cash: "500", transfer: "0" })
+    }).call.operation
+    assert_equal "applied", collection.status, collection.error_message
+    assert_equal 2500, creation.customer.water_account_balance
+    assert_equal date, sale.stop.scheduled_date
+    assert_equal date, collection.delivery_route.scheduled_date
+    assert_equal date, creation.customer.water_payments.sole.received_at.in_time_zone(@company.time_zone).to_date
+  end
+
   test "geocodificación automática completa un cliente sin ubicación y respeta cambios posteriores" do
     result = process("create_customer", customer_payload)
     customer = result.operation.customer

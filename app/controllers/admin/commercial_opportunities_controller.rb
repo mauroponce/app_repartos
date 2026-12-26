@@ -26,14 +26,8 @@ module Admin
       @page = [ params[:page].to_i, 1 ].max
       @opportunities = scope.order(generated_at: :desc, id: :desc).limit(30).offset((@page - 1) * 30)
       @counts = current_company.commercial_opportunities.group(:status).count
-      @orders = current_company.commercial_opportunities.where(result_action: "create_order").count
-      sales = current_company.commercial_opportunities.where(result_action: %w[create_order create_sale close_stop])
-        .joins(result_stop: :stop_product_lines).where(stops: { status: %w[delivered partially_delivered no_purchase] }, stop_product_lines: { operational: true })
-        .where("stop_product_lines.delivered_quantity > 0")
-      @sales = sales.distinct.count(:id)
-      @revenue = sales.sum("stop_product_lines.delivered_quantity * stop_product_lines.unit_price")
-      @recovered = sales.where(kind: "lapsed").distinct.count("commercial_opportunities.customer_id")
-      @conversion_rate = (@counts.fetch("converted", 0).to_f / [ @counts.fetch("converted", 0) + @counts.fetch("contacted", 0) + @counts.fetch("dismissed", 0), 1 ].max * 100).round
+      outcomes = CommercialOpportunities::Outcomes.new(company: current_company).call
+      @orders, @sales, @revenue, @recovered, @contacts = outcomes.values_at(:orders, :sales, :revenue, :recovered, :contacts)
     end
 
     def update

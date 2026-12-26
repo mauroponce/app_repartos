@@ -51,6 +51,29 @@ class DriverOpportunitiesTest < ActionDispatch::IntegrationTest
     assert_equal 500, DeliveryRoute.build_day_totals([ @route.reload ])[:water_transfer_pending]
   end
 
+  test "venta offline de ayer se aplica a su jornada y no altera una rendición confirmada" do
+    yesterday = Date.current - 1.day
+    route = @company.delivery_routes.create!(scheduled_date: yesterday, driver: @driver, status: "completed")
+    payload = order_payload(yesterday).merge(delivery_route_id: route.id, payments: {}, container_returns: [])
+    recorded_at = yesterday.in_time_zone(@company.time_zone).change(hour: 16)
+    first = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "create_sale", payload: payload,
+      client_recorded_at: recorded_at.iso8601
+    }).call.operation
+    assert_equal "applied", first.status, first.error_message
+    assert_equal yesterday, first.stop.scheduled_date
+    route.update!(status: "completed", completed_at: Time.current)
+    @company.route_reconciliations.create!(delivery_route: route, confirmed_by: @driver,
+      confirmed_at: Time.current, expected_cash: 0, counted_cash: 0, collected_total: 0, difference: 0)
+    second = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "create_sale", payload: payload,
+      client_recorded_at: recorded_at.iso8601
+    }).call.operation
+    assert_equal "rejected", second.status
+    assert_match(/rendida/, second.error_message)
+    assert_equal 1, @company.stops.where(delivery_route: route).count
+  end
+
   test "visita pendiente impide duplicar y visita realizada permite otra venta" do
     existing = @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: @route,
       water_unit_price_20l: 5000, water_unit_price_12l: 3000)
@@ -148,6 +171,16 @@ class DriverOpportunitiesTest < ActionDispatch::IntegrationTest
     @company.update!(driver_orders_enabled: false, driver_spontaneous_sales_enabled: false)
     get driver_opportunities_path, as: :json
     assert_response :forbidden
+  end
+
+  test "catálogo sin cambios responde 304 y evita reenviar clientes" do
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    get driver_opportunities_path, as: :json
+    assert_response :success
+    etag = response.headers.fetch("ETag")
+    get driver_opportunities_path, headers: { "If-None-Match" => etag }, as: :json
+    assert_response :not_modified
+    assert_empty response.body
   end
 
   private

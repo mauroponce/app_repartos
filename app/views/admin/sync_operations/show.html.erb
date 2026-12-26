@@ -1,3 +1,6 @@
+<% if @operation.action != "close_stop" %>
+  <%= render "general_resolution" %>
+<% else %>
 <% rows = closure_rows(current_company.water_delivery?) %>
 <% rows = rows.reject { |row| row[1].start_with?("water_") } if @catalog_comparison %>
 <% left_payload = @confirmed&.payload || {} %>
@@ -118,3 +121,4 @@ end %>
     </div>
   </details>
 </div>
+<% end %>

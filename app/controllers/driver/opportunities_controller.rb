@@ -8,6 +8,15 @@ module Driver
         return head :forbidden
       end
 
+      versions = [ current_company.updated_at,
+        current_company.customers.maximum(:updated_at), current_company.customer_products.maximum(:updated_at),
+        current_company.customer_container_balances.maximum(:updated_at), current_company.water_account_entries.maximum(:updated_at),
+        current_company.water_payments.maximum(:updated_at), current_company.stops.maximum(:updated_at),
+        current_company.delivery_routes.maximum(:updated_at), current_company.route_load_movements.maximum(:updated_at),
+        current_company.commercial_opportunities.maximum(:updated_at),
+        current_company.products.maximum(:updated_at), current_company.returnable_container_types.maximum(:updated_at) ]
+      return unless stale?(etag: [ current_company.id, current_user.id, Time.current.in_time_zone(current_company.time_zone).to_date, versions ])
+
       today = Time.current.in_time_zone(current_company.time_zone).to_date
       driver_routes = current_company.delivery_routes.where(driver_id: current_user.id, scheduled_date: today)
         .visible_to_driver.includes(stops: :customer).to_a
@@ -92,13 +101,15 @@ module Driver
         container_types: full_catalog ? current_company.returnable_container_types.order(:id).map { |type| { id: type.id, name: type.name } } : [],
         customers: customers.map { |customer| {
           id: customer.id, name: customer.display_name, phone: customer.phone, address: customer.full_address,
+          created_by_driver: customer.created_by_id.present?,
           account_opening_known: full_catalog && customer.water_account_opening_known?,
           account_balance: full_catalog && customer.water_account_opening_known? ? account_balances.fetch(customer.id, 0).to_d.to_s("F") : nil,
           pending_transfers: full_catalog && customer.water_account_opening_known? ? pending_transfers.fetch(customer.id, 0).to_d.to_s("F") : nil,
           special_prices: (special_prices[customer.id] || []).to_h { |entry| [ entry.product_id, entry.special_price.to_s("F") ] },
           container_balances: (container_balances[customer.id] || []).map { |balance| {
             type_id: balance.returnable_container_type_id, known: balance.opening_known?,
-            quantity: balance.opening_known? ? balance.quantity : nil
+            tracked_since_creation: customer.created_by_id.present? && !balance.opening_known?,
+            quantity: balance.opening_known? || customer.created_by_id.present? ? balance.quantity : nil
           } },
           pending_visits: (pending_visits[customer.id] || []).map { |stop| {
             id: stop.id, date: stop.scheduled_date.iso8601,

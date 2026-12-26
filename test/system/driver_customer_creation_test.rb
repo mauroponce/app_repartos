@@ -73,6 +73,30 @@ class DriverCustomerCreationTest < ApplicationSystemTestCase
     browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
   end
 
+  test "alta rápida permite primera venta de soda con envases históricos desconocidos" do
+    type = @company.returnable_container_types.create!(name: "Sifón")
+    soda = @company.products.create!(name: "Soda", price: 1200, sale_unit: "unit",
+      returnable_container_type: type, containers_per_unit: 1)
+    page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller="driver-pwa"]'), 'driver-pwa').loadOpportunityCatalog().then(done);
+    JS
+    open_new_customer(name: "Soda Nueva", phone: "1155550011")
+    within '[data-driver-pwa-target="newCustomerDialog"]' do
+      click_button "Vender ahora"
+    end
+    within '[data-driver-pwa-target="opportunityDialog"]' do
+      find("[data-opportunity-product-id='#{soda.id}']").set("2")
+      click_button "Registrar venta"
+    end
+    customer = wait_for_customer("Soda Nueva")
+    stop = wait_for_stop(customer, Date.current)
+    assert_equal "delivered", stop.status
+    balance = customer.customer_container_balances.find_by!(returnable_container_type: type)
+    assert_equal 2, balance.quantity
+    assert_not balance.opening_known?
+  end
+
   test "muestra coincidencia y permite usar el cliente existente" do
     existing = @company.customers.create!(name: "Eva Pérez", street: "Belgrano", locality: @locality,
       phone: "1155559900", water_account_opening_known: true)

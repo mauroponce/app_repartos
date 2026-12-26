@@ -29,6 +29,9 @@ class DriverRevisitsTest < ApplicationSystemTestCase
       click_button "Volver más tarde"
     end
     assert_text "1 repaso"
+    page.document.synchronize(20) do
+      raise Capybara::ElementNotFound unless @stop.reload.postponement_count == 1
+    end
     assert_equal "pending", @stop.reload.status
     assert_equal 1, @stop.postponement_count
     assert_equal 3, @stop.position
@@ -89,5 +92,27 @@ class DriverRevisitsTest < ApplicationSystemTestCase
     click_button "Finalizar ruta"
     assert_text "Quedan 2 visitas pendientes, incluidas 1 para repasar"
     assert_equal "in_progress", @route.reload.status
+  end
+
+  test "un repaso rechazado no bloquea el cierre de una visita válida" do
+    operation_id = SecureRandom.uuid
+    page.evaluate_async_script <<~JS, @stop.id, operation_id, Date.current.iso8601
+      const done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => {
+        await OfflineDB.enqueueOperation({ operation_id: arguments[1], action_type: 'postpone_stop',
+          date: arguments[2], client_recorded_at: new Date().toISOString(),
+          payload: { stop_id: arguments[0], suggested_time: '99:99' }, created_at: Date.now() });
+        window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller="driver-pwa"]'), 'driver-pwa').syncNow();
+        done();
+      });
+    JS
+    assert_text "Atención (1)", wait: 20
+    assert_equal "rejected", @company.sync_operations.find_by!(operation_id: operation_id).status
+    assert_equal "pending", @stop.reload.status
+    find(".driver-stop[data-stop-id='#{@stop.id}']").click
+    within "[data-driver-detail-backdrop]" do
+      assert_button "Registrar venta", disabled: false
+      assert_no_button "Revisar cierre"
+    end
   end
 end

@@ -2,8 +2,8 @@ module DriverSync
   class CreateOpportunity
     class InvalidOpportunity < StandardError; end
 
-    def initialize(company:, user:, payload:, action:)
-      @company, @user, @payload, @action = company, user, payload, action
+    def initialize(company:, user:, payload:, action:, recorded_at:)
+      @company, @user, @payload, @action, @recorded_at = company, user, payload, action, recorded_at
     end
 
     def call
@@ -14,11 +14,16 @@ module DriverSync
 
       today = Time.current.in_time_zone(@company.time_zone).to_date
       date = Date.iso8601(@payload.fetch("scheduled_date").to_s)
-      if @action == "create_sale" && date != today
-        raise InvalidOpportunity, "La venta inmediata corresponde a la jornada actual."
+      recorded_at = @recorded_at || Time.current
+      recorded_date = recorded_at.in_time_zone(@company.time_zone).to_date
+      unless recorded_date.between?(today - 30.days, today) && recorded_at <= Time.current + 5.minutes
+        raise InvalidOpportunity, "La fecha de registro no corresponde a una operación offline reciente. Pedí revisión a administración."
       end
-      if @action == "create_order" && date < today
-        raise InvalidOpportunity, "La fecha del pedido no puede ser anterior a hoy."
+      if @action == "create_sale" && date != recorded_date
+        raise InvalidOpportunity, "La venta debe corresponder a la jornada en que se registró."
+      end
+      if @action == "create_order" && date < recorded_date
+        raise InvalidOpportunity, "La entrega del pedido no puede preceder a su registro."
       end
 
       route = if @action == "create_sale"
@@ -44,7 +49,7 @@ module DriverSync
       end
 
       entries = validated_products(customer)
-      returns = validated_returns(customer)
+      returns = validated_returns(customer, entries)
       attributes = { company: @company, customer: customer, scheduled_date: date,
         delivery_route: route, status: "pending", water_demand_confirmed: true,
         dynamic_delivery_mode_override: true, notes: @payload["notes"].to_s.strip.presence,
@@ -108,7 +113,7 @@ module DriverSync
         unless expected.finite? && expected >= 0 && expected.round(2) == expected && expected == price
           raise InvalidOpportunity, "El precio de #{product.name} cambió. Conectate para actualizarlo."
         end
-        if @action == "create_sale" && product.returnable_container_type_id && !product.historical_key
+        if @action == "create_sale" && product.returnable_container_type_id && !product.historical_key && !customer.created_by_id
           balance = customer.customer_container_balances.find_by(returnable_container_type_id: product.returnable_container_type_id)
           raise InvalidOpportunity, "Confirmá el saldo de envases antes de vender #{product.name}." unless balance&.opening_known?
         end
@@ -116,7 +121,7 @@ module DriverSync
       end
     end
 
-    def validated_returns(customer)
+    def validated_returns(customer, entries)
       raw = @payload["container_returns"] || []
       raise InvalidOpportunity, "Revisá los envases devueltos." unless raw.is_a?(Array)
       ids = []
@@ -128,8 +133,14 @@ module DriverSync
         type = @company.returnable_container_types.find_by(id: id)
         raise InvalidOpportunity, "Tipo de envase no disponible." unless type
         balance = customer.customer_container_balances.find_by(returnable_container_type_id: id)
-        raise InvalidOpportunity, "Confirmá el saldo de #{type.name} antes de retirar envases." unless balance&.opening_known?
-        { "container_type_id" => id, "quantity" => nonnegative_integer(item["quantity"]) }
+        quantity = nonnegative_integer(item["quantity"])
+        incoming = entries.sum do |entry|
+          entry[:product].returnable_container_type_id == id ? entry[:quantity] * entry[:product].containers_per_unit : 0
+        end
+        unless balance&.opening_known? || customer.created_by_id && quantity <= (balance&.quantity || 0).to_i + incoming
+          raise InvalidOpportunity, "Confirmá el saldo de #{type.name} antes de retirar envases."
+        end
+        { "container_type_id" => id, "quantity" => quantity }
       end
     end
 

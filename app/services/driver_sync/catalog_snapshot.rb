@@ -37,8 +37,9 @@ module DriverSync
           balance = @balances[[ stop.customer_id, type.id ]]
           { id: type.id, name: type.name, historical_key: type.historical_key,
             opening_known: balance&.opening_known? || false,
-            quantity: balance&.opening_known? ? balance.quantity : nil,
-            requires_initial_balance: type.historical_key.blank? && !balance&.opening_known? }
+            tracked_since_creation: stop.customer.created_by_id.present? && !balance&.opening_known?,
+            quantity: balance&.opening_known? || stop.customer.created_by_id ? (balance&.quantity || 0).to_i : nil,
+            requires_initial_balance: type.historical_key.blank? && !balance&.opening_known? && stop.customer.created_by_id.nil? }
         end
       }
     end

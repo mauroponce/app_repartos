@@ -5,9 +5,12 @@ module Driver
       scope = current_company.sync_operations.where(user: current_user).where.not(resolved_at: nil)
       scope = scope.where(operation_id: ids) if ids.any?
       resolved = scope.includes(:delivery_route, stop: :customer).map do |operation|
-        { operation_id: operation.operation_id, date: operation.delivery_route&.scheduled_date&.iso8601,
+        { operation_id: operation.operation_id, action: operation.action,
+          date: operation.delivery_route&.scheduled_date&.iso8601,
           customer_name: operation.stop&.customer&.display_name,
           error_message: operation.error_message, resolution_reason: operation.resolution_reason,
+          resolution_decision: operation.resolution_decision,
+          customer_id: operation.customer_id || operation.confirmed_operation&.customer_id,
           resolved_at: operation.resolved_at.iso8601 }
       end
       render json: { resolved: resolved.map { |item| item[:operation_id] }, details: resolved }

@@ -103,7 +103,15 @@ export const OfflineDB = {
       const clearIfEmpty = () => {
         if (operations.readyState !== "done" || evidences.readyState !== "done") return
         if (operations.result || evidences.result) tx.abort()
-        else tx.objectStore("cache").clear()
+        else {
+          const cursor = tx.objectStore("cache").openCursor()
+          cursor.onsuccess = () => {
+            const item = cursor.result
+            if (!item) return
+            if (!String(item.key).startsWith("evidence_archive:")) item.delete()
+            item.continue()
+          }
+        }
       }
       operations.onsuccess = clearIfEmpty
       evidences.onsuccess = clearIfEmpty
@@ -151,8 +159,8 @@ export const OfflineDB = {
   },
 
   async listResolutions() {
-    const records = await withStore("cache", "readonly", (s) => s.getAll())
-    return (records || []).filter((record) => record.key.startsWith("resolution:")).map((record) => record.data)
+    const records = await withStore("cache", "readonly", (s) => s.getAll(IDBKeyRange.bound("resolution:", "resolution:\uffff")))
+    return (records || []).map((record) => record.data)
   },
 
   async saveFreshSnapshot(date, snapshot, mergeOperations, current) {
@@ -175,7 +183,7 @@ export const OfflineDB = {
 
   async findOperationDate(op) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(op.date || "")) return op.date
-    const records = await withStore("cache", "readonly", (s) => s.getAll())
+    const records = await withStore("cache", "readonly", (s) => s.getAll(IDBKeyRange.bound("today:", "today:\uffff")))
     const matches = (records || []).filter((record) => (record.data?.routes || []).some((route) =>
       op.action_type === "close_stop" ? (route.stops || []).some((stop) => Number(stop.id) === Number(op.payload?.stop_id)) :
         Number(route.id) === Number(op.payload?.delivery_route_id)))
@@ -386,6 +394,36 @@ export const OfflineDB = {
 
   async rejectEvidence(evidence, message) {
     return withStore("evidences", "readwrite", (s) => s.put({ ...evidence, sync_state: "rejected", error_message: message }))
+  },
+
+  async retryEvidence(evidenceUuid) {
+    const evidence = (await this.listEvidences()).find((item) => item.evidence_uuid === evidenceUuid)
+    if (!evidence || evidence.sync_state !== "rejected") throw new Error("La evidencia ya no requiere revisión")
+    return this.enqueueEvidence({ ...evidence, signed_blob_id: undefined, sync_state: undefined, error_message: undefined })
+  },
+
+  async archiveRejectedEvidence(evidenceUuid, reason) {
+    const db = await openDB()
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["cache", "evidences"], "readwrite")
+      const evidenceStore = tx.objectStore("evidences")
+      const request = evidenceStore.get(evidenceUuid)
+      request.onsuccess = () => {
+        const evidence = request.result
+        if (!evidence || evidence.sync_state !== "rejected") { tx.abort(); return }
+        tx.objectStore("cache").put({ key: `evidence_archive:${evidenceUuid}`,
+          data: { ...evidence, resolution_reason: reason, resolved_at: new Date().toISOString() } })
+        evidenceStore.delete(evidenceUuid)
+      }
+      tx.oncomplete = resolve
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error || new Error("No se pudo archivar la evidencia"))
+    })
+  },
+
+  async listArchivedEvidences() {
+    const records = await withStore("cache", "readonly", (s) => s.getAll(IDBKeyRange.bound("evidence_archive:", "evidence_archive:\uffff")))
+    return (records || []).map((record) => record.data)
   }
 }
 

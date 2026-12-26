@@ -18,8 +18,11 @@ module IntelligentReports
       confirmed = payments.where(status: "confirmed")
       products = @company.stop_product_lines.where(stop_id: closed.select(:id), operational: true)
         .where("delivered_quantity > 0").group(:product_name).sum(:delivered_quantity)
-      orders = @company.sync_operations.where(action: "create_order", status: "applied", created_at: @range).count
-      spontaneous = @company.sync_operations.where(action: "create_sale", status: "applied", created_at: @range).count
+      operational_ops = @company.sync_operations.where(status: "applied")
+        .where("COALESCE(client_recorded_at, processed_at) >= ? AND COALESCE(client_recorded_at, processed_at) < ?", @range.begin, @range.end)
+      orders = operational_ops.where(action: "create_order").count
+      spontaneous = operational_ops.where(action: "create_sale").count
+      outcomes = CommercialOpportunities::Outcomes.new(company: @company, dates: @from..@to).call
       end_balances = debt_balances_at(@range.end, @to + 1.day)
       start_balances = debt_balances_at(@range.begin, @from)
       balance = end_balances.values.sum { |amount| [ amount, 0.to_d ].max }
@@ -37,7 +40,10 @@ module IntelligentReports
         snapshot = reconciliation.load_snapshot
         snapshot.present? && snapshot["differences"].present?
       end
-      unresolved = @company.sync_operations.where(status: %w[conflict rejected], resolved_at: nil, processed_at: @range).count
+      unresolved = @company.sync_operations.where(status: %w[conflict rejected], resolved_at: nil)
+        .where("COALESCE(client_recorded_at, processed_at) >= ? AND COALESCE(client_recorded_at, processed_at) < ?", @range.begin, @range.end).count
+      new_driver_customers = operational_ops.where(action: "create_customer").where.not(customer_id: nil).distinct.count(:customer_id)
+      new_office_customers = @company.customers.where(created_by_id: nil, created_at: @range).count
       incidents = @company.incidents.where(scheduled_date: @from..@to, status: %w[open in_progress]).count
       opportunities = @company.commercial_opportunities.where(status: "pending").where("generated_at < ?", @range.end)
         .joins(:customer).where(customers: { active: true }).includes(:customer)
@@ -48,7 +54,7 @@ module IntelligentReports
         sales: sales_total, products: products, served: attended.distinct.count(:customer_id),
         buyers: sales_by_customer.values.count(&:positive?), no_purchase: closed.where(status: "no_purchase").count,
         failed: closed.where(status: %w[not_delivered rescheduled]).count, pending_visits: pending_visits,
-        visits: stops.count, spontaneous_sales: spontaneous, new_customers: @company.customers.where(created_at: @range).count,
+        visits: stops.count, spontaneous_sales: spontaneous, new_customers: new_driver_customers + new_office_customers,
         future_orders: orders, cash: confirmed.where(method: "cash").sum(:amount),
         transfers: confirmed.where(method: "transfer").sum(:amount),
         transfers_pending: payments.where(method: "transfer", status: "pending").sum(:amount),
@@ -61,8 +67,9 @@ module IntelligentReports
         cash_differences: differences.sum(:difference), cash_difference_count: differences.count,
         load_differences: load_differences,
         unresolved_operations: unresolved, incidents: incidents,
-        recovered_customers: @company.commercial_opportunities.where(kind: "lapsed", status: "converted", handled_at: @range).distinct.count(:customer_id),
-        recommendation_sales: @company.commercial_opportunities.where(status: "converted", handled_at: @range).count
+        opportunity_contacts: outcomes[:contacts], opportunity_orders: outcomes[:orders],
+        recovered_customers: outcomes[:recovered], recommendation_sales: outcomes[:sales],
+        opportunity_revenue: outcomes[:revenue]
       }
       preliminary = pending_routes.positive? || pending_visits.positive? || @to >= Time.current.in_time_zone(@company.time_zone).to_date
       comparison = comparison_for(metrics) if @compare && !preliminary

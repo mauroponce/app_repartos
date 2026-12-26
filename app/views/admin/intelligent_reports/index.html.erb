@@ -20,7 +20,7 @@
     <p>Ventas realizadas: <strong><%= number_to_currency(@data.dig(:metrics, :sales), unit: "$", separator: ",", delimiter: ".") %></strong> · Clientes atendidos: <strong><%= @data.dig(:metrics, :served) %></strong> · Compraron: <strong><%= @data.dig(:metrics, :buyers) %></strong></p>
     <p>Sin compra: <%= @data.dig(:metrics, :no_purchase) %> · Fallidas o reprogramadas: <%= @data.dig(:metrics, :failed) %> · Pendientes: <%= @data.dig(:metrics, :pending_visits) %></p>
     <p>Ventas espontáneas: <%= @data.dig(:metrics, :spontaneous_sales) %> · Clientes nuevos: <%= @data.dig(:metrics, :new_customers) %> · Pedidos creados: <%= @data.dig(:metrics, :future_orders) %></p>
-    <p>Clientes recuperados desde sugerencias: <%= @data.dig(:metrics, :recovered_customers) %> · Sugerencias con resultado comercial: <%= @data.dig(:metrics, :recommendation_sales) %></p>
+    <p>Clientes contactados: <%= @data.dig(:metrics, :opportunity_contacts) %> · Pedidos desde sugerencias: <%= @data.dig(:metrics, :opportunity_orders) %> · Ventas realizadas: <%= @data.dig(:metrics, :recommendation_sales) %> · Clientes recuperados: <%= @data.dig(:metrics, :recovered_customers) %> · Facturación atribuida: <%= number_to_currency(@data.dig(:metrics, :opportunity_revenue), unit: "$", separator: ",", delimiter: ".") %></p>
     <% if @data.dig(:metrics, :products).present? %><p><strong>Productos más vendidos:</strong> <%= @data.dig(:metrics, :products).sort_by { |_name, count| -count }.first(8).map { |name, count| "#{name}: #{count}" }.join(" · ") %></p><% end %>
     <p><%= link_to "Ver visitas y repartos", admin_reports_path(from: @start, to: @report.period_end), class: "btn-link" %></p>
   </section>
