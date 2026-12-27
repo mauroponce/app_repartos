@@ -129,8 +129,9 @@ class DriverCollectionsTest < ApplicationSystemTestCase
         find('[data-driver-pwa-target="collectionReceipt"]').attach_file(file.path)
         click_button "Guardar cobro"
       end
+      # Esperar la persistencia en IndexedDB antes de borrar el archivo temporal.
+      assert_text "Guardado en el teléfono · sin confirmar"
     end
-    assert_text "Guardado en el teléfono · sin confirmar"
     Water::AdjustAccount.new(customer: @customer, actor: @company.admins.first, amount: 1900, direction: "credit",
       reason: "Ajuste mientras estaba sin conexión", office_request_id: SecureRandom.uuid).call
     browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
