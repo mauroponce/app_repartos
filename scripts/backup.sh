@@ -47,6 +47,7 @@ if [[ ${BACKUP_R2_BUCKET:-} ]]; then
     echo "Falló transferencia/verificación R2; se conservó $backup" >&2
     exit 1
   fi
+  bash "$(dirname "$0")/backup_evidences.sh"
   if ! rclone delete "$remote" --min-age "${BACKUP_R2_RETENTION_DAYS}d" --include 'rutahoy_*.dump' --quiet; then
     echo "Falló retención R2; se conservó $backup" >&2
     exit 1
