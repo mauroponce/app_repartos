@@ -1,10 +1,23 @@
 # Primer piloto: despliegue y ensayo operativo
 
-Esta guía complementa [DEPLOYMENT.md](DEPLOYMENT.md) y [demo_comercial.md](demo_comercial.md). El responsable autorizó instalar la infraestructura del VPS actual, pero no desplegar la aplicación, migrar ni cargar datos en producción. Usar sólo el SHA aprobado y datos ficticios hasta terminar el ensayo.
+Esta guía complementa [DEPLOYMENT.md](DEPLOYMENT.md) y [demo_comercial.md](demo_comercial.md). El primer despliegue quedó autorizado y ejecutado el 27/12/2026. Usar sólo datos ficticios hasta terminar el ensayo; todavía no hay clientes reales.
 
 Para la jornada de agua y soda usar el [checklist actualizado](PILOT_CHECKLIST.md), con criterios de parada, comprobantes concurrentes y conciliación contable. El [informe de validación](PILOT_VALIDATION.md) distingue pruebas locales de verificaciones reales pendientes; los estados históricos de esta guía no certifican el estado actual del servidor.
 
-## Preparación de instalación limpia (27/12/2026)
+## Primer despliegue en Hetzner (27/12/2026)
+
+- **Release:** `d12825f08d8b37f2bdb0a7d6dd7b6a2740376ece` en `/srv/rutahoy/current`, con los cinco jobs de [CI #134](https://github.com/mauroponce/app_repartos/actions/runs/52185431666) aprobados. El responsable había autorizado `f7e90f0` o un commit posterior con CI completo; `d12825f` corrige sólo la lectura de la versión de Ruby en el instalador. Se ejecutó `scripts/deploy.sh` con `DEPLOY_COMMIT` fijo. El script instaló gemas, compiló assets, migró a 63 tablas y cargó únicamente 4037 localidades oficiales. No se ejecutó `db:seed` ni se migraron datos anteriores.
+- **Preflight:** Ubuntu 26.04 x86_64, 927 MiB de RAM, 2 GiB de swap, 13 GiB libres, base con **0 tablas públicas**, sin release previa ni bases auxiliares. `rutahoy.env` tenía todas las variables obligatorias, modo `root:rutahoy 0640`, sin token administrativo de Cloudflare. PostgreSQL escuchaba sólo en localhost. UFW permite únicamente 22/80/443; desde fuera 5432 y 3000 no aceptaron conexiones. El responsable confirmó que **no hay Cloud Firewall asignado en Hetzner**. SSH usa clave, sin contraseña. HTTPS y PMTiles respondían correctamente; LocationIQ devolvió 200 con `LOCATIONIQ_RPS=1`. Las credenciales R2 de evidencias y backup pasaron PUT/GET/integridad y las escrituras cruzadas fueron denegadas. Se generó y verificó el dump previo `rutahoy_20261227T230335Z.dump`, local y externo.
+- **Servicios:** PostgreSQL, Caddy, Puma, Solid Queue y `rutahoy-backup.timer` están activos; el timer quedó habilitado. `https://app.rutahoy.com/up` responde 200 con TLS válido, Puma escucha sólo en `127.0.0.1:3000`, no hay migraciones pendientes, jobs fallidos ni unidades fallidas. Los errores de arranque transitorios de las 23:15–23:16 UTC cesaron antes de activar la release; desde las 23:17 UTC no se observaron errores de esas unidades.
+- **Acceso seguro:** superadmin con el correo acordado por el responsable; ingresar en `https://app.rutahoy.com/ingresar`. Su clave está sólo en `SUPER_ADMIN_PASSWORD` del `.env` local ignorado por Git (modo 600); no se guardó en el VPS fuera del hash de Rails. El login por HTTPS llegó a `/super-admin/empresas` y las cookies son Secure. La empresa **RutaHoy Ensayo Operativo** es ficticia y está aislada, con `admin@ensayo.rutahoy.invalid` y `driver@ensayo.rutahoy.invalid`; sus claves únicas están sólo en `PILOT_ADMIN_PASSWORD` y `PILOT_DRIVER_PASSWORD` del mismo `.env`. Ambos iniciaron sesión en sus respectivas vistas. No hay clientes reales ni cuentas de correo activas para esos usuarios de ensayo.
+- **Mapas y PWA:** el alta de la empresa geocodificó su depósito; la clave LocationIQ se verificó también desde el VPS. Chrome autenticado mostró un canvas MapLibre y leyó la cabecera `PMTiles` por HTTPS con Range **206** desde `tiles.rutahoy.com`. El repartidor llegó a `/repartidor/hoy`; manifiesto, service worker e iconos respondieron 200. Chrome registró el service worker y no reportó errores de instalabilidad. Un WebSocket autenticado a `/cable` obtuvo **101 Switching Protocols**.
+- **Evidencias y jobs:** Active Storage subió y descargó sin diferencias una imagen PNG sintética a `rutahoy-evidences`; `ActiveStorage::AnalyzeJob` se encoló en Solid Queue y terminó con `analyzed=true`. El backup manual posterior `rutahoy_20261227T232309Z.dump` terminó correctamente y copió esa evidencia a `rutahoy-backups/evidences/`. Se descargó desde el backup a un archivo aislado y coincidió byte a byte con el origen. El objeto sintético se conserva con el dump de ensayo para mantener consistente esa recuperación.
+- **Restauración y recursos:** el último dump se descargó desde R2, coincidió con el local y se restauró en PostgreSQL 18 en una base temporal que luego se eliminó. Los conteos coincidieron: 1 empresa, 3 usuarios, 1 blob y 4037 localidades. Tras las pruebas: 386 MiB de RAM disponible, 40 MiB de swap usado, 5,2 GiB de disco usado y 13 GiB libres; muestra de CPU: 98 % inactiva, sin entrada/salida de swap.
+- **Incidencias:** los dos primeros intentos de deploy se detuvieron **antes de migrar** por permisos `0640` en `/opt/rutahoy/ruby/VERSION` y en una especificación de Bundler. Se corrigieron los permisos del árbol Ruby en el VPS; `setup_server.sh` ahora los fija al instalarlo. El primer intento de recuperación de evidencia llegó a comparar los bytes, pero falló al invocar la utilidad opcional `file` (ausente); la comprobación con Python pasó. El primer intento de restauración aislada necesitó cambiar el dueño del dump temporal a `rutahoy`; la repetición terminó correctamente. No se aumentaron recursos ni se contrató ningún servicio.
+
+**Pendiente antes de incorporar clientes reales:** instalar y ensayar la PWA en un teléfono, completar una jornada ficticia con cierres offline y evidencia asociada a una parada, probar importaciones/ruteo/exportaciones y observar RAM/colas bajo esa carga. Confirmar en el panel de LocationIQ la cuota efectiva del plan gratuito; la clave pública no permite consultarla por API. La credencial administrativa R2 antigua sigue fuera de RutaHoy y no se revocó porque otros proyectos la utilizan.
+
+## Preparación de instalación limpia (27/12/2026; registro histórico)
 
 El responsable confirmó que no hay clientes operando, datos productivos para migrar ni despliegue previo en el VPS definitivo. El 27/12 autorizó la instalación inicial de infraestructura en el VPS actual Ubuntu 26.04, conservando 1 GB de RAM, pero no el despliegue de la aplicación. Corresponde **instalación nueva**, sin restauración de datos históricos ni consolidación de bases antiguas. Si aparece contenido inesperado durante la instalación, detenerse y revisarlo antes de crear marcadores o continuar.
 
@@ -37,7 +50,7 @@ En esa inspección previa no se ejecutaron setup, APT, cambios de firewall, escr
 
 El responsable eligió conservar 1 vCPU y 1 GB de RAM. El setup añadió 2 GB de swap y mantuvo Puma sin workers adicionales, Solid Queue con un thread y PostgreSQL con `shared_buffers=64MB`. Antes del piloto real, medir memoria, swap, disco y colas durante importación, ruteo y una jornada completa; la instalación sola no demuestra capacidad bajo carga.
 
-### Accesos y configuraciones pendientes
+### Accesos y configuraciones pendientes antes del deploy (histórico)
 
 | Servicio | Qué preparar |
 | --- | --- |
@@ -71,7 +84,7 @@ Los seis registros responden desde ambos nameservers de Cloudflare y la delegaci
 
 Los tokens técnicos de Cloudflare para crear la zona y leer/escribir sus registros tuvieron vencimiento breve y fueron revocados después de usarlos. El token temporal de administración R2 que el responsable guardó en `.env` expira automáticamente; se quitó su copia local al terminar y nunca se transfirió al VPS. El [procedimiento DNS y de recuperación](DEPLOYMENT.md#dns-de-rutahoycom-para-mapas) conserva los nameservers anteriores de Namecheap.
 
-### Pasos pendientes antes del primer despliegue
+### Procedimiento previsto antes del primer despliegue (histórico)
 
 1. Mantener la credencial R2 antigua fuera de RutaHoy y coordinar su reemplazo en los otros proyectos antes de revocarla; esos proyectos no se modificaron.
 2. LocationIQ queda limitado al plan gratuito y `LOCATIONIQ_RPS=1`; comprobar la cuota efectiva en el panel si se necesita. Ensayar una restauración con datos y adjuntos reales tras el primer deploy.
@@ -104,7 +117,7 @@ Para la instalación limpia confirmada el 27/12, seguir el orden y los comandos 
 
 ## Checklist posterior al despliegue
 
-Todos los controles siguientes siguen pendientes hasta registrar evidencia de ejecución en el entorno y dispositivo correspondientes.
+Los controles ya ejecutados constan en «Primer despliegue en Hetzner». Los que requieren una jornada completa o un teléfono real siguen pendientes.
 
 Marcar cada punto con hora, operador, resultado y evidencia mínima (captura sin datos personales, ID ficticio o salida resumida). Un HTTP 200 en `/up` no reemplaza las comprobaciones siguientes.
 

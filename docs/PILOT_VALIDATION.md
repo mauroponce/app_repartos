@@ -1,6 +1,8 @@
 # Validación para piloto controlado — actualización 27/12/2026
 
-Último commit pusheado verificado contra `origin/main`: `ca2a69ef0354c246a80b28b2720e24a196ce2c03` (`fix test`, CI #120), que incorpora la corrección del temporal de comprobantes. El 27/12 se inspeccionó el VPS sólo de lectura con autorización expresa. El responsable confirmó que no existen clientes operando ni datos productivos para migrar. No se instaló ni desplegó, no se modificó el servidor y no se usaron credenciales R2. La preparación actual corrige únicamente los dos casos de prueba fallidos en ese CI y actualiza documentación; no cambia código productivo.
+**Estado actual del VPS:** el primer despliegue se completó el 27/12/2026 con `d12825f08d8b37f2bdb0a7d6dd7b6a2740376ece` y [CI #134](https://github.com/mauroponce/app_repartos/actions/runs/52185431666) aprobado. La evidencia operativa de HTTPS, accesos, mapas, R2, backup, restauración y recursos está en [primer_piloto_operativo.md](primer_piloto_operativo.md#primer-despliegue-en-hetzner-27122026). Todavía no hay clientes reales; falta la jornada en un teléfono y bajo carga de reparto.
+
+**Registro histórico:** el resto de este informe describe validaciones y bloqueantes observados **antes** de instalar y desplegar. Sus referencias a CI #120, falta de swap, Ubuntu no soportado, R2 sin probar o despliegue pendiente no representan el estado actual del VPS.
 
 ## Correcciones
 

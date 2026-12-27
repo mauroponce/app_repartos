@@ -68,6 +68,7 @@ ln -sfn "/opt/rutahoy/ruby-$RUBY_VERSION" /opt/rutahoy/ruby
 echo "$RUBY_VERSION" >/opt/rutahoy/ruby-$RUBY_VERSION/VERSION
 chmod 0644 /opt/rutahoy/ruby-$RUBY_VERSION/VERSION
 /opt/rutahoy/ruby/bin/gem install bundler -v 2.6.2 --no-document >/dev/null
+chmod -R a+rX "/opt/rutahoy/ruby-$RUBY_VERSION"
 
 systemctl enable --now postgresql >/dev/null
 if ! runuser -u postgres -- psql -X -qAt -d postgres -c "SELECT 1 FROM pg_roles WHERE rolname='rutahoy'" | grep -qx 1; then
