@@ -1,0 +1,21 @@
+<div class="mx-auto w-full max-w-[1000px] px-4 py-6 sm:px-6 space-y-4 text-sm">
+  <%= link_to "← Volver a Repartos", admin_planning_path, class: "btn-link" %>
+  <h1 class="text-2xl font-bold">Operaciones para revisar</h1>
+  <%= form_with url: admin_sync_operations_path, method: :get, class: "flex flex-wrap items-end gap-3" do |f| %>
+    <label class="rh-field"><span>Fecha de sincronización</span><%= f.date_field :date, value: @date, class: "rh-input" %></label>
+    <%= f.submit "Buscar", class: "btn-ghost" %>
+    <%= link_to "Todas las fechas", admin_sync_operations_path, class: "btn-link" if @date %>
+  <% end %>
+  <p style="color:var(--muted)">Se muestran 100 operaciones por página, incluidas las que no tienen ruta ni visita.</p>
+  <% @operations.each do |operation| %>
+    <article class="rh-card p-4 flex flex-wrap items-center justify-between gap-3">
+      <div><strong><%= sync_action_label(operation.action) %></strong> · <%= operation.user.name %> · <%= l(operation.processed_at || operation.created_at, format: :short) %><br><%= operation.customer&.display_name || operation.stop&.customer&.display_name || operation.payload["name"] || "Sin cliente asociado" %> · <%= operation.error_message %></div>
+      <%= link_to "Resolver", admin_sync_operation_path(operation), class: "btn-primary" %>
+    </article>
+  <% end %>
+  <% if @operations.empty? %><p class="rh-card p-5">No hay operaciones pendientes para esta selección.</p><% end %>
+  <nav class="flex gap-4" aria-label="Páginas de operaciones">
+    <%= link_to "← Anteriores", admin_sync_operations_path(date: @date, page: @page - 1), class: "btn-link" if @page > 1 %>
+    <%= link_to "Siguientes →", admin_sync_operations_path(date: @date, page: @page + 1), class: "btn-link" if @has_more %>
+  </nav>
+</div>

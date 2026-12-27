@@ -1,17 +1,29 @@
 module Admin
   class SyncOperationsController < BaseController
-    before_action :set_operation
+    before_action :set_operation, except: :index
+
+    def index
+      @date = Date.iso8601(params[:date]) if params[:date].present?
+      scope = current_company.sync_operations.where(status: %w[rejected conflict], resolved_at: nil)
+      scope = scope.where("COALESCE(processed_at, created_at) BETWEEN ? AND ?", @date.beginning_of_day, @date.end_of_day) if @date
+      @page = [ params[:page].to_i, 1 ].max
+      @operations = scope.includes(:user, :customer, :stop, :delivery_route).order(created_at: :desc)
+        .offset((@page - 1) * 100).limit(101).to_a
+      @has_more = @operations.size > 100
+      @operations = @operations.first(100)
+    rescue Date::Error
+      redirect_to admin_sync_operations_path, alert: "Elegí una fecha válida."
+    end
 
     def show
       @stop = operation_stop
       @confirmed = confirmed_operation(@stop)
       @evidences = @operation.sync_operation_evidences.with_attached_file
       if @operation.action != "close_stop"
-        candidates = current_company.sync_operations.where(action: @operation.action, status: "applied")
-        candidates = candidates.where(stop_id: @operation.stop_id) if @operation.stop_id
-        candidates = candidates.where(customer_id: @operation.customer_id) if @operation.customer_id
-        candidates = candidates.where(delivery_route_id: @operation.delivery_route_id) if @operation.delivery_route_id
-        @candidates = candidates.order(processed_at: :desc).limit(5).to_a
+        @candidates = current_company.sync_operations.where(action: @operation.action, status: "applied",
+          user: @operation.user, payload: @operation.payload)
+          .order(processed_at: :desc).select { |candidate| compatible_link?(candidate) }.first(10)
+        @customer_candidates = customer_candidates if @operation.action == "create_customer"
       end
       if current_company.water_delivery? && [ @confirmed, @operation ].compact.any? { |op| op.payload.key?("product_lines") || op.payload.key?("container_returns") }
         @catalog_comparison = DriverSync::ClosureComparison.call(company: current_company, confirmed: @confirmed, rejected: @operation)
@@ -35,30 +47,27 @@ module Admin
           end
           match
         when "link"
-          match = current_company.sync_operations.find_by(operation_id: params[:confirmed_operation_id], status: "applied")
-          unless match && match.action == @operation.action &&
-              (!@operation.stop_id || match.stop_id == @operation.stop_id) &&
-              (!@operation.customer_id || match.customer_id == @operation.customer_id) &&
-              (!@operation.delivery_route_id || match.delivery_route_id == @operation.delivery_route_id)
+          match = current_company.sync_operations.find_by(id: params[:confirmed_operation_id], status: "applied")
+          unless match && compatible_link?(match)
             raise ArgumentError, "Elegí una operación confirmada del mismo tipo, cliente, visita y ruta."
           end
           match
         when "link_customer"
           raise ArgumentError, "Esta resolución sólo corresponde a un alta." unless @operation.action == "create_customer"
-          customer = current_company.customers.find_by(id: params[:customer_id], active: true)
-          raise ArgumentError, "Elegí un cliente activo de la empresa." unless customer
+          customer = customer_candidates.find { |item| item.id.to_s == params[:customer_id].to_s }
+          raise ArgumentError, "Elegí un cliente compatible con el alta." unless customer
           @operation.customer = customer
           nil
         when "retry"
-          raw = params[:corrected_payload].to_s
-          raise ArgumentError, "El contenido corregido es demasiado grande." if raw.bytesize > 100_000
-          payload = raw.present? ? JSON.parse(raw) : @operation.payload
-          raise ArgumentError, "Ingresá un objeto JSON válido." unless payload.is_a?(Hash)
+          payload = corrected_payload
           result = DriverSync::ProcessOperation.new(user: @operation.user, params: {
             operation_id: SecureRandom.uuid, action: @operation.action, payload: payload,
             client_recorded_at: @operation.client_recorded_at&.iso8601
           }).call.operation
           raise ArgumentError, result.error_message || "No se pudo reintentar la operación." unless result.status == "applied"
+          if @operation.action == "create_customer"
+            @operation.customer = result.customer
+          end
           result
         when "discard"
           nil
@@ -67,6 +76,7 @@ module Admin
         end
         @operation.update!(resolved_by: current_user, resolved_at: Time.current,
           resolution_decision: decision, resolution_reason: reason, confirmed_operation: confirmed)
+        DriverSync::ReceiptResolution.attach_staged!(@operation) if @operation.action == "collect_payment" && confirmed
       end
       notice = decision == "duplicate" ? "Operación conciliada como duplicado." : "Operación conciliada."
       redirect_to admin_sync_operation_path(@operation), notice: notice
@@ -88,6 +98,62 @@ module Admin
     def confirmed_operation(stop)
       return unless stop
       current_company.sync_operations.find_by(stop_id: stop.id, action: "close_stop", status: "applied")
+    end
+
+    def compatible_link?(candidate)
+      return false unless candidate.user_id == @operation.user_id && candidate.action == @operation.action
+      return false unless candidate.payload == @operation.payload
+      %w[customer_id stop_id delivery_route_id].all? do |key|
+        original = [ @operation.public_send(key), @operation.payload[key] ].reject(&:blank?).map(&:to_s).uniq
+        target = [ candidate.public_send(key), candidate.payload[key] ].reject(&:blank?).map(&:to_s).uniq
+        original.empty? || (original.size == 1 && target == original)
+      end
+    end
+
+    def customer_candidates
+      payload = @operation.payload
+      phone = payload["phone"].to_s.gsub(/\D/, "")
+      current_company.customers.active.where(locality_id: payload["locality_id"]).where(
+        "(lower(name) = lower(:name) AND lower(street) = lower(:street)) OR " \
+          "(:phone <> '' AND regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') = :phone)",
+        name: payload["name"].to_s, street: payload["street"].to_s, phone: phone.length >= 6 ? phone : ""
+      ).order(:name).limit(20).to_a
+    end
+
+    def corrected_payload
+      allowed = {
+        "create_customer" => %w[name street street_number locality_id phone address_details notes duplicate_confirmed],
+        "create_order" => %w[scheduled_date notes], "create_sale" => %w[scheduled_date notes delivery_route_id],
+        "collect_payment" => %w[reference delivery_route_id], "create_schedule" => %w[weekday interval_weeks starts_on],
+        "postpone_stop" => %w[suggested_time reason], "replenish_load" => %w[origin reason delivery_route_id],
+        "mark_commercial_opportunity" => %w[status], "start_route" => %w[delivery_route_id], "finish_route" => %w[delivery_route_id],
+        "close_stop" => %w[status driver_notes collected_amount]
+      }.fetch(@operation.action)
+      corrections = params.fetch(:corrections, ActionController::Parameters.new).permit(*allowed, payments: %w[cash transfer],
+        products: %w[unit_price quantity], items: %w[quantity]).to_h
+      payload = @operation.payload.deep_dup
+      corrections.each do |key, value|
+        next if value.blank? && key != "suggested_time"
+        if key == "delivery_route_id"
+          date = payload["scheduled_date"].presence || @operation.delivery_route&.scheduled_date&.iso8601 ||
+            current_company.delivery_routes.find_by(id: payload["delivery_route_id"])&.scheduled_date&.iso8601 ||
+            @operation.client_recorded_at&.in_time_zone(current_company.time_zone)&.to_date&.iso8601
+          route = current_company.delivery_routes.find_by(id: value, driver: @operation.user, scheduled_date: date)
+          raise ArgumentError, "Elegí una ruta compatible con el repartidor y la jornada." unless route
+          payload[key] = route.id
+        elsif key == "payments"
+          payload["payments"] = payload.fetch("payments", {}).merge(value.reject { |_, amount| amount.blank? })
+        elsif %w[products items].include?(key)
+          value.each do |index, changes|
+            row = payload.fetch(key, [])[Integer(index)]
+            raise ArgumentError, "Artículo inválido." unless row
+            row.merge!(changes.reject { |_, field| field.blank? })
+          end
+        else
+          payload[key] = key == "duplicate_confirmed" ? value == "1" : value
+        end
+      end
+      payload
     end
   end
 end

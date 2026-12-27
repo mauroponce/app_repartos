@@ -278,6 +278,32 @@ export const OfflineDB = {
     })
   },
 
+  async archiveDiscardedCustomerDependents(operationId, reason) {
+    const db = await openDB()
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["operations", "cache"], "readwrite")
+      const operations = tx.objectStore("operations")
+      const query = operations.getAll()
+      query.onsuccess = () => {
+        query.result.filter((op) => op.payload?.customer_creation_operation_id === operationId).forEach((op) => {
+          tx.objectStore("cache").put({ key: `customer_dependent_archive:${op.operation_id}`,
+            data: { original: op, parent_operation_id: operationId, resolution_reason: reason,
+              resolved_at: new Date().toISOString() } })
+          operations.delete(op.operation_id)
+        })
+      }
+      tx.oncomplete = resolve
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error || new Error("No se pudieron archivar las operaciones dependientes"))
+    })
+  },
+
+  async listArchivedCustomerDependents() {
+    const records = await withStore("cache", "readonly", (s) =>
+      s.getAll(IDBKeyRange.bound("customer_dependent_archive:", "customer_dependent_archive:\uffff")))
+    return (records || []).map((record) => record.data)
+  },
+
   async enqueueClosure(op, evidences, revisingOperationId, updateSnapshot) {
     const db = await openDB()
     return new Promise((resolve, reject) => {

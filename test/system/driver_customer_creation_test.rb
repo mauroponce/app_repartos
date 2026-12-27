@@ -145,6 +145,95 @@ class DriverCustomerCreationTest < ApplicationSystemTestCase
     browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
   end
 
+  test "administración vincula alta rechazada y el teléfono sincroniza el pedido dependiente" do
+    browser = page.driver.browser
+    browser.execute_cdp("Network.enable")
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
+    open_new_customer(name: "Ana Compartida", phone: "1155553311")
+    within '[data-driver-pwa-target="newCustomerDialog"]' do
+      click_button "Programar pedido"
+    end
+    within '[data-driver-pwa-target="opportunityDialog"]' do
+      find("[data-opportunity-product-id='#{@product.id}']").set("1")
+      page.execute_script("document.querySelector('[data-driver-pwa-target=opportunityDate]').value = arguments[0]", (Date.current + 1.day).iso8601)
+      click_button "Guardar pedido"
+    end
+    existing = @company.customers.create!(name: "Ana Compartida", street: "Belgrano", street_number: "123",
+      locality: @locality, phone: "1155553311", water_account_opening_known: true)
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+    page.execute_script("window.dispatchEvent(new Event('online'))")
+    assert_button "Resolver alta", wait: 25
+    rejected = @company.sync_operations.find_by!(action: "create_customer", status: "rejected")
+    admin = @company.users.create!(name: "Administradora", email_address: "admin-phone-resolution@test.com",
+      password: "password123", role: "admin")
+    Capybara.using_session(:admin_phone_resolution) do
+      visit login_path
+      fill_in "email_address", with: admin.email_address
+      fill_in "password", with: "password123"
+      click_button "Ingresar"
+      assert_current_path admin_planning_path, wait: 20
+      visit admin_sync_operations_path
+      assert_text "Alta de cliente"
+      visit admin_sync_operation_path(rejected)
+      select "Ana Compartida", from: "Cliente"
+      fill_in "Motivo", with: "Domicilio y teléfono verificados"
+      click_button "Vincular cliente"
+      assert_text "Domicilio y teléfono verificados"
+    end
+    page.execute_script("window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller=driver-pwa]'), 'driver-pwa').syncNow()")
+    stop = wait_for_stop(existing, Date.current + 1.day)
+    assert_equal existing.id, stop.customer_id
+    assert_equal "link_customer", rejected.reload.resolution_decision
+  ensure
+    browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+  end
+
+  test "descartar un alta rechazada archiva el pedido dependiente en el teléfono" do
+    browser = page.driver.browser
+    browser.execute_cdp("Network.enable")
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
+    open_new_customer(name: "Berta Compartida", phone: "1155554411")
+    within '[data-driver-pwa-target="newCustomerDialog"]' do
+      click_button "Programar pedido"
+    end
+    within '[data-driver-pwa-target="opportunityDialog"]' do
+      find("[data-opportunity-product-id='#{@product.id}']").set("1")
+      page.execute_script("document.querySelector('[data-driver-pwa-target=opportunityDate]').value = arguments[0]", (Date.current + 1.day).iso8601)
+      click_button "Guardar pedido"
+    end
+    @company.customers.create!(name: "Berta Compartida", street: "Belgrano", street_number: "123",
+      locality: @locality, phone: "1155554411", water_account_opening_known: true)
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+    page.execute_script("window.dispatchEvent(new Event('online'))")
+    assert_button "Resolver alta", wait: 25
+    rejected = @company.sync_operations.find_by!(action: "create_customer", status: "rejected")
+    admin = @company.users.create!(name: "Administradora", email_address: "admin-discard-phone@test.com",
+      password: "password123", role: "admin")
+    Capybara.using_session(:admin_discard_phone) do
+      visit login_path
+      fill_in "email_address", with: admin.email_address
+      fill_in "password", with: "password123"
+      click_button "Ingresar"
+      assert_current_path admin_planning_path, wait: 20
+      visit admin_sync_operation_path(rejected)
+      fill_in "Motivo de la resolución", with: "Pedido cancelado por el cliente"
+      click_button "Descartar con motivo"
+    end
+    page.execute_script("window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller=driver-pwa]'), 'driver-pwa').syncNow()")
+    assert_text "Al día", wait: 20
+    assert_equal 0, @company.sync_operations.where(action: "create_order").count
+    archived = page.evaluate_async_script <<~JS
+      const done = arguments[arguments.length - 1];
+      import('lib/offline_db').then(async ({ OfflineDB }) => done((await OfflineDB.listArchivedCustomerDependents()).length));
+    JS
+    assert_equal 1, archived
+    click_button "Incidencias"
+    page.execute_script("document.querySelector('.driver-issue-history').open = true")
+    assert_text "Pedido cancelado por el cliente"
+  ensure
+    browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+  end
+
   test "formulario cabe en 320 y 390 píxeles" do
     click_button "+ Nuevo pedido"
     click_button "+ Nuevo cliente"

@@ -1,49 +1,109 @@
+<% payload = @operation.payload %>
 <div class="mx-auto w-full max-w-[900px] px-4 py-6 sm:px-6 space-y-4 text-sm">
-  <% action_labels = { "start_route" => "Inicio de ruta", "finish_route" => "Fin de ruta", "postpone_stop" => "Repaso", "create_order" => "Pedido", "create_sale" => "Venta espontánea", "collect_payment" => "Cobranza", "create_customer" => "Alta de cliente", "create_schedule" => "Recurrencia", "replenish_load" => "Movimiento de carga", "mark_commercial_opportunity" => "Sugerencia comercial" } %>
-  <% decision_labels = { "retry" => "Reintentada", "link" => "Vinculada", "link_customer" => "Alta vinculada", "discard" => "Descartada" } %>
-  <% evidence_labels = { "photo" => "foto", "signature" => "firma", "attachment" => "archivo", "payment_receipt" => "comprobante" } %>
-  <%= link_to "← Volver a Repartos", admin_planning_path(date: @operation.delivery_route&.scheduled_date), class: "btn-link" %>
+  <%= link_to "← Operaciones para revisar", admin_sync_operations_path, class: "btn-link" %>
   <header class="rh-card p-5">
-    <h1 class="text-2xl font-bold">Conciliar operación del repartidor</h1>
-    <p class="mt-2"><strong>Tipo:</strong> <%= action_labels.fetch(@operation.action, "Operación") %> · <strong>Estado:</strong> <%= @operation.status == "conflict" ? "En conflicto" : "Rechazada" %> · <%= @operation.user.name %></p>
-    <p><strong>Registrada:</strong> <%= @operation.client_recorded_at ? l(@operation.client_recorded_at, format: :short) : "Sin fecha en el teléfono" %> · <strong>Sincronizada:</strong> <%= l(@operation.processed_at || @operation.created_at, format: :short) %></p>
-    <p><strong>Jornada:</strong> <%= @operation.delivery_route&.scheduled_date || @operation.stop&.scheduled_date || @operation.payload["scheduled_date"] || "Sin identificar" %></p>
-    <p class="mt-2" style="color:var(--amber)"><%= @operation.error_message %></p>
+    <h1 class="text-2xl font-bold">Revisar <%= sync_action_label(@operation.action).downcase %></h1>
+    <p class="mt-2"><%= @operation.user.name %> · <%= l(@operation.processed_at || @operation.created_at, format: :short) %></p>
+    <p><strong>Cliente:</strong> <%= @operation.customer&.display_name || @operation.stop&.customer&.display_name || current_company.customers.find_by(id: payload["customer_id"])&.display_name || payload["name"] || "Sin identificar" %></p>
+    <p><strong>Jornada:</strong> <%= @operation.delivery_route&.scheduled_date || @operation.stop&.scheduled_date || payload["scheduled_date"] || "Sin identificar" %></p>
+    <p class="mt-2" style="color:var(--amber)"><strong>Motivo del rechazo:</strong> <%= @operation.error_message.presence || "Sin detalle" %></p>
   </header>
-  <section class="rh-card p-5">
-    <h2 class="font-bold">Datos originales</h2>
-    <pre class="mt-3 overflow-x-auto whitespace-pre-wrap break-all text-xs"><%= JSON.pretty_generate(@operation.payload) %></pre>
-    <% if @candidates.any? %>
-      <h3 class="mt-4 font-semibold">Operaciones válidas posibles</h3>
-      <% @candidates.each do |candidate| %>
-        <details class="mt-2 rounded-lg p-3" style="background:var(--secondary)">
-          <summary><%= candidate.operation_id %> · <%= l(candidate.processed_at || candidate.created_at, format: :short) %></summary>
-          <pre class="mt-2 overflow-x-auto whitespace-pre-wrap break-all text-xs"><%= JSON.pretty_generate(candidate.payload) %></pre>
-        </details>
+  <section class="rh-card p-5 space-y-2">
+    <h2 class="font-bold">Datos declarados y estado actual</h2>
+    <% case @operation.action %>
+    <% when "create_customer" %>
+      <p><%= payload["name"] %> · <%= [payload["street"], payload["street_number"]].compact.join(" ") %> · <%= payload["phone"].presence || "Sin teléfono" %></p>
+      <p>Localidad: <%= current_company.service_localities.find_by(id: payload["locality_id"])&.name || "No disponible" %></p>
+    <% when "create_order", "create_sale" %>
+      <p>Fecha prevista: <%= payload["scheduled_date"] %> · Ruta: <%= current_company.delivery_routes.find_by(id: payload["delivery_route_id"])&.scheduled_date || "Sin ruta" %></p>
+      <% Array(payload["products"]).each do |line| %>
+        <% product = current_company.products.find_by(id: line["product_id"]) %>
+        <p><%= product&.name || "Producto no disponible" %>: <%= line["quantity"] %> × $<%= line["unit_price"] %> · Precio actual: $<%= current_company.customer_products.find_by(customer_id: payload["customer_id"], product_id: line["product_id"])&.special_price || product&.price || "sin precio" %></p>
       <% end %>
+    <% when "collect_payment" %>
+      <p>Efectivo: $<%= payload.dig("payments", "cash") || 0 %> · Transferencia: $<%= payload.dig("payments", "transfer") || 0 %></p>
+      <p>Referencia: <%= payload["reference"].presence || "Sin informar" %> · Saldo actual: $<%= current_company.customers.find_by(id: payload["customer_id"])&.water_projected_balance || "desconocido" %></p>
+    <% when "create_schedule" %>
+      <p>Día: <%= payload["weekday"] %> · Cada <%= payload["interval_weeks"] %> semana(s) · Desde: <%= payload["starts_on"] %></p>
+    <% when "postpone_stop" %>
+      <p>Visita: <%= @stop&.customer&.display_name || "No disponible" %> · Estado actual: <%= @stop&.status || "No disponible" %></p>
+      <p>Horario: <%= payload["suggested_time"].presence || "Sin horario" %> · Motivo: <%= payload["reason"].presence || "Sin informar" %></p>
+    <% else %>
+      <p>Ruta: <%= current_company.delivery_routes.find_by(id: payload["delivery_route_id"])&.scheduled_date || "No disponible" %> · Visita: <%= @stop&.customer&.display_name || "Sin visita" %></p>
+      <p>Motivo declarado: <%= payload["reason"].presence || "Sin informar" %></p>
     <% end %>
-    <% if @operation.sync_operation_evidences.any? %>
-      <h3 class="mt-4 font-semibold">Evidencias recibidas</h3>
-      <% @operation.sync_operation_evidences.with_attached_file.each do |evidence| %>
-        <% if evidence.file.attached? %><p><%= link_to "Ver #{evidence_labels.fetch(evidence.kind, "archivo")}", rails_blob_path(evidence.file, disposition: "inline"), target: "_blank", rel: "noopener", class: "btn-link" %></p><% end %>
-      <% end %>
+    <% @evidences.each do |evidence| %>
+      <% if evidence.file.attached? %><p><%= link_to "Ver archivo recibido", rails_blob_path(evidence.file, disposition: "inline"), target: "_blank", rel: "noopener", class: "btn-link" %></p><% end %>
     <% end %>
   </section>
-  <section class="rh-card p-5">
+  <section class="rh-card p-5 space-y-4">
     <h2 class="font-bold">Resolución</h2>
     <% if @operation.resolved_at? %>
-      <p class="mt-2">Conciliada por <%= @operation.resolved_by&.name %> el <%= l(@operation.resolved_at, format: :short) %>. <%= decision_labels.fetch(@operation.resolution_decision, "Resuelta") %>: <%= @operation.resolution_reason %></p>
-      <% if @operation.confirmed_operation %><p>Operación válida: <%= @operation.confirmed_operation.operation_id %></p><% end %>
-      <% if @operation.customer %><p>Cliente vinculado: <%= @operation.customer.display_name %></p><% end %>
+      <p>Resuelta por <%= @operation.resolved_by&.name %>: <%= @operation.resolution_reason %>.</p>
     <% else %>
-      <%= form_with url: resolve_admin_sync_operation_path(@operation), method: :patch, class: "mt-3 space-y-3" do |f| %>
-        <label class="rh-field"><span>Decisión</span><%= f.select :resolution_decision, [["Corregir y reintentar", "retry"], ["Vincular con operación válida", "link"], ["Vincular alta con cliente existente", "link_customer"], ["Descartar con motivo", "discard"]], {}, class: "rh-input" %></label>
-        <label class="rh-field"><span>Datos corregidos en JSON (sólo para reintentar; vacío conserva el original)</span><%= f.text_area :corrected_payload, rows: 8, class: "rh-textarea", placeholder: JSON.pretty_generate(@operation.payload) %></label>
-        <label class="rh-field"><span>UUID de operación válida (sólo para vincular)</span><%= f.text_field :confirmed_operation_id, class: "rh-input" %></label>
-        <% if @operation.action == "create_customer" %><label class="rh-field"><span>ID de cliente existente (sólo para vincular alta)</span><%= f.number_field :customer_id, class: "rh-input" %></label><% end %>
-        <label class="rh-field"><span>Motivo y revisión de importes/evidencias</span><%= f.text_area :resolution_reason, required: true, rows: 3, class: "rh-textarea" %></label>
-        <%= f.submit "Confirmar resolución", class: "btn-primary" %>
+      <%= form_with url: resolve_admin_sync_operation_path(@operation), method: :patch, class: "space-y-3" do |f| %>
+        <h3 class="font-semibold">Corregir y reintentar</h3>
+        <% fields = case @operation.action
+          when "create_customer" then { "name" => "Nombre", "street" => "Calle", "street_number" => "Altura", "phone" => "Teléfono", "address_details" => "Referencias", "notes" => "Notas" }
+          when "create_order", "create_sale" then { "scheduled_date" => "Fecha prevista", "notes" => "Notas" }
+          when "collect_payment" then { "reference" => "Referencia" }
+          when "create_schedule" then { "weekday" => "Día de semana (0 a 6)", "interval_weeks" => "Intervalo en semanas", "starts_on" => "Desde" }
+          when "postpone_stop" then { "suggested_time" => "Horario sugerido", "reason" => "Motivo" }
+          when "replenish_load" then { "origin" => "Origen de la carga", "reason" => "Motivo" }
+          else {}
+          end %>
+        <% fields.each do |key, label| %>
+          <label class="rh-field"><span><%= label %></span>
+            <% if %w[scheduled_date starts_on].include?(key) %><%= date_field_tag "corrections[#{key}]", payload[key], class: "rh-input" %>
+            <% elsif key == "suggested_time" %><%= time_field_tag "corrections[#{key}]", payload[key], class: "rh-input" %>
+            <% elsif %w[weekday interval_weeks].include?(key) %><%= number_field_tag "corrections[#{key}]", payload[key], min: key == "weekday" ? 0 : 1, max: key == "weekday" ? 6 : nil, class: "rh-input" %>
+            <% else %><%= text_field_tag "corrections[#{key}]", payload[key], class: "rh-input" %><% end %>
+          </label>
+        <% end %>
+        <% if @operation.action == "create_customer" %>
+          <label class="rh-field"><span>Localidad</span><%= select_tag "corrections[locality_id]", options_from_collection_for_select(current_company.service_localities.order(:name), :id, :name, payload["locality_id"]), class: "rh-input" %></label>
+          <label><%= check_box_tag "corrections[duplicate_confirmed]", "1" %> Confirmé que es una persona distinta de las coincidencias</label>
+        <% elsif %w[create_order create_sale].include?(@operation.action) %>
+          <% Array(payload["products"]).each_with_index do |line, index| %>
+            <p class="font-semibold"><%= current_company.products.find_by(id: line["product_id"])&.name || "Producto" %></p>
+            <label class="rh-field"><span>Cantidad</span><%= number_field_tag "corrections[products][#{index}][quantity]", line["quantity"], min: 1, class: "rh-input" %></label>
+            <label class="rh-field"><span>Precio unitario vigente</span><%= number_field_tag "corrections[products][#{index}][unit_price]", line["unit_price"], min: 0, step: 0.01, class: "rh-input" %></label>
+          <% end %>
+        <% elsif @operation.action == "collect_payment" %>
+          <% %w[cash transfer].each do |method| %><label class="rh-field"><span><%= method == "cash" ? "Efectivo" : "Transferencia" %></span><%= number_field_tag "corrections[payments][#{method}]", payload.dig("payments", method), min: 0, step: 0.01, class: "rh-input" %></label><% end %>
+        <% elsif @operation.action == "replenish_load" %>
+          <% Array(payload["items"]).each_with_index do |item, index| %>
+            <p><%= current_company.products.find_by(id: item["product_id"])&.name || current_company.returnable_container_types.find_by(id: item["returnable_container_type_id"])&.name || "Artículo no disponible" %></p>
+            <label class="rh-field"><span>Cantidad</span><%= number_field_tag "corrections[items][#{index}][quantity]", item["quantity"], min: 1, class: "rh-input" %></label>
+          <% end %>
+        <% elsif @operation.action == "mark_commercial_opportunity" %>
+          <label class="rh-field"><span>Resultado de la sugerencia</span><%= select_tag "corrections[status]", options_for_select([["Contactada", "contacted"], ["Descartada", "dismissed"]], payload["status"]), class: "rh-input" %></label>
+        <% end %>
+        <% if %w[start_route finish_route create_sale collect_payment replenish_load].include?(@operation.action) %>
+          <% route_date = payload["scheduled_date"].presence || @operation.delivery_route&.scheduled_date&.iso8601 || current_company.delivery_routes.find_by(id: payload["delivery_route_id"])&.scheduled_date&.iso8601 || @operation.client_recorded_at&.in_time_zone(current_company.time_zone)&.to_date&.iso8601 %>
+          <% routes = current_company.delivery_routes.where(driver: @operation.user, scheduled_date: route_date).order(:id) %>
+          <% if routes.any? %><label class="rh-field"><span>Ruta de la jornada</span><%= select_tag "corrections[delivery_route_id]", options_for_select(routes.map { |route| ["#{route.scheduled_date} · #{route.driver.name} · #{route.status}", route.id] }, payload["delivery_route_id"]), class: "rh-input" %></label><% end %>
+        <% end %>
+        <label class="rh-field"><span>Motivo de la resolución</span><%= f.text_area :resolution_reason, required: true, rows: 2, class: "rh-textarea" %></label>
+        <div class="flex flex-wrap gap-2"><%= f.button "Corregir y reintentar", name: "resolution_decision", value: "retry", class: "btn-primary" %><%= f.button "Descartar con motivo", name: "resolution_decision", value: "discard", class: "btn-ghost" %></div>
+      <% end %>
+      <% if @candidates.any? %>
+        <h3 class="font-semibold">Vincular con una operación confirmada compatible</h3>
+        <%= form_with url: resolve_admin_sync_operation_path(@operation), method: :patch, class: "space-y-3" do |f| %>
+          <%= hidden_field_tag :resolution_decision, "link" %>
+          <label class="rh-field"><span>Operación</span><%= select_tag :confirmed_operation_id, options_for_select(@candidates.map { |candidate| ["#{l(candidate.processed_at || candidate.created_at, format: :short)} · #{candidate.customer&.display_name || candidate.stop&.customer&.display_name || candidate.payload['name']}", candidate.id] }), class: "rh-input" %></label>
+          <label class="rh-field"><span>Motivo</span><%= f.text_area :resolution_reason, required: true, class: "rh-textarea" %></label><%= f.submit "Vincular", class: "btn-ghost" %>
+        <% end %>
+      <% end %>
+      <% if @customer_candidates&.any? %>
+        <h3 class="font-semibold">Vincular alta con cliente existente</h3>
+        <%= form_with url: resolve_admin_sync_operation_path(@operation), method: :patch, class: "space-y-3" do |f| %>
+          <%= hidden_field_tag :resolution_decision, "link_customer" %>
+          <label class="rh-field"><span>Cliente</span><%= select_tag :customer_id, options_from_collection_for_select(@customer_candidates, :id, :display_name), class: "rh-input" %></label>
+          <label class="rh-field"><span>Motivo</span><%= f.text_area :resolution_reason, required: true, class: "rh-textarea" %></label><%= f.submit "Vincular cliente", class: "btn-ghost" %>
+        <% end %>
       <% end %>
     <% end %>
   </section>
+  <details class="rh-card p-5"><summary class="cursor-pointer font-semibold">Datos técnicos originales</summary><pre class="mt-3 overflow-x-auto whitespace-pre-wrap break-all text-xs"><%= JSON.pretty_generate(payload) %></pre><p><%= @operation.operation_id %></p></details>
 </div>

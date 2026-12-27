@@ -56,7 +56,7 @@ Rails.application.routes.draw do
       end
     end
     resources :returnable_container_types, path: "tipos-envase", only: %i[index create edit update]
-    resources :sync_operations, path: "operaciones-repartidor", only: %i[show] do
+    resources :sync_operations, path: "operaciones-repartidor", only: %i[index show] do
       patch :resolve, on: :member, path: "conciliar"
     end
     get "planificar", to: "planning#show"

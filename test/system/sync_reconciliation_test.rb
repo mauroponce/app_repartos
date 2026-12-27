@@ -129,8 +129,8 @@ class SyncReconciliationTest < ApplicationSystemTestCase
       click_button "Ingresar"
       assert_current_path admin_planning_path
       visit admin_planning_path(date: route.scheduled_date)
-      assert_text "Operaciones del repartidor que requieren atención"
-      click_link "Revisar"
+      assert_text "Operaciones para revisar (1)"
+      click_link "Resolver"
       assert_text "Los datos operativos coinciden"
       assert_no_text duplicate
       find("summary", text: "Detalles técnicos").click

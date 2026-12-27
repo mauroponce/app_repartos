@@ -126,6 +126,45 @@ class DriverCollectionsTest < ActionDispatch::IntegrationTest
     assert_equal 1, ActiveStorage::Attachment.where(record: payment, name: "receipt").count
   end
 
+  test "comprobante recibido antes de corregir el cobro queda en el pago válido" do
+    rejected = collect(cash: "0", transfer: "6000").operation
+    assert_equal "rejected", rejected.status
+    blob = receipt_blob("antes.pdf")
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    post driver_payment_receipt_path(rejected.operation_id), params: {
+      signed_blob_id: blob.signed_id, evidence_uuid: SecureRandom.uuid }, as: :json
+    assert_response :success
+    assert_equal blob.id, rejected.sync_operation_evidences.sole.file.blob_id
+    delete session_path
+    admin = @company.admins.first
+    post session_path, params: { email_address: admin.email_address, password: "password123" }
+    patch resolve_admin_sync_operation_path(rejected), params: {
+      resolution_decision: "retry", corrections: { payments: { transfer: "500" } },
+      resolution_reason: "Importe verificado" }
+    assert_response :redirect
+    payment = @company.water_payments.find_by!(sync_operation: rejected.reload.confirmed_operation, method: "transfer")
+    assert_equal blob.id, payment.receipt.blob_id
+    assert_equal blob.id, rejected.sync_operation_evidences.sole.file.blob_id
+  end
+
+  test "comprobante recibido después de corregir usa el UUID original con trazabilidad" do
+    rejected = collect(cash: "0", transfer: "6000").operation
+    admin = @company.admins.first
+    post session_path, params: { email_address: admin.email_address, password: "password123" }
+    patch resolve_admin_sync_operation_path(rejected), params: {
+      resolution_decision: "retry", corrections: { payments: { transfer: "500" } },
+      resolution_reason: "Importe verificado" }
+    assert_equal "retry", rejected.reload.resolution_decision
+    blob = receipt_blob("despues.pdf")
+    delete session_path
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    post driver_payment_receipt_path(rejected.operation_id), params: { signed_blob_id: blob.signed_id }, as: :json
+    assert_response :success
+    payment = @company.water_payments.find_by!(sync_operation: rejected.confirmed_operation, method: "transfer")
+    assert_equal blob.id, payment.receipt.blob_id
+    assert_equal 1, @company.water_payments.count
+  end
+
   test "un cobro confirmado no admite adjuntar un comprobante nuevo" do
     result = collect(cash: "0", transfer: "250")
     payment = @customer.water_payments.sole
@@ -173,6 +212,12 @@ class DriverCollectionsTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def receipt_blob(filename)
+    ActiveStorage::Blob.create_and_upload!(io: StringIO.new("%PDF-1.4\nprueba"),
+      filename: filename, content_type: "application/pdf", service_name: "test",
+      metadata: { rutahoy_company_id: @company.id, rutahoy_uploaded_by_id: @driver.id })
+  end
 
   def collect(cash:, transfer: "0", id: SecureRandom.uuid, route_id: @route.id, customer_id: @customer.id)
     DriverSync::ProcessOperation.new(user: @driver, params: {

@@ -2698,6 +2698,7 @@ export default class extends Controller {
             body: JSON.stringify(receipt ? {
               client_company_id: this.companyIdValue,
               client_user_id: this.userIdValue,
+              evidence_uuid: ev.evidence_uuid,
               signed_blob_id: ev.signed_blob_id
             } : {
               client_company_id: this.companyIdValue,
@@ -2756,6 +2757,9 @@ export default class extends Controller {
           try {
             if (resolved) {
               const detail = resolutionDetails.find((item) => item.operation_id === id)
+              if (resolved.action_type === "create_customer" && detail?.resolution_decision === "discard") {
+                await OfflineDB.archiveDiscardedCustomerDependents(id, detail.resolution_reason)
+              }
               if (resolved.action_type === "create_customer" && detail?.customer_id) {
                 await OfflineDB.resolveCreatedCustomer(id, detail.customer_id)
                 this.syncRequested = true
@@ -2888,7 +2892,11 @@ export default class extends Controller {
       error_message: ev.error_message })), ...resolutions,
       ...(await OfflineDB.listArchivedEvidences()).map((ev) => ({ date: ev.date, evidence: true,
         receipt: ev.kind === "payment_receipt", error_message: ev.error_message,
-        resolution_reason: ev.resolution_reason, resolved_at: ev.resolved_at })) ]
+        resolution_reason: ev.resolution_reason, resolved_at: ev.resolved_at })),
+      ...(await OfflineDB.listArchivedCustomerDependents()).map((entry) => ({
+        date: entry.original.date, action: entry.original.action_type,
+        error_message: "Alta de cliente descartada", resolution_reason: entry.resolution_reason,
+        resolved_at: entry.resolved_at })) ]
     const rejected = rejectedOps.length + evs.filter((item) => item.sync_state === "rejected").length
     const pending = ops.filter((item) => !["rejected", "superseded"].includes(item.sync_state)).length + evs.filter((item) => item.sync_state !== "rejected").length
     if (this.hasPendingBadgeTarget) {

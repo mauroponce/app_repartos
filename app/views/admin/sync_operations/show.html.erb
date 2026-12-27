@@ -111,12 +111,27 @@ end %>
         <label class="rh-field"><span>Motivo de la conciliación</span><%= f.text_area :resolution_reason, required: true, rows: 3, class: "rh-textarea" %></label>
         <div class="mt-4 flex flex-wrap items-center gap-3"><%= f.submit "Confirmar conciliación", class: "btn-primary" %><%= link_to "Volver", back_path, class: "btn-ghost" %></div>
       <% end %>
-    <% else %><p class="mt-2" style="color:var(--muted)">Esta operación no está disponible para conciliación.</p><%= link_to "Volver", back_path, class: "btn-ghost mt-4 inline-flex" %><% end %>
+    <% else %>
+      <p class="mt-2" style="color:var(--muted)">No hay otro cierre confirmado. Revisá el estado actual de la visita antes de reintentar o descartar.</p>
+      <p class="mt-2">Estado de la visita: <%= @stop&.status || "No disponible" %> · Motivo del rechazo: <%= @operation.error_message %></p>
+      <%= form_with url: resolve_admin_sync_operation_path(@operation), method: :patch, class: "mt-4 space-y-3" do |f| %>
+        <label class="rh-field"><span>Estado declarado</span><%= select_tag "corrections[status]", options_for_select(%w[delivered partially_delivered not_delivered rescheduled no_purchase], right_payload["status"]), class: "rh-input" %></label>
+        <% if current_company.water_delivery? %>
+          <% %w[cash transfer].each do |method| %><label class="rh-field"><span><%= method == "cash" ? "Efectivo" : "Transferencia" %></span><%= number_field_tag "corrections[payments][#{method}]", right_payload.dig("payments", method), min: 0, step: 0.01, class: "rh-input" %></label><% end %>
+        <% else %>
+          <label class="rh-field"><span>Importe cobrado</span><%= number_field_tag "corrections[collected_amount]", right_payload["collected_amount"], min: 0, step: 0.01, class: "rh-input" %></label>
+        <% end %>
+        <label class="rh-field"><span>Observaciones</span><%= text_area_tag "corrections[driver_notes]", right_payload["driver_notes"], class: "rh-textarea" %></label>
+        <label class="rh-field"><span>Motivo de la resolución</span><%= f.text_area :resolution_reason, required: true, class: "rh-textarea" %></label>
+        <div class="flex gap-2"><%= f.button "Corregir y reintentar", name: "resolution_decision", value: "retry", class: "btn-primary" %><%= f.button "Descartar con motivo", name: "resolution_decision", value: "discard", class: "btn-ghost" %></div>
+      <% end %>
+    <% end %>
   </section>
 
   <details class="rh-card p-5"><summary class="cursor-pointer font-semibold">Detalles técnicos</summary>
     <div class="mt-4 space-y-2 break-all text-xs" style="color:var(--muted)">
       <p>Operación confirmada: <%= @confirmed&.operation_id || "No disponible" %></p><p>Operación rechazada: <%= @operation.operation_id %></p><p>Visita: <%= @stop&.id || "No disponible" %></p><p>Rechazo: <%= @operation.error_message.presence || "Sin detalle" %></p>
+      <p>Datos originales:</p><pre class="whitespace-pre-wrap"><%= JSON.pretty_generate(right_payload) %></pre>
       <% if extra_differences.any? || payment_extra_difference %><p>Otros datos diferentes (confirmado / rechazado):</p><pre class="whitespace-pre-wrap"><%= JSON.pretty_generate({ confirmado: left_payload.slice(*extra_differences).merge("payments" => left_payload["payments"]), rechazado: right_payload.slice(*extra_differences).merge("payments" => right_payload["payments"]) }) %></pre><% end %>
     </div>
   </details>

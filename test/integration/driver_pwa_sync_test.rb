@@ -63,6 +63,25 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     assert response.parsed_body["error_message"].present?
   end
 
+  test "administración reintenta un cierre rechazado cuando no existe otro cierre" do
+    rejected = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "close_stop",
+      payload: { stop_id: @stop.id, status: "invalid", collected_amount: "0" }
+    }).call.operation
+    assert_equal "rejected", rejected.status
+    delete session_path
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+    get admin_sync_operation_path(rejected)
+    assert_response :success
+    assert_select "button", text: "Corregir y reintentar"
+    patch resolve_admin_sync_operation_path(rejected), params: {
+      resolution_decision: "retry", corrections: { status: "delivered", collected_amount: "0" },
+      resolution_reason: "Resultado confirmado con el repartidor" }
+    assert_equal "retry", rejected.reload.resolution_decision
+    assert_equal "applied", rejected.confirmed_operation.status
+    assert_equal "delivered", @stop.reload.status
+  end
+
   test "sync de entrega parcial es idempotente y conserva cobro e incidencia" do
     operation_id = SecureRandom.uuid
     payload = { stop_id: @stop.id, status: "partially_delivered",

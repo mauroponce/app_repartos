@@ -78,20 +78,11 @@
   </section>
 <% end %>
 
-<% if @rejected_sync_operations.any? %>
+<% if @pending_sync_operations_count.positive? %>
   <div class="mx-5 mt-3 rh-card p-3 text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
-    <strong>Operaciones del repartidor que requieren atención</strong>
+    <strong><%= link_to "Operaciones para revisar (#{@pending_sync_operations_count})", admin_sync_operations_path, class: "btn-link" %></strong>
     <% @rejected_sync_operations.each do |op| %>
-      <div><%= op.user.name %> · parada #<%= op.stop_id || "—" %> · <%= op.error_message %> · <%= link_to "Revisar", admin_sync_operation_path(op), class: "btn-link" %></div>
-    <% end %>
-  </div>
-<% end %>
-
-<% if !current_company.water_delivery? && @resolved_sync_operations&.any? %>
-  <div class="mx-5 mt-3 rh-card p-3 text-[12.5px]">
-    <strong>Operaciones conciliadas</strong>
-    <% @resolved_sync_operations.each do |op| %>
-      <div><%= op.user.name %> · <%= link_to "Ver conciliación", admin_sync_operation_path(op), class: "btn-link" %></div>
+      <div><%= op.user.name %> · <%= sync_action_label(op.action) %> · <%= op.error_message %> · <%= link_to "Resolver", admin_sync_operation_path(op), class: "btn-link" %></div>
     <% end %>
   </div>
 <% end %>

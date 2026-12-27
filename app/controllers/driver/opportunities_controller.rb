@@ -8,13 +8,12 @@ module Driver
         return head :forbidden
       end
 
-      versions = [ current_company.updated_at,
-        current_company.customers.maximum(:updated_at), current_company.customer_products.maximum(:updated_at),
-        current_company.customer_container_balances.maximum(:updated_at), current_company.water_account_entries.maximum(:updated_at),
-        current_company.water_payments.maximum(:updated_at), current_company.stops.maximum(:updated_at),
-        current_company.delivery_routes.maximum(:updated_at), current_company.route_load_movements.maximum(:updated_at),
-        current_company.commercial_opportunities.maximum(:updated_at),
-        current_company.products.maximum(:updated_at), current_company.returnable_container_types.maximum(:updated_at) ]
+      versions = [ current_company.updated_at ] + %i[
+        customers customer_products customer_container_balances water_account_entries water_payments
+        stops delivery_routes route_load_movements commercial_opportunities products returnable_container_types
+      ].map do |association|
+        current_company.public_send(association).pick(Arel.sql("COUNT(*)"), Arel.sql("MAX(id)"), Arel.sql("MAX(updated_at)::text"))
+      end
       return unless stale?(etag: [ current_company.id, current_user.id, Time.current.in_time_zone(current_company.time_zone).to_date, versions ])
 
       today = Time.current.in_time_zone(current_company.time_zone).to_date

@@ -183,7 +183,71 @@ class DriverOpportunitiesTest < ActionDispatch::IntegrationTest
     assert_empty response.body
   end
 
+  test "eliminar un precio especial antiguo invalida el catálogo" do
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    older = @customer.customer_products.create!(company: @company,
+      product: @company.products.find_by!(historical_key: "water_20l"), special_price: 1800)
+    older.update_column(:updated_at, 2.days.ago)
+    get driver_opportunities_path, as: :json
+    etag = response.headers.fetch("ETag")
+    older.destroy!
+    get driver_opportunities_path, headers: { "If-None-Match" => etag }, as: :json
+    assert_response :success
+    assert_not_equal etag, response.headers.fetch("ETag")
+  end
+
+  test "altas modificaciones y eliminaciones de clientes y productos invalidan el catálogo" do
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    assert_catalog_changed { @customer.update!(phone: "1155559999") }
+    extra = nil
+    assert_catalog_changed { extra = @company.customers.create!(name: "Nuevo", street: "Paz", locality: @customer.locality) }
+    extra.update_column(:updated_at, 2.days.ago)
+    assert_catalog_changed { extra.destroy! }
+    product = nil
+    assert_catalog_changed { product = @company.products.create!(name: "Otro", price: 900, sale_unit: "pack") }
+    product.update_column(:updated_at, 2.days.ago)
+    assert_catalog_changed { product.delete }
+  end
+
+  test "cambios de precios pedidos saldos cobros y sugerencias invalidan el catálogo" do
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    assert_catalog_changed { @customer.customer_products.find_by!(product: @product).update!(special_price: 2100) }
+    assert_catalog_changed { @product.update!(price: 2600) }
+    assert_catalog_changed do
+      result = process("create_order", order_payload(Date.current + 1.day).deep_merge(products: [
+        { product_id: @product.id, quantity: 1, unit_price: "2100" } ]))
+      assert_equal "applied", result.operation.status, result.operation.error_message
+    end
+    admin = @company.users.create!(name: "Admin catálogo", email_address: "catalog-balance-admin@test.com",
+      password: "password123", role: "admin")
+    assert_catalog_changed do
+      Water::AdjustAccount.new(customer: @customer, actor: admin, amount: 5000, direction: "debit",
+        reason: "Saldo de prueba", office_request_id: SecureRandom.uuid).call
+    end
+    @company.update!(driver_independent_collections_enabled: true)
+    assert_catalog_changed do
+      result = process("collect_payment", { customer_id: @customer.id, delivery_route_id: @route.id,
+        scheduled_date: Date.current.iso8601, payments: { cash: "100", transfer: "50" } })
+      assert_equal "applied", result.operation.status, result.operation.error_message
+    end
+    @company.update!(commercial_suggestions_enabled: true)
+    assert_catalog_changed do
+      @company.commercial_opportunities.create!(customer: @customer, key: "catalog-test",
+        source_signature: "catalog-test", kind: "replenishment", status: "pending",
+        explanation: "Volver a llamar", suggested_action: "Contactar", generated_at: Time.current)
+    end
+  end
+
   private
+
+  def assert_catalog_changed
+    get driver_opportunities_path, as: :json
+    old_etag = response.headers.fetch("ETag")
+    yield
+    get driver_opportunities_path, headers: { "If-None-Match" => old_etag }, as: :json
+    assert_response :success
+    assert_not_equal old_etag, response.headers.fetch("ETag")
+  end
 
   def order_payload(date)
     { customer_id: @customer.id, scheduled_date: date.iso8601,

@@ -1,4 +1,13 @@
 module Admin::SyncOperationsHelper
+  def sync_action_label(action)
+    {
+      "close_stop" => "Cierre de visita", "postpone_stop" => "Repaso", "start_route" => "Inicio de ruta",
+      "finish_route" => "Fin de ruta", "create_order" => "Pedido", "create_sale" => "Venta espontánea",
+      "collect_payment" => "Cobranza", "create_customer" => "Alta de cliente", "create_schedule" => "Recurrencia",
+      "replenish_load" => "Movimiento de carga", "mark_commercial_opportunity" => "Sugerencia comercial"
+    }.fetch(action, "Operación")
+  end
+
   def closure_rows(water)
     rows = [ [ "Resultado de la visita", "status", :status ] ]
     if water
