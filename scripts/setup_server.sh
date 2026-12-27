@@ -109,6 +109,8 @@ $APP_DOMAIN {
 CONF
 fi
 grep -qF "$APP_DOMAIN {" /etc/caddy/conf.d/rutahoy.caddy || { echo 'El sitio Caddy existente no usa app.rutahoy.com' >&2; exit 1; }
+chown root:caddy /etc/caddy/conf.d/rutahoy.caddy
+chmod 0640 /etc/caddy/conf.d/rutahoy.caddy
 if [[ ! -e /etc/caddy/Caddyfile ]]; then
   printf 'import /etc/caddy/conf.d/*.caddy\n' >/etc/caddy/Caddyfile
 elif ! grep -qF 'import /etc/caddy/conf.d/*.caddy' /etc/caddy/Caddyfile; then
@@ -120,6 +122,8 @@ elif ! grep -qF 'import /etc/caddy/conf.d/*.caddy' /etc/caddy/Caddyfile; then
     exit 1
   fi
 fi
+chown root:caddy /etc/caddy/Caddyfile
+chmod 0640 /etc/caddy/Caddyfile
 caddy validate --config /etc/caddy/Caddyfile >/dev/null
 systemctl enable --now caddy >/dev/null
 systemctl reload caddy
