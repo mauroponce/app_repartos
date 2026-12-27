@@ -16,7 +16,7 @@ El responsable confirmó que no hay clientes operando, datos productivos para mi
 - Instalados Ruby 3.4.13, PostgreSQL 18.7, libvips 8.18, Caddy 2.6.2, rclone 1.60.1 y systemd 259. PostgreSQL y Caddy están activos; la base `rutahoy_production` responde por socket y tiene **0 tablas públicas**. PostgreSQL escucha sólo en localhost y usa `shared_buffers=64MB`.
 - UFW activo con 22/80/443; SSH por clave comprobado después de deshabilitar contraseña e interacción por teclado. La huella Ed25519 de GitHub coincide con la oficial y `known_hosts` está instalado para `rutahoy`. `app.rutahoy.com` responde por HTTPS con certificado válido y 502 esperado al no haber Puma.
 - `/etc/rutahoy/rutahoy.env` es `root:rutahoy 0640`; `RAILS_MASTER_KEY` se transfirió desde `config/master.key` por SSH sin mostrar el valor. Web, jobs y timer de backup están habilitados pero inactivos; `/srv/rutahoy/current` no existe. No hubo deploy, migraciones, seeds ni clientes ficticios.
-- `main` sigue en `bf7dbe33cf2960a7e59956c2ffbcca4e75376e4e` con CI #121 aprobado. El commit de infraestructura aún no tiene CI porque el conector GitHub rechazó crear el PR (403); se solicitó abrirlo manualmente. También quedan pendientes el alta de la deploy key de sólo lectura y confirmar/cargar R2, LocationIQ, PMTiles y backup externo antes del primer deploy.
+- Los cambios de infraestructura se integraron en `main` sin reescribir historial. La deploy key de sólo lectura autentica contra el repositorio. El CI del commit publicado debe comprobarse en GitHub Actions. Siguen pendientes las credenciales y comprobaciones externas descritas abajo antes del primer deploy.
 
 ### Inspección previa a la instalación por SSH y DNS (histórica)
 
@@ -40,10 +40,10 @@ El responsable eligió conservar 1 vCPU y 1 GB de RAM. El setup añadió 2 GB de
 
 | Servicio | Qué preparar |
 | --- | --- |
-| GitHub | La deploy key pública ya está generada; falta agregarla al repositorio con permiso **sólo lectura** y probar el clon. La huella SSH oficial de GitHub y `known_hosts` ya se verificaron. |
+| GitHub | La deploy key se agregó al repositorio con permiso **sólo lectura** y `git ls-remote` respondió desde el VPS como `rutahoy`. La huella SSH oficial de GitHub y `known_hosts` ya se verificaron. Falta clonar el bootstrap del SHA de `main` con CI aprobado. |
 | Rails | `RAILS_MASTER_KEY` ya se transfirió al VPS desde `config/master.key` por SSH; falta verificar credenciales de Rails durante el primer deploy y crear el superadmin después de autorizarlo. No agregar `DATABASE_URL` ni `DB_HOST`: PostgreSQL local usa socket y usuario `rutahoy`. |
-| R2/evidencias | Cuenta, endpoint, bucket privado y claves limitadas a ese bucket: `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT`, `ACTIVE_STORAGE_SERVICE=cloudflare_r2`. CORS para `https://app.rutahoy.com`, `PUT` y headers del README. No imprimir secretos ni usar el bucket público de mapas para evidencias. |
-| Mapas y LocationIQ | `PMTILES_URL` real accesible con Range/CORS desde el mapa; API key y cuota de LocationIQ, `LOCATIONIQ_RPS=1` inicial. El deploy exige ambos; todavía no se verificaron contra servicios externos. |
+| R2/evidencias | El `.env` local identifica `rutahoy-evidences`, separado de `rutahoy-tiles`, pero sus claves permiten comprobar el bucket de mapas y **no** el de evidencias. No se pudo confirmar que evidencias sea privado; no se transfirieron esas claves. Confirmar privacidad en Cloudflare y obtener credenciales limitadas a evidencias antes de configurar `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT` y `ACTIVE_STORAGE_SERVICE=cloudflare_r2`. Configurar CORS para `https://app.rutahoy.com`, `PUT` y headers del README. |
+| Mapas y LocationIQ | La URL de `amba.pmtiles` en `.env` respondió HTTP 403 a HEAD y Range GET; corregir acceso público de sólo lectura y comprobar Range/CORS. La clave local de LocationIQ aún no se comprobó. El deploy exige ambos; `LOCATIONIQ_RPS=1` inicial. No se transfirieron esas variables. |
 | SMTP | **Optativo para instalar/pilotear sin informes por email.** Si se habilita: proveedor, `SMTP_ADDRESS`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `REPORT_EMAIL_FROM` y verificación de remitente/entrega. Mantener envíos desactivados hasta comprobarlo. |
 | DNS/HTTPS | DNS sin cambios; HTTPS responde con certificado válido y 502 esperado sin Puma. UFW permite SSH y 80/443. El firewall de la consola Hetzner sigue pendiente de revisión manual. |
 | Backups | Bucket privado **distinto del de evidencias**, `BACKUP_R2_BUCKET`, `BACKUP_R2_ENDPOINT`, `BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY`; prefijo `database`, retención local 7 días/remota 30. Cifras de la plantilla, a acordar con el responsable. Preparar además copia recuperable de los objetos de evidencias, claves fuera del VPS y responsable de revisión diaria. El timer diario es 03:30 en la zona del servidor, con hasta 20 minutos de demora. El VPS actual usa `Etc/UTC`: si se conserva, equivale a 00:30–00:50 de Argentina; comprobarlo después de instalar. |
@@ -52,9 +52,8 @@ Usar `/etc/rutahoy/rutahoy.env`, `root:rutahoy 0640`, con el formato de `ops/pro
 
 ### Pasos pendientes antes del primer despliegue
 
-1. Abrir el PR de `infra/ubuntu-26-04` hacia `main`, esperar CI verde para el SHA final y publicar esos cambios antes de clonar el bootstrap. No desplegar el SHA anterior de `main` por accidente.
-2. Agregar la deploy key pública generada por el VPS al repositorio con acceso sólo lectura; comprobar autenticación y clonar `/srv/rutahoy/bootstrap` sin iniciar la aplicación.
-3. Confirmar si el `.env` local contiene credenciales productivas y completar de forma segura R2, LocationIQ y PMTiles. Preparar el bucket privado separado para backup externo, CORS de evidencias y copia de claves fuera del VPS.
+1. Verificar GitHub Actions del SHA publicado en `main` y clonar `/srv/rutahoy/bootstrap` con la deploy key de sólo lectura, sin iniciar la aplicación.
+2. Confirmar privacidad y credenciales del bucket de evidencias; corregir la URL pública de mapas y comprobar Range/CORS. Sólo entonces transferir las variables productivas necesarias por SSH, sin copiar `.env` completo. Preparar bucket y credenciales independientes para backup externo, CORS de evidencias y copia de claves fuera del VPS.
 4. Autorizar **primer deploy por separado**, con SHA, destino y recuperación definidos. Comprobar que la consulta de tablas devuelva `0`; sólo entonces crear la marca y ejecutar [DEPLOYMENT §3](DEPLOYMENT.md#3-primer-deploy):
 
    ```bash

@@ -40,6 +40,7 @@ Si una propuesta de implementación agrega complejidad ajena al reparto diario d
 - **NO** usar Leaflet, OSRM, VROOM, Photon ni Redis.
 
 ## Reglas de trabajo y ahorro de tokens
+- **Flujo Git:** Trabajar directamente sobre `main`, sin pull requests, salvo indicación expresa del responsable. Conservar los cambios existentes; no usar `force push` ni reescribir el historial. Verificar GitHub Actions tras publicar cambios.
 - **Leé solo los archivos necesarios:** No escanees todo el repo si la tarea afecta a 1 o 2 archivos. Usá `db/schema.rb` como fuente de verdad del modelo de datos.
 - **Respuestas y diffs concisos:** No reescribas archivos completos si basta con editar una sección; no expliques teoría básica de Rails.
 - **Verificación mínima:** Al crear o modificar lógica de negocio, agregá o corré tests unitarios/integración en Minitest solo de los archivos afectados.
