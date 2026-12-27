@@ -29,7 +29,7 @@ pg_restore --file=/dev/null "$partial"
 mv -- "$partial" "$backup"
 trap - EXIT
 if [[ ${BACKUP_R2_BUCKET:-} ]]; then
-  [[ $BACKUP_R2_BUCKET != "${R2_BUCKET:-}" ]] || { echo "El backup requiere un bucket distinto al de evidencias; se conservó $backup" >&2; exit 1; }
+  [[ $BACKUP_R2_BUCKET != "${R2_EVIDENCES_BUCKET:-}" ]] || { echo "El backup requiere un bucket distinto al de evidencias; se conservó $backup" >&2; exit 1; }
   for key in BACKUP_R2_ENDPOINT BACKUP_R2_ACCESS_KEY_ID BACKUP_R2_SECRET_ACCESS_KEY; do
     [[ -n ${!key:-} ]] || { echo "Falta $key para backup externo; se conservó $backup" >&2; exit 1; }
   done

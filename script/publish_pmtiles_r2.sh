@@ -9,7 +9,7 @@ set -euo pipefail
 #   ./script/publish_pmtiles_r2.sh /ruta/amba.pmtiles  # sube un .pmtiles local ya generado
 #
 # Variables de entorno requeridas (pueden estar en .env):
-#   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ENDPOINT
+#   R2_TILES_ACCESS_KEY_ID, R2_TILES_SECRET_ACCESS_KEY, R2_TILES_ENDPOINT
 # Opcionales:
 #   R2_TILES_BUCKET (default: rutahoy-tiles)
 #   R2_TILES_KEY    (default: amba.pmtiles)
@@ -35,29 +35,29 @@ if [ -f "$ROOT_DIR/.env" ]; then
   done < "$ROOT_DIR/.env"
 fi
 
-: "${R2_ACCESS_KEY_ID:?Falta R2_ACCESS_KEY_ID en .env o entorno}"
-: "${R2_SECRET_ACCESS_KEY:?Falta R2_SECRET_ACCESS_KEY en .env o entorno}"
-: "${R2_ENDPOINT:?Falta R2_ENDPOINT en .env o entorno}"
+: "${R2_TILES_ACCESS_KEY_ID:?Falta R2_TILES_ACCESS_KEY_ID en .env o entorno}"
+: "${R2_TILES_SECRET_ACCESS_KEY:?Falta R2_TILES_SECRET_ACCESS_KEY en .env o entorno}"
+: "${R2_TILES_ENDPOINT:?Falta R2_TILES_ENDPOINT en .env o entorno}"
 
 BUCKET="${R2_TILES_BUCKET:-rutahoy-tiles}"
 KEY="${R2_TILES_KEY:-amba.pmtiles}"
 BBOX="${AMBA_BBOX:--59.15,-35.10,-57.80,-34.15}"
 MAXZOOM="${AMBA_MAXZOOM:-15}"
 
-export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID"
-export AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
+export AWS_ACCESS_KEY_ID="$R2_TILES_ACCESS_KEY_ID"
+export AWS_SECRET_ACCESS_KEY="$R2_TILES_SECRET_ACCESS_KEY"
 export AWS_DEFAULT_REGION="auto"
 
 command -v aws >/dev/null 2>&1 || { echo "Error: se requiere AWS CLI ('aws') instalado." >&2; exit 1; }
 
-if ! aws s3api head-bucket --endpoint-url "$R2_ENDPOINT" --bucket "$BUCKET" 2>/dev/null; then
+if ! aws s3api head-bucket --endpoint-url "$R2_TILES_ENDPOINT" --bucket "$BUCKET" 2>/dev/null; then
   echo "Creando bucket R2 '$BUCKET'..."
-  aws s3api create-bucket --endpoint-url "$R2_ENDPOINT" --bucket "$BUCKET"
+  aws s3api create-bucket --endpoint-url "$R2_TILES_ENDPOINT" --bucket "$BUCKET"
 fi
 
 echo "Configurando CORS (GET/HEAD + Range) en '$BUCKET'..."
 aws s3api put-bucket-cors \
-  --endpoint-url "$R2_ENDPOINT" \
+  --endpoint-url "$R2_TILES_ENDPOINT" \
   --bucket "$BUCKET" \
   --cors-configuration '{
     "CORSRules": [
@@ -97,7 +97,7 @@ fi
 
 echo "Subiendo $(du -h "$INPUT_FILE" | cut -f1) a s3://${BUCKET}/${KEY}..."
 aws s3 cp "$INPUT_FILE" "s3://${BUCKET}/${KEY}" \
-  --endpoint-url "$R2_ENDPOINT" \
+  --endpoint-url "$R2_TILES_ENDPOINT" \
   --content-type "application/vnd.pmtiles" \
   --cache-control "public, max-age=86400"
 

@@ -1,0 +1,13 @@
+{
+  "rules": [
+    {
+      "allowed": {
+        "origins": ["https://app.rutahoy.com"],
+        "methods": ["GET", "HEAD", "PUT"],
+        "headers": ["Content-Type", "Content-MD5", "Content-Disposition", "x-amz-*"]
+      },
+      "exposeHeaders": ["ETag"],
+      "maxAgeSeconds": 3600
+    }
+  ]
+}

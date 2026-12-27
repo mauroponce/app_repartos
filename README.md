@@ -66,6 +66,6 @@ Configurá en `.env`:
 
 ### Archivos adjuntos de las visitas
 
-Los archivos de la PWA del Repartidor se suben directamente al bucket privado de Cloudflare R2 en todos los entornos; Rails solo autoriza la carga y guarda la referencia. Configurá `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` y `R2_ENDPOINT` también en desarrollo.
+Los archivos de la PWA del Repartidor se suben directamente al bucket privado de Cloudflare R2 en todos los entornos; Rails solo autoriza la carga y guarda la referencia. Configurá `R2_EVIDENCES_ACCESS_KEY_ID`, `R2_EVIDENCES_SECRET_ACCESS_KEY`, `R2_EVIDENCES_BUCKET` y `R2_EVIDENCES_ENDPOINT` también en desarrollo.
 
-Configurá CORS en el bucket de evidencias para permitir el origen exacto de la aplicación, el método `PUT` y los encabezados `Content-Type`, `Content-MD5`, `Content-Disposition` y `x-amz-*`. En desarrollo, agregá `http://localhost:3000` como origen.
+Configurá CORS en el bucket de evidencias para permitir el origen exacto de la aplicación, los métodos `GET`, `HEAD` y `PUT`, y los encabezados `Content-Type`, `Content-MD5`, `Content-Disposition` y `x-amz-*`. La política de producción está en `ops/r2_evidences_cors.json`; en desarrollo, agregá `http://localhost:3000` como origen sólo si usás un bucket separado.
