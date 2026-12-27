@@ -34,6 +34,7 @@ if [[ ${BACKUP_R2_BUCKET:-} ]]; then
     [[ -n ${!key:-} ]] || { echo "Falta $key para backup externo; se conservó $backup" >&2; exit 1; }
   done
   [[ ${BACKUP_R2_BUCKET} =~ ^[a-z0-9][a-z0-9.-]*$ ]] || { echo "Bucket R2 inválido; se conservó $backup" >&2; exit 1; }
+  [[ $BACKUP_R2_ENDPOINT =~ ^https://[a-z0-9.-]+\.r2\.cloudflarestorage\.com/?$ ]] || { echo "Endpoint R2 inválido; se conservó $backup" >&2; exit 1; }
   prefix=${BACKUP_R2_PREFIX:-database}
   [[ $prefix =~ ^[a-zA-Z0-9/_-]+$ && $prefix != /* && $prefix != *..* ]] || { echo "Prefijo R2 inválido; se conservó $backup" >&2; exit 1; }
   command -v rclone >/dev/null || { echo "Falta rclone; se conservó $backup" >&2; exit 1; }

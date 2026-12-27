@@ -9,6 +9,9 @@ done
 for bucket in "$R2_EVIDENCES_BUCKET" "$BACKUP_R2_BUCKET"; do
   [[ $bucket =~ ^[a-z0-9][a-z0-9.-]*$ ]] || { echo 'Nombre de bucket inválido' >&2; exit 1; }
 done
+for endpoint in "$R2_EVIDENCES_ENDPOINT" "$BACKUP_R2_ENDPOINT"; do
+  [[ $endpoint =~ ^https://[a-z0-9.-]+\.r2\.cloudflarestorage\.com/?$ ]] || { echo 'Endpoint R2 inválido' >&2; exit 1; }
+done
 prefix=${BACKUP_R2_EVIDENCES_PREFIX:-evidences}
 database_prefix=${BACKUP_R2_PREFIX:-database}
 for path in "$prefix" "$database_prefix"; do
