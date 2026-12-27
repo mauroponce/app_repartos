@@ -8,6 +8,7 @@
     <p><strong>Jornada:</strong> <%= @operation.delivery_route&.scheduled_date || @operation.stop&.scheduled_date || payload["scheduled_date"] || "Sin identificar" %></p>
     <p class="mt-2" style="color:var(--amber)"><strong>Motivo del rechazo:</strong> <%= @operation.error_message.presence || "Sin detalle" %></p>
   </header>
+  <% if @operation.action == "collect_payment" %><%= render "receipt_resolution" %><% end %>
   <section class="rh-card p-5 space-y-2">
     <h2 class="font-bold">Datos declarados y estado actual</h2>
     <% case @operation.action %>
@@ -34,6 +35,8 @@
     <% end %>
     <% @evidences.each do |evidence| %>
       <% if evidence.file.attached? %><p><%= link_to "Ver archivo recibido", rails_blob_path(evidence.file, disposition: "inline"), target: "_blank", rel: "noopener", class: "btn-link" %></p><% end %>
+      <% if evidence.resolved_payment %><p>Comprobante vinculado a cobranza de <%= evidence.resolved_payment.customer.display_name %> por $<%= evidence.resolved_payment.amount %>: <%= evidence.resolution_reason %>.</p><% end %>
+      <% if evidence.resolved_at? && !evidence.resolved_payment %><p>Archivo revisado por <%= evidence.resolved_by&.name %>: <%= evidence.resolution_reason %>.</p><% end %>
     <% end %>
   </section>
   <section class="rh-card p-5 space-y-4">

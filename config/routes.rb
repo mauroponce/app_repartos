@@ -58,6 +58,7 @@ Rails.application.routes.draw do
     resources :returnable_container_types, path: "tipos-envase", only: %i[index create edit update]
     resources :sync_operations, path: "operaciones-repartidor", only: %i[index show] do
       patch :resolve, on: :member, path: "conciliar"
+      patch :resolve_receipt, on: :member, path: "vincular-comprobante"
     end
     get "planificar", to: "planning#show"
     post "planificar/materializar", to: "planning#materialize", as: :materialize_planning

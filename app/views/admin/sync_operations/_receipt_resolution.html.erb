@@ -1,0 +1,17 @@
+<% payment = DriverSync::ReceiptResolution.target_payment(@operation) %>
+<% @evidences.select { |evidence| evidence.kind == "payment_receipt" && !evidence.resolved_at? }.each do |evidence| %>
+  <section class="rh-card p-5 space-y-3">
+    <h2 class="font-bold">Comprobante pendiente de vinculación</h2>
+    <%= link_to "Ver archivo original", rails_blob_path(evidence.file, disposition: "inline"), target: "_blank", rel: "noopener", class: "btn-link" if evidence.file.attached? %>
+    <% if payment %>
+      <p>Pago válido: <%= payment.customer.display_name %> · $<%= payment.amount %> · Ruta del <%= payment.delivery_route&.scheduled_date %> · <%= payment.reference %></p>
+      <p>Verificá el cliente, importe, referencia y ruta antes de vincular. Un pago confirmado o con otro comprobante conserva sus datos: este archivo queda como referencia adicional de la revisión.</p>
+    <% else %><p>Revisá la cobranza: el archivo queda conservado hasta identificar un pago válido.</p><% end %>
+    <%= form_with url: resolve_receipt_admin_sync_operation_path(@operation), method: :patch do |f| %>
+      <%= hidden_field_tag :evidence_id, evidence.id %>
+      <label class="rh-field"><span>Motivo de la revisión del comprobante</span><%= f.text_area :resolution_reason, required: true, class: "rh-textarea" %></label>
+      <% if payment %><%= f.button "Vincular comprobante al pago válido", name: "receipt_decision", value: "link", class: "btn-primary" %><% end %>
+      <%= f.button "Archivar con motivo y conservar archivo", name: "receipt_decision", value: "archive", class: "btn-ghost" %>
+    <% end %>
+  </section>
+<% end %>

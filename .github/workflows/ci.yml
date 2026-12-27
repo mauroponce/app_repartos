@@ -42,6 +42,26 @@ jobs:
       - name: Scan for security vulnerabilities in JavaScript dependencies
         run: bin/importmap audit
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: JavaScript and IndexedDB in Chrome
+        run: |
+          node test/javascript/operational_date_test.mjs
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/rutahoy-js-http.log 2>&1 &
+          http_pid=$!
+          chrome_profile=$(mktemp -d)
+          google-chrome --headless --no-sandbox --disable-dev-shm-usage --remote-debugging-port=9222 --user-data-dir="$chrome_profile" about:blank >/tmp/rutahoy-js-chrome.log 2>&1 &
+          chrome_pid=$!
+          trap 'kill "$chrome_pid" "$http_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:9222/json/version >/dev/null; then break; fi
+            sleep 1
+          done
+          node test/javascript/run_offline_db_browser_test.mjs
+
   lint:
     runs-on: ubuntu-latest
     env:

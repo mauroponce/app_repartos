@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_26_121200) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_26_160000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -986,8 +986,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_121200) do
     t.string "kind", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "resolved_payment_id"
+    t.bigint "resolved_by_id"
+    t.datetime "resolved_at"
+    t.text "resolution_reason"
     t.index ["company_id", "evidence_uuid"], name: "index_sync_operation_evidences_on_company_id_and_evidence_uuid", unique: true
     t.index ["company_id"], name: "index_sync_operation_evidences_on_company_id"
+    t.index ["resolved_by_id"], name: "index_sync_operation_evidences_on_resolved_by_id"
+    t.index ["resolved_payment_id"], name: "index_sync_operation_evidences_on_resolved_payment_id"
     t.index ["sync_operation_id"], name: "index_sync_operation_evidences_on_sync_operation_id"
   end
 
@@ -1364,6 +1370,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_121200) do
   add_foreign_key "support_actions", "support_accesses"
   add_foreign_key "sync_operation_evidences", "companies"
   add_foreign_key "sync_operation_evidences", "sync_operations"
+  add_foreign_key "sync_operation_evidences", "users", column: "resolved_by_id"
+  add_foreign_key "sync_operation_evidences", "water_payments", column: "resolved_payment_id"
   add_foreign_key "sync_operations", "companies"
   add_foreign_key "sync_operations", "customers"
   add_foreign_key "sync_operations", "delivery_routes"

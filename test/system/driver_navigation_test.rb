@@ -19,6 +19,8 @@ class DriverNavigationTest < ApplicationSystemTestCase
     fill_in "email_address", with: driver.email_address
     fill_in "password", with: "password123"
     click_button "Ingresar"
+    assert_current_path driver_today_path
+    assert_selector "[data-driver-stop-groups]"
     assert_text "Cliente pendiente"
     page.evaluate_async_script <<~JS
       const done = arguments[arguments.length - 1];

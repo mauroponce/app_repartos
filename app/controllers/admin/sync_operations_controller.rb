@@ -5,6 +5,7 @@ module Admin
     def index
       @date = Date.iso8601(params[:date]) if params[:date].present?
       scope = current_company.sync_operations.where(status: %w[rejected conflict], resolved_at: nil)
+      scope = scope.or(current_company.sync_operations.where(id: SyncOperationEvidence.where(company: current_company).pending_receipts.select(:sync_operation_id)))
       scope = scope.where("COALESCE(processed_at, created_at) BETWEEN ? AND ?", @date.beginning_of_day, @date.end_of_day) if @date
       @page = [ params[:page].to_i, 1 ].max
       @operations = scope.includes(:user, :customer, :stop, :delivery_route).order(created_at: :desc)
@@ -60,6 +61,17 @@ module Admin
           nil
         when "retry"
           payload = corrected_payload
+          if @operation.action == "close_stop" && params[:reviewed_visit_version].present?
+            stop = operation_stop
+            raise ArgumentError, "La visita no está disponible." unless stop
+            stop.lock!
+            stop.delivery_route&.lock!
+            stop.customer.lock!
+            unless stop.status == "pending" && stop.water_visit_version == params[:reviewed_visit_version] && params[:confirm_current_visit] == "1"
+              raise ArgumentError, "La visita cambió o falta confirmar su revisión; recargá y compará los datos actuales."
+            end
+            payload["water_visit_version"] = stop.water_visit_version
+          end
           result = DriverSync::ProcessOperation.new(user: @operation.user, params: {
             operation_id: SecureRandom.uuid, action: @operation.action, payload: payload,
             client_recorded_at: @operation.client_recorded_at&.iso8601
@@ -81,6 +93,26 @@ module Admin
       notice = decision == "duplicate" ? "Operación conciliada como duplicado." : "Operación conciliada."
       redirect_to admin_sync_operation_path(@operation), notice: notice
     rescue ArgumentError, JSON::ParserError => e
+      redirect_to admin_sync_operation_path(@operation), alert: e.message
+    end
+
+    def resolve_receipt
+      @operation.with_lock do
+        evidence = @operation.sync_operation_evidences.where(kind: "payment_receipt").find(params[:evidence_id])
+        if params[:receipt_decision] == "archive"
+          reason = params[:resolution_reason].to_s.strip
+          raise ArgumentError, "Indicá el motivo de archivo del comprobante." if reason.blank?
+          evidence.update!(resolved_at: Time.current, resolved_by: current_user, resolution_reason: reason) unless evidence.resolved_at?
+          next
+        end
+        payment = DriverSync::ReceiptResolution.target_payment(@operation)
+        raise ArgumentError, "No hay un pago compatible; revisá la cobranza antes de vincular." unless payment
+        DriverSync::ReceiptResolution.attach!(operation: @operation, evidence: evidence, payment: payment,
+          actor: current_user, reason: params[:resolution_reason])
+        raise ArgumentError, "El pago ya fue revisado o tiene otro comprobante; el archivo original sigue disponible." unless evidence.reload.resolved_at?
+      end
+      redirect_to admin_sync_operation_path(@operation), notice: "Comprobante revisado con motivo; archivo original conservado."
+    rescue ArgumentError, DriverSync::ReceiptResolution::InvalidReceipt => e
       redirect_to admin_sync_operation_path(@operation), alert: e.message
     end
 

@@ -1,6 +1,21 @@
 require "test_helper"
 
+# Chrome puede informar un nodo de otro documento como UnknownError durante un render de Turbo.
+# Normalizar sólo ese caso permite que Capybara vuelva a buscar el elemento y mantenga sus aserciones.
+module ChromeDetachedDocumentNode
+  def execute(...)
+    super
+  rescue Selenium::WebDriver::Error::UnknownError => error
+    raise unless error.message.include?("Node with given id does not belong to the document")
+    raise Selenium::WebDriver::Error::StaleElementReferenceError, error.message
+  end
+end
+Selenium::WebDriver::Remote::Bridge.prepend(ChromeDetachedDocumentNode)
+
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
+  # Los ejemplos de navegador comparten la conexión fijada de fixtures transaccionales.
+  # Las carreras de negocio se prueban aparte con conexiones reales y sin esa transacción compartida.
+  Capybara.server = :puma, { Threads: "0:1" }
   Capybara.default_max_wait_time = 45
   Selenium::WebDriver.logger.level = :warn
 
@@ -28,7 +43,16 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   def after_teardown
     sessions = Capybara.send(:session_pool)
     sessions.each_value { |session| session.driver.quit }
-    sessions.clear
+    sessions.each_value do |session|
+      session.server&.wait_for_pending_requests
+      # El cuerpo Rack se cierra después del contador de Capybara; esta petición sin Rails actúa como barrera.
+      if session.server && !session.server.responsive?
+        raise "El servidor de pruebas no terminó las solicitudes."
+      end
+      session.raise_server_error!
+    end
+  ensure
+    sessions&.clear
     super
   end
 

@@ -113,6 +113,63 @@ class DriverCollectionsTest < ApplicationSystemTestCase
     browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
   end
 
+  test "cobro offline rechazado conserva archivo al corregirse y vuelve al teléfono sin duplicados" do
+    browser = page.driver.browser
+    browser.execute_cdp("Network.enable")
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
+    find(".driver-quick-actions summary").click
+    click_button "Registrar cobro"
+    Tempfile.create([ "rechazado", ".pdf" ]) do |file|
+      file.write("%PDF-1.4\ncomprobante original rechazado")
+      file.flush
+      within '[data-driver-pwa-target="collectionDialog"]' do
+        fill_in "Cliente", with: "deudor"
+        click_button "Cliente deudor"
+        find('[data-driver-pwa-target="collectionTransfer"]').set("250")
+        find('[data-driver-pwa-target="collectionReceipt"]').attach_file(file.path)
+        click_button "Guardar cobro"
+      end
+    end
+    assert_text "Guardado en el teléfono · sin confirmar"
+    Water::AdjustAccount.new(customer: @customer, actor: @company.admins.first, amount: 1900, direction: "credit",
+      reason: "Ajuste mientras estaba sin conexión", office_request_id: SecureRandom.uuid).call
+    browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+    page.execute_script("window.dispatchEvent(new Event('online'))")
+    find('.driver-nav[data-section="issues"]').click
+    assert_text "Cobro rechazado", wait: 25
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 25
+    sleep 0.1 until @company.sync_operations.joins(:sync_operation_evidences).exists? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+    rejected = @company.sync_operations.find_by!(action: "collect_payment", status: "rejected")
+    evidence = rejected.sync_operation_evidences.sole
+    original_blob = evidence.file.blob_id
+    Capybara.using_session(:administration) do
+      visit login_path
+      fill_in "email_address", with: @company.admins.first.email_address
+      fill_in "password", with: "password123"
+      click_button "Ingresar"
+      assert_current_path admin_planning_path
+      visit admin_sync_operation_path(rejected)
+      assert_text "Ver archivo original"
+      fill_in "Transferencia", with: "50"
+      fill_in "Motivo de la resolución", with: "Importe cotejado con cliente y comprobante"
+      click_button "Corregir y reintentar"
+      assert_text "Resuelta por"
+    end
+    page.execute_script("window.dispatchEvent(new Event('online'))")
+    assert_text "No tenés incidencias pendientes", wait: 25
+    find("summary", text: "Historial de incidencias").click
+    assert_text "Operación resuelta", wait: 25
+    payment = @company.water_payments.sole
+    assert_equal 50, payment.amount
+    assert_equal original_blob, payment.receipt.blob_id
+    assert_equal original_blob, evidence.reload.file.blob_id
+    2.times { page.execute_script("window.dispatchEvent(new Event('online'))") }
+    assert_equal 1, @company.water_payments.count
+    assert_equal 2, @customer.water_account_entries.count
+  ensure
+    browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
+  end
+
   private
 
   def wait_for_payment(customer)

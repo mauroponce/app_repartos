@@ -854,6 +854,47 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_equal "pending", second.reload.status
   end
 
+  test "administración revisa una versión vieja sin perder la venta ni duplicar cobros o envases" do
+    original = base_payload
+    @customer.touch
+    rejected = close(original).operation
+    assert_equal "conflict", rejected.status
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+    get admin_sync_operation_path(rejected)
+    assert_response :success
+    assert_select "input[name=confirm_current_visit]"
+    version = @stop.reload.water_visit_version
+    patch resolve_admin_sync_operation_path(rejected), params: { resolution_decision: "retry",
+      resolution_reason: "Se verificó la entrega y el saldo actual", reviewed_visit_version: version }
+    assert_nil rejected.reload.resolved_at
+    patch resolve_admin_sync_operation_path(rejected), params: { resolution_decision: "retry",
+      resolution_reason: "Se verificó la entrega y el saldo actual", reviewed_visit_version: version,
+      confirm_current_visit: "1" }
+    assert_equal "retry", rejected.reload.resolution_decision
+    assert_equal "applied", rejected.confirmed_operation.status
+    assert_equal original.deep_stringify_keys, rejected.payload
+    assert_equal 1, @stop.water_account_entries.where(kind: "sale").count
+    assert_equal 1, @stop.water_payments.count
+    counts = [ @stop.water_payments.count, @stop.water_container_movements.count ]
+    patch resolve_admin_sync_operation_path(rejected), params: { resolution_decision: "retry",
+      resolution_reason: "Reintento repetido", reviewed_visit_version: version, confirm_current_visit: "1" }
+    assert_equal counts, [ @stop.water_payments.count, @stop.water_container_movements.count ]
+  end
+
+  test "revisión de versión desactualizada vuelve a fallar si cambió mientras administración comparaba" do
+    original = base_payload
+    @customer.touch
+    rejected = close(original).operation
+    version = @stop.reload.water_visit_version
+    @customer.touch
+    post session_path, params: { email_address: @admin.email_address, password: "password123" }
+    patch resolve_admin_sync_operation_path(rejected), params: { resolution_decision: "retry",
+      resolution_reason: "Revisión anterior", reviewed_visit_version: version, confirm_current_visit: "1" }
+    assert_nil rejected.reload.resolved_at
+    assert_equal "pending", @stop.reload.status
+    assert_equal 0, @stop.water_payments.count
+  end
+
   private
 
   def close(payload, id: SecureRandom.uuid)

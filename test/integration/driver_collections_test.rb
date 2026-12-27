@@ -165,6 +165,66 @@ class DriverCollectionsTest < ActionDispatch::IntegrationTest
     assert_equal 1, @company.water_payments.count
   end
 
+  test "un cambio de ruta requiere vinculación explícita y sus reintentos son idempotentes" do
+    rejected = collect(cash: "0", transfer: "6000").operation
+    other_route = @company.delivery_routes.create!(driver: @driver, scheduled_date: Date.current, status: "published")
+    corrected = collect(cash: "0", transfer: "500", route_id: other_route.id).operation
+    rejected.update!(confirmed_operation: corrected, resolved_at: Time.current, resolved_by: @company.admins.first,
+      resolution_decision: "retry", resolution_reason: "Se verificó otra ruta")
+    blob = receipt_blob("otra-ruta.pdf")
+    uuid = SecureRandom.uuid
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    2.times do
+      post driver_payment_receipt_path(rejected.operation_id), params: { signed_blob_id: blob.signed_id, evidence_uuid: uuid }, as: :json
+      assert_response :success
+    end
+    evidence = rejected.sync_operation_evidences.sole
+    payment = @company.water_payments.sole
+    assert_not payment.receipt.attached?
+    delete session_path
+    post session_path, params: { email_address: @company.admins.first.email_address, password: "password123" }
+    get admin_sync_operations_path
+    assert_select "a[href=?]", admin_sync_operation_path(rejected)
+    get admin_sync_operation_path(rejected)
+    assert_includes response.body, "Comprobante pendiente de vinculación"
+    patch resolve_receipt_admin_sync_operation_path(rejected), params: { evidence_id: evidence.id }
+    assert_nil evidence.reload.resolved_at
+    2.times do
+      patch resolve_receipt_admin_sync_operation_path(rejected), params: {
+        evidence_id: evidence.id, resolution_reason: "Archivo cotejado con el cambio de ruta" }
+      assert_response :redirect
+    end
+    assert_equal payment.id, evidence.reload.resolved_payment_id
+    assert_equal blob.id, payment.reload.receipt.blob_id
+    assert_equal 1, @company.water_payments.count
+    assert_equal 1, @customer.water_account_entries.count
+    get admin_sync_operations_path
+    assert_select "a[href=?]", admin_sync_operation_path(rejected), count: 0
+  end
+
+  test "administración archiva un comprobante con motivo sin borrar el archivo ni crear pagos" do
+    rejected = collect(cash: "0", transfer: "6000").operation
+    blob = receipt_blob("archivado.pdf")
+    uuid = SecureRandom.uuid
+    DriverSync::ReceiptResolution.receive!(operation: rejected, blob: blob, evidence_uuid: uuid)
+    evidence = rejected.sync_operation_evidences.sole
+    post session_path, params: { email_address: @company.admins.first.email_address, password: "password123" }
+    patch resolve_receipt_admin_sync_operation_path(rejected), params: { evidence_id: evidence.id, receipt_decision: "archive" }
+    assert_nil evidence.reload.resolved_at
+    2.times do
+      patch resolve_receipt_admin_sync_operation_path(rejected), params: {
+        evidence_id: evidence.id, receipt_decision: "archive", resolution_reason: "Archivo duplicado verificado con el chofer" }
+      assert_response :redirect
+    end
+    assert evidence.reload.resolved_at
+    assert_nil evidence.resolved_payment_id
+    assert_equal blob.id, evidence.file.blob_id
+    assert_equal "%PDF-1.4\nprueba", evidence.file.download
+    DriverSync::ReceiptResolution.receive!(operation: rejected, blob: blob, evidence_uuid: uuid)
+    assert_equal 1, rejected.sync_operation_evidences.count
+    assert_equal 0, @company.water_payments.count
+  end
+
   test "un cobro confirmado no admite adjuntar un comprobante nuevo" do
     result = collect(cash: "0", transfer: "250")
     payment = @customer.water_payments.sole

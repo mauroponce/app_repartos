@@ -292,3 +292,38 @@ La segunda consulta enumera entregas con reprogramación histórica cuyo reinten
 
 
 Antes de habilitar un piloto de agua, completar y registrar los controles de cuenta corriente, envases, transferencias, conciliación y recuperación offline del [checklist operativo](primer_piloto_operativo.md). Las verificaciones de servidor, producción y dispositivos no se consideran realizadas sin evidencia específica.
+
+## Validación del piloto y restauración ampliada (26/12/2026)
+
+Usar [PILOT_CHECKLIST.md](PILOT_CHECKLIST.md) para la jornada de agua y soda y [PILOT_VALIDATION.md](PILOT_VALIDATION.md) para resultados y pendientes. No habilitar datos reales por el solo hecho de pasar pruebas locales.
+
+Este código requiere `20261226160000_track_receipt_resolutions`: agrega referencias y auditoría de revisión de comprobantes; no mueve archivos ni modifica pagos o asientos. Aplicarla siguiendo la ventana y detención de servicios del procedimiento existente, después del respaldo y ensayo aprobados. No se ejecutó en producción.
+
+`scripts/rehearse_restore_upgrade.sh BACKUP.dump rutahoy_test_nombre_unico` exige una base nueva con ese prefijo. Restaura en una transacción; neutraliza `DATABASE_URL` y comprueba `current_database()` contra el nombre solicitado **en el mismo proceso que ejecuta las migraciones**. Nunca migra una conexión de producción. No elimina la base ni el respaldo al terminar; conservar ambos hasta revisar los informes privados de `tmp/restore-rehearsal.*`.
+
+Los informes comparan conteos, sumas numéricas y SHA-256 de los registros ordenados: empresas, usuarios, clientes, recurrencias, precios, visitas y horarios, rutas, operaciones sincronizadas, ventas, pagos, cuentas, movimientos/saldos de envases, carga, rendiciones, entregas y referencias a archivos. La comparación usa las columnas existentes antes de actualizar: las columnas nuevas no causan falsos cambios. Los horarios de repaso se comparan como HH:MM al pasar de `time` a texto. Una tabla o columna preexistente perdida o cualquier cambio de datos debe detener el ensayo. Los informes contienen huellas e importes, no copias de nombres ni documentos.
+
+Sin backup real autorizado, crear exclusivamente datos sintéticos en una base vacía aislada:
+
+```bash
+# Elegir nombres nuevos; comprobar antes que no existan. No usar db:prepare ni seeds.
+docker compose exec -T -e RAILS_ENV=test -e RUTAHOY_TEST_DATABASE=rutahoy_test_piloto_sintetico web env -u DATABASE_URL bin/rails db:create db:schema:load
+docker compose exec -T -e RAILS_ENV=test -e RUTAHOY_TEST_DATABASE=rutahoy_test_piloto_sintetico web env -u DATABASE_URL bin/rails runner scripts/build_pilot_rehearsal.rb
+docker compose exec -T db pg_dump -U rutahoy -Fc rutahoy_test_piloto_sintetico > tmp/piloto-sintetico.dump
+bash scripts/rehearse_restore_upgrade.sh tmp/piloto-sintetico.dump rutahoy_test_piloto_restaurado
+```
+
+El escenario incluye agua, soda retornable, precio especial, deuda inicial, venta mixta, efectivo, transferencia con comprobante, carga, rendición, pedido futuro, recurrencia y repaso con horario. Para probar `20261226121200` pendiente, hacer **otra copia aislada** del escenario, convertir allí `postponement_time` a `time` y quitar sólo su fila de `schema_migrations`; generar otro dump y ensayarlo con otro nombre. Probar también el dump con la migración registrada. Si se ejecutó la versión antigua que borraba horarios, no es posible reconstruirlos desde la base posterior: hace falta respaldo previo y cotejo autorizado. El ensayo sintético no verifica esa recuperación histórica ni la calidad de un backup real.
+
+### Recuperación comprobable de archivos R2
+
+Realizar este procedimiento sólo con autorización de lectura del respaldo y con una base/bucket de recuperación aislados. Este trabajo local no accedió a R2 ni a producción.
+
+1. Conservar junto al dump y SHA un manifiesto privado de `active_storage_blobs`: `id`, `key`, `service_name`, `byte_size`, `checksum` y referencias de `active_storage_attachments`. Incluir evidencias de visitas, comprobantes de pagos y archivos retenidos en operaciones rechazadas, incluso los ya vinculados. El dump guarda las referencias; no contiene los bytes.
+2. Copiar los objetos desde la copia externa hacia **otro bucket privado vacío**, manteniendo exactamente las claves. Usar credenciales restringidas al respaldo y al destino de ensayo. No usar `sync --delete`, ni apuntar credenciales de escritura al bucket productivo. Registrar objetos ausentes y sobrantes; no purgar ninguno automáticamente.
+3. Configurar el servicio `cloudflare_r2` del entorno aislado con el bucket de recuperación. Verificar explícitamente nombre de bucket, cuenta, endpoint y base antes de iniciar web/jobs; dejar jobs detenidos durante el cotejo. Las claves no se publican ni se guardan en Git.
+4. Descargar cada objeto referenciado y comprobar tamaño y MD5 codificado en Base64 contra `byte_size` y `checksum` de Active Storage. Calcular el digest de los bytes, **no usar ETag de R2 como checksum** (las subidas multipart pueden diferir). Registrar ID y resultado, sin contenido sensible. Cero objetos faltantes o alterados para aprobar; cualquier exclusión requiere motivo y aceptación antes de operar.
+5. Abrir desde la aplicación aislada una foto, una firma y un comprobante por cada flujo usado, incluido un archivo pendiente de conciliación. Comprobar que usuario/empresa autorizados pueden verlos y otra empresa no. No generar nuevos pagos ni modificar los confirmados por recuperar archivos.
+6. Registrar fecha del dump/copia, antigüedad recuperable, cantidad y bytes, fallos, responsables y tiempo total de recuperación. Si falta un objeto, conservar su referencia y buscar otra copia; no borrar el registro para conseguir un cotejo positivo. Guardar manifiesto e informe fuera del VPS con acceso restringido.
+
+Antes de actualizar una instalación con datos existentes siguen pendientes el ensayo con backup real autorizado y la recuperación efectiva de objetos R2. Para una instalación nueva, ensayar al menos archivos sintéticos contra el bucket de recuperación y luego el circuito HTTPS/PWA del dispositivo real.

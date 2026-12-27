@@ -2,6 +2,8 @@
 
 Esta guía complementa [DEPLOYMENT.md](DEPLOYMENT.md) y [demo_comercial.md](demo_comercial.md). No autoriza instalar, desplegar, migrar ni cargar datos en producción. Usar sólo el SHA aprobado y datos ficticios hasta terminar el ensayo.
 
+Para la jornada de agua y soda usar el [checklist actualizado](PILOT_CHECKLIST.md), con criterios de parada, comprobantes concurrentes y conciliación contable. El [informe de validación](PILOT_VALIDATION.md) distingue pruebas locales de verificaciones reales pendientes; los estados históricos de esta guía no certifican el estado actual del servidor.
+
 ## Estado observado por SSH (21/12/2026)
 
 - Alias `rutahoy_production` accesible. VPS: Ubuntu **26.04.1 LTS**, x86_64, 1 CPU, 927 MiB de RAM, **sin swap**; disco de 19 GB con 17 GB libres.

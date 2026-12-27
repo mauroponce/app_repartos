@@ -65,6 +65,8 @@ module Admin
 
       @absences = current_company.driver_absences.covering_date(@date).includes(:driver, :replacement_driver)
       pending_operations = current_company.sync_operations.where(status: %w[rejected conflict], resolved_at: nil)
+      pending_operations = pending_operations.or(current_company.sync_operations.where(id:
+        SyncOperationEvidence.where(company: current_company).pending_receipts.select(:sync_operation_id)))
       @pending_sync_operations_count = pending_operations.count
       @rejected_sync_operations = pending_operations.includes(:user, :stop).order(created_at: :desc).limit(5)
       @driver_entries = build_driver_entries

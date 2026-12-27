@@ -106,6 +106,8 @@ end %>
     <% if @operation.resolved_at? %>
       <p class="mt-2" style="color:var(--ok)">Conciliado por <%= @operation.resolved_by&.name || "Usuario no disponible" %> · <%= @operation.resolved_at.in_time_zone.strftime("%d/%m/%Y %H:%M") %></p><p class="mt-2"><strong>Motivo:</strong> <%= @operation.resolution_reason %></p>
     <% elsif @confirmed && @stop&.closed? && @operation.action == "close_stop" %>
+      <p class="mt-2">Si hubo una venta o devolución diferente, revisá primero la corrección de la visita y sus cobros.</p>
+      <%= link_to "Revisar corrección de la visita", correction_admin_stop_path(@stop), class: "btn-link" %>
       <p class="mt-2" style="color:var(--muted)">Se conservará el cierre confirmado sin duplicar ventas, cobros ni envases.</p>
       <%= form_with url: resolve_admin_sync_operation_path(@operation), method: :patch, class: "mt-4" do |f| %>
         <label class="rh-field"><span>Motivo de la conciliación</span><%= f.text_area :resolution_reason, required: true, rows: 3, class: "rh-textarea" %></label>
@@ -115,6 +117,14 @@ end %>
       <p class="mt-2" style="color:var(--muted)">No hay otro cierre confirmado. Revisá el estado actual de la visita antes de reintentar o descartar.</p>
       <p class="mt-2">Estado de la visita: <%= @stop&.status || "No disponible" %> · Motivo del rechazo: <%= @operation.error_message %></p>
       <%= form_with url: resolve_admin_sync_operation_path(@operation), method: :patch, class: "mt-4 space-y-3" do |f| %>
+        <% if current_company.water_delivery? && @stop&.status == "pending" %>
+          <p>Saldo actual: $<%= @stop.customer.water_account_balance %>. Productos y precios actuales:</p>
+          <% DriverSync::CatalogSnapshot.new(company: current_company, stops: [@stop], actor: @operation.user).for_stop(@stop)[:products].each do |product| %>
+            <p><%= product[:name] %> · Previsto: <%= product[:planned_quantity] %> · Precio: $<%= product[:unit_price] || "sin confirmar" %></p>
+          <% end %>
+          <%= hidden_field_tag :reviewed_visit_version, @stop.water_visit_version %>
+          <label><%= check_box_tag :confirm_current_visit, "1", false, required: true %> Comparé la venta, los cobros y los envases declarados con los datos actuales</label>
+        <% end %>
         <label class="rh-field"><span>Estado declarado</span><%= select_tag "corrections[status]", options_for_select(%w[delivered partially_delivered not_delivered rescheduled no_purchase], right_payload["status"]), class: "rh-input" %></label>
         <% if current_company.water_delivery? %>
           <% %w[cash transfer].each do |method| %><label class="rh-field"><span><%= method == "cash" ? "Efectivo" : "Transferencia" %></span><%= number_field_tag "corrections[payments][#{method}]", right_payload.dig("payments", method), min: 0, step: 0.01, class: "rh-input" %></label><% end %>
