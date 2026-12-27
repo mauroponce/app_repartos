@@ -5,7 +5,7 @@ Este procedimiento no autoriza un despliegue. Registrar fecha, SHA aprobado, dis
 ## Condiciones de entrada
 
 - [ ] CI del SHA elegido aprobado, incluyendo Rails, sistema, JavaScript, IndexedDB, RuboCop y Brakeman. Conservar enlace y resultados locales de [validación](PILOT_VALIDATION.md).
-- [ ] Responsable técnico autoriza por separado la instalación o actualización siguiendo [DEPLOYMENT.md](DEPLOYMENT.md). Verificar sistema operativo compatible, memoria, swap, disco y respaldo externo; la observación histórica de servidor de [primer_piloto_operativo.md](primer_piloto_operativo.md) no prueba su estado actual.
+- [ ] Completar la [inspección de infraestructura y decisión instalación/actualización](DEPLOYMENT.md#12-habilitación-operativa-del-primer-piloto). Responsable técnico autoriza por separado la instalación o actualización. La observación histórica de [primer_piloto_operativo.md](primer_piloto_operativo.md) no prueba el estado actual; no tratar como nueva una instalación con datos reales en otro servidor o contenedor.
 - [ ] Ensayo de restauración aislada aprobado con importes, saldos, horarios y referencias; si ya hay datos reales, repetir con backup real autorizado antes de actualizar.
 - [ ] Recuperación de una foto y comprobante desde copia de R2 aprobada; bucket privado y credenciales recuperables fuera del VPS. Dump PostgreSQL y archivos son respaldos distintos.
 - [ ] Administrador y soporte disponibles durante toda la primera jornada. Acordar ventana, duración, procedimiento de parada y registro de incidentes. No usar datos ficticios en la empresa real.
@@ -38,6 +38,18 @@ Registrar cada caso en una planilla con hora, cliente, resultado esperado, resul
 - [ ] Carga: reposición y merma con motivos; comprobar disponibilidad tras cada venta y conteo final. Una devolución física no crea por sí sola un crédito comercial.
 - [ ] Conflicto de versión: en ensayo, modificar cliente desde administración mientras el chofer está offline. Revisar datos originales y actuales antes de reintentar; un segundo cambio obliga a revisar de nuevo. Una visita ya cerrada usa la corrección existente y conserva pagos confirmados.
 - [ ] Pérdida de sesión: reconectar e ingresar con la misma identidad; no migrar cola entre cuentas. Teléfono perdido o datos borrados requieren recuperación de lo ya sincronizado y conciliación manual de lo que sólo estaba local.
+
+### Secuencia obligatoria en Android real
+
+Hacer primero esta secuencia con empresa sintética aislada, Android y Chrome actualizados, sin depuración de escritorio como sustituto. Registrar modelo, versiones, SHA, fechas, horas y capturas sin datos personales. Usar las expectativas contables de abajo y los casos de la lista anterior, sin duplicar su planilla.
+
+1. Abrir la URL HTTPS sin advertencias, instalar la PWA desde Chrome y abrirla desde el ícono. Con red, descargar una jornada A y otra B de ensayo asignadas al mismo chofer; verificar que aparecen clientes y precios. Anotar cantidades/importes iniciales en administración.
+2. En A, realizar una entrega conectada. Activar modo avión **y apagar Wi-Fi**; registrar otra entrega, cobro efectivo/transferencia, envases y comprobante sintético. Anotar pendientes y UUID disponibles antes de cerrar.
+3. Quitar la PWA de aplicaciones recientes y volver a abrir desde el ícono, todavía sin red. Deben conservarse jornada, resultados, comprobante y pendientes. No cerrar sesión, reinstalar ni borrar almacenamiento.
+4. Cambiar a B ya descargada y volver a A. Comprobar que las operaciones de A conservan fecha, ruta y cliente; no aparecen como ventas de B ni desaparecen. Si el cambio queda bloqueado, registrar el motivo y resolver los pendientes por el flujo existente; no forzar el cambio borrando la cola.
+5. Recuperar conexión estable, esperar sincronización y volver a sincronizar/reabrir dos veces. Desde administración cotejar UUID, visita, venta, cobro, asiento, envases y archivo: una sola aplicación de cada operación y del comprobante; el número de reintentos puede ser mayor. Revisar también operaciones sin ruta y jornadas anteriores. No dar por recibido un archivo sólo porque la venta esté aplicada.
+6. Resolver un rechazo del ensayo desde Repartos y repetir sincronización en el teléfono. Verificar desaparición del pendiente o motivo explícito, evidencia conservada y ningún segundo pago/asiento. Aplicar los casos concurrentes de la lista anterior sin alterar pagos confirmados.
+7. Completar la rendición con el procedimiento de abajo, comparar saldos y caja con la planilla, revisar jobs/logs y guardar resultado. Firmar administrador y chofer. Cualquier pérdida, duplicado o diferencia sin explicar impide pasar a operaciones reales.
 
 ### Caso contable de referencia (ensayo aislado)
 

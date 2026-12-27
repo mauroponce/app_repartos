@@ -72,7 +72,7 @@ Si devuelve `0` y no hay datos de producción en otro VPS o contenedor, registra
 
 ```bash
 sudo -iu rutahoy touch /srv/rutahoy/shared/data_state_verified
-sudo -iu rutahoy bash /srv/rutahoy/bootstrap/scripts/deploy.sh
+sudo -iu rutahoy env DEPLOY_COMMIT=SHA_COMPLETO_APROBADO bash /srv/rutahoy/bootstrap/scripts/deploy.sh
 curl -I https://app.rutahoy.com/up
 ```
 
@@ -104,7 +104,7 @@ Conectarse por SSH, entrar como `rutahoy` y ejecutar siempre:
 ```bash
 sudo -iu rutahoy
 cd /srv/rutahoy/current
-bash scripts/deploy.sh
+DEPLOY_COMMIT=SHA_COMPLETO_APROBADO bash scripts/deploy.sh
 ```
 
 El script toma un lock, comprueba espacio, clona `main` en una release nueva (o el SHA indicado con `DEPLOY_COMMIT`), registra el SHA en `/srv/rutahoy/shared/deployments.log`, detiene web y jobs para mantener RAM disponible, reutiliza gemas/assets si no cambiaron, hace backup antes de migrar, migra, cambia el symlink de forma atómica y comprueba `/up`. Ante un fallo previo a migrar, vuelve al código anterior. Desde que empieza `db:migrate`, deja los servicios detenidos y exige revisar compatibilidad antes de recuperar; no restaura datos automáticamente. Conserva el backup previo y las últimas tres releases gestionadas por el script. Los archivos persistentes viven en PostgreSQL, R2 y `/srv/rutahoy/shared`; nunca dentro de una release. El downtime abarca instalación de gemas y assets cuando cambian, por lo que puede durar varios minutos en 1 GB. Programarlo fuera del reparto activo.
@@ -327,3 +327,59 @@ Realizar este procedimiento sólo con autorización de lectura del respaldo y co
 6. Registrar fecha del dump/copia, antigüedad recuperable, cantidad y bytes, fallos, responsables y tiempo total de recuperación. Si falta un objeto, conservar su referencia y buscar otra copia; no borrar el registro para conseguir un cotejo positivo. Guardar manifiesto e informe fuera del VPS con acceso restringido.
 
 Antes de actualizar una instalación con datos existentes siguen pendientes el ensayo con backup real autorizado y la recuperación efectiva de objetos R2. Para una instalación nueva, ensayar al menos archivos sintéticos contra el bucket de recuperación y luego el circuito HTTPS/PWA del dispositivo real.
+
+### Ensayo sintético de evidencias, sin producción
+
+Preparar en el equipo del operador dos buckets **nuevos, privados y vacíos**, uno de origen de ensayo y otro de recuperación. No reutilizar el bucket de mapas, evidencias reales o dumps. Se necesitan autorización para escribir en esos dos buckets y credenciales limitadas a ellos, guardadas fuera de Git. Registrar cuenta, endpoint y nombres; comprobarlos en Cloudflare antes de copiar. Los remotos rclone `ensayo-origen` y `ensayo-recuperacion` deben usar esas credenciales; no reutilizar la configuración productiva.
+
+1. Crear una base sintética nueva con el procedimiento anterior. Conservar su dump, SHA e informes. Exportar **sólo de esa base** el manifiesto descrito en «Recuperación comprobable de archivos R2» y los bytes de sus tres blobs locales (`blob.download`), bajo sus `key` exactas en `tmp/r2-ensayo/originales/`. El escenario incluye evidencia de visita, comprobante válido y comprobante rechazado; agregar una foto y firma sintéticas si esos formatos se usarán en el piloto. Comprobar `Rails.env.test?`, prefijo `rutahoy_test_` y `current_database()` antes de exportar. No ejecutar este paso en una consola productiva.
+2. Definir los dos nombres revisados y copiar sin borrar. `COPIA_EXTERNA` debe ser un directorio nuevo privado en el equipo del operador, fuera del VPS; conservar manifiesto y dump junto a esa copia.
+
+   ```bash
+   # En el equipo del operador, después de configurar los dos remotos aislados.
+   read -r -p 'Bucket origen sintético: ' ENSAYO_ORIGEN
+   read -r -p 'Bucket recuperación vacío: ' ENSAYO_RECUPERACION
+   read -r -p 'Directorio nuevo para copia externa: ' COPIA_EXTERNA
+   test -n "$ENSAYO_ORIGEN" && test -n "$ENSAYO_RECUPERACION" && test "$ENSAYO_ORIGEN" != "$ENSAYO_RECUPERACION"
+   test -n "$COPIA_EXTERNA" && test ! -e "$COPIA_EXTERNA"
+   (umask 077; mkdir -p "$COPIA_EXTERNA")
+   rclone copy tmp/r2-ensayo/originales "ensayo-origen:$ENSAYO_ORIGEN" --s3-no-check-bucket
+   rclone check tmp/r2-ensayo/originales "ensayo-origen:$ENSAYO_ORIGEN" --download
+   rclone copy "ensayo-origen:$ENSAYO_ORIGEN" "$COPIA_EXTERNA" --s3-no-check-bucket
+   rclone check tmp/r2-ensayo/originales "$COPIA_EXTERNA" --download
+   rclone copy "$COPIA_EXTERNA" "ensayo-recuperacion:$ENSAYO_RECUPERACION" --s3-no-check-bucket
+   rclone check "$COPIA_EXTERNA" "ensayo-recuperacion:$ENSAYO_RECUPERACION" --download
+   ```
+
+   Ejecutar cada comando sólo si el anterior terminó con código 0. No borrar el origen para simular la pérdida: la recuperación debe funcionar usando exclusivamente la copia externa. No usar `sync`, `delete` ni `purge`.
+3. Restaurar el dump en otra base nueva con `rehearse_restore_upgrade.sh`. Configurar **sólo el entorno aislado** para usar el bucket de recuperación. Los blobs del constructor usan `service_name=test`: después de verificar base, bucket y credenciales, cambiar ese atributo a `cloudflare_r2` únicamente en esa copia sintética para probar lectura desde la aplicación. No basta con cambiar `ACTIVE_STORAGE_SERVICE`: las referencias existentes conservan su servicio.
+4. Completar los controles de tamaño/checksum, permisos y apertura de la sección anterior. Conservar comprobantes pendientes y vínculos originales; recuperar archivos no debe cambiar ventas, pagos ni saldos. Registrar cantidad/bytes esperados y recuperados, cero faltantes/alterados, duración y responsable. Un cotejo fallido no se corrige borrando la referencia. La prueba queda pendiente hasta ejecutar y conservar esta evidencia.
+
+## 12. Habilitación operativa del primer piloto
+
+Los comandos de servidor de este documento requieren autorización previa. Primero autorizar una inspección **sólo de lectura**; instalación, cambios de configuración y despliegue se autorizan después, con destino, SHA, ventana y recuperación definidos. No ejecutar los comandos de reinicio de la sección 7 durante la inspección.
+
+### Elegir instalación nueva o actualización
+
+| Situación confirmada por el responsable | Procedimiento |
+| --- | --- |
+| Instalación nueva, sin datos reales en ningún VPS/contenedor anterior | Secciones 1–3: Ubuntu 24.04, setup y entorno; confirmar base vacía antes de `data_state_verified`. Ensayos sintéticos de base y R2, deploy del SHA aprobado y alta de empresa vacía. No ejecutar seeds ni crear demo en la cuenta real. |
+| Instalación con datos reales, aunque el VPS destino esté vacío | Secciones 4–6: inventario de bases y archivos, backup real autorizado fuera del VPS, ensayo aislado de actualización y recuperación R2; revisar `20261226121200` y horarios. Si hay cuatro bases antiguas, aplicar sección 5 antes de marcar consolidación. Ventana sin escrituras y colas de teléfonos identificadas. No reinstalar, crear marcadores de revisión ni restaurar sobre datos existentes para saltar controles. |
+
+### Inspección de infraestructura y comprobación posterior
+
+Registrar fecha, operador, servidor y SHA; no copiar secretos ni datos personales a los informes. Los controles posteriores que escriben datos (job, geocodificación, foto) se realizan sólo tras autorizar esa fase y con datos sintéticos aislados de la empresa real.
+
+| Control | Evidencia y condición para aprobar |
+| --- | --- |
+| Sistema operativo | `cat /etc/os-release` y `uname -m`: Ubuntu **24.04 LTS x86_64**, como exige `setup_server.sh`. La observación histórica de Ubuntu 26.04 no sirve como validación actual; si se confirma, decidir reprovisión antes de instalar. |
+| RAM, swap y disco | Usar comandos de recursos de sección 7. Swap 2 GB activo, ≥6 GB libres antes de setup y ≥1,5 GB antes de deploy, además de espacio para dump y crecimiento. Con 1 GB medir importación/ruta/sincronización: sin OOM, cola creciente ni swap sostenido; si falla, subir a 2 GB antes del piloto. |
+| PostgreSQL | `pg_lsclusters`, servicio activo y `SELECT 1` por socket como `rutahoy`; versión 16, base correcta y sin exposición pública de 5432. No considerar suficiente el estado del servicio contenedor `postgresql` sin comprobar conexión. |
+| Puma y jobs | `systemctl is-active rutahoy-web rutahoy-jobs`; `ss -lnt` muestra Puma en `127.0.0.1:3000`. Después del deploy autorizado: `/up` local y job real confirmado según sección 7; revisar fallidos y journal. |
+| HTTPS/certificado | `curl --fail --show-error --silent https://app.rutahoy.com/up` sin `-k`; certificado válido para el dominio, DNS correcto, puertos 80/443 y Caddy activo. Verificar fecha de expiración y ausencia de errores ACME en journal; abrir desde Android usando datos móviles. |
+| R2 | Bucket de evidencias privado, CORS del origen HTTPS y upload/download desde PWA; credenciales recuperables fuera del VPS. Ensayo sintético anterior aprobado. El bucket público de mapas no reemplaza al privado de evidencias. |
+| Mapas y LocationIQ | Pruebas de PMTiles y «Buscar en el mapa» de sección 7: respuesta correcta sin 401/403/429 ni pin incorrecto; no mostrar API keys al registrar evidencia. |
+| Backup externo | `systemctl list-timers rutahoy-backup.timer --all` y resultado/journal del último backup; dump realmente descargado desde fuera del VPS y restaurado. Copia de objetos separada y ensayada. Para el piloto el respaldo externo es obligatorio, aunque las variables R2 sean optativas para el script. Acordar pérdida máxima aceptable y horario; el timer diario no protege lo que sigue sólo en el teléfono. |
+| Logs y servicios | `systemctl --failed`, journals acotados de web/jobs/Caddy/PostgreSQL/backup y consulta de fallidos de sección 7. Cero errores sin resolver que afecten el circuito. Revisar recursos y colas otra vez al finalizar el ensayo Android. |
+
+La jornada Android y los criterios de continuar/detener están en [PILOT_CHECKLIST.md](PILOT_CHECKLIST.md). Registrar los resultados concretos en [PILOT_VALIDATION.md](PILOT_VALIDATION.md); no declarar verificado un control sólo por tener su procedimiento.

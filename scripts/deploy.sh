@@ -130,7 +130,7 @@ for _ in {1..30}; do
 done
 [[ $healthy == true ]] || { echo 'Falló el health check local' >&2; false; }
 sudo -n systemctl start rutahoy-jobs.service
-sudo -n systemctl is-active --quiet rutahoy-jobs.service
+systemctl is-active --quiet rutahoy-jobs.service
 sudo -n systemctl start rutahoy-backup.timer
 stopped=false
 printf '%s %s %s\n' "$(date -u +%FT%TZ)" "$commit" "$backup" >>"$SHARED/deployments.log" || echo 'No se pudo escribir deployments.log' >&2
