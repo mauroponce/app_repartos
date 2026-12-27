@@ -9,6 +9,18 @@ Producción: Ubuntu Server **24.04 o 26.04 LTS** x86_64, Ruby 3.4.13, Rails 8.1.
 3. Preparar un registro DNS `A` para `app.rutahoy.com` apuntando a `95.216.211.50`. Caddy emitirá el certificado cuando DNS y puertos 80/443 funcionen.
 4. El puerto SSH se obtiene de la sesión actual. Si ejecutás la instalación desde consola web o un puerto especial, pasar `SSH_PORT=PUERTO` expresamente.
 
+### DNS de rutahoy.com para mapas
+
+`tiles.rutahoy.com` será el dominio público del bucket `rutahoy-tiles`. La zona `rutahoy.com` se preparó en Cloudflare **Free**, pero permanece `pending` hasta que el responsable cambie los nameservers en Namecheap. Antes de indicarlos o cambiarlos:
+
+1. Exportar o capturar **todos** los registros de Namecheap Advanced DNS, las reglas de Redirect Email y el estado DNSSEC; guardar una copia privada. Contrastar el inventario con la zona de Cloudflare, incluidos subdominios, verificaciones, DKIM, CAA, SRV y redirecciones. El escaneo automático puede omitir registros. Mantener inicialmente GitHub Pages, `app` y demás registros existentes en **DNS only**.
+2. Sustituir el reenvío de correo de Namecheap por Cloudflare Email Routing en el plan gratuito: recrear alias y destinos, completar las verificaciones de los destinatarios y comprobar los nuevos MX/SPF. Los MX `eforward*.registrar-servers.com` por sí solos no preservan el servicio al dejar los nameservers de Namecheap. Resolver también cualquier URL forwarding o Dynamic DNS presente.
+3. Confirmar ausencia de DS antiguo en el registrador; si existiera, desactivar DNSSEC allí y esperar su TTL antes del cambio. Comparar respuestas de los nameservers asignados por Cloudflare con los de Namecheap para todos los registros. Recién entonces entregar los nameservers al responsable para que cambie la delegación en Namecheap.
+4. Tras la activación, comprobar `rutahoy.com`, `www.rutahoy.com`, `app.rutahoy.com`, correo y TLS. Si falla un servicio, corregir la zona Cloudflare; como recuperación, volver a los autoritativos originales `dns1.registrar-servers.com` y `dns2.registrar-servers.com` en Namecheap, conservando allí los registros y las reglas originales de correo. Considerar TTL y cachés de los resolvers.
+5. Conectar `tiles.rutahoy.com` únicamente a `rutahoy-tiles` mediante la API actual `/domains/custom`. Verificar certificado HTTPS, `Range: bytes=0-15` con respuesta **206** y `Content-Range`, CORS desde `https://app.rutahoy.com`, y caché limitada al archivo PMTiles. Sólo después actualizar `PMTILES_URL` local y del VPS por SSH, probar la carga desde el origen HTTPS y deshabilitar la URL `r2.dev`. Evidencias y backups siguen privados, sin dominios públicos.
+
+No iniciar el primer deploy mientras este cambio esté pendiente. [Estado de la preparación](primer_piloto_operativo.md#preparación-de-dns-para-mapas-27122026-delegación-pendiente).
+
 ## 2. Instalación inicial
 
 Primero, desde tu equipo y con estos cambios ya publicados en `main`, copiar sólo los archivos de arranque (sin `.env` ni claves):
