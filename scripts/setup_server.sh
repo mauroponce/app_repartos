@@ -137,9 +137,8 @@ printf '[Journal]\nSystemMaxUse=200M\nMaxRetentionSec=14day\n' >/etc/systemd/jou
 systemctl restart systemd-journald
 systemctl daemon-reload
 systemctl enable rutahoy-web.service rutahoy-jobs.service >/dev/null
-systemctl enable rutahoy-backup.timer >/dev/null
 cat >/etc/sudoers.d/rutahoy-deploy <<'SUDOERS'
-rutahoy ALL=(root) NOPASSWD: /usr/bin/systemctl start rutahoy-web.service, /usr/bin/systemctl stop rutahoy-web.service, /usr/bin/systemctl start rutahoy-jobs.service, /usr/bin/systemctl stop rutahoy-jobs.service, /usr/bin/systemctl start rutahoy-backup.timer
+rutahoy ALL=(root) NOPASSWD: /usr/bin/systemctl start rutahoy-web.service, /usr/bin/systemctl stop rutahoy-web.service, /usr/bin/systemctl start rutahoy-jobs.service, /usr/bin/systemctl stop rutahoy-jobs.service, /usr/bin/systemctl enable --now rutahoy-backup.timer
 SUDOERS
 chmod 0440 /etc/sudoers.d/rutahoy-deploy
 visudo -cf /etc/sudoers.d/rutahoy-deploy >/dev/null

@@ -131,7 +131,7 @@ done
 [[ $healthy == true ]] || { echo 'Falló el health check local' >&2; false; }
 sudo -n systemctl start rutahoy-jobs.service
 systemctl is-active --quiet rutahoy-jobs.service
-sudo -n systemctl start rutahoy-backup.timer
+sudo -n systemctl enable --now rutahoy-backup.timer
 stopped=false
 printf '%s %s %s\n' "$(date -u +%FT%TZ)" "$commit" "$backup" >>"$SHARED/deployments.log" || echo 'No se pudo escribir deployments.log' >&2
 mapfile -t managed_releases < <(find "$RELEASES" -mindepth 2 -maxdepth 2 -name .rutahoy-managed-release -printf '%h\n' | sort -r)
