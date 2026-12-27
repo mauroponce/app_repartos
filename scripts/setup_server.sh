@@ -66,6 +66,7 @@ if [[ ! -f /opt/rutahoy/ruby-$RUBY_VERSION/.installed ]]; then
 fi
 ln -sfn "/opt/rutahoy/ruby-$RUBY_VERSION" /opt/rutahoy/ruby
 echo "$RUBY_VERSION" >/opt/rutahoy/ruby-$RUBY_VERSION/VERSION
+chmod 0644 /opt/rutahoy/ruby-$RUBY_VERSION/VERSION
 /opt/rutahoy/ruby/bin/gem install bundler -v 2.6.2 --no-document >/dev/null
 
 systemctl enable --now postgresql >/dev/null
