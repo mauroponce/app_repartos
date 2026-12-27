@@ -8,14 +8,17 @@ Para la jornada de agua y soda usar el [checklist actualizado](PILOT_CHECKLIST.m
 
 El responsable confirmó que no hay clientes operando, datos productivos para migrar ni despliegue previo en el VPS definitivo. El 27/12 autorizó la instalación inicial de infraestructura en el VPS actual Ubuntu 26.04, conservando 1 GB de RAM, pero no el despliegue de la aplicación. Corresponde **instalación nueva**, sin restauración de datos históricos ni consolidación de bases antiguas. Si aparece contenido inesperado durante la instalación, detenerse y revisarlo antes de crear marcadores o continuar.
 
-### Estado de ejecución del 27/12/2026
+### Estado de infraestructura al 27/12/2026
 
-- `main` apunta a `bf7dbe33cf2960a7e59956c2ffbcca4e75376e4e`. CI #121 terminó correctamente en ese SHA: `scan_js`, `lint`, `system-test`, `test` y `scan_ruby`.
-- SSH por `rutahoy_production` funciona como `root` en `95.216.211.50:22`, host `ubuntu-1gb-hel1-1`. El host sigue en Ubuntu **26.04.1 LTS** x86_64, con 927 MiB de RAM, sin swap y 16 GiB libres de 19 GiB. Sólo se observó SSH escuchando públicamente.
-- No existen `/srv/rutahoy`, `/etc/rutahoy`, `/var/lib/postgresql`, `/var/lib/docker`, `/opt/rutahoy` ni `/root/rutahoy-bootstrap`; UFW está inactivo. No se encontró una instalación de la aplicación ni PostgreSQL para consultar tablas.
-- **Instalación detenida antes de copiar o ejecutar el script:** `setup_server.sh` exige Ubuntu 24.04 y rechaza 26.04. Se solicitó la IP o alias del VPS 24.04, o confirmación de la reprovisión del mismo servidor. No se instalaron paquetes, servicios, variables ni claves; tampoco se ejecutó deploy, seeds o migraciones.
+- VPS `ubuntu-1gb-hel1-1` (`95.216.211.50`): Ubuntu 26.04.1 LTS x86_64, 1 vCPU, 927 MiB de RAM, swap activo de 2 GB y 13 GiB libres de 19 GiB. Se confirmó vacío antes de instalar.
+- `setup_server.sh` se adaptó para 24.04 (PostgreSQL 16, `libvips`) y 26.04 (PostgreSQL 18, `libvips42t64`). En contenedores aislados se comprobaron paquetes de ambas versiones y, en 26.04 con límite de 1 GB, Ruby 3.4.13 compiló con OpenSSL 3.5.5 y cargó las gemas `pg` y `ruby-vips`. `bash -n` y `git diff --check` pasaron. La revisión instalada del script es `044a4b3efc02057a59cfd2e9d53de441a3cfe01d` en la rama `infra/ubuntu-26-04`.
+- El primer intento de setup se detuvo al recargar Caddy porque el archivo creado con `umask 027` quedó `root:root 0640`. Se corrigió a `root:caddy 0640`, se probó lectura y validación como usuario `caddy` en el contenedor, y el segundo intento terminó correctamente. No quedan unidades fallidas.
+- Instalados Ruby 3.4.13, PostgreSQL 18.7, libvips 8.18, Caddy 2.6.2, rclone 1.60.1 y systemd 259. PostgreSQL y Caddy están activos; la base `rutahoy_production` responde por socket y tiene **0 tablas públicas**. PostgreSQL escucha sólo en localhost y usa `shared_buffers=64MB`.
+- UFW activo con 22/80/443; SSH por clave comprobado después de deshabilitar contraseña e interacción por teclado. La huella Ed25519 de GitHub coincide con la oficial y `known_hosts` está instalado para `rutahoy`. `app.rutahoy.com` responde por HTTPS con certificado válido y 502 esperado al no haber Puma.
+- `/etc/rutahoy/rutahoy.env` es `root:rutahoy 0640`; `RAILS_MASTER_KEY` se transfirió desde `config/master.key` por SSH sin mostrar el valor. Web, jobs y timer de backup están habilitados pero inactivos; `/srv/rutahoy/current` no existe. No hubo deploy, migraciones, seeds ni clientes ficticios.
+- `main` sigue en `bf7dbe33cf2960a7e59956c2ffbcca4e75376e4e` con CI #121 aprobado. El commit de infraestructura aún no tiene CI porque el conector GitHub rechazó crear el PR (403); se solicitó abrirlo manualmente. También quedan pendientes el alta de la deploy key de sólo lectura y confirmar/cargar R2, LocationIQ, PMTiles y backup externo antes del primer deploy.
 
-### Inspección real por SSH y DNS
+### Inspección previa a la instalación por SSH y DNS (histórica)
 
 | Control | Resultado del 27/12 y comparación con los scripts |
 | --- | --- |
@@ -27,33 +30,31 @@ El responsable confirmó que no hay clientes operando, datos productivos para mi
 | Red y firewall | Sólo **22/TCP** escucha públicamente, en IPv4/IPv6. Resolución DNS y chrony escuchan localmente. UFW **inactivo**, políticas iptables ACCEPT y sin reglas nft informadas. Firewall de Hetzner **no verificable desde esta inspección SSH**: revisar en consola antes de instalar. |
 | DNS/HTTPS | `app.rutahoy.com A = 95.216.211.50`, sin AAAA ni CNAME observados. Autoritativos `dns1/2.registrar-servers.com`; dominio raíz apunta a GitHub Pages y se conserva. 443 no responde y aún no hay Caddy/certificado. No hace falta cambiar DNS si se conserva la IP; si cambia, autorizar el cambio de `app` por separado. |
 
-No se ejecutaron setup, APT, cambios de firewall, escrituras de configuración, reinicios, migraciones ni despliegue. La lectura por SSH genera los registros normales de acceso. No se accedió al panel de Hetzner ni a credenciales de servicios externos.
+En esa inspección previa no se ejecutaron setup, APT, cambios de firewall, escrituras de configuración, reinicios, migraciones ni despliegue. La lectura por SSH genera los registros normales de acceso. No se accedió al panel de Hetzner ni a credenciales de servicios externos.
 
-### Recursos iniciales recomendados
+### Capacidad inicial
 
-Recomiendo **2 vCPU compartidas x86_64, 4 GB RAM, 40 GB SSD y 2 GB swap** en un único VPS, manteniendo Puma sin workers adicionales y Solid Queue con un thread según la plantilla actual. Es una recomendación de margen operativo para pocas empresas, no una capacidad medida del servidor. **2 GB RAM** es el mínimo inicial razonable si la diferencia de costo importa; **1 GB queda para ensayo de capacidad**, no como recomendación para empezar a cobrar el servicio.
-
-Cotizar stock, IPv4, impuestos y costo final en la consola antes de aprobar el cambio. La [oferta oficial Cost-Optimized](https://www.hetzner.com/cloud/cost-optimized/) publica el tamaño de referencia CX23 (2 vCPU/4 GB/40 GB), pero figuraba **no disponible** al consultar: no asumir que puede contratarse ni prometer un precio. No elegir ARM: el instalador actual exige x86_64. Mantener PostgreSQL y jobs en el mismo VPS; medir memoria, disco y colas antes de aumentar concurrencia o recursos.
+El responsable eligió conservar 1 vCPU y 1 GB de RAM. El setup añadió 2 GB de swap y mantuvo Puma sin workers adicionales, Solid Queue con un thread y PostgreSQL con `shared_buffers=64MB`. Antes del piloto real, medir memoria, swap, disco y colas durante importación, ruteo y una jornada completa; la instalación sola no demuestra capacidad bajo carga.
 
 ### Accesos y configuraciones pendientes
 
 | Servicio | Qué preparar |
 | --- | --- |
-| GitHub | Permiso para agregar al repositorio la **deploy key de sólo lectura** que genere setup. Validar la huella SSH oficial antes de instalar `known_hosts`, según DEPLOYMENT §2. No copiar la clave personal al VPS. |
-| Rails | `config/master.key` y `config/credentials.yml.enc` existen localmente; se verificó sólo presencia, no su contenido ni correspondencia. Preparar `RAILS_MASTER_KEY` por canal seguro y credenciales del superadmin. No agregar `DATABASE_URL` ni `DB_HOST`: PostgreSQL local usa socket y usuario `rutahoy`. |
+| GitHub | La deploy key pública ya está generada; falta agregarla al repositorio con permiso **sólo lectura** y probar el clon. La huella SSH oficial de GitHub y `known_hosts` ya se verificaron. |
+| Rails | `RAILS_MASTER_KEY` ya se transfirió al VPS desde `config/master.key` por SSH; falta verificar credenciales de Rails durante el primer deploy y crear el superadmin después de autorizarlo. No agregar `DATABASE_URL` ni `DB_HOST`: PostgreSQL local usa socket y usuario `rutahoy`. |
 | R2/evidencias | Cuenta, endpoint, bucket privado y claves limitadas a ese bucket: `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT`, `ACTIVE_STORAGE_SERVICE=cloudflare_r2`. CORS para `https://app.rutahoy.com`, `PUT` y headers del README. No imprimir secretos ni usar el bucket público de mapas para evidencias. |
 | Mapas y LocationIQ | `PMTILES_URL` real accesible con Range/CORS desde el mapa; API key y cuota de LocationIQ, `LOCATIONIQ_RPS=1` inicial. El deploy exige ambos; todavía no se verificaron contra servicios externos. |
 | SMTP | **Optativo para instalar/pilotear sin informes por email.** Si se habilita: proveedor, `SMTP_ADDRESS`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `REPORT_EMAIL_FROM` y verificación de remitente/entrega. Mantener envíos desactivados hasta comprobarlo. |
-| DNS/HTTPS | Acceso al DNS sólo si cambia la IP; revisar firewall de Hetzner para SSH y 80/443. Caddy solicita y renueva el certificado con DNS/puertos correctos; no hace falta contratar un certificado ni preparar token DNS para este procedimiento. Tras reprovisión, verificar la nueva huella SSH contra la consola antes de aceptarla. |
-| Backups | Bucket privado **distinto del de evidencias**, `BACKUP_R2_BUCKET`, `BACKUP_R2_ENDPOINT`, `BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY`; prefijo `database`, retención local 7 días/remota 30. Cifras de la plantilla, a acordar con el responsable. Preparar además copia recuperable de los objetos de evidencias, claves fuera del VPS y responsable de revisión diaria. El timer diario es 03:30 en la zona del servidor, con hasta 20 minutos de demora. El VPS actual usa `Etc/UTC`: si se conserva, equivale a 00:30–00:50 de Argentina; comprobarlo después de reinstalar. |
+| DNS/HTTPS | DNS sin cambios; HTTPS responde con certificado válido y 502 esperado sin Puma. UFW permite SSH y 80/443. El firewall de la consola Hetzner sigue pendiente de revisión manual. |
+| Backups | Bucket privado **distinto del de evidencias**, `BACKUP_R2_BUCKET`, `BACKUP_R2_ENDPOINT`, `BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY`; prefijo `database`, retención local 7 días/remota 30. Cifras de la plantilla, a acordar con el responsable. Preparar además copia recuperable de los objetos de evidencias, claves fuera del VPS y responsable de revisión diaria. El timer diario es 03:30 en la zona del servidor, con hasta 20 minutos de demora. El VPS actual usa `Etc/UTC`: si se conserva, equivale a 00:30–00:50 de Argentina; comprobarlo después de instalar. |
 
 Usar `/etc/rutahoy/rutahoy.env`, `root:rutahoy 0640`, con el formato de `ops/production.env.example`. No pegar claves en chat, comandos con argumentos sensibles ni Git. Para el piloto el backup externo es requisito, aunque el script permita omitir esas variables.
 
-### Orden de ejecución vigente
+### Pasos pendientes antes del primer despliegue
 
-1. Adaptar y verificar `setup_server.sh` en un entorno aislado para Ubuntu 24.04 y 26.04. En 26.04 usar PostgreSQL 18 y `libvips42t64` del repositorio Ubuntu; mantener PostgreSQL 16 y `libvips` en 24.04. Confirmar CI del último SHA publicado.
-2. Instalar infraestructura en el VPS actual de 1 GB mediante `rutahoy_production`, sin cambiar SO, plan ni DNS. Confirmar dos sesiones SSH y que el servidor está vacío; copiar `.ruby-version`, `scripts` y `ops` desde el checkout verificado y ejecutar `setup_server.sh` con `SSH_PORT=22`. Verificar swap, Ruby, PostgreSQL, Caddy, UFW y unidades systemd. No iniciar web ni jobs sin deploy.
-3. Registrar la deploy key pública con permiso sólo lectura en GitHub, verificar la huella SSH de GitHub y preparar el entorno `root:rutahoy 0640`. Guardar secretos únicamente por un canal seguro. Publicar y pasar CI de los cambios del instalador antes de clonar el bootstrap para un futuro deploy.
+1. Abrir el PR de `infra/ubuntu-26-04` hacia `main`, esperar CI verde para el SHA final y publicar esos cambios antes de clonar el bootstrap. No desplegar el SHA anterior de `main` por accidente.
+2. Agregar la deploy key pública generada por el VPS al repositorio con acceso sólo lectura; comprobar autenticación y clonar `/srv/rutahoy/bootstrap` sin iniciar la aplicación.
+3. Confirmar si el `.env` local contiene credenciales productivas y completar de forma segura R2, LocationIQ y PMTiles. Preparar el bucket privado separado para backup externo, CORS de evidencias y copia de claves fuera del VPS.
 4. Autorizar **primer deploy por separado**, con SHA, destino y recuperación definidos. Comprobar que la consulta de tablas devuelva `0`; sólo entonces crear la marca y ejecutar [DEPLOYMENT §3](DEPLOYMENT.md#3-primer-deploy):
 
    ```bash
