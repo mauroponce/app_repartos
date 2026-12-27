@@ -12,7 +12,11 @@ APP_DOMAIN=app.rutahoy.com
 [[ -r /etc/os-release ]] || { echo 'No se identificó Ubuntu' >&2; exit 1; }
 source /etc/os-release
 [[ $ID == ubuntu ]] || { echo 'Este instalador requiere Ubuntu Server LTS' >&2; exit 1; }
-[[ $VERSION_ID == 24.04 ]] || { echo 'Este instalador está verificado para Ubuntu 24.04 LTS' >&2; exit 1; }
+case $VERSION_ID in
+  24.04) postgres_version=16; vips_package=libvips ;;
+  26.04) postgres_version=18; vips_package=libvips42t64 ;;
+  *) echo 'Este instalador admite Ubuntu 24.04 y 26.04 LTS' >&2; exit 1 ;;
+esac
 [[ $(uname -m) == x86_64 ]] || { echo 'Se espera VPS x86_64 de Hetzner' >&2; exit 1; }
 (( $(df -Pk / | awk 'NR==2 {print $4}') >= 6 * 1024 * 1024 )) || { echo 'Se necesitan al menos 6 GB libres para swap, Ruby y dependencias' >&2; exit 1; }
 
@@ -29,11 +33,13 @@ printf 'vm.swappiness=10\n' >/etc/sysctl.d/90-rutahoy-swap.conf
 sysctl --system >/dev/null
 
 apt-get update -qq
-apt-cache show caddy >/dev/null 2>&1 || { echo 'Habilitá el repositorio Ubuntu universe para instalar Caddy' >&2; exit 1; }
+for package in caddy "postgresql-$postgres_version" "postgresql-client-$postgres_version" "$vips_package"; do
+  apt-cache show "$package" >/dev/null 2>&1 || { echo "Falta $package en los repositorios de Ubuntu; revisá las fuentes APT" >&2; exit 1; }
+done
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
   build-essential ca-certificates curl git openssh-client \
   libssl-dev libreadline-dev zlib1g-dev libyaml-dev libffi-dev libgdbm-dev libpq-dev \
-  libvips postgresql-16 postgresql-client-16 caddy rclone ufw unattended-upgrades
+  "$vips_package" "postgresql-$postgres_version" "postgresql-client-$postgres_version" caddy rclone ufw unattended-upgrades
 printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' >/etc/apt/apt.conf.d/20auto-upgrades
 
 if ! id "$APP_USER" >/dev/null 2>&1; then

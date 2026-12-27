@@ -1,10 +1,10 @@
 # Despliegue de RutaHoy en un VPS
 
-Producción: Ubuntu Server **24.04 LTS** x86_64, Ruby 3.4.13, Rails 8.1.4.1, Puma, PostgreSQL 16 local, Solid Queue, Caddy y systemd. Una base `rutahoy_production` contiene aplicación, Queue, Cache y Cable. `app.rutahoy.com` aloja la app; `rutahoy.com` puede seguir mostrando la landing. Docker Compose continúa siendo el entorno local.
+Producción: Ubuntu Server **24.04 o 26.04 LTS** x86_64, Ruby 3.4.13, Rails 8.1.4.1, Puma, PostgreSQL local (16 en 24.04; 18 en 26.04), Solid Queue, Caddy y systemd. Una base `rutahoy_production` contiene aplicación, Queue, Cache y Cable. `app.rutahoy.com` aloja la app; `rutahoy.com` puede seguir mostrando la landing. Docker Compose continúa siendo el entorno local.
 
 ## 1. Crear el servidor
 
-1. En Hetzner Cloud, verificar que el VPS tenga Ubuntu Server 24.04 LTS x86_64, 20 GB o más y acceso mediante tu clave SSH. En los comandos locales, `rutahoy_production` es el alias de `~/.ssh/config`, que ya define la IP, el usuario `root` y la clave.
+1. En Hetzner Cloud, verificar que el VPS tenga Ubuntu Server 24.04 o 26.04 LTS x86_64, 20 GB o más y acceso mediante tu clave SSH. En los comandos locales, `rutahoy_production` es el alias de `~/.ssh/config`, que ya define la IP, el usuario `root` y la clave.
 2. Desde tu equipo, comprobar el acceso: `ssh rutahoy_production`. Salir con `exit` y verificar que podés iniciar una **segunda sesión** con tu clave antes de desactivar contraseñas SSH.
 3. Preparar un registro DNS `A` para `app.rutahoy.com` apuntando a `95.216.211.50`. Caddy emitirá el certificado cuando DNS y puertos 80/443 funcionen.
 4. El puerto SSH se obtiene de la sesión actual. Si ejecutás la instalación desde consola web o un puerto especial, pasar `SSH_PORT=PUERTO` expresamente.
@@ -33,7 +33,7 @@ sudo -iu rutahoy test -w /srv/rutahoy/releases
 sudo -iu rutahoy psql -d rutahoy_production -Atqc 'SELECT 1'
 ```
 
-El instalador exige 6 GB libres, crea **2 GB de swap antes de APT**, compila Ruby con `make -j1` y SHA256 verificado, crea `rutahoy`, PostgreSQL y su base, Caddy, servicios, backup diario, firewall y actualizaciones de seguridad. Reemplaza el sitio de ejemplo de Caddy por el import del subdominio y guarda una copia del archivo original; se detiene si encuentra un Caddyfile personalizado. Puede tardar varios minutos en 1 vCPU. Es repetible y **no** carga clientes ni ejecuta seeds. Las unidades se habilitan, pero el primer deploy las inicia al terminar.
+El instalador exige 6 GB libres, crea **2 GB de swap antes de APT**, compila Ruby con `make -j1` y SHA256 verificado, crea `rutahoy`, PostgreSQL y su base, Caddy, servicios, backup diario, firewall y actualizaciones de seguridad. Usa los repositorios Ubuntu configurados: PostgreSQL 16 y `libvips` en 24.04; PostgreSQL 18 y `libvips42t64` en 26.04. Reemplaza el sitio de ejemplo de Caddy por el import del subdominio y guarda una copia del archivo original; se detiene si encuentra un Caddyfile personalizado. Puede tardar varios minutos en 1 vCPU. Es repetible y **no** carga clientes ni ejecuta seeds. Las unidades se habilitan, pero el primer deploy las inicia al terminar.
 
 Agregá la clave pública mostrada al repositorio GitHub `mauroponce/app_repartos` en *Settings → Deploy keys*, con acceso **sólo lectura**. Antes de confiar en GitHub, comparar las huellas SSH con [las huellas oficiales de GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints):
 
@@ -357,13 +357,13 @@ Preparar en el equipo del operador dos buckets **nuevos, privados y vacíos**, u
 
 ## 12. Habilitación operativa del primer piloto
 
-Los comandos de servidor de este documento requieren autorización previa. Primero autorizar una inspección **sólo de lectura**; instalación, cambios de configuración y despliegue se autorizan después, con destino, SHA, ventana y recuperación definidos. No ejecutar los comandos de reinicio de la sección 7 durante la inspección.
+La instalación inicial de infraestructura en `rutahoy_production` está autorizada por el responsable para el VPS actual de Ubuntu 26.04 y 1 GB de RAM. El despliegue de la aplicación requiere autorización separada, con SHA, ventana y recuperación definidos.
 
 ### Elegir instalación nueva o actualización
 
 | Situación confirmada por el responsable | Procedimiento |
 | --- | --- |
-| Instalación nueva, sin datos reales en ningún VPS/contenedor anterior | Secciones 1–3: Ubuntu 24.04, setup y entorno; confirmar base vacía antes de `data_state_verified`. Ensayos sintéticos de base y R2, deploy del SHA aprobado y alta de empresa vacía. No ejecutar seeds ni crear demo en la cuenta real. |
+| Instalación nueva, sin datos reales en ningún VPS/contenedor anterior | Secciones 1–3: Ubuntu 24.04 o 26.04, setup y entorno; confirmar base vacía antes de `data_state_verified`. Ensayos sintéticos de base y R2, deploy del SHA aprobado y alta de empresa vacía. No ejecutar seeds ni crear demo en la cuenta real. |
 | Instalación con datos reales, aunque el VPS destino esté vacío | Secciones 4–6: inventario de bases y archivos, backup real autorizado fuera del VPS, ensayo aislado de actualización y recuperación R2; revisar `20261226121200` y horarios. Si hay cuatro bases antiguas, aplicar sección 5 antes de marcar consolidación. Ventana sin escrituras y colas de teléfonos identificadas. No reinstalar, crear marcadores de revisión ni restaurar sobre datos existentes para saltar controles. |
 
 ### Inspección de infraestructura y comprobación posterior
@@ -372,9 +372,9 @@ Registrar fecha, operador, servidor y SHA; no copiar secretos ni datos personale
 
 | Control | Evidencia y condición para aprobar |
 | --- | --- |
-| Sistema operativo | `cat /etc/os-release` y `uname -m`: Ubuntu **24.04 LTS x86_64**, como exige `setup_server.sh`. La observación histórica de Ubuntu 26.04 no sirve como validación actual; si se confirma, decidir reprovisión antes de instalar. |
+| Sistema operativo | `cat /etc/os-release` y `uname -m`: Ubuntu **24.04 o 26.04 LTS x86_64**, como exige `setup_server.sh`. Verificar la versión real antes de instalar y elegir los paquetes de esa distribución. |
 | RAM, swap y disco | Usar comandos de recursos de sección 7. Swap 2 GB activo, ≥6 GB libres antes de setup y ≥1,5 GB antes de deploy, además de espacio para dump y crecimiento. Con 1 GB medir importación/ruta/sincronización: sin OOM, cola creciente ni swap sostenido; si falla, subir a 2 GB antes del piloto. |
-| PostgreSQL | `pg_lsclusters`, servicio activo y `SELECT 1` por socket como `rutahoy`; versión 16, base correcta y sin exposición pública de 5432. No considerar suficiente el estado del servicio contenedor `postgresql` sin comprobar conexión. |
+| PostgreSQL | `pg_lsclusters`, servicio activo y `SELECT 1` por socket como `rutahoy`; versión 16 en 24.04 o 18 en 26.04, base correcta y sin exposición pública de 5432. No considerar suficiente el estado del servicio contenedor `postgresql` sin comprobar conexión. |
 | Puma y jobs | `systemctl is-active rutahoy-web rutahoy-jobs`; `ss -lnt` muestra Puma en `127.0.0.1:3000`. Después del deploy autorizado: `/up` local y job real confirmado según sección 7; revisar fallidos y journal. |
 | HTTPS/certificado | `curl --fail --show-error --silent https://app.rutahoy.com/up` sin `-k`; certificado válido para el dominio, DNS correcto, puertos 80/443 y Caddy activo. Verificar fecha de expiración y ausencia de errores ACME en journal; abrir desde Android usando datos móviles. |
 | R2 | Bucket de evidencias privado, CORS del origen HTTPS y upload/download desde PWA; credenciales recuperables fuera del VPS. Ensayo sintético anterior aprobado. El bucket público de mapas no reemplaza al privado de evidencias. |

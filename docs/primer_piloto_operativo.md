@@ -1,12 +1,19 @@
 # Primer piloto: despliegue y ensayo operativo
 
-Esta guía complementa [DEPLOYMENT.md](DEPLOYMENT.md) y [demo_comercial.md](demo_comercial.md). No autoriza instalar, desplegar, migrar ni cargar datos en producción. Usar sólo el SHA aprobado y datos ficticios hasta terminar el ensayo.
+Esta guía complementa [DEPLOYMENT.md](DEPLOYMENT.md) y [demo_comercial.md](demo_comercial.md). El responsable autorizó instalar la infraestructura del VPS actual, pero no desplegar la aplicación, migrar ni cargar datos en producción. Usar sólo el SHA aprobado y datos ficticios hasta terminar el ensayo.
 
 Para la jornada de agua y soda usar el [checklist actualizado](PILOT_CHECKLIST.md), con criterios de parada, comprobantes concurrentes y conciliación contable. El [informe de validación](PILOT_VALIDATION.md) distingue pruebas locales de verificaciones reales pendientes; los estados históricos de esta guía no certifican el estado actual del servidor.
 
 ## Preparación de instalación limpia (27/12/2026)
 
-El responsable confirmó que no hay clientes operando, datos productivos para migrar ni despliegue previo en el VPS definitivo. Se autoriza únicamente inspección de lectura. Corresponde **instalación nueva**, sin restauración de datos históricos ni consolidación de bases antiguas. Si aparece contenido inesperado durante la instalación, detenerse y revisarlo antes de crear marcadores o continuar.
+El responsable confirmó que no hay clientes operando, datos productivos para migrar ni despliegue previo en el VPS definitivo. El 27/12 autorizó la instalación inicial de infraestructura en el VPS actual Ubuntu 26.04, conservando 1 GB de RAM, pero no el despliegue de la aplicación. Corresponde **instalación nueva**, sin restauración de datos históricos ni consolidación de bases antiguas. Si aparece contenido inesperado durante la instalación, detenerse y revisarlo antes de crear marcadores o continuar.
+
+### Estado de ejecución del 27/12/2026
+
+- `main` apunta a `bf7dbe33cf2960a7e59956c2ffbcca4e75376e4e`. CI #121 terminó correctamente en ese SHA: `scan_js`, `lint`, `system-test`, `test` y `scan_ruby`.
+- SSH por `rutahoy_production` funciona como `root` en `95.216.211.50:22`, host `ubuntu-1gb-hel1-1`. El host sigue en Ubuntu **26.04.1 LTS** x86_64, con 927 MiB de RAM, sin swap y 16 GiB libres de 19 GiB. Sólo se observó SSH escuchando públicamente.
+- No existen `/srv/rutahoy`, `/etc/rutahoy`, `/var/lib/postgresql`, `/var/lib/docker`, `/opt/rutahoy` ni `/root/rutahoy-bootstrap`; UFW está inactivo. No se encontró una instalación de la aplicación ni PostgreSQL para consultar tablas.
+- **Instalación detenida antes de copiar o ejecutar el script:** `setup_server.sh` exige Ubuntu 24.04 y rechaza 26.04. Se solicitó la IP o alias del VPS 24.04, o confirmación de la reprovisión del mismo servidor. No se instalaron paquetes, servicios, variables ni claves; tampoco se ejecutó deploy, seeds o migraciones.
 
 ### Inspección real por SSH y DNS
 
@@ -42,23 +49,11 @@ Cotizar stock, IPv4, impuestos y costo final en la consola antes de aprobar el c
 
 Usar `/etc/rutahoy/rutahoy.env`, `root:rutahoy 0640`, con el formato de `ops/production.env.example`. No pegar claves en chat, comandos con argumentos sensibles ni Git. Para el piloto el backup externo es requisito, aunque el script permita omitir esas variables.
 
-### Orden de ejecución propuesto — requiere autorización posterior
+### Orden de ejecución vigente
 
-1. Resolver el fallo concreto del CI y publicar la corrección de prueba; fijar el **SHA completo con CI aprobado**. El resultado actual se registra en [PILOT_VALIDATION.md](PILOT_VALIDATION.md). No desplegar `main` sin fijar revisión.
-2. Aprobar tamaño/costo y reprovisión Ubuntu **24.04** en Hetzner; confirmar IP y huella SSH después. Revisar firewall de la consola. No ejecutar estos cambios con la autorización de lectura actual.
-3. Autorizar instalación del sistema: mantener dos sesiones SSH y seguir [DEPLOYMENT §2](DEPLOYMENT.md#2-instalación-inicial), usando los scripts del SHA aprobado. Comandos principales, **todavía no ejecutados**:
-
-   ```bash
-   # En el equipo, desde el checkout del SHA aprobado:
-   ssh rutahoy_production 'mkdir -p /root/rutahoy-bootstrap'
-   scp -r .ruby-version scripts ops rutahoy_production:/root/rutahoy-bootstrap/
-   ssh rutahoy_production
-   # En el VPS, sólo tras confirmar Ubuntu 24.04:
-   sudo SSH_PORT="${SSH_CONNECTION##* }" bash /root/rutahoy-bootstrap/scripts/setup_server.sh
-   sudoedit /etc/rutahoy/rutahoy.env
-   ```
-
-   Completar deploy key, `known_hosts`, clon bootstrap y secretos según §2 antes de continuar. La creación de buckets, claves y configuración externa también requiere autorización o intervención de su responsable.
+1. Adaptar y verificar `setup_server.sh` en un entorno aislado para Ubuntu 24.04 y 26.04. En 26.04 usar PostgreSQL 18 y `libvips42t64` del repositorio Ubuntu; mantener PostgreSQL 16 y `libvips` en 24.04. Confirmar CI del último SHA publicado.
+2. Instalar infraestructura en el VPS actual de 1 GB mediante `rutahoy_production`, sin cambiar SO, plan ni DNS. Confirmar dos sesiones SSH y que el servidor está vacío; copiar `.ruby-version`, `scripts` y `ops` desde el checkout verificado y ejecutar `setup_server.sh` con `SSH_PORT=22`. Verificar swap, Ruby, PostgreSQL, Caddy, UFW y unidades systemd. No iniciar web ni jobs sin deploy.
+3. Registrar la deploy key pública con permiso sólo lectura en GitHub, verificar la huella SSH de GitHub y preparar el entorno `root:rutahoy 0640`. Guardar secretos únicamente por un canal seguro. Publicar y pasar CI de los cambios del instalador antes de clonar el bootstrap para un futuro deploy.
 4. Autorizar **primer deploy por separado**, con SHA, destino y recuperación definidos. Comprobar que la consulta de tablas devuelva `0`; sólo entonces crear la marca y ejecutar [DEPLOYMENT §3](DEPLOYMENT.md#3-primer-deploy):
 
    ```bash
@@ -120,9 +115,9 @@ Usar una computadora con perfiles de navegador separados (admin y chofer) y un c
 
 ## Decisiones y tiempo estimado
 
-- **Sistema operativo:** reprovisionar el VPS con Ubuntu 24.04 (recomendado) o encargar validación específica de 26.04; el instalador actual no admite este último.
+- **Sistema operativo:** conservar Ubuntu 26.04 LTS en el VPS actual; verificar compatibilidad y adaptar el instalador para 24.04 y 26.04.
 - **Datos existentes:** el responsable confirmó el 27/12 que no hay producción anterior para migrar. Seguir instalación limpia; detenerse sólo si aparece contenido inesperado.
 - **Secretos y R2:** designar quién configura credenciales de APIs, bucket de evidencias y bucket privado de backups, y quién conserva copia externa de claves y dumps.
 - **Ensayo y piloto:** acordar ventana de mantenimiento, SHA aprobado, responsable de recuperación, celular/navegador a probar y momento en que se dejará de usar la demo en la base que recibirá clientes reales.
 
-Con Ubuntu 24.04 y secretos listos, reservar **6–10 horas de trabajo** repartidas en uno o dos días: instalación y primer deploy 2–4 h, controles 2–3 h, jornada ficticia 1,5–2,5 h y restauración aislada 0,5–1 h. Reprovisionar el VPS, resolver DNS/credenciales o investigar fallos agrega tiempo; no es una garantía de calendario.
+Con la infraestructura y los secretos listos, reservar **6–10 horas de trabajo** repartidas en uno o dos días: instalación y primer deploy 2–4 h, controles 2–3 h, jornada ficticia 1,5–2,5 h y restauración aislada 0,5–1 h. Reprovisionar el VPS, resolver DNS/credenciales o investigar fallos agrega tiempo; no es una garantía de calendario.
