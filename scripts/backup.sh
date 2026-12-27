@@ -42,7 +42,7 @@ if [[ ${BACKUP_R2_BUCKET:-} ]]; then
   export RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY="$BACKUP_R2_SECRET_ACCESS_KEY"
   export RCLONE_CONFIG_OFFSITE_ENDPOINT="$BACKUP_R2_ENDPOINT"
   remote="offsite:${BACKUP_R2_BUCKET}/${prefix}"
-  if ! rclone copyto "$backup" "$remote/$(basename "$backup")" --s3-no-check-bucket --quiet ||
+  if ! rclone copyto "$backup" "$remote/$(basename "$backup")" --s3-no-check-bucket --s3-no-head --quiet ||
       ! rclone check "$backup" "$remote" --download --one-way --quiet; then
     echo "Falló transferencia/verificación R2; se conservó $backup" >&2
     exit 1
