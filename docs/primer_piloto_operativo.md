@@ -4,6 +4,76 @@ Esta guía complementa [DEPLOYMENT.md](DEPLOYMENT.md) y [demo_comercial.md](demo
 
 Para la jornada de agua y soda usar el [checklist actualizado](PILOT_CHECKLIST.md), con criterios de parada, comprobantes concurrentes y conciliación contable. El [informe de validación](PILOT_VALIDATION.md) distingue pruebas locales de verificaciones reales pendientes; los estados históricos de esta guía no certifican el estado actual del servidor.
 
+## Preparación de instalación limpia (27/12/2026)
+
+El responsable confirmó que no hay clientes operando, datos productivos para migrar ni despliegue previo en el VPS definitivo. Se autoriza únicamente inspección de lectura. Corresponde **instalación nueva**, sin restauración de datos históricos ni consolidación de bases antiguas. Si aparece contenido inesperado durante la instalación, detenerse y revisarlo antes de crear marcadores o continuar.
+
+### Inspección real por SSH y DNS
+
+| Control | Resultado del 27/12 y comparación con los scripts |
+| --- | --- |
+| Destino | Alias `rutahoy_production`, `root@95.216.211.50:22`; acceso por clave disponible. SSH efectivo: `PermitRootLogin prohibit-password`, claves habilitadas, `PasswordAuthentication yes` global; revisar este último según DEPLOYMENT §2 después de comprobar dos sesiones por clave. |
+| SO | Ubuntu **26.04.1 LTS**, amd64. **Bloqueante:** `setup_server.sh` admite sólo Ubuntu **24.04 LTS x86_64**. Recomendada reprovisión con esa imagen, sujeta a autorización; no adaptar el instalador para otro SO en esta preparación. |
+| CPU y memoria | 1 vCPU AMD EPYC-Genoa, **927 MiB RAM**, 717 MiB disponibles al observar, **sin swap**. Falta margen para Rails/PostgreSQL/jobs; setup crea swap de 2 GB. |
+| Disco | Partición ext4 de **19 GiB**, aproximadamente **16 GiB libres**: supera los 6 GB exigidos antes de instalar y los 1,5 GB antes de deploy; controlar crecimiento y backups. |
+| Servicios y datos | Git y servicios básicos de Ubuntu/SSH; UFW instalado. Sin Ruby, PostgreSQL, Caddy, rclone, Docker, aplicaciones ni bases detectadas en paquetes, procesos, unidades y ubicaciones revisadas. `/srv` y `/opt` vacíos; ausentes `/srv/rutahoy`, `/etc/rutahoy`, `/var/lib/postgresql`, `/var/lib/mysql` y `/var/lib/docker`. Sin servicios fallidos ni eventos OOM en la consulta. |
+| Red y firewall | Sólo **22/TCP** escucha públicamente, en IPv4/IPv6. Resolución DNS y chrony escuchan localmente. UFW **inactivo**, políticas iptables ACCEPT y sin reglas nft informadas. Firewall de Hetzner **no verificable desde esta inspección SSH**: revisar en consola antes de instalar. |
+| DNS/HTTPS | `app.rutahoy.com A = 95.216.211.50`, sin AAAA ni CNAME observados. Autoritativos `dns1/2.registrar-servers.com`; dominio raíz apunta a GitHub Pages y se conserva. 443 no responde y aún no hay Caddy/certificado. No hace falta cambiar DNS si se conserva la IP; si cambia, autorizar el cambio de `app` por separado. |
+
+No se ejecutaron setup, APT, cambios de firewall, escrituras de configuración, reinicios, migraciones ni despliegue. La lectura por SSH genera los registros normales de acceso. No se accedió al panel de Hetzner ni a credenciales de servicios externos.
+
+### Recursos iniciales recomendados
+
+Recomiendo **2 vCPU compartidas x86_64, 4 GB RAM, 40 GB SSD y 2 GB swap** en un único VPS, manteniendo Puma sin workers adicionales y Solid Queue con un thread según la plantilla actual. Es una recomendación de margen operativo para pocas empresas, no una capacidad medida del servidor. **2 GB RAM** es el mínimo inicial razonable si la diferencia de costo importa; **1 GB queda para ensayo de capacidad**, no como recomendación para empezar a cobrar el servicio.
+
+Cotizar stock, IPv4, impuestos y costo final en la consola antes de aprobar el cambio. La [oferta oficial Cost-Optimized](https://www.hetzner.com/cloud/cost-optimized/) publica el tamaño de referencia CX23 (2 vCPU/4 GB/40 GB), pero figuraba **no disponible** al consultar: no asumir que puede contratarse ni prometer un precio. No elegir ARM: el instalador actual exige x86_64. Mantener PostgreSQL y jobs en el mismo VPS; medir memoria, disco y colas antes de aumentar concurrencia o recursos.
+
+### Accesos y configuraciones pendientes
+
+| Servicio | Qué preparar |
+| --- | --- |
+| GitHub | Permiso para agregar al repositorio la **deploy key de sólo lectura** que genere setup. Validar la huella SSH oficial antes de instalar `known_hosts`, según DEPLOYMENT §2. No copiar la clave personal al VPS. |
+| Rails | `config/master.key` y `config/credentials.yml.enc` existen localmente; se verificó sólo presencia, no su contenido ni correspondencia. Preparar `RAILS_MASTER_KEY` por canal seguro y credenciales del superadmin. No agregar `DATABASE_URL` ni `DB_HOST`: PostgreSQL local usa socket y usuario `rutahoy`. |
+| R2/evidencias | Cuenta, endpoint, bucket privado y claves limitadas a ese bucket: `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT`, `ACTIVE_STORAGE_SERVICE=cloudflare_r2`. CORS para `https://app.rutahoy.com`, `PUT` y headers del README. No imprimir secretos ni usar el bucket público de mapas para evidencias. |
+| Mapas y LocationIQ | `PMTILES_URL` real accesible con Range/CORS desde el mapa; API key y cuota de LocationIQ, `LOCATIONIQ_RPS=1` inicial. El deploy exige ambos; todavía no se verificaron contra servicios externos. |
+| SMTP | **Optativo para instalar/pilotear sin informes por email.** Si se habilita: proveedor, `SMTP_ADDRESS`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `REPORT_EMAIL_FROM` y verificación de remitente/entrega. Mantener envíos desactivados hasta comprobarlo. |
+| DNS/HTTPS | Acceso al DNS sólo si cambia la IP; revisar firewall de Hetzner para SSH y 80/443. Caddy solicita y renueva el certificado con DNS/puertos correctos; no hace falta contratar un certificado ni preparar token DNS para este procedimiento. Tras reprovisión, verificar la nueva huella SSH contra la consola antes de aceptarla. |
+| Backups | Bucket privado **distinto del de evidencias**, `BACKUP_R2_BUCKET`, `BACKUP_R2_ENDPOINT`, `BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY`; prefijo `database`, retención local 7 días/remota 30. Cifras de la plantilla, a acordar con el responsable. Preparar además copia recuperable de los objetos de evidencias, claves fuera del VPS y responsable de revisión diaria. El timer diario es 03:30 en la zona del servidor, con hasta 20 minutos de demora. El VPS actual usa `Etc/UTC`: si se conserva, equivale a 00:30–00:50 de Argentina; comprobarlo después de reinstalar. |
+
+Usar `/etc/rutahoy/rutahoy.env`, `root:rutahoy 0640`, con el formato de `ops/production.env.example`. No pegar claves en chat, comandos con argumentos sensibles ni Git. Para el piloto el backup externo es requisito, aunque el script permita omitir esas variables.
+
+### Orden de ejecución propuesto — requiere autorización posterior
+
+1. Resolver el fallo concreto del CI y publicar la corrección de prueba; fijar el **SHA completo con CI aprobado**. El resultado actual se registra en [PILOT_VALIDATION.md](PILOT_VALIDATION.md). No desplegar `main` sin fijar revisión.
+2. Aprobar tamaño/costo y reprovisión Ubuntu **24.04** en Hetzner; confirmar IP y huella SSH después. Revisar firewall de la consola. No ejecutar estos cambios con la autorización de lectura actual.
+3. Autorizar instalación del sistema: mantener dos sesiones SSH y seguir [DEPLOYMENT §2](DEPLOYMENT.md#2-instalación-inicial), usando los scripts del SHA aprobado. Comandos principales, **todavía no ejecutados**:
+
+   ```bash
+   # En el equipo, desde el checkout del SHA aprobado:
+   ssh rutahoy_production 'mkdir -p /root/rutahoy-bootstrap'
+   scp -r .ruby-version scripts ops rutahoy_production:/root/rutahoy-bootstrap/
+   ssh rutahoy_production
+   # En el VPS, sólo tras confirmar Ubuntu 24.04:
+   sudo SSH_PORT="${SSH_CONNECTION##* }" bash /root/rutahoy-bootstrap/scripts/setup_server.sh
+   sudoedit /etc/rutahoy/rutahoy.env
+   ```
+
+   Completar deploy key, `known_hosts`, clon bootstrap y secretos según §2 antes de continuar. La creación de buckets, claves y configuración externa también requiere autorización o intervención de su responsable.
+4. Autorizar **primer deploy por separado**, con SHA, destino y recuperación definidos. Comprobar que la consulta de tablas devuelva `0`; sólo entonces crear la marca y ejecutar [DEPLOYMENT §3](DEPLOYMENT.md#3-primer-deploy):
+
+   ```bash
+   sudo -iu rutahoy psql -d rutahoy_production -Atqc "SELECT count(*) FROM pg_tables WHERE schemaname='public'"
+   # Continuar únicamente si devuelve 0; ingresar el SHA que tenga CI aprobado.
+   read -r -p 'SHA completo aprobado: ' DEPLOY_COMMIT
+   sudo -iu rutahoy touch /srv/rutahoy/shared/data_state_verified
+   sudo -iu rutahoy env DEPLOY_COMMIT="$DEPLOY_COMMIT" bash /srv/rutahoy/bootstrap/scripts/deploy.sh
+   curl --fail --show-error https://app.rutahoy.com/up
+   ```
+
+   No ejecutar seeds ni restauraciones históricas. El deploy crea el esquema de una base nueva, carga localidades y verifica salud local. Si falla después de empezar migraciones, conservar dump/logs y servicios detenidos; el primer deploy no tiene una release previa a la cual volver.
+5. Crear superadmin por el procedimiento de contraseña oculta de §3 y empresa vacía. Verificar PostgreSQL, Puma, job real, HTTPS, mapa/LocationIQ, foto R2 y backup externo según §7. Ensayar restauración con datos/archivos sintéticos, sin exigir un backup productivo inexistente.
+6. Completar jornada Android y criterios del [PILOT_CHECKLIST.md](PILOT_CHECKLIST.md) antes de operar con clientes reales. No confundir instalación exitosa con piloto operativo validado.
+
 ## Estado observado por SSH (21/12/2026)
 
 - Alias `rutahoy_production` accesible. VPS: Ubuntu **26.04.1 LTS**, x86_64, 1 CPU, 927 MiB de RAM, **sin swap**; disco de 19 GB con 17 GB libres.
@@ -13,13 +83,7 @@ Para la jornada de agua y soda usar el [checklist actualizado](PILOT_CHECKLIST.m
 
 ## Procedimiento SSH propuesto
 
-1. **Antes de cambiar el servidor:** acordar ventana, SHA exacto, responsable y plan de recuperación. Comprobar CI verde para ese SHA, `git status --short` limpio y `git ls-remote origin refs/heads/main`. Confirmar si existe algún dato anterior fuera de este VPS. Conservar dos sesiones SSH abiertas durante la instalación. Para la ruta documentada, provisionar Ubuntu 24.04 LTS x86_64 con al menos 20 GB; la sustitución del sistema actual requiere autorización específica.
-2. **Preparar accesos y secretos:** mantener el repositorio SSH (`git@github.com:mauroponce/app_repartos.git`) y la deploy key de sólo lectura. Preparar `RAILS_MASTER_KEY`, LocationIQ, URL PMTiles, bucket privado de evidencias con CORS apropiado y bucket R2 privado distinto para dumps con credenciales limitadas. Guardar secretos fuera de Git. Verificar DNS, puertos 80/443 y huella SSH de GitHub según [DEPLOYMENT.md §1–2](DEPLOYMENT.md).
-3. **Instalación inicial, sólo tras autorización:** desde la computadora, copiar `.ruby-version`, `scripts` y `ops` por `scp` al directorio bootstrap indicado en [DEPLOYMENT.md §2](DEPLOYMENT.md). Ejecutar `setup_server.sh` por la sesión SSH. Comprobar Ruby 3.4.13, PostgreSQL 16, Caddy, swap de 2 GB, espacio libre, unidades systemd y lectura de la base vacía. Configurar `/etc/rutahoy/rutahoy.env` con permisos `root:rutahoy 0640`; no imprimir su contenido en terminales compartidas.
-4. **Preflight de datos:** verificar explícitamente que `rutahoy_production` no tenga tablas si es una instalación nueva. Si aparecen datos o bases antiguas, detener el proceso y seguir [DEPLOYMENT.md §5](DEPLOYMENT.md). Revisar el estado del backup externo y conservar una copia verificable antes de migrar. Anotar el SHA y los conteos iniciales.
-5. **Primer deploy, sólo tras aprobación del SHA:** crear la marca `data_state_verified` únicamente después del preflight. Como usuario `rutahoy`, ejecutar `DEPLOY_COMMIT=<SHA_APROBADO> bash /srv/rutahoy/bootstrap/scripts/deploy.sh`. El script hace backup previo y migraciones; comprobar el SHA de `/srv/rutahoy/current`, servicios, esquema y `/up`. No ejecutar `db:seed`. Crear el superadmin con la contraseña oculta siguiendo [DEPLOYMENT.md §3](DEPLOYMENT.md).
-6. **Si falla:** antes de comenzar migraciones, el script intenta volver al código previo. Desde que comienza `db:migrate`, deja web/jobs detenidos; no asumir compatibilidad con el código anterior ni restaurar sobre la base con datos. Conservar el dump y diagnosticar el esquema. Una restauración se ensaya primero en **otra base vacía** según [DEPLOYMENT.md §6](DEPLOYMENT.md). El rollback manual exige verificar compatibilidad del esquema.
-7. **Cierre:** ejecutar el checklist siguiente. Registrar SHA, hora, resultados, errores y ubicación del backup externo. Recién entonces habilitar el ensayo ficticio y, luego de aprobarlo, el primer piloto con datos reales.
+Para la instalación limpia confirmada el 27/12, seguir el orden y los comandos de «Preparación de instalación limpia» al comienzo de esta guía. [DEPLOYMENT.md](DEPLOYMENT.md) conserva el detalle canónico de setup, secretos, primer deploy y recuperación; no aplicar la rama de migración histórica a este servidor nuevo.
 
 ## Checklist posterior al despliegue
 
@@ -57,7 +121,7 @@ Usar una computadora con perfiles de navegador separados (admin y chofer) y un c
 ## Decisiones y tiempo estimado
 
 - **Sistema operativo:** reprovisionar el VPS con Ubuntu 24.04 (recomendado) o encargar validación específica de 26.04; el instalador actual no admite este último.
-- **Datos existentes:** confirmar que no hay producción anterior fuera del VPS. Si existe, detener la ruta de instalación vacía y planificar migración de datos.
+- **Datos existentes:** el responsable confirmó el 27/12 que no hay producción anterior para migrar. Seguir instalación limpia; detenerse sólo si aparece contenido inesperado.
 - **Secretos y R2:** designar quién configura credenciales de APIs, bucket de evidencias y bucket privado de backups, y quién conserva copia externa de claves y dumps.
 - **Ensayo y piloto:** acordar ventana de mantenimiento, SHA aprobado, responsable de recuperación, celular/navegador a probar y momento en que se dejará de usar la demo en la base que recibirá clientes reales.
 

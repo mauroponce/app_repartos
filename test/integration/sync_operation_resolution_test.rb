@@ -109,7 +109,7 @@ class SyncOperationResolutionTest < ActionDispatch::IntegrationTest
     assert_equal @customer.id, order.stop.customer_id
     schedule = DriverSync::ProcessOperation.new(user: @driver, params: {
       operation_id: SecureRandom.uuid, action: "create_schedule",
-      payload: { customer_creation_operation_id: rejected.operation_id, weekday: Date.current.wday,
+      payload: { customer_creation_operation_id: rejected.operation_id, weekday: Date.current.cwday,
         interval_weeks: 1, starts_on: Date.current.iso8601 }
     }).call.operation
     assert_equal "applied", schedule.status, schedule.error_message

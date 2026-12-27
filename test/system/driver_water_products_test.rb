@@ -122,7 +122,9 @@ class DriverWaterProductsTest < ApplicationSystemTestCase
         const before = { status: stop.status, account: stop.account_balance, delivered: stop.water_delivered_20l };
         await controller.mergePendingIntoSnapshot(snapshot);
         const after = { status: stop.status, account: stop.account_balance, delivered: stop.water_delivered_20l, pending: stop.pending_sync };
+        await controller.loadRoutes(); // Proyectar también en pantalla el cierre todavía pendiente.
         await OfflineDB.rejectOperation(op, 'Revisar');
+        await controller.loadRoutes(); // Revisar el rechazo con la visita actualizada desde el servidor.
         await controller.reviewRejectedClosure({ currentTarget: { dataset: { stopId: String(stopId) } } });
         const saved = (await OfflineDB.listOperations()).find(item => item.operation_id === op.operation_id);
         const evidence = (await OfflineDB.listEvidences()).find(item => item.evidence_uuid === 'dynamic-evidence-test');
