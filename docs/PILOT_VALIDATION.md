@@ -1,6 +1,6 @@
 # Validación para piloto controlado — actualización 27/12/2026
 
-**Estado actual del VPS:** el primer despliegue se completó el 27/12/2026 con `d12825f08d8b37f2bdb0a7d6dd7b6a2740376ece` y [CI #134](https://github.com/mauroponce/app_repartos/actions/runs/52185431666) aprobado. La evidencia operativa de HTTPS, accesos, mapas, R2, backup, restauración y recursos está en [primer_piloto_operativo.md](primer_piloto_operativo.md#primer-despliegue-en-hetzner-27122026). Todavía no hay clientes reales; falta la jornada en un teléfono y bajo carga de reparto.
+**Estado actual del VPS:** el primer despliegue se completó el 27/12/2026 con `d12825f08d8b37f2bdb0a7d6dd7b6a2740376ece` y [CI #134](https://github.com/mauroponce/app_repartos/actions/runs/52185431666) aprobado. La evidencia operativa de HTTPS, accesos, mapas, R2, backup, restauración y recursos está en [primer_piloto_operativo.md](primer_piloto_operativo.md#primer-despliegue-en-hetzner-27122026). El responsable confirmó que la PWA se instaló y abrió en Chrome de Android. Todavía no hay clientes reales; falta la jornada en un teléfono y bajo carga de reparto.
 
 **Registro histórico:** el resto de este informe describe validaciones y bloqueantes observados **antes** de instalar y desplegar. Sus referencias a CI #120, falta de swap, Ubuntu no soportado, R2 sin probar o despliegue pendiente no representan el estado actual del VPS.
 
