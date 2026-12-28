@@ -558,6 +558,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
         click_button "Registrar venta"
       end
       within "dialog[open]" do
+        find("summary", text: "Envases vacíos retirados").click
         assert_text "Saldo inicial sin confirmar"
         find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
         find(".rh-cselect-option", text: "No necesitaba agua").click
