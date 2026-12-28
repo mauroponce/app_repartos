@@ -450,6 +450,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       find(".rh-cselect-option", text: "No necesitaba agua").click
       water_type = @company.returnable_container_types.find_by!(historical_key: "water_20l")
       type_name = water_type.name
+      find("summary", text: "Envases vacíos retirados").click
       find("[aria-label='Aumentar Retirados #{type_name}']").click
       fill_in "Efectivo recibido ($)", with: "100"
       click_button "Guardar cierre"

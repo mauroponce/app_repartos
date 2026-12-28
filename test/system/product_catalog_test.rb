@@ -11,6 +11,7 @@ class ProductCatalogSystemTest < ApplicationSystemTestCase
       fill_in "email_address", with: admin.email_address
       fill_in "password", with: "password123"
       click_button "Ingresar"
+      assert_current_path admin_planning_path, wait: 20
       visit admin_products_path
       assert_text "Catálogo de productos"
       click_link "Agregar producto", match: :first

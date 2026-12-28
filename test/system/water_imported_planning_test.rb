@@ -24,7 +24,7 @@ class WaterImportedPlanningTest < ApplicationSystemTestCase
     approval = Imports::ApproveWaterWorkbookV2.new(company: company, parsed: parsed, actor: admin).call
     Imports::CommitWaterWorkbookV2.new(company: company, parsed: parsed, actor: admin, import_key: "browser", approval_reference: approval.reference).call
     company.customers.each { |customer| customer.update!(latitude: -34.74, longitude: -58.41, location_status: "confirmed") }
-    date = Date.current.monday? ? Date.current : Date.current.next_occurring(:monday)
+    date = company.customer_schedules.where(weekday: 1).map(&:next_visit_on).max
 
     visit login_path
     fill_in "email_address", with: admin.email_address
@@ -32,6 +32,7 @@ class WaterImportedPlanningTest < ApplicationSystemTestCase
     click_button "Ingresar"
     assert_current_path admin_planning_path, wait: 20
     visit admin_planning_path(date: date)
+    assert_current_path admin_planning_path(date: date), wait: 20
     route = company.delivery_routes.find_by!(scheduled_date: date)
     assert_equal 2, route.stops.count
     assert_equal route.stops.map(&:water_usual_order).compact.sort, route.stops.map(&:water_usual_order).compact
