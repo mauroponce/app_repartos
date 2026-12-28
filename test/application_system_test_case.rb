@@ -67,7 +67,7 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     end
     page.document.synchronize do
       unless has_css?("[data-driver-detail-backdrop]:not([hidden])", wait: 0)
-        find("button.driver-stop", text: name, wait: 0).click
+        find("button.driver-stop", text: name, match: :first, wait: 0).click
       end
       assert_selector "[data-driver-detail-backdrop]:not([hidden])", wait: 0
     end
