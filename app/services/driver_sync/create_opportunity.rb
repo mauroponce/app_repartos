@@ -107,7 +107,7 @@ module DriverSync
         product = @company.products.find_by(id: id, active: true)
         raise InvalidOpportunity, "El producto ya no está disponible." unless product
         quantity = positive_integer(item["quantity"])
-        price = customer.customer_products.find_by(product_id: id)&.special_price || product.price
+        price = product.price
         raise InvalidOpportunity, "El producto no tiene precio confirmado." if price.nil?
         expected = BigDecimal(item.fetch("unit_price").to_s)
         unless expected.finite? && expected >= 0 && expected.round(2) == expected && expected == price
@@ -137,7 +137,7 @@ module DriverSync
       product = @company.products.find_by(historical_key: key)
       return nil unless product
 
-      customer.customer_products.find_by(product_id: product.id)&.special_price || product.price
+      product.price
     end
 
     def positive_integer(value)

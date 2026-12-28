@@ -20,6 +20,8 @@ module Driver
         ActiveRecord::Associations::Preloader.new(records: stops, associations: :stop_product_lines).call
         @catalog_snapshot = DriverSync::CatalogSnapshot.new(company: current_company, stops: stops, actor: current_user)
         customer_ids = stops.map(&:customer_id).uniq
+        @container_balances = current_company.customer_container_balances.where(customer_id: customer_ids)
+          .group_by(&:customer_id)
         @account_balances = current_company.water_account_entries.where(customer_id: customer_ids).group(:customer_id).sum(:amount)
         @pending_transfers = current_company.water_payments.where(customer_id: customer_ids,
           method: "transfer", status: "pending").group(:customer_id).sum(:amount)
@@ -108,6 +110,10 @@ module Driver
                 water_returned_12l: stop.water_returned_12l,
                 **(current_company.water_delivery? ? {
                   dynamic_catalog: @catalog_snapshot.for_stop(stop),
+                  container_balances: @container_balances.fetch(stop.customer_id, []).map { |balance|
+                    { type_id: balance.returnable_container_type_id, quantity: balance.quantity,
+                      opening_known: balance.opening_known?, needs_review: balance.needs_review? }
+                  },
                   water_unit_price_20l: stop.water_unit_price_20l&.to_s("F"),
                   water_unit_price_12l: stop.water_unit_price_12l&.to_s("F"),
                   water_pending_20l: stop.water_pending_20l,

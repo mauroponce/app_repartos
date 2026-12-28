@@ -44,14 +44,20 @@ module Imports
         product_code: data["Código producto"], product_id: product_id }
       refs[:updated_at] = record&.updated_at
       item = build("CONSUMOS_HABITUALES", row, record&.id, existing, proposed, refs)
+      if proposed[:special_price]
+        item[:warnings] << { sheet: item[:sheet], row: item[:row_number], column: "Precio especial en ARS",
+          value: proposed[:special_price], message: "El precio especial se conserva como dato histórico y no se aplicará." }
+      end
+      item[:effective][:special_price] = existing[:special_price]
+      item[:effective][:usual_quantity] = 0 if record.nil? && proposed[:usual_quantity].nil? && proposed[:special_price].present?
       dependency(item, customer_row, "Código cliente", refs[:customer_code])
       dependency(item, product_row, "Código producto", refs[:product_code])
       quantity = item[:effective][:usual_quantity]
       price = item[:effective][:special_price]
       validate_integer(item, "Cantidad habitual", proposed[:usual_quantity], 0)
       validate_amount(item, "Precio especial en ARS", proposed[:special_price])
-      if record.nil? && quantity.nil? && price.nil?
-        fail_item(item, "Cantidad habitual", nil, "Indicá una cantidad habitual o un precio especial.")
+      if record.nil? && quantity.nil?
+        fail_item(item, "Cantidad habitual", nil, "Indicá una cantidad habitual.")
       end
       historical = product_row&.dig(:effective, :historical_key)
       if customer && historical.present?
@@ -119,7 +125,10 @@ module Imports
       type_row = @containers[data["Código tipo de envase"]]
       customer = @customers[customer_row&.dig(:record_id)]
       type_id = type_row&.dig(:record_id)
-      existing = { known: false, quantity: nil, verifiable: false, balance_id: nil, movement_id: nil }
+      balance = customer&.customer_container_balances&.find { |entry| entry.returnable_container_type_id == type_id } if type_id
+      existing = { known: balance&.opening_known? || false, quantity: balance&.opening_known? ? balance.quantity : nil,
+        verifiable: balance.present?, balance_id: balance&.id,
+        movement_id: customer&.water_container_movements&.where(returnable_container_type_id: type_id)&.order(id: :desc)&.first&.id }
       quantity = data["Cantidad inicial"]
       refs = { customer_code: data["Código cliente"], customer_id: customer&.id,
         container_code: data["Código tipo de envase"], container_type_id: type_id }
@@ -127,8 +136,18 @@ module Imports
       dependency(item, customer_row, "Código cliente", refs[:customer_code])
       dependency(item, type_row, "Código tipo de envase", refs[:container_code])
       validate_integer(item, "Cantidad inicial", quantity, 0)
+      if customer && !quantity.nil? && (existing[:movement_id] || existing[:known]) && (!existing[:known] || existing[:quantity] != quantity)
+        fail_item(item, "Cantidad inicial", quantity, "Ya hay movimientos o un saldo confirmado; revisá la diferencia manualmente.")
+      end
       item[:effective] = quantity.nil? ? existing : existing.merge(quantity: quantity, known: true)
-      finish_opening(item, !quantity.nil?, customer.present?)
+      item[:action] = if item[:errors].any?
+        :conflict
+      elsif quantity.nil? || existing[:known]
+        :unchanged
+      else
+        :create
+      end
+      item
     end
 
     def review_route(row)

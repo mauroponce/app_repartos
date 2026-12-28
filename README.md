@@ -5,9 +5,11 @@ SaaS multi-tenant en **Ruby on Rails 8.1** para la planificación y ejecución d
 ## Navegación actual
 
 - **Repartos:** Repartos (Mapa y Tabla), Recurrentes e Incidencias. `/admin/repartos` es la planificación; `/admin/repartos/tabla` concentra seguimiento operativo, resultados y rendición del día.
-- **Clientes:** Clientes y, sólo para `water_delivery`, Cobranzas.
+- **Clientes:** Clientes y, sólo para `water_delivery`, Cobranzas. La ficha de cliente muestra envases por tipo, apertura conocida o desconocida, movimientos y correcciones auditadas.
 - **Configuración:** Configuración, Repartidores y Vehículos.
-- **Analizar:** figura como «Próximamente», sin módulo activo.
+- **Analizar:** tablero activo de ventas, cobros, visitas y, para agua, envases registrados y oportunidades de recuperación.
+
+En empresas de agua, Productos permite asociar un tipo de envase existente o crear uno nuevo, compartido entre productos. La PWA calcula entregas por producto y registra los vacíos retirados; cada cierre confirmado actualiza el registro de envases del cliente sin mezclarlo con su cuenta monetaria. Las empresas nuevas comienzan con el catálogo vacío.
 
 Por compatibilidad, `/admin/planificar` abre planificación y `/admin/seguimiento` abre la tabla; `/admin/rendiciones` redirige a la tabla, al reporte con fechas o a la rendición de la ruta indicada. `/admin/historial` redirige a la tabla o, con filtros de período o ruta, al reporte por período `/admin/repartos/reportes`. El reporte existe pero no es un módulo activo del menú; estas direcciones antiguas no son módulos independientes.
 

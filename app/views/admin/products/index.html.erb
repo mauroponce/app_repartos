@@ -1,29 +1,70 @@
 <% content_for :title, "Productos y precios" %>
 <header class="rh-header">
   <h1>Productos y precios</h1>
-  <div class="flex gap-2">
-    <%= link_to "Actualizar precios", prices_admin_products_path, class: "btn-ghost" %>
-    <%= link_to "Nuevo producto", new_admin_product_path, class: "btn-primary" %>
+  <div class="flex flex-wrap gap-2">
+    <%= link_to prices_admin_products_path(q: params[:q], status: params[:status]), data: { turbo_frame: "drawer" }, class: "btn-ghost" do %>
+      <%= lucide_icon("RefreshCw", size: 15) %> Actualizar precios
+    <% end %>
+    <%= link_to new_admin_product_path(q: params[:q], status: params[:status]), data: { turbo_frame: "drawer" }, class: "btn-primary" do %>
+      <%= lucide_icon("Plus", size: 15) %> Agregar producto
+    <% end %>
   </div>
 </header>
 <div class="rh-page"><div class="rh-page-stack">
-  <% unless current_company.water_catalog_only? %><p class="text-[13px]" style="color:var(--muted)">Los productos adicionales sólo están disponibles en visitas dinámicas habilitadas.</p><% end %>
-  <%= form_with url: admin_products_path, method: :get, class: "flex flex-wrap gap-2" do |f| %>
-    <%= f.search_field :q, value: params[:q], placeholder: "Buscar producto", aria: { label: "Buscar producto" }, class: "rh-input" %>
-    <%= f.select :status, [["Todos los estados", ""], ["Activos", "active"], ["Inactivos", "inactive"]], { selected: params[:status] }, class: "rh-select", aria: { label: "Estado" } %>
-    <%= f.submit "Filtrar", class: "btn-ghost" %>
-  <% end %>
-  <div class="rh-card overflow-x-auto"><table class="rh-table">
-    <thead><tr><th>Producto</th><th>Precio</th><th>Unidad de venta</th><th>Envase retornable</th><th>Estado</th><th>Acciones</th></tr></thead>
-    <tbody><% @products.each do |product| %><tr>
-      <td><%= product.name %></td>
-      <td><%= product.price.nil? ? "Sin configurar" : number_to_currency(product.price, unit: "$", separator: ",", delimiter: ".", precision: 2) %></td>
-      <td><%= Product::SALE_UNIT_LABELS[product.sale_unit] %></td>
-      <td><%= product.returnable_container_type&.name || "—" %></td>
-      <td><%= status_pill(product.active? ? "Activo" : "Inactivo", product.active? ? :green : :grey) %></td>
-      <td><div class="flex gap-3"><%= link_to "Editar", edit_admin_product_path(product), class: "underline" %>
-        <% if product.historical_key.blank? || current_company.water_catalog_only? %><%= button_to(product.active? ? "Desactivar" : "Activar", toggle_admin_product_path(product), method: :patch, class: "underline") %><% end %>
-      </div></td>
-    </tr><% end %></tbody>
-  </table><% if @products.empty? %><p class="p-5">No se encontraron productos.</p><% end %></div>
+  <div>
+    <h2 class="font-bold text-[17px]">Catálogo de productos</h2>
+    <p class="text-[13px]" style="color:var(--muted)">Administrá los productos y precios que usás en tus ventas.</p>
+  </div>
+  <div class="rh-card">
+    <%= form_with url: admin_products_path, method: :get, class: "rh-product-filters p-4 border-b", style: "border-color:var(--stroke);",
+        data: { controller: "product-filters", turbo_frame: "products-results" } do |f| %>
+      <div class="rh-product-search">
+        <%= lucide_icon("Search", size: 16) %>
+        <%= f.search_field :q, value: params[:q], placeholder: "Buscar producto…", aria: { label: "Buscar producto" },
+            class: "rh-input", data: { action: "input->product-filters#search" } %>
+      </div>
+      <div class="rh-product-status">
+        <%= f.select :status, [["Todos los estados", ""], ["Activos", "active"], ["Inactivos", "inactive"]],
+            { selected: params[:status] }, class: "rh-select", aria: { label: "Filtrar por estado" },
+            data: { action: "change->product-filters#filter" } %>
+      </div>
+    <% end %>
+    <%= turbo_frame_tag "products-results", data: { turbo_action: "advance" } do %>
+      <div class="px-4 py-2 text-[12.5px]" style="color:var(--muted)"><%= @total %> <%= @total == 1 ? "producto" : "productos" %> · <%= @active_count %> activos</div>
+      <% if @products.any? %>
+        <div class="overflow-x-auto">
+          <table class="rh-table min-w-[620px]">
+            <thead><tr><th>Producto</th><th>Precio de venta</th><th>Unidad de venta</th><th>Estado</th><th class="text-right">Acciones</th></tr></thead>
+            <tbody>
+              <% @products.each do |product| %>
+                <tr class="<%= 'opacity-60' unless product.active? %>">
+                  <td class="font-semibold"><%= product.name %></td>
+                  <td class="whitespace-nowrap font-semibold"><%= product.price.nil? ? "Sin configurar" : number_to_currency(product.price, unit: "$", separator: ",", delimiter: ".", precision: 2) %></td>
+                  <td><%= Product::SALE_UNIT_LABELS[product.sale_unit] %></td>
+                  <td><%= status_pill(product.active? ? "Activo" : "Inactivo", product.active? ? :green : :grey) %></td>
+                  <td class="text-right whitespace-nowrap">
+                    <%= link_to "Editar", edit_admin_product_path(product, q: params[:q], status: params[:status]),
+                        data: { turbo_frame: "drawer" }, class: "btn-ghost" %>
+                  </td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
+      <% else %>
+        <div class="p-10 text-center">
+          <% if @total.zero? %>
+            <h3 class="font-bold">Todavía no hay productos</h3>
+            <p class="text-[13px] my-3" style="color:var(--muted)">Agregá tu primer producto para empezar a registrar ventas.</p>
+            <%= link_to "Agregar producto", new_admin_product_path, data: { turbo_frame: "drawer" }, class: "btn-primary" %>
+          <% else %>
+            <h3 class="font-bold">No encontramos productos</h3>
+            <p class="text-[13px] my-3" style="color:var(--muted)">Probá con otra búsqueda o cambiá los filtros.</p>
+            <%= link_to "Limpiar filtros", admin_products_path, data: { turbo_frame: "_top" }, class: "btn-ghost" %>
+          <% end %>
+        </div>
+      <% end %>
+      <div class="px-4 py-3 border-t text-[12px]" style="border-color:var(--stroke);color:var(--muted)">Mostrando <%= @products.size %> de <%= @total %> productos</div>
+    <% end %>
+  </div>
 </div></div>

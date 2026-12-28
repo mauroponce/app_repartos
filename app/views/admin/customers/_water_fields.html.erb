@@ -1,6 +1,5 @@
 <% if customer.new_record? %>
   <% incorporation = params[:water_incorporation].presence || "new" %>
-  <% containers = params[:water_containers_status].presence || "none" %>
   <% account = params[:water_account_status].presence || "none" %>
   <fieldset class="pt-3 border-t space-y-2" style="border-color:var(--stroke);">
     <legend class="font-bold text-[13px]">Incorporación del cliente</legend>
@@ -11,20 +10,22 @@
 
 <%= render "admin/customers/customer_products", customer: customer %>
 
+<section class="pt-3 border-t space-y-2" style="border-color:var(--stroke)">
+  <h3 class="font-bold text-[13px]">Envases en poder del cliente</h3>
+  <% if customer.new_record? %>
+    <p class="text-[12px]" style="color:var(--muted)">Completá lo que sepas, incluso 0. Dejá vacío lo desconocido.</p>
+    <% @container_types.each do |type| %>
+      <label class="rh-field"><span><%= type.name %></span><%= number_field_tag "initial_containers[#{type.id}]", params.dig(:initial_containers, type.id.to_s), min: 0, step: 1, placeholder: "Desconocido", class: "rh-input" %></label>
+    <% end %>
+  <% else %>
+    <%= link_to "Ver saldos e historial de envases", water_balance_admin_customer_path(customer), class: "btn-link", data: { turbo_frame: "_top" } %>
+  <% end %>
+  <label class="rh-field"><span>Observaciones sobre envases</span><%= text_area_tag "customer[container_note]", customer.container_note, rows: 2, maxlength: 500, class: "rh-input" %></label>
+  <small style="color:var(--muted)">La cantidad registrada indica posesión; no supone una deuda ni propiedad de la distribuidora.</small>
+</section>
+
 <% if customer.new_record? %>
   <div data-water-customer-target="existing" <%= "hidden" unless incorporation == "existing" %> class="space-y-4">
-    <section class="pt-3 border-t space-y-2" style="border-color:var(--stroke);">
-      <h3 class="font-bold text-[13px]">Envases prestados</h3>
-      <label class="rh-field"><span>Envases en poder del cliente</span>
-        <%= select_tag :water_containers_status, options_for_select([
-          ["No tiene envases nuestros", "none"], ["Sé cuántos envases tiene", "known"], ["Pendiente de confirmar", "pending"]
-        ], containers), class: "rh-select", data: { action: "change->water-customer#sync" } %>
-      </label>
-      <label data-water-customer-target="containers" <%= "hidden" unless containers == "known" %> class="rh-field">
-        <span>Envases en poder del cliente</span>
-        <%= text_area_tag "customer[container_note]", customer.container_note, rows: 2, maxlength: 500, placeholder: "Ejemplo: 3 bidones, 2 sifones", class: "rh-input", disabled: containers != "known" || incorporation != "existing" %>
-      </label>
-    </section>
     <section class="pt-3 border-t space-y-2" style="border-color:var(--stroke);">
       <h3 class="font-bold text-[13px]">Cuenta corriente</h3>
       <label class="rh-field"><span>Estado al incorporarlo</span>
@@ -39,6 +40,4 @@
       </label>
     </section>
   </div>
-<% elsif customer.container_note.present? %>
-  <div class="pt-3 border-t text-[12px]" style="border-color:var(--stroke);">Envases declarados: <%= customer.container_note %></div>
 <% end %>

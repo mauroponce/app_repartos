@@ -24,12 +24,12 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     id = SecureRandom.uuid
     result = close(payload, id: id)
     assert_equal "applied", result.operation.status, result.operation.error_message
-    assert_equal 20500, @stop.reload.water_delivered_value
-    assert_equal 20500, @customer.water_account_entries.find_by!(kind: "sale").amount
-    assert_equal 5500, @customer.water_account_balance
+    assert_equal 21400, @stop.reload.water_delivered_value
+    assert_equal 21400, @customer.water_account_entries.find_by!(kind: "sale").amount
+    assert_equal 6400, @customer.water_account_balance
     assert_equal 3, @stop.stop_product_lines.find_by!(product: @soda).delivered_quantity
-    assert_empty @customer.customer_container_balances
-    assert_empty @stop.water_container_movements
+    assert_equal 2, @customer.customer_container_balances.count
+    assert_equal 2, @stop.water_container_movements.count
     assert close(payload, id: id).idempotent_replay
     assert_equal "conflict", close(payload).operation.status
     assert_equal 1, @stop.water_account_entries.where(kind: "sale").count
@@ -55,7 +55,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_equal 1, @stop.postponement_count
     assert_equal 1, @stop.water_account_entries.where(kind: "sale").count
     assert_equal 1, @stop.water_payments.where(method: "cash", status: "confirmed").count
-    assert_empty @stop.water_container_movements
+    assert_equal 2, @stop.water_container_movements.count
     assert_equal 1, @stop.incidents.where(outcome: "partial").count
     assert_equal "pending", @stop.incidents.find_by!(outcome: "partial").rescheduled_stop.status
     subsequent = DriverSync::ProcessOperation.new(user: @driver, params: {
@@ -80,19 +80,19 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Soda"
     assert_includes response.body, "Pack descartable"
     assert_includes response.body, "Venta confirmada"
-    assert_includes response.body, "20.510,55"
+    assert_includes response.body, "21.410,55"
 
     get reconciliation_admin_delivery_route_path(@route)
     assert_response :success
     assert_includes response.body, "Productos entregados"
     assert_includes response.body, "Pack descartable"
-    assert_includes response.body, "20.510,55"
+    assert_includes response.body, "21.410,55"
 
     get admin_water_account_path(@customer)
     assert_response :success
     assert_includes response.body, "Ver productos y precios"
     assert_includes response.body, "Pack descartable"
-    assert_includes response.body, "1.500,00"
+    assert_includes response.body, "1.800,00"
     assert_includes response.body, "10,55"
     assert_not_includes response.body, "Soda nueva"
   end
@@ -108,8 +108,8 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_includes response.body, "Ventas por producto"
     assert_includes response.body, "Soda"
-    assert_includes response.body, "4.500"
-    assert_includes response.body, "20.500"
+    assert_includes response.body, "5.400"
+    assert_includes response.body, "21.400"
     assert_not_includes response.body, "Soda nueva"
 
     get admin_export_water_products_path(from: Date.current, to: Date.current, format: :csv)
@@ -117,8 +117,8 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     rows = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
     soda = rows.find { |row| row["Producto"] == "Soda" }
     assert_equal "3", soda["Cantidad entregada"]
-    assert_equal "1500.00", soda["Precio histórico ARS"]
-    assert_equal "4500.00", soda["Subtotal ARS"]
+    assert_equal "1800.00", soda["Precio histórico ARS"]
+    assert_equal "5400.00", soda["Subtotal ARS"]
     assert_equal "'  =1+1", soda["Cliente"]
     assert_equal 3, rows.size
 
@@ -146,7 +146,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_includes response.body, "3 Soda (unidad)"
     assert_includes response.body, "1 Pack descartable (pack)"
-    assert_includes response.body, "10.500"
+    assert_includes response.body, "11.400"
     only_soda.update_column(:dynamic_delivery_required, false)
     summary = Water::OperationalProductSummary.new([ only_soda.reload ])
     assert_empty summary.planned
@@ -160,10 +160,10 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     get admin_reports_path(from: Date.current, to: Date.current, driver_id: @driver.id)
     assert_response :success
     assert_includes response.body, 'name="driver_id"'
-    assert_includes response.body, "20.500"
+    assert_includes response.body, "21.400"
     get admin_export_water_products_path(from: Date.current, to: Date.current, driver_id: @driver.id, report_scope: 1, format: :csv)
     rows = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
-    assert_equal BigDecimal("20500"), rows.sum { |row| BigDecimal(row["Subtotal ARS"]) }
+    assert_equal BigDecimal("21400"), rows.sum { |row| BigDecimal(row["Subtotal ARS"]) }
     get admin_export_water_products_path(from: Date.current, to: Date.current, driver_id: other_driver.id, report_scope: 1, format: :csv)
     assert_empty CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
     get admin_export_water_visits_path(from: Date.current, to: Date.current, delivery_route_id: @route.id, format: :csv)
@@ -172,7 +172,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_includes visits.first["Productos previstos"], "3 Soda"
     assert_includes visits.first["Productos entregados"], "3 Soda"
     assert_equal "15000.00", visits.first["Efectivo repartidor ARS"]
-    assert_equal "20500.00", visits.first["Venta real ARS"]
+    assert_equal "21400.00", visits.first["Venta real ARS"]
     foreign = Company.create!(name: "Ajena", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 1, water_price_12l: 1)
     foreign_driver = foreign.users.create!(name: "Ajeno", email_address: "foreign-exports@test.com", password: "password123", role: "driver")
     get admin_export_water_products_path(from: Date.current, to: Date.current, driver_id: foreign_driver.id, format: :csv)
@@ -205,18 +205,18 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     post session_path, params: { email_address: @admin.email_address, password: "password123" }
     get admin_reports_path(from: Date.current, to: Date.current, driver_id: @driver.id)
     assert_response :success
-    assert_includes response.body, "19.000"
+    assert_includes response.body, "19.600"
     get admin_export_water_products_path(from: Date.current, to: Date.current, driver_id: @driver.id, report_scope: 1, format: :csv)
     rows = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
-    assert_equal BigDecimal("19000"), rows.sum { |row| BigDecimal(row["Subtotal ARS"]) }
+    assert_equal BigDecimal("19600"), rows.sum { |row| BigDecimal(row["Subtotal ARS"]) }
     assert_equal "2", rows.find { |row| row["Producto"] == "Soda" }["Cantidad entregada"]
     get reconciliation_admin_delivery_route_path(@route)
     assert_response :success
-    assert_match(/Ventas reales:.*19\.000/m, response.body)
+    assert_match(/Ventas reales:.*19\.600/m, response.body)
     get admin_export_water_visits_path(from: Date.current, to: Date.current, delivery_route_id: @route.id, format: :csv)
     visits = CSV.parse(response.body.delete_prefix("\uFEFF"), col_sep: ";", headers: true)
     assert_equal 1, visits.size
-    assert_equal "19000.00", visits.first["Venta real ARS"]
+    assert_equal "19600.00", visits.first["Venta real ARS"]
     assert_equal "15000.00", visits.first["Efectivo repartidor ARS"]
     assert_includes visits.first["Productos pendientes"], "3 Soda"
   end
@@ -227,7 +227,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_response :redirect
     manual = @company.stops.where(customer: @customer).where.not(id: @stop.id).sole
     line = manual.stop_product_lines.find_by!(product: @soda)
-    assert_equal [ 3, BigDecimal("1500"), false ], [ line.planned_quantity, line.unit_price, line.operational? ]
+    assert_equal [ 3, BigDecimal("1800"), false ], [ line.planned_quantity, line.unit_price, line.operational? ]
 
     get edit_admin_stop_path(manual)
     assert_response :success
@@ -243,7 +243,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     patch admin_stop_path(manual), params: { water_visit_version: version, product_quantities: { line.id => "4" }, stop: { notes: "Ajuste" } }
     assert_response :redirect
     assert_equal 4, line.reload.planned_quantity
-    assert_equal BigDecimal("1500"), line.unit_price
+    assert_equal BigDecimal("1800"), line.unit_price
     assert_not_equal version, manual.reload.water_visit_version
 
     manual.update!(delivery_route: @route)
@@ -269,10 +269,10 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
       new_product_quantity: "2", stop: { notes: "con pack" } }
     assert_response :redirect
     extra_line = manual.stop_product_lines.find_by!(product: extra)
-    assert_equal [ 2, BigDecimal("1750"), @type.id, 6, false ],
+    assert_equal [ 2, BigDecimal("2000"), @type.id, 6, false ],
       [ extra_line.planned_quantity, extra_line.unit_price, extra_line.returnable_container_type_id, extra_line.containers_per_unit, extra_line.operational? ]
     extra.update!(price: 3000, containers_per_unit: 2)
-    assert_equal [ BigDecimal("1750"), 6 ], [ extra_line.reload.unit_price, extra_line.containers_per_unit ]
+    assert_equal [ BigDecimal("2000"), 6 ], [ extra_line.reload.unit_price, extra_line.containers_per_unit ]
     patch admin_stop_path(manual), params: { water_visit_version: manual.reload.water_visit_version, confirm_product_change: "1",
       new_product_id: extra.id, new_product_quantity: "1", stop: { notes: "duplicado" } }
     assert_response :unprocessable_entity
@@ -293,7 +293,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
   test "la previsión incluye productos dinámicos con precios congelados sin inventar precios" do
     @soda.update!(price: 9999)
     summary = Water::OperationalProductSummary.new([ @stop ])
-    assert_equal BigDecimal("20500"), summary.planned_value
+    assert_equal BigDecimal("21400"), summary.planned_value
     assert_empty summary.delivered
     @stop.update_column(:dynamic_delivery_required, false)
     assert_equal BigDecimal("10000"), Water::OperationalProductSummary.new([ @stop.reload ]).planned_value
@@ -329,7 +329,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_equal "applied", result.operation.status, result.operation.error_message
     retry_stop = @company.stops.find_by!(scheduled_date: Date.current + 1)
     line = retry_stop.stop_product_lines.find_by!(product: @soda)
-    assert_equal [ 2, BigDecimal("1500"), "Soda", @type.id, 1 ], [ line.planned_quantity, line.unit_price, line.product_name, line.returnable_container_type_id, line.containers_per_unit ]
+    assert_equal [ 2, BigDecimal("1800"), "Soda", @type.id, 1 ], [ line.planned_quantity, line.unit_price, line.product_name, line.returnable_container_type_id, line.containers_per_unit ]
     assert_not retry_stop.stop_product_lines.exists?(product: @pack)
     assert_empty retry_stop.water_account_entries
     assert_includes @stop.incidents.first.pending_merchandise_summary, "2 Soda"
@@ -337,23 +337,24 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     retry_stop.update!(delivery_route: next_route)
     retry_payload = { stop_id: retry_stop.id, payload_version: 3, water_visit_version: retry_stop.water_visit_version,
       status: "delivered", payments: { cash: "0" }, product_lines: [
-        { product_id: @soda.id, delivered_quantity: 2, pending_quantity: 0, unit_price: "1500" }
+        { product_id: @soda.id, delivered_quantity: 2, pending_quantity: 0, unit_price: "1800" }
       ], container_returns: [] }
     travel_to((Date.current + 1).in_time_zone(@company.time_zone).noon) do
       second = close(retry_payload)
       assert_equal "applied", second.operation.status, second.operation.error_message
     end
-    assert_equal 3000, retry_stop.reload.water_delivered_value
-    assert_empty @customer.customer_container_balances
+    assert_equal 3600, retry_stop.reload.water_delivered_value
+    assert_equal 2, @customer.customer_container_balances.count
     assert_equal 2, @customer.water_account_entries.where(kind: "sale").count
   end
 
-  test "envase sin apertura permite venta sin crear saldo" do
+  test "envase sin apertura conserva movimientos sin confirmar el saldo total" do
     result = close(base_payload)
     assert_equal "applied", result.operation.status
     assert_equal "delivered", @stop.reload.status
-    assert_empty @customer.customer_container_balances
-    assert_empty @stop.water_container_movements
+    assert_equal 2, @customer.customer_container_balances.count
+    assert @customer.customer_container_balances.all? { |balance| !balance.opening_known? }
+    assert_equal 2, @stop.water_container_movements.count
   end
 
   test "reprogramación conserva precio y configuración de productos previstos" do
@@ -365,7 +366,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     line = retry_stop.stop_product_lines.find_by!(product: @soda)
     @soda.update!(price: 3000, name: "Soda modificada")
     line.reload
-    assert_equal [ 3, BigDecimal("1500"), "Soda", "unit", @type.id, 1 ],
+    assert_equal [ 3, BigDecimal("1800"), "Soda", "unit", @type.id, 1 ],
       [ line.planned_quantity, line.unit_price, line.product_name, line.sale_unit, line.returnable_container_type_id, line.containers_per_unit ]
     assert_empty retry_stop.water_account_entries
     assert_empty @stop.water_account_entries
@@ -383,8 +384,8 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_equal "applied", result.operation.status, result.operation.error_message
     line = @stop.stop_product_lines.find_by!(product: product)
     assert_equal [ "Pack soda", BigDecimal("1200"), 6 ], [ line.product_name, line.unit_price, line.containers_per_unit ]
-    assert_empty @customer.customer_container_balances
-    assert_equal 21700, @stop.reload.water_delivered_value
+    assert_equal 2, @customer.customer_container_balances.count
+    assert_equal 22600, @stop.reload.water_delivered_value
   end
 
   test "snapshot ausente o manipulado queda para revisión sin registrar venta" do
@@ -440,7 +441,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
     assert_equal counts, [ @stop.water_account_entries.count, @stop.water_container_movements.count, @stop.water_payments.count ]
     assert_equal original_payload, operation.reload.payload
-    assert_equal 20500, @stop.reload.water_delivered_value
+    assert_equal 21400, @stop.reload.water_delivered_value
   end
 
   test "la revisión dinámica no es accesible a repartidores ni a otras empresas" do
@@ -476,7 +477,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     patch correct_admin_stop_path(@stop), params: submission
     assert_response :unprocessable_entity
     assert_empty @stop.water_closure_corrections
-    assert_equal 20500, @stop.reload.water_delivered_value
+    assert_equal 21400, @stop.reload.water_delivered_value
   end
 
   test "devoluciones de tipos distintos sin venta no generan deuda" do
@@ -488,8 +489,8 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     result = close(payload)
     assert_equal "applied", result.operation.status, result.operation.error_message
     assert_equal 1, @stop.reload.water_returned_20l
-    assert_empty @customer.customer_container_balances
-    assert_empty @stop.water_container_movements
+    assert_equal 2, @customer.customer_container_balances.count
+    assert_equal 2, @stop.water_container_movements.count
     assert_empty @stop.water_account_entries
     assert_empty @stop.water_payments
   end
@@ -508,9 +509,9 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     post driver_sync_operations_path, params: { operation_id: operation_id, action_type: "close_stop", payload: base_payload }, as: :json
     assert_response :success
     assert_equal "applied", response.parsed_body["status"]
-    assert_equal 20500, @customer.water_account_entries.find_by!(kind: "sale").amount
-    assert_equal 5500, @customer.water_account_balance
-    assert_empty @stop.water_container_movements
+    assert_equal 21400, @customer.water_account_entries.find_by!(kind: "sale").amount
+    assert_equal 6400, @customer.water_account_balance
+    assert_equal 2, @stop.water_container_movements.count
     assert_equal operation_id, @company.sync_operations.find_by!(stop: @stop).operation_id
   end
 
@@ -546,7 +547,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     snapshot = response.parsed_body.fetch("routes").first.fetch("stops").first.fetch("dynamic_catalog")
     assert snapshot["additional_products_enabled"]
     item = snapshot.fetch("products").find { |product| product["id"] == extra.id }
-    assert_equal "700.0", item["unit_price"]
+    assert_equal "800.0", item["unit_price"]
     assert item["snapshot_token"].present?
     extra.update!(price: 999, active: false)
     @company.update!(dynamic_delivery_enabled: false)
@@ -556,9 +557,9 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     operation_id = SecureRandom.uuid
     post driver_sync_operations_path, params: { operation_id: operation_id, action_type: "close_stop", payload: payload }, as: :json
     assert_equal "applied", response.parsed_body["status"], response.parsed_body.to_s
-    assert_equal 21200, @stop.reload.water_delivered_value
-    assert_equal 21200, @customer.water_account_entries.find_by!(kind: "sale").amount
-    assert_empty @stop.water_container_movements
+    assert_equal 22200, @stop.reload.water_delivered_value
+    assert_equal 22200, @customer.water_account_entries.find_by!(kind: "sale").amount
+    assert_equal 2, @stop.water_container_movements.count
     post driver_sync_operations_path, params: { operation_id: operation_id, action_type: "close_stop", payload: payload }, as: :json
     assert response.parsed_body["idempotent_replay"]
   end
@@ -610,7 +611,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     item = response.parsed_body.fetch("routes").first.fetch("stops").first.fetch("dynamic_catalog").fetch("products").find { |p| p["id"] == @soda.id }
     assert_not item["active"]
     assert_not item["available_for_delivery"]
-    assert_equal [ 3, "1500.0" ], item.values_at("planned_quantity", "unit_price")
+    assert_equal [ 3, "1800.0" ], item.values_at("planned_quantity", "unit_price")
     post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: base_payload }, as: :json
     assert_equal "applied", response.parsed_body["status"], response.parsed_body.to_s
   end
@@ -747,7 +748,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     get admin_sync_operation_path(rejected)
     assert_response :success
     assert_includes response.body, "Total declarado"
-    assert_includes response.body, "20500.0"
+    assert_includes response.body, "21400.0"
     patch resolve_admin_sync_operation_path(rejected), params: { resolution_reason: "Cierre duplicado" }
     assert_response :redirect
     assert_equal counts, [ @stop.water_account_entries.count, @stop.water_payments.count, @stop.water_container_movements.count ]
@@ -772,9 +773,9 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: payload }, as: :json
     assert_equal "applied", response.parsed_body["status"], response.parsed_body.to_s
     line = @stop.stop_product_lines.find_by!(product: extra)
-    assert_equal [ "Pack original", BigDecimal("350"), @type.id, 6 ], [ line.product_name, line.unit_price, line.returnable_container_type_id, line.containers_per_unit ]
-    assert_empty @customer.customer_container_balances
-    assert_equal 20850, @stop.reload.water_delivered_value
+    assert_equal [ "Pack original", BigDecimal("400"), @type.id, 6 ], [ line.product_name, line.unit_price, line.returnable_container_type_id, line.containers_per_unit ]
+    assert_equal 2, @customer.customer_container_balances.count
+    assert_equal 21800, @stop.reload.water_delivered_value
   end
 
   test "dos visitas offline del mismo cliente sincronizan con versiones y comprobantes originales" do
@@ -888,7 +889,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     { stop_id: @stop.id, payload_version: 3, water_visit_version: @stop.water_visit_version, status: "delivered",
       payments: { cash: "15000" }, product_lines: [
         { product_id: @water.id, delivered_quantity: 2, pending_quantity: 0, unit_price: "5000" },
-        { product_id: @soda.id, delivered_quantity: 3, pending_quantity: 0, unit_price: "1500" },
+        { product_id: @soda.id, delivered_quantity: 3, pending_quantity: 0, unit_price: "1800" },
         { product_id: @pack.id, delivered_quantity: 1, pending_quantity: 0, unit_price: "6000" }
       ], container_returns: [] }
   end

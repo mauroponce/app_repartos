@@ -11,7 +11,7 @@ class Product < ApplicationRecord
 
   normalizes :external_code, with: ->(code) { code.to_s.strip.presence }
   validates :external_code, uniqueness: { scope: :company_id }, allow_nil: true
-  validates :name, presence: true
+  validates :name, presence: true, length: { maximum: 100 }
   validates :sale_unit, inclusion: { in: SALE_UNITS }
   validates :price, presence: true, if: -> { historical_key.blank? }
   validates :price, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true

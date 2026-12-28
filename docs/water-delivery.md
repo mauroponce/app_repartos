@@ -4,7 +4,7 @@ La [visión de producto](product-vision.md) es la referencia principal. Super Ad
 
 ## Clientes y apertura
 
-Al dar de alta un cliente nuevo o incorporar uno ya existente en la distribuidora, registrar consumo habitual estimado y recurrencia. Para una cartera existente, anotar los envases declarados en texto libre si se conocen y registrar la deuda inicial o el saldo a favor cuando se conocen. La nota de envases no se usa para calcular un saldo; un saldo monetario cero confirmado no equivale a una apertura monetaria pendiente. Importar CSV/XLSX permite revisar antes de confirmar; no presupongas que los datos ausentes son cero confirmado.
+Al dar de alta un cliente nuevo o incorporar uno ya existente, registrar consumo habitual estimado y recurrencia. Las cantidades iniciales de envases por tipo son opcionales: vacío significa desconocido y `0` confirma cero. La nota libre complementa el registro estructurado. La cuenta monetaria es independiente. Importar CSV/XLSX permite revisar antes de confirmar; no presupongas que los datos ausentes son cero confirmado.
 
 ## Jornada
 
@@ -22,7 +22,7 @@ Los pagos conservan fecha de operación, sincronización o carga y revisión. La
 
 ## Envases por tipo
 
-En el alta de un cliente existente se puede guardar una nota libre sobre los envases que tiene, por ejemplo «3 bidones, 2 sifones». La ficha muestra esa nota. La PWA registra envases devueltos por visita, sin mantener saldos por cliente ni exigir una apertura de envases. Los tipos históricos se conservan para interpretar visitas anteriores; no hay administración de tipos de envase.
+La ficha muestra cantidad confirmada por tipo, variación desde el alta cuando el inicio es desconocido, historial y observaciones libres. Administración confirma o corrige la cantidad real con motivo y usuario. La PWA registra productos entregados y vacíos retirados por tipo; una operación pendiente muestra su proyección como provisoria. Los tipos se crean desde Productos. Los envases en poder no son automáticamente propiedad de la distribuidora ni una deuda.
 
 ## Reportes de productos y exportación
 
@@ -42,7 +42,7 @@ El servicio recibe `stop`, `actor`, `correction_id` UUID, `expected_version`, `r
 
 Reportes presenta visitas atendidas, ventas efectivas por producto, cobros confirmados en ruta y transferencias pendientes según fecha y repartidor. Las correcciones actualizan las cantidades efectivas; los ajustes de cuenta no se suman otra vez a la venta. Una venta con precios históricos faltantes se indica como incompleta. Para exportar desde el reporte se debe filtrar un período explícito de hasta 93 días; el CSV conserva el alcance histórico y el repartidor seleccionado.
 
-El CSV de visitas mantiene una fila por visita y las columnas históricas, con resúmenes de productos previstos, entregados y pendientes. El CSV de productos contiene el detalle por línea. La exportación de clientes incluye la nota de envases declarados; no se exportan saldos de envases por tipo.
+El CSV de visitas mantiene una fila por visita y las columnas históricas, con resúmenes de productos previstos, entregados y pendientes. El CSV de productos contiene el detalle por línea. La exportación de clientes incluye observaciones sobre envases; la ficha y Analizar muestran las cantidades confirmadas por tipo.
 
 ## Recorridos habituales y planificación
 

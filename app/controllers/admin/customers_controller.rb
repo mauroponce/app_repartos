@@ -1,6 +1,6 @@
 module Admin
   class CustomersController < BaseController
-    before_action :set_customer, only: %i[edit update toggle_active]
+    before_action :set_customer, only: %i[edit update toggle_active water_balance correct_water_balance]
 
     def index
       @query = params[:q].to_s.strip
@@ -12,6 +12,14 @@ module Admin
       schedule_customers = current_company.customer_schedules.active.select(:customer_id)
       scope = scope.where(id: schedule_customers) if @recurrence == "with"
       scope = scope.where.not(id: schedule_customers) if @recurrence == "without"
+      if current_company.water_delivery? && %w[known unknown review recover increase].include?(params[:containers])
+        type_id = current_company.returnable_container_types.find(params[:container_type_id]).id if params[:container_type_id].present?
+        from = Date.iso8601(params[:from].to_s) rescue Date.current.beginning_of_week(:monday)
+        to = Date.iso8601(params[:to].to_s) rescue Date.current
+        from, to = Date.current.beginning_of_week(:monday), Date.current unless from <= to && to <= Date.current && from >= Date.current - 2.years
+        scope = scope.merge(ContainerBalances::Insights.new(company: current_company,
+          from: from, to: to).scope_for(params[:containers], type_id: type_id))
+      end
       @total = scope.count
       @page = [ params[:page].to_i, 1 ].max
       @page = [ @page, [ (@total.to_f / 20).ceil, 1 ].max ].min
@@ -39,6 +47,7 @@ module Admin
         .order(*sort_orders).limit(20).offset((@page - 1) * 20)
       if current_company.water_delivery?
         @account_balances = current_company.water_account_entries.where(customer_id: @customers.select(:id)).group(:customer_id).sum(:amount)
+        @container_balances = current_company.customer_container_balances.where(customer_id: @customers.map(&:id)).includes(:returnable_container_type).group_by(&:customer_id)
       end
     end
 
@@ -88,6 +97,7 @@ module Admin
       ActiveRecord::Base.transaction do
         saved = save_customer_and_schedules(@customer)
         if saved
+          save_initial_containers!
           if opening
             amount = (opening[:water_opening_debt] || 0).to_d - (opening[:water_opening_credit] || 0).to_d
             @customer.water_account_entries.create!(company: current_company, actor: current_user,
@@ -105,7 +115,8 @@ module Admin
         load_form_collections
         render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
       end
-    rescue ArgumentError => e
+    rescue ArgumentError, ContainerBalances::SetBalance::InvalidBalance, ActiveRecord::RecordInvalid => e
+      @customer = current_company.customers.new(customer_params) if @customer.persisted? && !current_company.customers.exists?(id: @customer.id)
       @customer.errors.add(:base, e.message)
       load_form_collections
       render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
@@ -143,6 +154,27 @@ module Admin
         previous_usual_driver_id: @customer.usual_driver_id
       ).call
       redirect_to admin_customers_path, notice: @customer.active? ? "Cliente activado." : "Cliente desactivado."
+    end
+
+    def water_balance
+      return head :not_found unless current_company.water_delivery?
+      @container_types = current_company.returnable_container_types.order(:name, :id).to_a
+      @container_balances = @customer.customer_container_balances.index_by(&:returnable_container_type_id)
+      @movements = @customer.water_container_movements.includes(:actor, :returnable_container_type, :stop)
+      @movements = @movements.where(returnable_container_type_id: current_company.returnable_container_types.find(params[:container_type_id]).id) if params[:container_type_id].present?
+      @page = [ params[:page].to_i, 1 ].max
+      @has_more = @movements.offset(@page * 50).exists?
+      @movements = @movements.order(created_at: :desc, id: :desc).limit(50).offset((@page - 1) * 50)
+    end
+
+    def correct_water_balance
+      return head :not_found unless current_company.water_delivery?
+      type = current_company.returnable_container_types.find(params[:container_type_id])
+      ContainerBalances::SetBalance.call(customer: @customer, type: type, quantity: params[:new_balance],
+        actor: current_user, reason: params[:reason])
+      redirect_to water_balance_admin_customer_path(@customer), notice: "Saldo de envases registrado."
+    rescue ContainerBalances::SetBalance::InvalidBalance, ActiveRecord::RecordInvalid => e
+      redirect_to water_balance_admin_customer_path(@customer), alert: e.message
     end
 
     # Consulta puntual a LocationIQ (solo al presionar "Buscar en el mapa")
@@ -185,6 +217,7 @@ module Admin
       @localities = Locality.for_province(@province)
       @drivers = current_company.drivers.order(active: :desc, name: :asc)
       @catalog_products = current_company.products.order(:position, :name).to_a if current_company.water_delivery?
+      @container_types = current_company.returnable_container_types.order(:name, :id).to_a if current_company.water_delivery?
     end
 
     def customer_params
@@ -198,6 +231,16 @@ module Admin
       )
     end
 
+    def save_initial_containers!
+      return unless current_company.water_delivery? && params[:initial_containers].respond_to?(:each_pair)
+      params[:initial_containers].each_pair do |id, raw|
+        next if raw.to_s.strip.empty?
+        type = current_company.returnable_container_types.find(id)
+        ContainerBalances::SetBalance.call(customer: @customer, type: type, quantity: raw,
+          actor: current_user, reason: "Cantidad inicial declarada al incorporar el cliente")
+      end
+    end
+
     def water_opening_selection
       return water_opening_amounts unless current_company.water_delivery?
 
@@ -206,17 +249,13 @@ module Admin
 
       if incorporation == "new"
         @customer.water_account_opening_known = true
-        @customer.container_note = nil
         return nil
       end
 
-      containers = params[:water_containers_status].presence || "none"
       account = params[:water_account_status].presence || (params[:water_opening_known] == "1" ? "legacy" : "pending")
-      raise ArgumentError, "Elegí el estado de los envases." unless %w[none known pending].include?(containers)
       raise ArgumentError, "Elegí el estado de la cuenta corriente." unless %w[none debt credit pending legacy].include?(account)
 
-      @customer.container_note = containers == "known" ? @customer.container_note.to_s.strip.presence : nil
-      raise ArgumentError, "Describí cuántos envases tiene el cliente." if containers == "known" && @customer.container_note.blank?
+      @customer.container_note = @customer.container_note.to_s.strip.presence
 
       opening = case account
       when "none" then { water_opening_debt: nil, water_opening_credit: nil }
@@ -330,10 +369,7 @@ module Admin
           begin
             raise CustomerProducts::UpdateConfiguration::InvalidInput, "La configuración sólo está disponible para reparto de agua." unless current_company.water_delivery?
             rows = params.permit(usual_products: [ :product_id, :quantity ])
-            existing_prices = customer.customer_products.where.not(special_price: nil).map do |entry|
-              { product_id: entry.product_id, price: entry.special_price.to_s("F") }
-            end
-            CustomerProducts::UpdateConfiguration.call(customer: customer, usual_rows: rows[:usual_products], price_rows: existing_prices)
+            CustomerProducts::UpdateConfiguration.call(customer: customer, usual_rows: rows[:usual_products], price_rows: [])
           rescue CustomerProducts::UpdateConfiguration::InvalidInput, ActiveRecord::RecordInvalid => e
             customer.errors.add(:base, e.message)
             raise ActiveRecord::Rollback
@@ -374,6 +410,16 @@ module Admin
         sched.active = true
 
         if rules_param.respond_to?(:[]) && (rule = rules_param[day.to_s]).present?
+          if rule[:next_visit].present?
+            next_visit = Date.iso8601(rule[:next_visit])
+            if next_visit.cwday != day
+              customer.errors.add(:base, "La próxima visita debe coincidir con el día elegido.")
+              return false
+            end
+            sched.starts_on = next_visit
+          end
+          sched.usual_driver_id = rule[:usual_driver_id].presence if rule.key?(:usual_driver_id)
+          sched.usual_order = rule[:usual_order].presence if rule.key?(:usual_order)
           t_mode = TimeWindowable::TIME_WINDOW_MODES.include?(rule[:time_window_mode].to_s) ? rule[:time_window_mode].to_s : "any"
           sched.time_window_mode = t_mode
           sched.preferred_time = t_mode == "preferred" ? rule[:preferred_time].presence : nil

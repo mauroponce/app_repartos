@@ -1,21 +1,24 @@
-<% content_for :title, "Actualizar precios" %>
-<header class="rh-header"><h1>Actualizar precios</h1></header>
-<div class="rh-page"><div class="rh-page-stack">
-  <%= form_with url: preview_prices_admin_products_path, method: :post, data: { turbo: false } do %>
-    <div class="rh-card overflow-x-auto"><table class="rh-table">
-      <thead><tr><th>Seleccionar</th><th>Producto</th><th>Precio anterior</th><th>Nuevo precio (ARS)</th></tr></thead>
-      <tbody><% @products.each do |product| %><tr>
-        <td><%= check_box_tag "product_ids[]", product.id, false, aria: { label: "Seleccionar #{product.name}" } %></td>
-        <td><%= product.name %></td>
-        <td><%= product.price.nil? ? "Sin configurar" : number_to_currency(product.price, unit: "$", separator: ",", delimiter: ".", precision: 2) %></td>
-        <td><%= number_field_tag "prices[#{product.id}]", product.price, min: 0, step: 0.01, class: "rh-input", aria: { label: "Nuevo precio #{product.name}" } %></td>
-      </tr><% end %></tbody>
-    </table></div>
-    <div class="flex flex-wrap items-end gap-3 mt-4">
-      <label class="rh-field"><span>Aumento porcentual opcional</span><%= number_field_tag :percentage, nil, min: 0, max: 10000, step: 0.01, class: "rh-input" %></label>
-      <%= submit_tag "Revisar cambios", class: "btn-primary" %>
-      <%= link_to "Cancelar", admin_products_path, class: "btn-ghost" %>
+<%= turbo_frame_tag "drawer", class: "flex flex-col h-full min-h-0" do %>
+  <div class="flex items-center justify-between px-5 py-4 border-b" style="border-color:var(--stroke)">
+    <div>
+      <h2 class="text-[17px] font-bold">Actualizar precios</h2>
+      <p class="text-[12px]" style="color:var(--muted)">Se aplicará a los productos activos con precio.</p>
     </div>
-    <p class="text-[13px] mt-2" style="color:var(--muted)">El porcentaje se aplica sobre los precios ingresados de los productos seleccionados.</p>
+    <button type="button" class="btn-icon" data-action="drawer#close" aria-label="Cerrar panel"><%= lucide_icon("X") %></button>
+  </div>
+  <%= form_with url: preview_prices_admin_products_path, method: :post, data: { turbo_frame: "drawer" }, class: "flex flex-col flex-1 min-h-0" do %>
+    <%= hidden_field_tag :q, params[:q] if params[:q].present? %>
+    <%= hidden_field_tag :status, params[:status] if params[:status].present? %>
+    <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+      <label class="rh-field"><span>Variación de precio (%)</span>
+        <%= number_field_tag :bulk_percentage, nil, min: -100, max: 10000, step: 0.01, required: true, inputmode: "decimal", placeholder: "Ej. 10 o -5", class: "rh-input", autofocus: true %>
+      </label>
+      <p class="text-[12px]" style="color:var(--muted)">Ingresá un valor negativo para reducir precios. Los importes anteriores y las ventas históricas se conservan.</p>
+      <% if @products.empty? %><p class="text-[13px]">No hay productos activos con precio para actualizar.</p><% end %>
+    </div>
+    <div class="px-5 py-3.5 border-t flex justify-end gap-2" style="border-color:var(--stroke)">
+      <button type="button" class="btn-ghost" data-action="drawer#close">Cancelar</button>
+      <%= submit_tag "Revisar cambios", class: "btn-primary", disabled: @products.empty? %>
+    </div>
   <% end %>
-</div></div>
+<% end %>

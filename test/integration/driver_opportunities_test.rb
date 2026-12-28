@@ -23,7 +23,7 @@ class DriverOpportunitiesTest < ActionDispatch::IntegrationTest
     assert_nil stop.delivery_route
     assert_equal date, stop.scheduled_date
     assert_equal 2, stop.stop_product_lines.find_by!(product: @product).planned_quantity
-    assert_equal 2000, stop.stop_product_lines.find_by!(product: @product).unit_price
+    assert_equal 2500, stop.stop_product_lines.find_by!(product: @product).unit_price
     assert process("create_order", order_payload(date), id: id).idempotent_replay
     assert_equal 1, @company.stops.where(customer: @customer, scheduled_date: date).count
     assert_nil stop.customer_schedule_id
@@ -42,11 +42,11 @@ class DriverOpportunitiesTest < ActionDispatch::IntegrationTest
     stop = result.operation.stop.reload
     assert_equal "delivered", stop.status
     assert_equal @route.id, stop.delivery_route_id
-    assert_equal 4000, stop.water_delivered_value
-    assert_equal 3000, @customer.water_account_balance
+    assert_equal 5000, stop.water_delivered_value
+    assert_equal 4000, @customer.water_account_balance
     assert_equal 1, stop.water_payments.where(method: "cash", status: "confirmed").count
     assert_equal 1, stop.water_payments.where(method: "transfer", status: "pending").count
-    assert_equal 4000, DeliveryRoute.build_day_totals([ @route.reload ])[:water_sales]
+    assert_equal 5000, DeliveryRoute.build_day_totals([ @route.reload ])[:water_sales]
     assert_equal 1000, DeliveryRoute.build_day_totals([ @route.reload ])[:water_cash]
     assert_equal 500, DeliveryRoute.build_day_totals([ @route.reload ])[:water_transfer_pending]
   end
@@ -93,7 +93,7 @@ class DriverOpportunitiesTest < ActionDispatch::IntegrationTest
     assert_equal "rejected", process("create_order", order_payload(Date.current + 1.day)).operation.status
     @company.reload.update!(driver_orders_enabled: true)
     stale = order_payload(Date.current + 1.day)
-    stale[:products][0][:unit_price] = "2500"
+    stale[:products][0][:unit_price] = "2000"
     result = process("create_order", stale)
     assert_equal "rejected", result.operation.status
     assert_match(/precio/, result.operation.error_message)
@@ -115,7 +115,7 @@ class DriverOpportunitiesTest < ActionDispatch::IntegrationTest
     result = process("create_sale", payload, id: id)
     assert_equal "applied", result.operation.status, result.operation.error_message
     assert_equal 1, Water::VisitReturns.new(@company).for_stop(result.operation.stop)[container.id]
-    assert_empty result.operation.stop.water_container_movements
+    assert_equal [ 1 ], result.operation.stop.water_container_movements.pluck(:delta)
     assert process("create_sale", payload, id: id).idempotent_replay
     assert_equal 1, @company.stops.where(customer: @customer, scheduled_date: Date.current).count
   end
@@ -163,7 +163,7 @@ class DriverOpportunitiesTest < ActionDispatch::IntegrationTest
     get driver_opportunities_path, as: :json
     assert_response :success
     assert_equal [ @customer.id ], response.parsed_body.fetch("customers").pluck("id")
-    assert_equal "2000.0", response.parsed_body.fetch("customers").first.fetch("special_prices").fetch(@product.id.to_s)
+    assert_empty response.parsed_body.fetch("customers").first.fetch("special_prices")
     @company.update!(driver_orders_enabled: false, driver_spontaneous_sales_enabled: false)
     get driver_opportunities_path, as: :json
     assert_response :forbidden
@@ -207,11 +207,11 @@ class DriverOpportunitiesTest < ActionDispatch::IntegrationTest
 
   test "cambios de precios pedidos saldos cobros y sugerencias invalidan el catálogo" do
     post session_path, params: { email_address: @driver.email_address, password: "password123" }
-    assert_catalog_changed { @customer.customer_products.find_by!(product: @product).update!(special_price: 2100) }
+    assert_catalog_changed { @customer.customer_products.find_by!(product: @product).update!(usual_quantity: 2) }
     assert_catalog_changed { @product.update!(price: 2600) }
     assert_catalog_changed do
       result = process("create_order", order_payload(Date.current + 1.day).deep_merge(products: [
-        { product_id: @product.id, quantity: 1, unit_price: "2100" } ]))
+        { product_id: @product.id, quantity: 1, unit_price: "2600" } ]))
       assert_equal "applied", result.operation.status, result.operation.error_message
     end
     admin = @company.users.create!(name: "Admin catálogo", email_address: "catalog-balance-admin@test.com",
@@ -247,7 +247,7 @@ class DriverOpportunitiesTest < ActionDispatch::IntegrationTest
 
   def order_payload(date)
     { customer_id: @customer.id, scheduled_date: date.iso8601,
-      products: [ { product_id: @product.id, quantity: 2, unit_price: "2000" } ], notes: "Llamar antes" }
+      products: [ { product_id: @product.id, quantity: 2, unit_price: "2500" } ], notes: "Llamar antes" }
   end
 
   def process(action, payload, id: SecureRandom.uuid)

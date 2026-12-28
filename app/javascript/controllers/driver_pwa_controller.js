@@ -838,7 +838,7 @@ export default class extends Controller {
   }
 
   opportunityPrice(product) {
-    return this.opportunityCustomer?.special_prices?.[String(product.id)] ?? product.price
+    return product.price
   }
 
   renderOpportunityProducts() {
@@ -1006,7 +1006,7 @@ export default class extends Controller {
           snapshot.routes.forEach((route) => {
             const stop = route.stops.find((item) => Number(item.id) === Number(p.stop_id))
             if (stop) {
-              this.applyLocalDynamicOperation(snapshot, stop, p)
+              this.applyLocalDynamicOperation(snapshot, stop, p, op.operation_id)
               stop.postponed_at = null
               stop.postponement_reason = null
               stop.postponement_time = null
@@ -1016,7 +1016,7 @@ export default class extends Controller {
           })
           return
         }
-        if (snapshot.business_type === "water_delivery") this.applyLocalWaterOperation(snapshot, p)
+        if (snapshot.business_type === "water_delivery") this.applyLocalWaterOperation(snapshot, p, op.operation_id)
         snapshot.routes.forEach((r) => {
           const stop = r.stops.find((s) => s.id === p.stop_id)
           if (stop) {
@@ -1177,7 +1177,7 @@ export default class extends Controller {
     finally { this.loadSubmitting = false; this.loadSubmitTarget.disabled = false }
   }
 
-  applyLocalWaterOperation(snapshot, payload) {
+  applyLocalWaterOperation(snapshot, payload, operationId) {
     const allStops = (snapshot.routes || []).flatMap((route) => route.stops || [])
     const target = allStops.find((stop) => stop.id === Number(payload.stop_id))
     if (!target || target.status !== "pending") return
@@ -1190,6 +1190,33 @@ export default class extends Controller {
       stop.account_balance = centsToMoney(moneyToCents(stop.account_balance || 0) + sale - cash)
       stop.pending_transfers = centsToMoney(moneyToCents(stop.pending_transfers || 0) + transfer)
       stop.projected_balance = centsToMoney(moneyToCents(stop.account_balance) - moneyToCents(stop.pending_transfers))
+    })
+    const deltas = new Map()
+    for (const size of [20, 12]) {
+      const type = target.dynamic_catalog?.container_types?.find((item) => item.historical_key === `water_${size}l`)
+      if (type) deltas.set(type.id, Number(payload[`water_delivered_${size}l`] || 0) - Number(payload[`water_returned_${size}l`] || 0))
+    }
+    this.projectLocalContainers(snapshot, target.customer_id, deltas, operationId)
+  }
+
+  projectLocalContainers(snapshot, customerId, deltas, operationId) {
+    snapshot.local_container_operation_ids ||= []
+    if (snapshot.local_container_operation_ids.includes(operationId)) return
+    snapshot.local_container_operation_ids.push(operationId)
+    const customerStops = (snapshot.routes || []).flatMap((route) => route.stops || []).filter((stop) => stop.customer_id === customerId)
+    customerStops.forEach((stop) => {
+      stop.container_balances ||= []
+      deltas.forEach((delta, typeId) => {
+        if (!delta) return
+        let balance = stop.container_balances.find((item) => Number(item.type_id) === Number(typeId))
+        if (!balance) {
+          balance = { type_id: typeId, quantity: 0, opening_known: false, needs_review: false }
+          stop.container_balances.push(balance)
+        }
+        balance.quantity += delta
+        balance.needs_review ||= balance.opening_known && balance.quantity < 0
+      })
+      stop.container_projection_provisional = true
     })
   }
 
@@ -1896,11 +1923,45 @@ export default class extends Controller {
   renderDynamicWater() {
     const partial = this.statusInputTarget.value === "partially_delivered"
     const addable = this.dynamicCatalog.products.filter((product) => product.available_for_delivery && !this.dynamicProducts.some((item) => item.id === product.id))
+    const deliveredByType = new Map()
+    this.dynamicProducts.forEach((product) => {
+      if (product.returnable_container_type_id && product.container_snapshot_known) {
+        const id = Number(product.returnable_container_type_id)
+        deliveredByType.set(id, (deliveredByType.get(id) || 0) + product.delivered * Number(product.containers_per_unit || 0))
+      }
+    })
+    const balances = this.findStop(Number(this.stopIdTarget.value))?.container_balances || []
+    const hasContainers = deliveredByType.size > 0 || this.dynamicReturns.some((type) => type.returned > 0)
     const quantityControl = (kind, id, value, label) => `<div class="flex items-center gap-2"><button type="button" class="btn-ghost min-h-[44px] min-w-[44px]" aria-label="Disminuir ${this.esc(label)}" data-dynamic-kind="${kind}" data-dynamic-id="${id}" data-delta="-1" data-action="driver-pwa#changeDynamicQuantity">−</button><input type="number" min="0" step="1" inputmode="numeric" class="rh-input text-center" aria-label="${this.esc(label)}" value="${value}" data-dynamic-kind="${kind}" data-dynamic-id="${id}" data-action="input->driver-pwa#inputDynamicQuantity"><button type="button" class="btn-ghost min-h-[44px] min-w-[44px]" aria-label="Aumentar ${this.esc(label)}" data-dynamic-kind="${kind}" data-dynamic-id="${id}" data-delta="1" data-action="driver-pwa#changeDynamicQuantity">+</button></div>`
     this.dynamicWaterTarget.innerHTML = `<div class="space-y-3"><div class="font-bold text-[13px]">Productos entregados</div>
       ${this.dynamicProducts.map((p) => `<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--stroke)"><div class="font-semibold">${this.esc(p.name)}</div><div class="text-[12px]" style="color:var(--muted)">Previstos: ${p.planned_quantity} · ${p.unit_price == null ? "Precio sin configurar" : `$${this.esc(p.unit_price)} por ${this.esc({ unit: "unidad", pack: "pack", crate: "cajón" }[p.sale_unit] || p.sale_unit)}`}</div>${quantityControl("delivered", p.id, p.delivered, `Entregados ${p.name}`)}${partial ? `<div class="text-[12px]">Pendientes confirmados</div>${quantityControl("pending", p.id, p.pending, `Pendientes ${p.name}`)}` : ""}</div>`).join("")}
       ${addable.length ? `<details><summary class="btn-ghost min-h-[44px] cursor-pointer">+ Agregar producto</summary><label class="rh-field"><span>Buscar producto</span><input type="search" class="rh-input" data-action="input->driver-pwa#filterDynamicProducts"></label><div>${addable.map((p) => `<button type="button" class="btn-ghost w-full min-h-[44px]" data-dynamic-add="${p.id}" data-search-name="${this.esc(p.name.toLocaleLowerCase())}" data-action="driver-pwa#addDynamicProduct">${this.esc(p.name)} · $${this.esc(p.unit_price)}</button>`).join("")}</div></details>` : ""}
-      <div class="font-bold text-[13px]">Envases devueltos</div>${this.dynamicReturns.map((type) => `<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--stroke)"><div class="font-semibold">${this.esc(type.name)}</div>${quantityControl("returned", type.id, type.returned, `Devueltos ${type.name}`)}</div>`).join("")}</div>`
+      ${this.dynamicReturns.length ? `<details data-container-details ${hasContainers ? "open" : ""}><summary class="font-bold text-[13px] cursor-pointer min-h-[44px] flex items-center">Envases vacíos retirados</summary>
+      ${deliveredByType.size ? `<button type="button" class="btn-ghost min-h-[44px] my-2" data-action="driver-pwa#copyDeliveredReturns">Retiré la misma cantidad que entregué</button>` : ""}
+      ${this.dynamicReturns.map((type) => {
+        const previous = balances.find((balance) => balance.type_id === type.id)
+        const next = Number(previous?.quantity || 0) + (deliveredByType.get(type.id) || 0) - type.returned
+        const provisional = this.findStop(Number(this.stopIdTarget.value))?.container_projection_provisional ? " · Provisorio" : ""
+        const summary = previous?.opening_known ? `Registrados: ${previous.quantity} → ${next}${next < 0 ? " · Revisar diferencia" : ""}${provisional}` : `Saldo inicial sin confirmar${provisional}`
+        return `<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--stroke)"><div class="font-semibold">${this.esc(type.name)}</div>${quantityControl("returned", type.id, type.returned, `Retirados ${type.name}`)}<div class="text-[12px]" style="color:var(--muted)" data-container-summary-id="${type.id}">${summary}</div></div>`
+      }).join("")}</details>` : ""}</div>`
+  }
+
+  copyDeliveredReturns() {
+    if (this.dynamicMode) {
+      const totals = new Map()
+      this.dynamicProducts.forEach((product) => {
+        if (!product.returnable_container_type_id || !product.container_snapshot_known) return
+        const id = Number(product.returnable_container_type_id)
+        totals.set(id, (totals.get(id) || 0) + product.delivered * Number(product.containers_per_unit || 0))
+      })
+      this.dynamicReturns.forEach((type) => { type.returned = totals.get(type.id) || 0 })
+      this.renderDynamicWater()
+    } else {
+      this.waterReturned20Target.value = this.waterDelivered20Target.value || 0
+      this.waterReturned12Target.value = this.waterDelivered12Target.value || 0
+      this.updateWaterPending()
+    }
   }
 
   filterDynamicProducts(event) {
@@ -1923,8 +1984,28 @@ export default class extends Controller {
     const item = input.dataset.dynamicKind === "returned" ? this.dynamicReturns.find((p) => p.id === Number(input.dataset.dynamicId)) : this.dynamicProducts.find((p) => p.id === Number(input.dataset.dynamicId))
     if (!item) return
     item[input.dataset.dynamicKind] = Number.isSafeInteger(value) && value >= 0 && value <= 2147483647 ? value : -1
+    this.updateDynamicContainerSummaries()
     this.updateWaterAccountSummary()
     this.updateClosureLoadWarning()
+  }
+
+  updateDynamicContainerSummaries() {
+    const delivered = new Map()
+    this.dynamicProducts.forEach((product) => {
+      if (!product.returnable_container_type_id || !product.container_snapshot_known) return
+      const id = Number(product.returnable_container_type_id)
+      delivered.set(id, (delivered.get(id) || 0) + product.delivered * Number(product.containers_per_unit || 0))
+    })
+    if ([...delivered.values()].some((value) => value > 0)) this.dynamicWaterTarget.querySelector("[data-container-details]")?.setAttribute("open", "")
+    const stop = this.findStop(Number(this.stopIdTarget.value))
+    this.dynamicReturns.forEach((type) => {
+      const element = this.dynamicWaterTarget.querySelector(`[data-container-summary-id="${type.id}"]`)
+      if (!element) return
+      const previous = stop?.container_balances?.find((balance) => Number(balance.type_id) === type.id)
+      const next = Number(previous?.quantity || 0) + (delivered.get(type.id) || 0) - type.returned
+      const provisional = stop?.container_projection_provisional ? " · Provisorio" : ""
+      element.textContent = previous?.opening_known ? `Registrados: ${previous.quantity} → ${next}${next < 0 ? " · Revisar diferencia" : ""}${provisional}` : `Saldo inicial sin confirmar${provisional}`
+    })
   }
 
   changeDynamicQuantity(event) {
@@ -1967,7 +2048,7 @@ export default class extends Controller {
     return this.dynamicReturns.filter((type) => type.returned > 0).map((type) => ({ container_type_id: type.id, name: type.name, quantity: type.returned }))
   }
 
-  applyLocalDynamicOperation(snapshot, target, payload) {
+  applyLocalDynamicOperation(snapshot, target, payload, operationId) {
     const lines = payload.product_lines || []
     const sale = lines.some((p) => Number(p.delivered_quantity) > 0 && p.unit_price == null) ? null :
       lines.reduce((sum, p) => sum + BigInt(p.delivered_quantity || 0) * moneyToCents(p.unit_price || 0), 0n)
@@ -1983,6 +2064,18 @@ export default class extends Controller {
         stop.projected_balance = centsToMoney(moneyToCents(stop.account_balance) - moneyToCents(stop.pending_transfers))
       })
     }
+    const deltas = new Map()
+    lines.forEach((line) => {
+      if (!line.returnable_container_type_id) return
+      const id = Number(line.returnable_container_type_id)
+      deltas.set(id, (deltas.get(id) || 0) + Number(line.delivered_quantity || 0) * Number(line.containers_per_unit || 0))
+    })
+    const returned = payload.container_returns || []
+    returned.forEach((item) => {
+      const id = Number(item.container_type_id)
+      deltas.set(id, (deltas.get(id) || 0) - Number(item.quantity || 0))
+    })
+    this.projectLocalContainers(snapshot, target.customer_id, deltas, operationId)
     target.local_dynamic_payload = structuredClone(payload)
     target.status = payload.status
     target.pending_sync = true
@@ -2054,6 +2147,17 @@ export default class extends Controller {
       ? `Diferencia respecto de lo habitual: ${pending20} de 20 L · ${pending12} de 12 L. Sólo anotá pendientes si quedaron confirmados.`
       : `Pendientes: ${pending20} de 20 L · ${pending12} de 12 L`
     if (this.isWaterDelivery()) {
+      const summaries = [20, 12].flatMap((size) => {
+        const type = stop.dynamic_catalog?.container_types?.find((item) => item.historical_key === `water_${size}l`)
+        if (!type) return []
+        const delivered = Number(this[`waterDelivered${size}Target`].value || 0)
+        const returned = Number(this[`waterReturned${size}Target`].value || 0)
+        const balance = stop.container_balances?.find((item) => Number(item.type_id) === type.id)
+        if (!balance?.opening_known) return []
+        const next = balance.quantity + delivered - returned
+        return [`${size} L: ${balance.quantity} → ${next}${next < 0 ? " (revisar)" : ""}`]
+      })
+      if (summaries.length) this.waterPendingTarget.textContent += ` Envases registrados: ${summaries.join(" · ")}${stop.container_projection_provisional ? " · Provisorio" : ""}.`
       this.updateWaterAccountSummary()
       this.updateClosureLoadWarning()
     }

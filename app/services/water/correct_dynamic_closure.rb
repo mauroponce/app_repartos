@@ -55,6 +55,13 @@ module Water
         correction = @stop.water_closure_corrections.create!(company: @stop.company, actor: @actor,
           sync_operation: operation, correction_id: @correction_id, reason: @reason,
           request_data: request, before_state: before, after_state: after, sale_difference: difference)
+        old_containers = totals(before)
+        new_containers = totals(after)
+        container_deltas = (old_containers.keys | new_containers.keys).to_h do |id|
+          [ id, new_containers.fetch(id, 0) - old_containers.fetch(id, 0) ]
+        end
+        ContainerBalances::ApplyCorrection.call(stop: @stop, actor: @actor, deltas: container_deltas,
+          reason: @reason, correction: correction)
         apply_lines!(after)
         apply_retry!(after) if @retry
         record_retry_correction!(correction, before, after) if @retry

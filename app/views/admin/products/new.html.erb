@@ -1,3 +1,7 @@
-<% content_for :title, "Nuevo producto" %>
-<header class="rh-header"><h1>Nuevo producto</h1></header>
-<div class="rh-page"><%= render "form" %></div>
+<%= turbo_frame_tag "drawer", class: "flex flex-col h-full min-h-0" do %>
+  <div class="flex items-center justify-between px-5 py-4 border-b" style="border-color:var(--stroke)">
+    <h2 class="text-[17px] font-bold">Agregar producto</h2>
+    <button type="button" class="btn-icon" data-action="drawer#close" aria-label="Cerrar panel"><%= lucide_icon("X") %></button>
+  </div>
+  <%= render "form" %>
+<% end %>

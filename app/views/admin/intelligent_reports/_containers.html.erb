@@ -1,4 +1,17 @@
 <section class="rh-card analysis-pad">
+  <% positions = @data[:container_positions] || {} %>
+  <% if positions[:per_type].present? %>
+    <div class="analysis-card-head"><div><h2>Envases registrados en clientes</h2><p>Cantidades confirmadas por tipo. No indican pérdida ni deuda.</p></div></div>
+    <div class="analysis-table-wrap"><table class="analysis-table"><thead><tr><th>Envase</th><th>En poder de clientes</th></tr></thead><tbody>
+      <% positions[:per_type].each do |item| %><tr><td><%= link_to item[:name], admin_customers_path(containers: "known", container_type_id: item[:id]), class: "analysis-link" %></td><td><%= item[:quantity] %></td></tr><% end %>
+    </tbody></table></div>
+  <% end %>
+  <div class="flex flex-wrap gap-3 text-[12px] mb-4">
+    <%= link_to "#{positions[:unknown_customers] || 0} clientes sin cantidad inicial confirmada", admin_customers_path(containers: "unknown"), class: "analysis-link" %>
+    <%= link_to "#{positions[:review_customers] || 0} diferencias para revisar", admin_customers_path(containers: "review"), class: "analysis-link" %>
+    <%= link_to "#{positions[:recover_customers] || 0} clientes para recuperar envases", admin_customers_path(containers: "recover"), class: "analysis-link" %>
+    <%= link_to "#{positions[:increase_customers] || 0} aumentos de 3 o más envases", admin_customers_path(containers: "increase", from: @start, to: @finish), class: "analysis-link" %>
+  </div>
   <div class="analysis-card-head"><div><h2>Envases en visitas</h2><p>Entregas y devoluciones registradas, incluidas sus correcciones</p></div></div>
   <% if @data[:containers].empty? %><p class="analysis-empty">No hay datos de envases registrados en las visitas del período.</p><% else %>
   <div class="analysis-table-wrap"><table class="analysis-table"><thead><tr><th scope="col">Envase</th><th scope="col">Entregados</th><th scope="col">Retirados</th><th scope="col">Movimiento neto</th></tr></thead><tbody><% @data[:containers].each do |item| %><tr><td><%= item[:name] %></td><td><%= item[:delivered].nil? ? "No disponible" : item[:delivered] %></td><td><%= item[:returned].nil? ? "No disponible" : item[:returned] %></td><td><%= item[:net].nil? ? "No disponible" : item[:net] %></td></tr><% end %></tbody></table></div><% end %>

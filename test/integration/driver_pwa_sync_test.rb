@@ -402,7 +402,7 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     assert_equal "applied", original.operation.status, original.operation.error_message
     assert_equal "conflict", duplicate.operation.status
     counts = [ company.water_account_entries.count, company.water_payments.count, company.water_container_movements.count ]
-    assert_equal [ 2, 2, 0 ], counts
+    assert_equal [ 2, 2, 1 ], counts
     assert_equal 2, company.water_payments.count
     delete session_path
     post session_path, params: { email_address: admin.email_address, password: "password123" }

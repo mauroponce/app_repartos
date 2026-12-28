@@ -8,19 +8,19 @@ En productos históricos de empresas existentes, los campos `companies.water_pri
 
 El escenario comercial aislado conserva sus datos propios. Las nuevas empresas reales no reciben productos ficticios ni precios cero; los precios se cargan desde el catálogo antes de vender. La importación XLSX V2 permite importar productos, consumos y aperturas reales.
 
-## Consumo habitual y precios por cliente
+## Consumo habitual y precios
 
-`customer_products` relaciona cliente y producto de una misma empresa. Una cantidad habitual entera representa una previsión, no una venta ni una reserva; puede coexistir con un precio especial, o existir por separado. El precio especial puede ser cero: sólo `NULL` indica que se usa el precio general vigente. `CustomerProducts::PriceResolver` centraliza esa elección.
+`customer_products` relaciona cliente y producto de una misma empresa. Una cantidad habitual entera representa una previsión, no una venta ni una reserva. El precio de venta vigente sale del catálogo general. Los valores antiguos de `special_price` se conservan como datos históricos, pero no se aplican a nuevas visitas.
 
-La migración verifica los consumos históricos positivos de 20 y 12 L en `customer_products` antes de habilitar visitas nuevas desde el catálogo. En empresas que conservan esos productos históricos, los campos antiguos del cliente siguen sincronizados para las visitas anteriores. Los demás productos usan `customer_products` directamente. Un precio especial puede existir sin consumo habitual.
+La migración verifica los consumos históricos positivos de 20 y 12 L en `customer_products` antes de habilitar visitas nuevas desde el catálogo. En empresas que conservan esos productos históricos, los campos antiguos del cliente siguen sincronizados para las visitas anteriores. Los demás productos usan `customer_products` directamente. Un registro histórico puede conservar un precio especial sin consumo habitual.
 
-Las visitas nuevas congelan el precio especial o general al crearse; las ya materializadas conservan sus precios cuando se sincronizan sus cantidades. Los productos inactivos no se agregan a nuevas visitas; sus datos anteriores permanecen visibles.
+Las visitas nuevas congelan el precio general al crearse; las ya materializadas conservan sus precios cuando se sincronizan sus cantidades. Los productos inactivos no se agregan a nuevas visitas; sus datos anteriores permanecen visibles.
 
 ## Líneas de productos de las visitas
 
 Cada `stop_product_line` pertenece a la misma empresa que la visita y el producto, con una sola línea por producto y visita. Guarda nombre y unidad al crear la línea, cantidades prevista, entregada y pendiente confirmada, precio unitario fijado y si es operativa. El subtotal se calcula como cantidad entregada por precio unitario; no se almacena un segundo importe derivado. Una entrega positiva sin precio produce un subtotal desconocido, no un precio supuesto.
 
-La materialización nueva prepara líneas no operativas para todos los productos activos con consumo habitual, aplicando precio especial o general. El cierre confirmado vuelve operativas esas líneas. Su nombre, unidad, precio y configuración de envases quedan congelados. Una visita sin consumo habitual puede materializarse igualmente.
+La materialización nueva prepara líneas no operativas para todos los productos activos con consumo habitual, aplicando el precio general. El cierre confirmado vuelve operativas esas líneas. Su nombre, unidad, precio y configuración de envases quedan congelados. Una visita sin consumo habitual puede materializarse igualmente.
 
 Para visitas con `catalog_only: false`, los campos históricos de la visita siguen siendo la fuente de verdad y `StopProductLines::LegacyAdapter` los proyecta en líneas. Para visitas con `catalog_only: true`, las líneas son la fuente de verdad de cantidades y precios. El cálculo de venta suma las líneas operativas y la cuenta registra venta y pagos por separado dentro del cierre idempotente. Las devoluciones de envases se registran por tipo.
 
@@ -34,15 +34,15 @@ La migración crea índices y rellena líneas en una transacción; su duración 
 
 Cada empresa de agua define sus tipos de envase; varios productos pueden compartir uno y un producto descartable no tiene ninguno. `containers_per_unit` es un entero positivo, normalmente uno: un pack de seis envases usa seis. Las nuevas líneas de visita congelan el tipo y el factor junto con el producto; un cambio posterior en el catálogo no modifica esa configuración. Las líneas adicionales existentes antes de esta migración quedan con configuración desconocida: no se deduce retroactivamente a partir del catálogo actual.
 
-Las tablas históricas de saldos y movimientos de envases se conservan para consultar registros anteriores. La operación actual no calcula posiciones por cliente ni agrega movimientos a esas tablas. En el alta de una cartera existente, los envases declarados se guardan como nota libre.
+Los saldos y movimientos históricos se conservan. Los cierres nuevos escriben un movimiento transaccional por tipo; la cantidad del cliente se muestra sólo con apertura confirmada. Si el inicio es desconocido se conserva la variación desde el alta sin presentarla como total. Una confirmación posterior registra la diferencia entre la proyección y la cantidad real, sin repetir visitas anteriores. Los retiros que dejan una cantidad negativa se aplican y quedan para revisión. La observación libre sigue disponible.
 
-La PWA registra las devoluciones por visita y conserva el tipo y el factor congelados en las líneas de producto. Los informes y el control de carga usan esas devoluciones y las correcciones de la visita. Los productos pueden seguir referenciando tipos históricos, pero no hay CRUD administrativo de tipos.
+La PWA registra vacíos retirados por visita, ofrece copiar la cantidad entregada y conserva tipo y factor congelados en las líneas. Productos permite elegir ningún envase, uno existente o crear un tipo nuevo; no hay pantalla independiente para administrar tipos. Analizar agrupa cantidades confirmadas por tipo y enlaza a clientes, sin confundir posesión con deuda o pérdida.
 
 ## Contrato de datos y activación controlada (etapa 4A)
 
 La migración habilita `companies.dynamic_delivery_enabled` para las empresas de agua. `stops.catalog_only` y `stops.dynamic_delivery_required` fijan el contrato de cada visita nueva; las anteriores conservan el suyo. Los reintentos heredan ambos valores. Los cierres pendientes versión 2 siguen disponibles para visitas históricas.
 
-El JSON de la hoja diaria mantiene `snapshot_version: 2`. Cada visita de agua incluye `dynamic_catalog`, `contract_version: 3` y `additional_products_enabled`, que refleja la política persistida de esa visita. Cada producto incluye identificador, nombre, unidad, precio decimal, cantidades previstas, entregadas y pendientes, tipo y factor de envase, `active`, `available_for_delivery` y, cuando corresponde, `snapshot_token`. Se muestran los productos activos y las líneas de esa visita, aun si su producto fue desactivado. Los precios y la configuración de las líneas existentes son los congelados; los demás usan el precio especial del cliente o el general. Los tipos de envase se envían con identificador y nombre para registrar devoluciones por visita.
+El JSON de la hoja diaria mantiene `snapshot_version: 2`. Cada visita de agua incluye `dynamic_catalog`, `contract_version: 3` y `additional_products_enabled`, que refleja la política persistida de esa visita. Cada producto incluye identificador, nombre, unidad, precio decimal, cantidades previstas, entregadas y pendientes, tipo y factor de envase, `active`, `available_for_delivery` y, cuando corresponde, `snapshot_token`. Se muestran los productos activos y las líneas de esa visita, aun si su producto fue desactivado. Los precios y la configuración de las líneas existentes son los congelados; los demás usan el precio general. Los tipos de envase se envían con identificador y nombre para registrar devoluciones por visita.
 
 Los comprobantes se emiten para productos activos sin línea prevista en visitas del catálogo pendientes. Precio, nombre y configuración proceden de los mismos datos que se muestran en la respuesta. Se firman para empresa, cliente, visita, repartidor, producto y versión de visita; vencen a los siete días. El cierre utiliza el precio firmado, no uno enviado por el teléfono. La desactivación posterior no invalida un comprobante vigente ni altera las líneas previstas. Un comprobante vencido, manipulado o de otra visita queda en conflicto, con su payload original disponible para revisión; no se confirma ni recalcula silenciosamente la venta.
 
@@ -62,7 +62,7 @@ La pantalla de una visita dinámica usa exclusivamente el catálogo descargado: 
 
 La cola conserva identificador, payload y evidencias en IndexedDB, aislados por empresa y repartidor. El alta de un cierre y sus evidencias es atómica y rechaza identificadores locales repetidos. Las operaciones dinámicas pendientes se proyectan sobre la hoja local y sobre una nueva descarga sin reemplazar el payload; un rechazo requiere revisión administrativa. Conciliar como duplicado no vuelve a aplicar movimientos. No borrar ni revertir colas locales para cambiar el modo.
 
-Las pruebas con Chrome móvil cubren una venta mixta persistida, precio especial, envase compartido y factor de pack, pago parcial, entrega parcial y reintento, devolución sin compra, guardado offline y recuperación con operación pendiente. En la etapa 4B la recarga se verificó recuperando la conexión y bloqueando la sincronización; la reapertura completamente offline se aborda en la etapa 4D. No activar empresas comerciales hasta completar esas verificaciones.
+Las pruebas con Chrome móvil cubren una venta mixta persistida, precio congelado, envase compartido y factor de pack, pago parcial, entrega parcial y reintento, devolución sin compra, guardado offline y recuperación con operación pendiente. En la etapa 4B la recarga se verificó recuperando la conexión y bloqueando la sincronización; la reapertura completamente offline se aborda en la etapa 4D. No activar empresas comerciales hasta completar esas verificaciones.
 
 ## Sincronización y revisión de la etapa 4C
 

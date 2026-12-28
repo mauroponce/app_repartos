@@ -6,7 +6,8 @@ module CustomerProducts
       raise InvalidInput, "La configuración sólo está disponible para reparto de agua." unless customer.company.water_delivery?
 
       usual = parse_rows(usual_rows, :quantity)
-      prices = parse_rows(price_rows, :price)
+      raise InvalidInput, "Los precios especiales ya no se configuran." if Array(price_rows).any?
+      prices = {}
       ids = (usual.keys | prices.keys)
       customer.with_lock do
         products = customer.company.products.where(id: ids).order(:id).lock.index_by { |p| p.id.to_s }
@@ -29,7 +30,8 @@ module CustomerProducts
         customer.update!(legacy)
         existing = customer.customer_products.reload.index_by { |entry| entry.product_id.to_s }
         (existing.keys | ids).each do |id|
-          quantity, price = usual[id], prices[id]
+          quantity = usual[id]
+          price = existing[id]&.special_price
           entry = existing[id] || customer.customer_products.new(company: customer.company, product: products.fetch(id))
           if quantity.nil? && price.nil?
             entry.destroy! if entry.persisted?

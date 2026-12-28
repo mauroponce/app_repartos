@@ -44,5 +44,34 @@ class ReturnableContainersTest < ActiveSupport::TestCase
     assert_not product.valid?
     entry = @customer.customer_container_balances.new(company: @company, returnable_container_type: foreign, quantity: 1, opening_known: true)
     assert_not entry.valid?
+    admin = @company.users.create!(name: "Admin", email_address: "foreign-type-admin@test.com", password: "password123", role: "admin")
+    assert_raises(ContainerBalances::SetBalance::InvalidBalance) do
+      ContainerBalances::SetBalance.call(customer: @customer, type: foreign, quantity: 1,
+        actor: admin, reason: "Recuento inicial verificado")
+    end
+  end
+
+  test "known zero and unknown opening stay distinct and confirmation keeps the movement history" do
+    admin = @company.users.create!(name: "Admin", email_address: "envases-admin@test.com", password: "password123", role: "admin")
+    balance = ContainerBalances::SetBalance.call(customer: @customer, type: @type, quantity: 0,
+      actor: admin, reason: "Conteo inicial verificado")
+    assert balance.opening_known?
+    assert_equal 0, balance.quantity
+    assert_equal "initial", @customer.water_container_movements.last.kind
+
+    other = @company.returnable_container_types.create!(name: "Bidón grande")
+    unknown = @customer.customer_container_balances.create!(company: @company, returnable_container_type: other,
+      quantity: -2, opening_known: false, ledger_write: true)
+    assert_not unknown.opening_known?
+    confirmed = ContainerBalances::SetBalance.call(customer: @customer, type: other, quantity: 3,
+      actor: admin, reason: "Conteo físico confirmado")
+    assert_equal [ true, 3 ], [ confirmed.opening_known?, confirmed.quantity ]
+    assert_equal [ -2, 3, 5 ], @customer.water_container_movements.last.attributes.values_at("balance_before", "balance_after", "delta")
+  end
+
+  test "container names ignore case and repeated spaces" do
+    duplicate = @company.returnable_container_types.new(name: "  SIFÓN  ")
+    assert_not duplicate.valid?
+    assert_includes duplicate.errors[:name], "ya existe en esta empresa"
   end
 end

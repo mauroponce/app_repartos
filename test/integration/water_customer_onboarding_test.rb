@@ -10,12 +10,12 @@ class WaterCustomerOnboardingTest < ActionDispatch::IntegrationTest
     post session_path, params: { email_address: @admin.email_address, password: "Password123!" }
   end
 
-  test "new customer ignores hidden container description" do
+  test "new customer preserves optional container observations" do
     create_customer("Nuevo", water_incorporation: "new", water_containers_status: "known",
       customer: { name: "Nuevo", street: "Mitre", locality_id: @locality.id, container_note: "3 bidones" },
       water_account_status: "debt", water_opening_amount: "100")
     customer = @company.customers.find_by!(name: "Nuevo")
-    assert_nil customer.container_note
+    assert_equal "3 bidones", customer.container_note
     assert customer.water_account_opening_known?
     assert_equal 0, customer.water_account_balance
     assert_empty customer.water_container_movements
@@ -37,6 +37,37 @@ class WaterCustomerOnboardingTest < ActionDispatch::IntegrationTest
     creditor = @company.customers.find_by!(name: "Crédito")
     assert_equal BigDecimal("-75.25"), creditor.water_account_balance
     assert_empty creditor.water_container_movements
+  end
+
+  test "container note stays editable and does not affect the account" do
+    customer = @company.customers.create!(name: "Ficha", street: "Mitre", locality: @locality,
+      container_note: "2 bidones", water_account_opening_known: true)
+    get edit_admin_customer_path(customer), headers: { "Turbo-Frame" => "drawer" }
+    assert_select "textarea[name='customer[container_note]']", text: "2 bidones"
+    patch admin_customer_path(customer), params: { customer: { container_note: "3 sifones de soda" } }
+    assert_redirected_to admin_customers_path
+    assert_equal "3 sifones de soda", customer.reload.container_note
+    assert_equal 0, customer.water_account_balance
+    assert_empty customer.water_account_entries
+    assert_empty customer.water_container_movements
+  end
+
+  test "initial zero and later correction are visible in the customer history" do
+    type = @company.returnable_container_types.find_by!(historical_key: "water_20l")
+    post admin_customers_path, params: { customer: { name: "Envases", street: "Mitre", locality_id: @locality.id },
+      work_mode: "one_off", initial_containers: { type.id.to_s => "0" } }
+    assert_redirected_to admin_customers_path
+    customer = @company.customers.find_by!(name: "Envases")
+    assert_equal [ 0, true ], customer.customer_container_balances.find_by!(returnable_container_type: type).attributes.values_at("quantity", "opening_known")
+
+    patch correct_water_balance_admin_customer_path(customer), params: {
+      container_type_id: type.id, new_balance: "3", reason: "Conteo real confirmado" }
+    assert_redirected_to water_balance_admin_customer_path(customer)
+    assert_equal 3, customer.customer_container_balances.find_by!(returnable_container_type: type).quantity
+    assert_equal [ [ "initial", 0 ], [ "balance_correction", 3 ] ], customer.water_container_movements.order(:id).pluck(:kind, :delta)
+    get water_balance_admin_customer_path(customer)
+    assert_response :success
+    assert_includes response.body, "Conteo real confirmado"
   end
 
   test "pending account can be confirmed without container balances" do
@@ -73,15 +104,15 @@ class WaterCustomerOnboardingTest < ActionDispatch::IntegrationTest
     assert_equal 2, customer.water_account_entries.count
   end
 
-  test "known containers require a description and invalid account amounts are rejected" do
+  test "container note is optional and invalid account amounts are rejected" do
     create_customer("Inválido", water_incorporation: "existing", water_containers_status: "known",
       water_account_status: "debt", water_opening_amount: "100")
-    assert_response :unprocessable_entity
-    assert_not @company.customers.exists?(name: "Inválido")
-    create_customer("Inválido", water_incorporation: "existing", water_containers_status: "none",
+    assert_response :redirect
+    assert_nil @company.customers.find_by!(name: "Inválido").container_note
+    create_customer("Importe inválido", water_incorporation: "existing", water_containers_status: "none",
       water_account_status: "debt", water_opening_amount: "1.234")
     assert_response :unprocessable_entity
-    assert_not @company.customers.exists?(name: "Inválido")
+    assert_not @company.customers.exists?(name: "Importe inválido")
   end
 
   test "general company keeps its existing form and ignores water opening options" do

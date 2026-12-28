@@ -280,6 +280,7 @@
               <% end %>
             </details>
             <div class="font-bold text-[13px]">Envases devueltos</div>
+            <button type="button" class="btn-ghost min-h-[44px]" data-action="driver-pwa#copyDeliveredReturns">Retiré la misma cantidad que entregué</button>
             <% [20, 12].each do |size| %>
               <label class="rh-field"><span><%= size %> L vacíos retirados</span>
                 <input type="number" min="0" step="1" inputmode="numeric" class="rh-input" data-driver-pwa-target="waterReturned<%= size %>" data-action="input->driver-pwa#updateWaterPending">

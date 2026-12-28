@@ -155,7 +155,10 @@ module Imports
           end
 
           row.update!(customer: customer)
-          apply_water_opening!(customer, row, new_customer: customer_previously_new) if @company.water_delivery?
+          if @company.water_delivery?
+            apply_water_opening!(customer, row, new_customer: customer_previously_new)
+            apply_container_openings!(customer, row, new_customer: customer_previously_new)
+          end
         end
 
         @import.update!(status: "completed", completed_at: Time.current)
@@ -175,6 +178,33 @@ module Imports
     end
 
     private
+
+    def apply_container_openings!(customer, row, new_customer:)
+      [ 20, 12 ].each do |size|
+        quantity = row.public_send("water_initial_#{size}l")
+        next if quantity.nil?
+        type = @company.returnable_container_types.find_or_create_by!(historical_key: "water_#{size}l") do |record|
+          record.name = "Bidón #{size} L"
+        end
+        balance = customer.customer_container_balances.find_by(returnable_container_type: type)
+        if balance&.opening_known?
+          raise ArgumentError, "Fila #{row.row_number}: la cantidad inicial de #{size} L difiere del saldo confirmado." unless balance.quantity == quantity
+          next
+        end
+        if !new_customer && customer.water_container_movements.where(returnable_container_type: type).exists?
+          raise ArgumentError, "Fila #{row.row_number}: ya hay movimientos de #{size} L; confirmá el saldo real manualmente."
+        end
+        balance ||= customer.customer_container_balances.new(company: @company, returnable_container_type: type,
+          quantity: 0, opening_known: false)
+        before = balance.quantity
+        balance.ledger_write = true
+        balance.update!(quantity: quantity, opening_known: true)
+        customer.water_container_movements.create!(company: @company, returnable_container_type: type,
+          size_liters: size, actor: @import.uploaded_by, kind: "initial", delta: quantity - before,
+          balance_before: before, balance_after: quantity,
+          reason: "Cantidad inicial de importación ##{@import.id}, fila #{row.row_number}")
+      end
+    end
 
     def apply_water_opening!(customer, row, new_customer:)
       return if row.water_opening_debt.nil? && row.water_opening_credit.nil?

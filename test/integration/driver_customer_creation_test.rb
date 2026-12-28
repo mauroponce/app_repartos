@@ -63,7 +63,7 @@ class DriverCustomerCreationTest < ActionDispatch::IntegrationTest
     assert_equal BigDecimal("-34.6037"), customer.latitude
   end
 
-  test "primera venta de agua no crea un saldo de envases" do
+  test "primera venta de agua conserva saldo inicial desconocido" do
     creation = process("create_customer", customer_payload)
     customer = creation.operation.customer
     water = @company.products.find_by!(historical_key: "water_20l")
@@ -75,7 +75,8 @@ class DriverCustomerCreationTest < ActionDispatch::IntegrationTest
     })
     assert_equal "applied", sale.operation.status, sale.operation.error_message
     assert_equal 0, customer.reload.water_balance_20l
-    assert_empty customer.water_container_movements
+    assert_equal [ 1 ], customer.water_container_movements.pluck(:delta)
+    assert_not customer.customer_container_balances.find_by!(returnable_container_type: water.returnable_container_type).opening_known?
     assert_equal 1000, customer.water_payments.sole.amount
   end
 
@@ -91,8 +92,9 @@ class DriverCustomerCreationTest < ActionDispatch::IntegrationTest
       payments: {}, container_returns: [] }
     sale = process("create_sale", reference)
     assert_equal "applied", sale.operation.status, sale.operation.error_message
-    assert_empty customer.customer_container_balances.where(returnable_container_type: type)
-    assert_empty customer.water_container_movements
+    assert_equal 2, customer.customer_container_balances.find_by!(returnable_container_type: type).quantity
+    assert_not customer.customer_container_balances.find_by!(returnable_container_type: type).opening_known?
+    assert_equal [ 2 ], customer.water_container_movements.pluck(:delta)
     another = process("create_sale", reference.merge(container_returns: [ { container_type_id: type.id, quantity: 1 } ]))
     assert_equal "applied", another.operation.status, another.operation.error_message
     assert_equal 1, Water::VisitReturns.new(@company).for_stop(another.operation.stop)[type.id]

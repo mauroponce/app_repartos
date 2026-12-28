@@ -19,7 +19,7 @@
       <p>Fecha prevista: <%= payload["scheduled_date"] %> · Ruta: <%= current_company.delivery_routes.find_by(id: payload["delivery_route_id"])&.scheduled_date || "Sin ruta" %></p>
       <% Array(payload["products"]).each do |line| %>
         <% product = current_company.products.find_by(id: line["product_id"]) %>
-        <p><%= product&.name || "Producto no disponible" %>: <%= line["quantity"] %> × $<%= line["unit_price"] %> · Precio actual: $<%= current_company.customer_products.find_by(customer_id: payload["customer_id"], product_id: line["product_id"])&.special_price || product&.price || "sin precio" %></p>
+        <p><%= product&.name || "Producto no disponible" %>: <%= line["quantity"] %> × $<%= line["unit_price"] %> · Precio actual: $<%= product&.price || "sin precio" %></p>
       <% end %>
     <% when "collect_payment" %>
       <p>Efectivo: $<%= payload.dig("payments", "cash") || 0 %> · Transferencia: $<%= payload.dig("payments", "transfer") || 0 %></p>

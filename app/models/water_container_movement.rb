@@ -11,7 +11,7 @@ class WaterContainerMovement < ApplicationRecord
   before_validation :assign_legacy_type, on: :create
   validates :size_liters, inclusion: { in: [ 12, 20 ] }, allow_nil: true
   validates :kind, inclusion: { in: %w[initial closure correction balance_correction] }
-  validates :balance_before, :balance_after, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+  validates :balance_before, :balance_after, numericality: { only_integer: true }
   validate :same_company
   validate :valid_container_type
   before_update :prevent_changes

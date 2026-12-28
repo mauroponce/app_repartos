@@ -28,7 +28,8 @@ class Water::WaterProfileClosureTest < ActiveSupport::TestCase
     closure.apply!
     assert_equal 1, @stop.reload.water_returned_20l
     assert_equal 0, @stop.reload.water_pending_20l
-    assert_empty @customer.water_container_movements
+    assert_equal(-1, @customer.water_container_movements.last.delta)
+    assert_equal false, @customer.customer_container_balances.last.opening_known?
   end
 
   test "partial outcome requires explicit pending quantities" do
@@ -41,5 +42,22 @@ class Water::WaterProfileClosureTest < ActiveSupport::TestCase
     valid.validate!
     valid.apply!
     assert_equal 1, @stop.reload.water_pending_20l
+  end
+
+  test "known zero keeps an excessive return and marks it for review" do
+    ContainerBalances::SetBalance.call(customer: @customer, type: @company.returnable_container_types.find_by!(historical_key: "water_20l"),
+      quantity: 0, actor: @admin, reason: "Conteo inicial verificado")
+    closure = Water::ApplyClosure.new(stop: @stop, actor: @admin, sync_operation: nil,
+      payload: { "status" => "no_purchase", "water_returned_20l" => 2 })
+    closure.validate!
+    closure.apply!
+    balance = @customer.customer_container_balances.find_by!(returnable_container_type: @company.returnable_container_types.find_by!(historical_key: "water_20l"))
+    assert_equal(-2, balance.reload.quantity)
+    assert balance.needs_review?
+    assert_equal(-2, @stop.water_container_movements.last.delta)
+    ContainerBalances::SetBalance.call(customer: @customer, type: balance.returnable_container_type,
+      quantity: 0, actor: @admin, reason: "Recuento físico confirmado")
+    assert_equal [ 0, false ], [ balance.reload.quantity, balance.needs_review? ]
+    assert_equal 2, @customer.water_container_movements.last.delta
   end
 end

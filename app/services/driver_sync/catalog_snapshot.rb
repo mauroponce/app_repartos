@@ -6,7 +6,6 @@ module DriverSync
       line_product_ids = stops.flat_map { |stop| stop.stop_product_lines.map(&:product_id) }.uniq
       @products = company.products.where("active = ? OR id IN (?)", true, line_product_ids).includes(:returnable_container_type).order(:position, :id).to_a
       customer_ids = stops.map(&:customer_id).uniq
-      @customer_products = company.customer_products.where(customer_id: customer_ids).index_by { |entry| [ entry.customer_id, entry.product_id ] }
       @types = company.returnable_container_types.order(:id).to_a
     end
 
@@ -19,8 +18,7 @@ module DriverSync
         additional_products_enabled: dynamic,
         products: @products.select { |product| product.active? || lines.key?(product.id) }.map do |product|
           line = lines[product.id]
-          special = @customer_products[[ stop.customer_id, product.id ]]&.special_price
-          price = line ? line.unit_price : (special.nil? ? product.price : special)
+          price = line ? line.unit_price : product.price
           token = if dynamic && line.nil? && product.active? && (stop.catalog_only? || product.historical_key.blank?) && price.present? && stop.status == "pending"
             StopProductLines::SignedProductSnapshot.issue(stop: stop, product: product, actor: @actor, price: price, visit_version: version)
           end

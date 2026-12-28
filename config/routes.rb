@@ -130,6 +130,8 @@ Rails.application.routes.draw do
       end
       member do
         patch :toggle_active
+        get :water_balance, path: "envases"
+        patch :correct_water_balance, path: "envases/corregir"
       end
     end
 

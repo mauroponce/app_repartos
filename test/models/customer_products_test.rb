@@ -21,25 +21,25 @@ class CustomerProductsTest < ActiveSupport::TestCase
     @soda = @company.products.create!(name: "Soda", price: 500)
   end
 
-  test "configurations resolve special zero and general prices independently" do
+  test "configurations use catalog prices and reject new special prices" do
     assert_empty @customer.customer_products
-    configure([ row(@water, 2), row(@soda, 3) ], [ price(@soda, "0") ])
+    configure([ row(@water, 2), row(@soda, 3) ], [])
     assert_equal 2, @customer.reload.water_usual_20l
     assert_equal 3, @customer.customer_products.find_by!(product: @soda).usual_quantity
-    assert_equal 0, CustomerProducts::PriceResolver.call(customer: @customer, product: @soda)
+    assert_equal 500, CustomerProducts::PriceResolver.call(customer: @customer, product: @soda)
     assert_equal 1000, CustomerProducts::PriceResolver.call(customer: @customer, product: @water)
-    configure([ row(@water, 2) ], [ price(@soda, "250.50") ])
-    assert_nil @customer.customer_products.find_by!(product: @soda).usual_quantity
-    assert_equal BigDecimal("250.50"), CustomerProducts::PriceResolver.call(customer: @customer, product: @soda)
+    assert_raises(CustomerProducts::UpdateConfiguration::InvalidInput) { configure([ row(@water, 2) ], [ price(@soda, "250.50") ]) }
     configure([ row(@water, 2) ], [])
+    assert_nil @customer.customer_products.find_by(product: @soda)&.usual_quantity
+    assert_equal 500, CustomerProducts::PriceResolver.call(customer: @customer, product: @soda)
     assert_equal 500, CustomerProducts::PriceResolver.call(customer: @customer, product: @soda)
     @soda.update!(price: 650)
     assert_equal 650, CustomerProducts::PriceResolver.call(customer: @customer, product: @soda)
     assert_equal 2, @customer.customer_products.find_by!(product: @water).usual_quantity
-    configure([], [ price(@water, "0") ])
+    configure([], [])
     assert_equal 0, @customer.reload.water_usual_20l
-    assert_nil @customer.customer_products.find_by!(product: @water).usual_quantity
-    assert_equal 0, CustomerProducts::PriceResolver.call(customer: @customer, product: @water)
+    assert_nil @customer.customer_products.find_by(product: @water)&.usual_quantity
+    assert_equal 1000, CustomerProducts::PriceResolver.call(customer: @customer, product: @water)
   end
 
   test "rejects invalid duplicate foreign and inactive configurations atomically" do

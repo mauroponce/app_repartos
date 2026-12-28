@@ -64,8 +64,6 @@ module Driver
       customers = customer_scope.includes(:locality).order(:name, :id).to_a
       products = full_catalog ? current_company.products.where(active: true).order(:position, :id).to_a : []
       customer_ids = customers.map(&:id)
-      special_prices = current_company.customer_products.where(customer_id: customer_ids, product_id: products.map(&:id))
-        .where.not(special_price: nil).group_by(&:customer_id)
       account_balances = full_catalog ? current_company.water_account_entries.where(customer_id: customer_ids).group(:customer_id).sum(:amount) : {}
       pending_transfers = full_catalog ? current_company.water_payments.where(customer_id: customer_ids, method: "transfer", status: "pending")
         .group(:customer_id).sum(:amount) : {}
@@ -102,7 +100,7 @@ module Driver
           account_opening_known: full_catalog && customer.water_account_opening_known?,
           account_balance: full_catalog && customer.water_account_opening_known? ? account_balances.fetch(customer.id, 0).to_d.to_s("F") : nil,
           pending_transfers: full_catalog && customer.water_account_opening_known? ? pending_transfers.fetch(customer.id, 0).to_d.to_s("F") : nil,
-          special_prices: (special_prices[customer.id] || []).to_h { |entry| [ entry.product_id, entry.special_price.to_s("F") ] },
+          special_prices: {},
           pending_visits: (pending_visits[customer.id] || []).map { |stop| {
             id: stop.id, date: stop.scheduled_date.iso8601,
             own_route: stop.delivery_route&.driver_id == current_user.id

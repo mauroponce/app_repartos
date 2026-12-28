@@ -33,6 +33,7 @@ Si una propuesta de implementación agrega complejidad ajena al reparto diario d
    - Cada parada soporta campos opcionales sin catálogo de SKUs: `numero_remito`, `resumen_mercaderia` (texto libre), `bultos`, `peso_kg`, `monto_a_cobrar`, `notas`.
 6. **PWA del repartidor:** Listado de paradas del día, navegación externa (Google Maps / Waze), cierre (`delivered`, `partially_delivered`, `not_delivered`, `rescheduled` y `no_purchase` sólo para agua), cobranza/observaciones y evidencia opcional (`photo` / `signature`).
 7. **Entregas importadas:** `Delivery` identifica cada entrega/remito y `Stop` representa la visita compartida; `DeliveryAttempt` conserva el vínculo histórico con cada visita. Hay exportación del estado vigente de entregas y exportación de visitas/cobros por jornada. Ver los circuitos vigentes en `docs/product-vision.md` y `docs/water-delivery.md`.
+8. **Envases retornables en agua:** Los tipos se configuran desde Productos y se pueden compartir; packs usan un factor por unidad. Cada cliente tiene cantidades por tipo, con apertura conocida o desconocida. Cierres y correcciones escriben movimientos auditados e idempotentes. Una cantidad registrada expresa posesión, no deuda ni propiedad; la cuenta monetaria sigue separada. `general_delivery` no muestra este control.
 
 ## Exclusiones estrictas (NUNCA implementar)
 - **NO** cargar automáticamente datos ficticios en cuentas reales, seeds de ejemplo por defecto, tours guiados ni checklists de onboarding. Se permite un escenario ficticio opcional, aislado y reproducible para ventas.

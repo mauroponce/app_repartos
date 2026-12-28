@@ -36,16 +36,17 @@ class Imports::WaterOpeningTest < ActiveSupport::TestCase
   end
 
 
-  test "reimportación conserva apertura y nota de envases sin movimientos" do
+  test "reimportación distinta rechaza reemplazar la apertura de envases" do
     first = make_import(debt: 6000)
     first.rows.sole.update!(water_initial_20l: 3, water_initial_12l: 0)
     Imports::CommitImport.new(first).call
     customer = @company.customers.find_by!(external_code: "0007")
     second = make_import(debt: 6000)
     second.rows.sole.update!(water_initial_20l: 8, water_initial_12l: 4)
-    Imports::CommitImport.new(second).call
+    assert_raises(ArgumentError) { Imports::CommitImport.new(second).call }
     assert_equal "3 bidones de 20 L, 0 bidones de 12 L", customer.reload.container_note
-    assert_empty customer.water_container_movements
+    assert_equal [ 3, 0 ], [ 20, 12 ].map { |size| customer.customer_container_balances.find_by!(returnable_container_type: @company.returnable_container_types.find_by!(historical_key: "water_#{size}l")).quantity }
+    assert_equal 2, customer.water_container_movements.count
     assert_equal 1, customer.water_account_entries.where(kind: "opening").count
   end
 
@@ -66,13 +67,14 @@ class Imports::WaterOpeningTest < ActiveSupport::TestCase
     assert_equal 6000, @company.customers.find_by!(external_code: "0007").water_account_balance
   end
 
-  test "imported zero containers are kept as text without a movement" do
+  test "imported zero containers are a known structured opening" do
     batch = make_import(debt: nil)
     batch.rows.sole.update!(water_initial_20l: 0)
     Imports::CommitImport.new(batch).call
     customer = @company.customers.find_by!(external_code: "0007")
     assert_equal "0 bidones de 20 L", customer.container_note
-    assert_empty customer.water_container_movements
+    assert_equal [ 0, true ], customer.customer_container_balances.first.attributes.values_at("quantity", "opening_known")
+    assert_equal 1, customer.water_container_movements.count
     assert_not customer.water_account_opening_known?
   end
 

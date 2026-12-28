@@ -358,7 +358,7 @@ class Water::AccountTest < ActiveSupport::TestCase
     assert_equal "applied", result.operation.status, result.operation.error_message
     assert_equal "no_purchase", @stop.reload.status
     assert_equal 1, @stop.reload.water_returned_20l
-    assert_empty @customer.water_container_movements
+    assert_equal [ -1 ], @customer.water_container_movements.pluck(:delta)
     assert_equal 4000, @customer.water_account_balance
     assert_equal 0, @stop.water_account_entries.where(kind: "sale").count
   end
@@ -382,7 +382,7 @@ class Water::AccountTest < ActiveSupport::TestCase
       status: "delivered", delivered_20l: 1, delivered_12l: 0,
       returned_20l: 0, returned_12l: 0).call
     assert_equal 1, @stop.reload.water_delivered_20l
-    assert_empty @customer.water_container_movements
+    assert_equal [ -1 ], @customer.water_container_movements.order(:id).pluck(:delta)
     assert_equal 5_000, @customer.water_account_balance
     assert_equal %w[sale adjustment], @stop.water_account_entries.order(:id).pluck(:kind)
     assert_equal(-5_000, @stop.water_account_entries.find_by!(kind: "adjustment").amount)

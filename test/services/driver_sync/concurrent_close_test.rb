@@ -92,6 +92,53 @@ class DriverSync::ConcurrentCloseTest < ActiveSupport::TestCase
     assert_empty @company.water_container_movements.where(kind: "closure")
   end
 
+  test "two devices closing one water delivery visit create one container movement" do
+    water_company = Company.create!(name: "Agua concurrente", province_name: "Buenos Aires",
+      business_type: "water_delivery", water_price_20l: 4500, water_price_12l: 3000)
+    driver = water_company.users.create!(name: "Chofer agua", email_address: "water-device-#{SecureRandom.hex(5)}@test.com",
+      password: "Password123!", role: "driver")
+    customer = water_company.customers.create!(name: "Local agua", street: "Maipú", locality: @locality)
+    route = water_company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
+    stop = water_company.stops.create!(scheduled_date: Date.current, customer: customer, delivery_route: route,
+      water_planned_20l: 1, water_unit_price_20l: 4500)
+    gate = Queue.new
+    results = Queue.new
+    threads = 2.times.map do
+      Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do
+          gate.pop
+          result = DriverSync::ProcessOperation.new(user: User.find(driver.id), params: {
+            operation_id: SecureRandom.uuid, action: "close_stop",
+            payload: { stop_id: stop.id, payload_version: 2, water_visit_version: stop.water_visit_version,
+              status: "delivered", water_delivered_20l: 1, payments: {} }
+          }).call
+          results << result.operation.status
+        end
+      end
+    end
+    2.times { gate << true }
+    threads.each(&:join)
+    assert_equal %w[applied conflict], 2.times.map { results.pop }.sort
+    assert_equal [ 1 ], water_company.water_container_movements.where(kind: "closure").pluck(:delta)
+    balance = customer.customer_container_balances.find_by!(returnable_container_type: water_company.returnable_container_types.find_by!(historical_key: "water_20l"))
+    assert_equal 1, balance.quantity
+    assert_not balance.opening_known?
+  ensure
+    threads&.each(&:join)
+    if water_company&.persisted?
+      WaterAccountEntry.where(company_id: water_company.id).delete_all
+      WaterPayment.where(company_id: water_company.id).delete_all
+      WaterContainerMovement.where(company_id: water_company.id).delete_all
+      SyncOperation.where(company_id: water_company.id).delete_all
+      water_company.stops.destroy_all
+      water_company.delivery_routes.destroy_all
+      water_company.customers.destroy_all
+      water_company.users.destroy_all
+      water_company.incident_causes.destroy_all
+      water_company.destroy!
+    end
+  end
+
   test "administrator reassignment loaded before a close cannot reopen the visit" do
     admin = @company.users.create!(name: "Admin", email_address: "admin-#{SecureRandom.hex(5)}@test.com",
       password: "Password123!", role: "admin")

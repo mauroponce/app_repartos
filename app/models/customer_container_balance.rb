@@ -7,9 +7,8 @@ class CustomerContainerBalance < ApplicationRecord
   belongs_to :returnable_container_type
 
   validates :returnable_container_type_id, uniqueness: { scope: [ :company_id, :customer_id ] }
-  validates :quantity, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 2_147_483_647 }
+  validates :quantity, numericality: { only_integer: true, greater_than_or_equal_to: -2_147_483_647, less_than_or_equal_to: 2_147_483_647 }
   validate :same_company
-  validate :historical_matches_customer
   validate :dynamic_changes_use_ledger
   validate :identity_unchanged, on: :update
   before_destroy :prevent_direct_destroy
@@ -22,17 +21,9 @@ class CustomerContainerBalance < ApplicationRecord
     end
   end
 
-  def historical_matches_customer
-    return if customer.nil? || returnable_container_type&.historical_key.blank?
-    size = returnable_container_type.historical_key.delete_prefix("water_")
-    if quantity != customer.public_send("water_balance_#{size}") || opening_known != customer.public_send("water_balance_#{size}_known")
-      errors.add(:base, "El saldo histórico debe coincidir con el cliente")
-    end
-  end
-
   def dynamic_changes_use_ledger
-    return if returnable_container_type.nil? || returnable_container_type.historical_key.present? || ledger_write
-    if new_record? || will_save_change_to_quantity? || will_save_change_to_opening_known?
+    return if ledger_write
+    if new_record? || will_save_change_to_quantity? || will_save_change_to_opening_known? || will_save_change_to_needs_review?
       errors.add(:base, "El saldo debe modificarse mediante un movimiento de envases")
     end
   end

@@ -123,18 +123,19 @@ class Imports::CommitWaterWorkbookV2Test < ActiveSupport::TestCase
     assert_equal 100, @company.water_account_entries.first.amount
   end
 
-  test "conserva la nota de envase inicial en una reimportación" do
+  test "conserva la apertura estructurada de envases en una reimportación" do
     parsed = small
     parsed.container_types << row("Código tipo de envase" => "E", "Identidad histórica" => "water_20l")
     parsed.opening_containers << row("Código cliente" => "1", "Código tipo de envase" => "E", "Cantidad inicial" => 0)
     commit(parsed, approve(parsed), "container-zero")
     customer = @company.customers.find_by!(external_code: "1")
-    assert_match(/0 /, customer.container_note)
+    balance = customer.customer_container_balances.find_by!(returnable_container_type: @company.returnable_container_types.find_by!(historical_key: "water_20l"))
+    assert_equal [ 0, true ], [ balance.quantity, balance.opening_known? ]
     reapproval = approve(parsed)
     assert_equal :unchanged, reapproval.preview.container_openings.first[:action]
     commit(parsed, reapproval, "container-zero-reimport")
-    assert_match(/0 /, customer.reload.container_note)
-    assert_empty customer.water_container_movements
+    assert_equal [ 0, true ], [ balance.reload.quantity, balance.opening_known? ]
+    assert_equal 1, customer.water_container_movements.count
   end
 
   test "rechaza reutilizar un identificador con otros datos" do

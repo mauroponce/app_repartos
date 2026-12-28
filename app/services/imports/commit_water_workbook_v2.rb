@@ -114,7 +114,7 @@ module Imports
           customer.update!("water_usual_#{product.historical_key.delete_prefix('water_')}" => quantity)
         end
         record = customer.customer_products.find_or_initialize_by(company: @company, product: product)
-        record.assign_attributes(item[:effective].slice(:usual_quantity, :special_price))
+        record.assign_attributes(item[:effective].slice(:usual_quantity))
         record.save!
       end
     end
@@ -137,7 +137,20 @@ module Imports
         customer = @customers.fetch(item[:references][:customer_code])
         type = @containers.fetch(item[:references][:container_code])
         quantity = item[:effective][:quantity]
-        customer.update!(container_note: [ customer.container_note, "#{quantity} #{type.name}" ].compact_blank.join(", "))
+        balance = customer.customer_container_balances.find_by(returnable_container_type_id: type.id)
+        unless balance
+          balance = customer.customer_container_balances.new(company: @company, returnable_container_type: type,
+            quantity: 0, opening_known: false)
+          balance.ledger_write = true
+          balance.save!
+        end
+        before = balance.quantity
+        balance.ledger_write = true
+        balance.update!(quantity: quantity, opening_known: true)
+        customer.water_container_movements.create!(company: @company, returnable_container_type: type,
+          size_liters: type.historical_key&.delete_prefix("water_")&.delete_suffix("l")&.to_i,
+          actor: domain_actor, kind: "initial", delta: quantity - before, balance_before: before,
+          balance_after: quantity, reason: "Cantidad inicial de importación V2 ##{@batch.id}")
         WaterWorkbookV2Opening.create!(company: @company, customer: customer, water_workbook_v2_import: @batch,
           returnable_container_type: type, kind: "container", quantity: quantity)
       end

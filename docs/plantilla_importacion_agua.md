@@ -27,7 +27,7 @@ Cada cliente ocupa una fila; el código es único y vincula sus recorridos. Los 
 
 Los importes admiten enteros (`1234`), hasta dos decimales con coma (`1234,50`) o punto (`1234.50`), y miles con punto únicamente acompañados de coma decimal (`1.234,50`). Se admite el símbolo `$`. `1.234` es ambiguo y se rechaza. No se permiten importes negativos ni deuda y saldo a favor positivos simultáneamente.
 
-Un campo vacío representa información desconocida; en una actualización conserva el dato existente. `0` confirma un valor conocido igual a cero. Los saldos y envases existentes no se reemplazan automáticamente: deben revisarse según el circuito vigente. No inventes saldos ni cantidades. Calle y altura son independientes: `Ruta 3` con `s/n` conserva el nombre completo de la calle.
+Un campo vacío representa información desconocida; en una actualización conserva el dato existente. `0` confirma un valor conocido igual a cero. Los envases iniciales informados se registran por tipo con movimiento de apertura; los saldos ya confirmados no se reemplazan automáticamente. Si hubo movimientos, la diferencia requiere revisión manual. No inventes saldos ni cantidades. Calle y altura son independientes: `Ruta 3` con `s/n` conserva el nombre completo de la calle.
 
 ## Hoja RECORRIDOS
 

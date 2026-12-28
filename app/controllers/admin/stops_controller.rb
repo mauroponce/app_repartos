@@ -640,7 +640,7 @@ module Admin
       fields = %i[scheduled_date delivery_route_id customer_id notes time_window_mode preferred_time window_start window_end]
       if current_company.water_delivery?
         fields += %i[water_demand_confirmed]
-        fields += %i[water_planned_20l water_planned_12l] unless (@stop&.persisted? ? @stop.catalog_only? : current_company.water_catalog_only?)
+        fields += %i[water_planned_20l water_planned_12l] unless @stop&.persisted? ? @stop.catalog_only? : current_company.water_catalog_only?
       else
         fields += %i[remito_number merchandise_summary packages_count weight_kg amount_to_collect]
         fields += %i[water_planned_20l water_planned_12l] if current_company.water_enabled?

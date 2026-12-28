@@ -1,13 +1,31 @@
-<% content_for :title, "Revisar precios" %>
-<header class="rh-header"><h1>Revisar precios</h1></header>
-<div class="rh-page"><%= form_with url: update_prices_admin_products_path, method: :patch do %>
-  <div class="rh-card overflow-x-auto"><table class="rh-table"><thead><tr><th>Producto</th><th>Precio anterior</th><th>Precio nuevo</th></tr></thead>
-    <tbody><% @changes.each do |change| %><tr>
-      <td><%= change[:product].name %></td>
-      <td><%= change[:old_price].nil? ? "Sin configurar" : number_to_currency(change[:old_price], unit: "$", separator: ",", delimiter: ".", precision: 2) %></td>
-      <td><%= number_to_currency(change[:new_price], unit: "$", separator: ",", delimiter: ".", precision: 2) %>
-        <%= hidden_field_tag "changes[#{change[:product].id}][old_price]", change[:old_price]&.to_s("F") %>
-        <%= hidden_field_tag "changes[#{change[:product].id}][new_price]", change[:new_price].to_s("F") %></td>
-    </tr><% end %></tbody></table></div>
-  <div class="flex gap-2 mt-4"><%= submit_tag "Confirmar cambios", class: "btn-primary" %><%= link_to "Volver", prices_admin_products_path, class: "btn-ghost" %></div>
-<% end %></div>
+<%= turbo_frame_tag "drawer", class: "flex flex-col h-full min-h-0" do %>
+  <div class="flex items-center justify-between px-5 py-4 border-b" style="border-color:var(--stroke)">
+    <div>
+      <h2 class="text-[17px] font-bold">Revisar nuevos precios</h2>
+      <p class="text-[12px]" style="color:var(--muted)"><%= @changes.size %> productos afectados</p>
+    </div>
+    <button type="button" class="btn-icon" data-action="drawer#close" aria-label="Cerrar panel"><%= lucide_icon("X") %></button>
+  </div>
+  <%= form_with url: update_prices_admin_products_path, method: :patch, data: { turbo_frame: "_top" }, class: "flex flex-col flex-1 min-h-0" do %>
+    <%= hidden_field_tag :active_only, "1" if params[:bulk_percentage].present? %>
+    <%= hidden_field_tag :q, params[:q] if params[:q].present? %>
+    <%= hidden_field_tag :status, params[:status] if params[:status].present? %>
+    <div class="flex-1 overflow-y-auto px-5 py-4">
+      <% @changes.each do |change| %>
+        <div class="py-3 border-b flex items-center justify-between gap-3" style="border-color:var(--stroke)">
+          <span class="font-semibold text-[13px]"><%= change[:product].name %></span>
+          <span class="text-right whitespace-nowrap">
+            <small class="block line-through" style="color:var(--muted)"><%= change[:old_price].nil? ? "Sin configurar" : number_to_currency(change[:old_price], unit: "$", separator: ",", delimiter: ".", precision: 2) %></small>
+            <strong><%= number_to_currency(change[:new_price], unit: "$", separator: ",", delimiter: ".", precision: 2) %></strong>
+          </span>
+          <%= hidden_field_tag "changes[#{change[:product].id}][old_price]", change[:old_price]&.to_s("F") %>
+          <%= hidden_field_tag "changes[#{change[:product].id}][new_price]", change[:new_price].to_s("F") %>
+        </div>
+      <% end %>
+    </div>
+    <div class="px-5 py-3.5 border-t flex justify-end gap-2" style="border-color:var(--stroke)">
+      <%= link_to "Volver", prices_admin_products_path(q: params[:q], status: params[:status]), data: { turbo_frame: "drawer" }, class: "btn-ghost" %>
+      <%= submit_tag "Confirmar cambios", class: "btn-primary" %>
+    </div>
+  <% end %>
+<% end %>

@@ -89,7 +89,9 @@ class LocalitiesAndOnboardingTest < ActionDispatch::IntegrationTest
     end
     company = Company.find_by!(name: "Agua Sur")
     assert company.water_delivery?
-    assert_equal [ 20 ], company.water_sizes
+    assert_empty company.water_sizes
+    assert_empty company.products
+    assert_empty company.returnable_container_types
     assert_equal 0, company.customers.count
     patch super_admin_company_path(company), params: { company: { business_type: "general_delivery" } }
     assert_response :unprocessable_entity

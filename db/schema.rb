@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_28_230000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -70,7 +70,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.index ["product_id"], name: "index_commercial_opportunities_on_product_id"
     t.index ["result_stop_id"], name: "index_commercial_opportunities_on_result_stop_id"
     t.index ["source_stop_id"], name: "index_commercial_opportunities_on_source_stop_id"
-    t.check_constraint "result_action IS NULL OR (result_action::text = ANY (ARRAY['create_order'::character varying, 'create_sale'::character varying, 'close_stop'::character varying]::text[]))", name: "commercial_opportunities_valid_result_action"
+    t.check_constraint "result_action IS NULL OR (result_action::text = ANY (ARRAY['create_order'::character varying::text, 'create_sale'::character varying::text, 'close_stop'::character varying::text]))", name: "commercial_opportunities_valid_result_action"
   end
 
   create_table "companies", force: :cascade do |t|
@@ -118,13 +118,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.index ["depot_locality_id"], name: "index_companies_on_depot_locality_id"
     t.check_constraint "NOT commercial_suggestions_enabled OR business_type::text = 'water_delivery'::text", name: "companies_commercial_suggestions_water_only"
     t.check_constraint "NOT dynamic_delivery_enabled OR business_type::text = 'water_delivery'::text", name: "companies_dynamic_delivery_water_only"
-    t.check_constraint "business_type::text = ANY (ARRAY['general_delivery'::character varying, 'water_delivery'::character varying]::text[])", name: "companies_valid_business_type"
+    t.check_constraint "business_type::text = ANY (ARRAY['general_delivery'::character varying::text, 'water_delivery'::character varying::text])", name: "companies_valid_business_type"
     t.check_constraint "commercial_delay_multiplier >= 1.3 AND commercial_delay_multiplier <= 2.5", name: "companies_commercial_delay_multiplier_valid"
     t.check_constraint "commercial_min_purchases >= 4 AND commercial_min_purchases <= 8", name: "companies_commercial_min_purchases_valid"
     t.check_constraint "default_departure_time::text ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text AND default_service_minutes >= 0 AND default_service_minutes <= 240", name: "companies_valid_routing_defaults"
     t.check_constraint "depot_latitude IS NULL AND depot_longitude IS NULL OR depot_latitude IS NOT NULL AND depot_longitude IS NOT NULL AND depot_latitude >= '-90'::integer::numeric AND depot_latitude <= 90::numeric AND depot_longitude >= '-180'::integer::numeric AND depot_longitude <= 180::numeric", name: "companies_valid_depot_coordinates"
-    t.check_constraint "load_control_mode::text = ANY (ARRAY['off'::character varying, 'informative'::character varying, 'strict'::character varying]::text[])", name: "companies_valid_load_control_mode"
-    t.check_constraint "report_email_frequency::text = ANY (ARRAY['daily'::character varying, 'weekly'::character varying]::text[])", name: "companies_report_frequency_valid"
+    t.check_constraint "load_control_mode::text = ANY (ARRAY['off'::character varying::text, 'informative'::character varying::text, 'strict'::character varying::text])", name: "companies_valid_load_control_mode"
+    t.check_constraint "report_email_frequency::text = ANY (ARRAY['daily'::character varying::text, 'weekly'::character varying::text])", name: "companies_report_frequency_valid"
     t.check_constraint "report_email_hour >= 0 AND report_email_hour <= 23", name: "companies_report_hour_valid"
     t.check_constraint "water_price_20l >= 0::numeric AND water_price_12l >= 0::numeric AND (business_type::text = 'water_delivery'::text AND water_enabled AND (water_catalog_only AND dynamic_delivery_enabled OR NOT water_catalog_only AND (water_20l_enabled OR water_12l_enabled) AND (NOT water_20l_enabled OR water_price_20l IS NOT NULL) AND (NOT water_12l_enabled OR water_price_12l IS NOT NULL)) OR business_type::text = 'general_delivery'::text AND NOT water_catalog_only AND (NOT water_enabled OR water_price_20l IS NOT NULL AND water_price_12l IS NOT NULL))", name: "companies_valid_water_prices"
   end
@@ -137,10 +137,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.boolean "opening_known", default: false, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.boolean "needs_review", default: false, null: false
     t.index ["company_id", "customer_id", "returnable_container_type_id"], name: "index_customer_container_balances_unique", unique: true
+    t.index ["company_id", "needs_review"], name: "index_container_balances_review"
     t.index ["company_id", "returnable_container_type_id"], name: "index_customer_container_balances_type"
     t.index ["company_id"], name: "index_customer_container_balances_on_company_id"
-    t.check_constraint "quantity >= 0", name: "container_balances_nonnegative"
   end
 
   create_table "customer_import_rows", force: :cascade do |t|
@@ -391,7 +392,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.index ["delivery_route_id", "occurred_at"], name: "idx_delivery_route_events_on_route_and_occurred_at"
     t.index ["delivery_route_id"], name: "index_delivery_route_events_on_delivery_route_id"
     t.index ["driver_id"], name: "index_delivery_route_events_on_driver_id"
-    t.check_constraint "kind::text = ANY (ARRAY['created'::character varying, 'published'::character varying, 'driver_changed'::character varying, 'vehicle_changed'::character varying, 'started'::character varying, 'incident_reported'::character varying, 'completed'::character varying, 'stop_corrected'::character varying]::text[])", name: "delivery_route_events_valid_kind"
+    t.check_constraint "kind::text = ANY (ARRAY['created'::character varying::text, 'published'::character varying::text, 'driver_changed'::character varying::text, 'vehicle_changed'::character varying::text, 'started'::character varying::text, 'incident_reported'::character varying::text, 'completed'::character varying::text, 'stop_corrected'::character varying::text])", name: "delivery_route_events_valid_kind"
   end
 
   create_table "delivery_routes", force: :cascade do |t|
@@ -455,7 +456,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.index ["company_id", "category", "position"], name: "index_incident_causes_on_company_category_position"
     t.index ["company_id"], name: "index_incident_causes_on_company_id"
     t.check_constraint "\"position\" >= 0", name: "incident_causes_nonnegative_position"
-    t.check_constraint "category::text = ANY (ARRAY['visit'::character varying, 'goods'::character varying, 'route'::character varying]::text[])", name: "incident_causes_valid_category"
+    t.check_constraint "category::text = ANY (ARRAY['visit'::character varying::text, 'goods'::character varying::text, 'route'::character varying::text])", name: "incident_causes_valid_category"
   end
 
   create_table "incident_events", force: :cascade do |t|
@@ -472,7 +473,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.index ["company_id"], name: "index_incident_events_on_company_id"
     t.index ["incident_id", "occurred_at"], name: "index_incident_events_on_incident_id_and_occurred_at"
     t.index ["incident_id"], name: "index_incident_events_on_incident_id"
-    t.check_constraint "kind::text = ANY (ARRAY['reported'::character varying, 'taken'::character varying, 'note'::character varying, 'rescheduled'::character varying, 'resolved'::character varying, 'dismissed'::character varying]::text[])", name: "incident_events_valid_kind"
+    t.check_constraint "kind::text = ANY (ARRAY['reported'::character varying::text, 'taken'::character varying::text, 'note'::character varying::text, 'rescheduled'::character varying::text, 'resolved'::character varying::text, 'dismissed'::character varying::text])", name: "incident_events_valid_kind"
   end
 
   create_table "incidents", force: :cascade do |t|
@@ -519,11 +520,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.index ["stop_id"], name: "index_incidents_on_stop_id"
     t.index ["vehicle_id"], name: "index_incidents_on_vehicle_id"
     t.check_constraint "(delivered_packages_count IS NULL OR delivered_packages_count >= 0) AND (pending_packages_count IS NULL OR pending_packages_count >= 0)", name: "incidents_nonnegative_packages"
-    t.check_constraint "category::text = ANY (ARRAY['visit'::character varying, 'goods'::character varying, 'route'::character varying]::text[])", name: "incidents_valid_category"
+    t.check_constraint "category::text = ANY (ARRAY['visit'::character varying::text, 'goods'::character varying::text, 'route'::character varying::text])", name: "incidents_valid_category"
     t.check_constraint "latitude IS NULL AND longitude IS NULL OR latitude IS NOT NULL AND longitude IS NOT NULL AND latitude >= '-90'::integer::numeric AND latitude <= 90::numeric AND longitude >= '-180'::integer::numeric AND longitude <= 180::numeric", name: "incidents_valid_coordinates"
-    t.check_constraint "outcome::text = ANY (ARRAY['not_delivered'::character varying, 'partial'::character varying, 'pending_visit'::character varying, 'route_issue'::character varying]::text[])", name: "incidents_valid_outcome"
-    t.check_constraint "reported_by_role::text = ANY (ARRAY['super_admin'::character varying, 'admin'::character varying, 'driver'::character varying]::text[])", name: "incidents_valid_reported_by_role"
-    t.check_constraint "status::text = ANY (ARRAY['open'::character varying, 'in_progress'::character varying, 'resolved'::character varying, 'dismissed'::character varying]::text[])", name: "incidents_valid_status"
+    t.check_constraint "outcome::text = ANY (ARRAY['not_delivered'::character varying::text, 'partial'::character varying::text, 'pending_visit'::character varying::text, 'route_issue'::character varying::text])", name: "incidents_valid_outcome"
+    t.check_constraint "reported_by_role::text = ANY (ARRAY['super_admin'::character varying::text, 'admin'::character varying::text, 'driver'::character varying::text])", name: "incidents_valid_reported_by_role"
+    t.check_constraint "status::text = ANY (ARRAY['open'::character varying::text, 'in_progress'::character varying::text, 'resolved'::character varying::text, 'dismissed'::character varying::text])", name: "incidents_valid_status"
   end
 
   create_table "intelligent_reports", force: :cascade do |t|
@@ -539,7 +540,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.datetime "updated_at", null: false
     t.index ["company_id", "period_kind", "period_start"], name: "index_intelligent_reports_unique_period", unique: true
     t.index ["company_id"], name: "index_intelligent_reports_on_company_id"
-    t.check_constraint "period_kind::text = ANY (ARRAY['daily'::character varying, 'weekly'::character varying, 'monthly'::character varying]::text[])", name: "intelligent_reports_valid_kind"
+    t.check_constraint "period_kind::text = ANY (ARRAY['daily'::character varying::text, 'weekly'::character varying::text, 'monthly'::character varying::text])", name: "intelligent_reports_valid_kind"
   end
 
   create_table "localities", force: :cascade do |t|
@@ -591,10 +592,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.index ["company_id"], name: "index_products_on_company_id"
     t.check_constraint "\"position\" >= 0", name: "products_nonnegative_position"
     t.check_constraint "containers_per_unit > 0", name: "products_positive_container_factor"
-    t.check_constraint "historical_key IS NULL OR (historical_key::text = ANY (ARRAY['water_20l'::character varying, 'water_12l'::character varying]::text[]))", name: "products_valid_historical_key"
+    t.check_constraint "historical_key IS NULL OR (historical_key::text = ANY (ARRAY['water_20l'::character varying::text, 'water_12l'::character varying::text]))", name: "products_valid_historical_key"
     t.check_constraint "length(TRIM(BOTH FROM name)) > 0", name: "products_name_present"
     t.check_constraint "price IS NULL OR price >= 0::numeric", name: "products_nonnegative_price"
-    t.check_constraint "sale_unit::text = ANY (ARRAY['unit'::character varying, 'pack'::character varying, 'crate'::character varying]::text[])", name: "products_valid_sale_unit"
+    t.check_constraint "sale_unit::text = ANY (ARRAY['unit'::character varying::text, 'pack'::character varying::text, 'crate'::character varying::text])", name: "products_valid_sale_unit"
   end
 
   create_table "returnable_container_types", force: :cascade do |t|
@@ -604,11 +605,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.string "external_code"
+    t.index "company_id, lower(regexp_replace(btrim((name)::text), '[[:space:]]+'::text, ' '::text, 'g'::text))", name: "index_container_types_normalized_name", unique: true
     t.index ["company_id", "external_code"], name: "index_container_types_on_company_and_external_code", unique: true, where: "(external_code IS NOT NULL)"
     t.index ["company_id", "historical_key"], name: "idx_on_company_id_historical_key_eabab5e565", unique: true
     t.index ["company_id", "id"], name: "index_returnable_container_types_on_company_id_and_id", unique: true
     t.index ["company_id"], name: "index_returnable_container_types_on_company_id"
-    t.check_constraint "historical_key IS NULL OR (historical_key::text = ANY (ARRAY['water_20l'::character varying, 'water_12l'::character varying]::text[]))", name: "container_types_valid_historical_key"
+    t.check_constraint "historical_key IS NULL OR (historical_key::text = ANY (ARRAY['water_20l'::character varying::text, 'water_12l'::character varying::text]))", name: "container_types_valid_historical_key"
     t.check_constraint "length(TRIM(BOTH FROM name)) > 0", name: "container_types_name_present"
   end
 
@@ -635,7 +637,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.index ["sync_operation_id", "kind", "returnable_container_type_id"], name: "index_route_load_container_sync", unique: true, where: "((sync_operation_id IS NOT NULL) AND (returnable_container_type_id IS NOT NULL))"
     t.index ["sync_operation_id"], name: "index_route_load_movements_on_sync_operation_id"
     t.check_constraint "(product_id IS NULL) <> (returnable_container_type_id IS NULL)", name: "route_load_movements_one_item"
-    t.check_constraint "kind::text = ANY (ARRAY['initial'::character varying, 'replenishment'::character varying, 'customer_return'::character varying, 'return_to_depot'::character varying, 'loss'::character varying, 'breakage'::character varying, 'container_load'::character varying, 'container_return'::character varying, 'adjustment_in'::character varying, 'adjustment_out'::character varying]::text[])", name: "route_load_movements_valid_kind"
+    t.check_constraint "kind::text = ANY (ARRAY['initial'::character varying::text, 'replenishment'::character varying::text, 'customer_return'::character varying::text, 'return_to_depot'::character varying::text, 'loss'::character varying::text, 'breakage'::character varying::text, 'container_load'::character varying::text, 'container_return'::character varying::text, 'adjustment_in'::character varying::text, 'adjustment_out'::character varying::text])", name: "route_load_movements_valid_kind"
     t.check_constraint "quantity > 0", name: "route_load_movements_positive_quantity"
   end
 
@@ -851,7 +853,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.index ["stop_id"], name: "index_stop_evidences_on_stop_id"
     t.index ["stop_id"], name: "index_stop_evidences_one_signature", unique: true, where: "((kind)::text = 'signature'::text)"
     t.index ["uploaded_by_id"], name: "index_stop_evidences_on_uploaded_by_id"
-    t.check_constraint "kind::text = ANY (ARRAY['photo'::character varying, 'signature'::character varying, 'attachment'::character varying]::text[])", name: "stop_evidences_valid_kind"
+    t.check_constraint "kind::text = ANY (ARRAY['photo'::character varying::text, 'signature'::character varying::text, 'attachment'::character varying::text])", name: "stop_evidences_valid_kind"
   end
 
   create_table "stop_product_lines", force: :cascade do |t|
@@ -877,7 +879,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.check_constraint "length(TRIM(BOTH FROM product_name)) > 0", name: "stop_product_lines_name_present"
     t.check_constraint "operational OR delivered_quantity = 0 AND pending_quantity = 0", name: "stop_product_lines_prepared_not_delivered"
     t.check_constraint "planned_quantity >= 0 AND delivered_quantity >= 0 AND pending_quantity >= 0", name: "stop_product_lines_nonnegative_quantities"
-    t.check_constraint "sale_unit::text = ANY (ARRAY['unit'::character varying, 'pack'::character varying, 'crate'::character varying]::text[])", name: "stop_product_lines_valid_unit"
+    t.check_constraint "sale_unit::text = ANY (ARRAY['unit'::character varying::text, 'pack'::character varying::text, 'crate'::character varying::text])", name: "stop_product_lines_valid_unit"
     t.check_constraint "unit_price IS NULL OR unit_price >= 0::numeric", name: "stop_product_lines_nonnegative_price"
   end
 
@@ -950,9 +952,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.check_constraint "failure_reason IS NULL OR (failure_reason::text = ANY (ARRAY['absent'::character varying::text, 'closed'::character varying::text, 'rejected'::character varying::text, 'address_not_found'::character varying::text, 'other'::character varying::text]))", name: "stops_valid_failure_reason"
     t.check_constraint "payment_method IS NULL OR (payment_method::text = ANY (ARRAY['cash'::character varying::text, 'transfer'::character varying::text, 'check'::character varying::text, 'other'::character varying::text]))", name: "stops_valid_payment_method"
     t.check_constraint "postponement_count >= 0", name: "stops_nonnegative_postponement_count"
-    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'delivered'::character varying, 'no_purchase'::character varying, 'partially_delivered'::character varying, 'not_delivered'::character varying, 'rescheduled'::character varying, 'skipped'::character varying]::text[])", name: "stops_valid_status"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying::text, 'delivered'::character varying::text, 'no_purchase'::character varying::text, 'partially_delivered'::character varying::text, 'not_delivered'::character varying::text, 'rescheduled'::character varying::text, 'skipped'::character varying::text])", name: "stops_valid_status"
     t.check_constraint "time_window_mode::text = ANY (ARRAY['any'::character varying::text, 'morning'::character varying::text, 'afternoon'::character varying::text, 'preferred'::character varying::text, 'window'::character varying::text])", name: "stops_valid_time_window_mode"
-    t.check_constraint "water_plan_source::text = ANY (ARRAY['manual'::character varying, 'automatic'::character varying]::text[])", name: "stops_valid_water_plan_source"
+    t.check_constraint "water_plan_source::text = ANY (ARRAY['manual'::character varying::text, 'automatic'::character varying::text])", name: "stops_valid_water_plan_source"
     t.check_constraint "water_planned_20l >= 0 AND water_planned_12l >= 0 AND water_delivered_20l >= 0 AND water_delivered_12l >= 0 AND water_returned_20l >= 0 AND water_returned_12l >= 0 AND water_pending_20l_count >= 0 AND water_pending_12l_count >= 0 AND (water_unit_price_20l IS NULL OR water_unit_price_20l >= 0::numeric) AND (water_unit_price_12l IS NULL OR water_unit_price_12l >= 0::numeric)", name: "stops_valid_water_quantities"
     t.check_constraint "water_usual_order IS NULL OR water_usual_order > 0", name: "stops_water_usual_order_positive"
   end
@@ -1033,7 +1035,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.index ["resolved_by_id"], name: "index_sync_operations_on_resolved_by_id"
     t.index ["stop_id"], name: "index_sync_operations_on_stop_id"
     t.index ["user_id"], name: "index_sync_operations_on_user_id"
-    t.check_constraint "action::text = ANY (ARRAY['close_stop'::character varying, 'postpone_stop'::character varying, 'start_route'::character varying, 'finish_route'::character varying, 'create_order'::character varying, 'create_sale'::character varying, 'collect_payment'::character varying, 'create_customer'::character varying, 'create_schedule'::character varying, 'replenish_load'::character varying, 'mark_commercial_opportunity'::character varying]::text[])", name: "sync_operations_valid_action"
+    t.check_constraint "action::text = ANY (ARRAY['close_stop'::character varying::text, 'postpone_stop'::character varying::text, 'start_route'::character varying::text, 'finish_route'::character varying::text, 'create_order'::character varying::text, 'create_sale'::character varying::text, 'collect_payment'::character varying::text, 'create_customer'::character varying::text, 'create_schedule'::character varying::text, 'replenish_load'::character varying::text, 'mark_commercial_opportunity'::character varying::text])", name: "sync_operations_valid_action"
     t.check_constraint "status::text = ANY (ARRAY['applied'::character varying::text, 'conflict'::character varying::text, 'rejected'::character varying::text])", name: "sync_operations_valid_status"
   end
 
@@ -1103,7 +1105,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.index ["water_closure_correction_id"], name: "index_water_entries_on_closure_correction"
     t.index ["water_closure_correction_id"], name: "index_water_entries_unique_closure_correction", unique: true, where: "(water_closure_correction_id IS NOT NULL)"
     t.check_constraint "amount <> 0::numeric", name: "water_account_entries_nonzero_amount"
-    t.check_constraint "kind::text = ANY (ARRAY['opening'::character varying, 'sale'::character varying, 'payment'::character varying, 'adjustment'::character varying, 'reversal'::character varying]::text[])", name: "water_account_entries_valid_kind"
+    t.check_constraint "kind::text = ANY (ARRAY['opening'::character varying::text, 'sale'::character varying::text, 'payment'::character varying::text, 'adjustment'::character varying::text, 'reversal'::character varying::text])", name: "water_account_entries_valid_kind"
   end
 
   create_table "water_closure_corrections", force: :cascade do |t|
@@ -1153,7 +1155,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.index ["sync_operation_id"], name: "index_water_container_movements_on_sync_operation_id"
     t.index ["water_closure_correction_id", "returnable_container_type_id"], name: "index_water_movements_unique_correction_type", unique: true, where: "(water_closure_correction_id IS NOT NULL)"
     t.index ["water_closure_correction_id"], name: "index_water_movements_on_closure_correction"
-    t.check_constraint "(size_liters IS NOT NULL AND (size_liters = ANY (ARRAY[12, 20])) OR size_liters IS NULL AND returnable_container_type_id IS NOT NULL) AND balance_before >= 0 AND balance_after >= 0 AND balance_after = (balance_before + delta)", name: "water_movements_valid_balance"
+    t.check_constraint "((size_liters = ANY (ARRAY[12, 20])) OR size_liters IS NULL AND returnable_container_type_id IS NOT NULL) AND balance_after = (balance_before + delta)", name: "water_movements_valid_balance"
   end
 
   create_table "water_import_locations", force: :cascade do |t|
@@ -1174,7 +1176,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.index ["customer_id"], name: "index_water_import_locations_on_customer_id"
     t.index ["water_workbook_v2_import_id", "customer_id"], name: "idx_water_import_locations_unique", unique: true
     t.index ["water_workbook_v2_import_id"], name: "idx_water_import_locations_import"
-    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'exact'::character varying, 'review'::character varying, 'not_found'::character varying, 'error'::character varying, 'stale'::character varying, 'confirmed'::character varying, 'protected'::character varying]::text[])", name: "water_import_locations_valid_status"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying::text, 'exact'::character varying::text, 'review'::character varying::text, 'not_found'::character varying::text, 'error'::character varying::text, 'stale'::character varying::text, 'confirmed'::character varying::text, 'protected'::character varying::text])", name: "water_import_locations_valid_status"
   end
 
   create_table "water_payments", force: :cascade do |t|
@@ -1206,9 +1208,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.index ["sync_operation_id", "method"], name: "index_water_payments_on_operation_method", unique: true, where: "(sync_operation_id IS NOT NULL)"
     t.index ["sync_operation_id"], name: "index_water_payments_on_sync_operation_id"
     t.check_constraint "amount > 0::numeric", name: "water_payments_positive_amount"
-    t.check_constraint "method::text = ANY (ARRAY['cash'::character varying, 'transfer'::character varying]::text[])", name: "water_payments_valid_method"
-    t.check_constraint "source::text = ANY (ARRAY['driver'::character varying, 'office'::character varying]::text[])", name: "water_payments_valid_source"
-    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'confirmed'::character varying, 'rejected'::character varying]::text[])", name: "water_payments_valid_status"
+    t.check_constraint "method::text = ANY (ARRAY['cash'::character varying::text, 'transfer'::character varying::text])", name: "water_payments_valid_method"
+    t.check_constraint "source::text = ANY (ARRAY['driver'::character varying::text, 'office'::character varying::text])", name: "water_payments_valid_source"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying::text, 'confirmed'::character varying::text, 'rejected'::character varying::text])", name: "water_payments_valid_status"
   end
 
   create_table "water_workbook_v2_drafts", force: :cascade do |t|
@@ -1231,7 +1233,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
     t.index ["expires_at"], name: "index_water_workbook_v2_drafts_on_expires_at"
     t.index ["water_workbook_v2_import_id"], name: "index_water_v2_drafts_on_import"
     t.check_constraint "contract_version = 2", name: "water_v2_drafts_valid_version"
-    t.check_constraint "status::text = ANY (ARRAY['review'::character varying, 'completed'::character varying]::text[])", name: "water_v2_drafts_valid_status"
+    t.check_constraint "status::text = ANY (ARRAY['review'::character varying::text, 'completed'::character varying::text])", name: "water_v2_drafts_valid_status"
   end
 
   create_table "water_workbook_v2_imports", force: :cascade do |t|

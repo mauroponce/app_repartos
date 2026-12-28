@@ -28,11 +28,11 @@ class StopProductLineTest < ActiveSupport::TestCase
     water = stop.stop_product_lines.find_by!(product: @water)
     soda = stop.stop_product_lines.find_by!(product: @soda)
     assert_equal [ 2, 1000, true ], [ water.planned_quantity, water.unit_price, water.operational ]
-    assert_equal [ 3, 250, false ], [ soda.planned_quantity, soda.unit_price, soda.operational ]
+    assert_equal [ 3, 300, false ], [ soda.planned_quantity, soda.unit_price, soda.operational ]
     assert_equal 2000, stop.amount_to_collect
     assert_not stop.stop_product_lines.exists?(product: hidden)
     @soda.update!(name: "Soda nueva", sale_unit: "crate", price: 500, active: false)
-    assert_equal [ "Soda", "pack", 250 ], [ soda.reload.product_name, soda.sale_unit, soda.unit_price ]
+    assert_equal [ "Soda", "pack", 300 ], [ soda.reload.product_name, soda.sale_unit, soda.unit_price ]
     assert_not soda.update(operational: true)
     assert_not soda.update(delivered_quantity: 1)
   end

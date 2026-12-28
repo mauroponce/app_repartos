@@ -232,7 +232,8 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
     result = review(clients: [ client("N", "Otro", "Calle", "Banfield") ], products: [ product("NEW", "Nueva", "unit", 1, nil, nil, true) ], consumptions: [ new_consumption ])
     assert_empty result.errors
     assert_equal :create, result.consumptions.first[:action]
-    assert_equal 0, result.special_prices.first[:effective][:special_price]
+    assert_nil result.special_prices.first[:effective][:special_price]
+    assert_equal 0, result.consumptions.first[:effective][:usual_quantity]
   end
 
   test "conserva la cantidad histórica legada al informar sólo un precio" do
@@ -283,14 +284,14 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
     assert_equal :conflict, review(clients: [ data ]).monetary_openings.first[:action]
   end
 
-  test "reimportar envases no altera la nota existente" do
+  test "revisar envases propone apertura estructurada sin alterar la nota" do
     @company.customers.create!(external_code: "C", name: "Casa", street: "Mitre", locality: @locality, container_note: "2 sifones")
     @company.returnable_container_types.create!(external_code: "E", name: "Sifón")
     opening = row("Código cliente" => "C", "Código tipo de envase" => "E", "Cantidad inicial" => 2)
     args = { clients: [ client("C", nil, nil, nil) ], containers: [ container("E", nil) ], openings: [ opening ] }
-    assert_equal :unchanged, review(**args).container_openings.first[:action]
+    assert_equal :create, review(**args).container_openings.first[:action]
     opening[:data]["Cantidad inicial"] = 3
-    assert_equal :unchanged, review(**args).container_openings.first[:action]
+    assert_equal :create, review(**args).container_openings.first[:action]
     opening[:data]["Cantidad inicial"] = nil
     assert_equal :unchanged, review(**args).container_openings.first[:action]
   end
@@ -316,12 +317,12 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
     assert_equal second.id, review(**args).routes.first[:references][:customer_id]
   end
 
-  test "omite apertura de envases de clientes existentes" do
+  test "permite apertura de envases de clientes existentes sin movimientos" do
     @company.customers.create!(external_code: "C", name: "Casa", street: "Mitre", locality: @locality)
     @company.returnable_container_types.create!(external_code: "E", name: "Sifón")
     opening = row("Código cliente" => "C", "Código tipo de envase" => "E", "Cantidad inicial" => 0)
     args = { clients: [ client("C", nil, nil, nil) ], containers: [ container("E", nil) ], openings: [ opening ] }
-    assert_equal :unchanged, review(**args).container_openings.first[:action]
+    assert_equal :create, review(**args).container_openings.first[:action]
     args[:containers] = [ container("E", "") ]
     args[:clients] = [ client("C", "", nil, nil) ]
     assert_equal :conflict, review(**args).container_openings.first[:action]

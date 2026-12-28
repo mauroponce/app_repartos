@@ -75,7 +75,7 @@ class Imports::WaterWorkbookPersistenceTest < ActiveSupport::TestCase
     assert_raises(Imports::CommitWaterWorkbook::InvalidPreview) { commit(changed) }
     assert_equal [ 500, "3 bidones de 20 L" ], [ customer.reload.water_account_balance, customer.container_note ]
     assert_equal 1, customer.water_account_entries.count
-    assert_empty customer.water_container_movements
+    assert_equal [ 3 ], customer.water_container_movements.pluck(:delta)
   end
 
   test "rechaza cantidades para formatos deshabilitados" do

@@ -11,7 +11,7 @@ module StopProductLines
           sale_unit: product.sale_unit, planned_quantity: entry.usual_quantity,
           returnable_container_type: product.returnable_container_type, containers_per_unit: product.returnable_container_type_id ? product.containers_per_unit : nil,
           container_snapshot_known: true,
-          unit_price: entry.special_price.nil? ? product.price : entry.special_price, operational: false)
+          unit_price: product.price, operational: false)
       end
       stop.association(:stop_product_lines).reset
     end

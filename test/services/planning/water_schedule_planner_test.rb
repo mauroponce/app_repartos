@@ -135,7 +135,7 @@ class Planning::WaterSchedulePlannerTest < ActiveSupport::TestCase
     assert_equal [ 2, 1800, 3600, "Reintento de visita #1" ], retry_stop.attributes.values_at("water_planned_20l", "water_unit_price_20l", "amount_to_collect", "notes")
   end
 
-  test "congela precios especiales y configuración de productos retornables y descartables" do
+  test "congela precios de catálogo y configuración de productos retornables y descartables" do
     client = customer("Productos", driver: @juan)
     schedule(client, driver: @juan)
     type = @company.returnable_container_types.create!(name: "Sifón")
@@ -146,7 +146,7 @@ class Planning::WaterSchedulePlannerTest < ActiveSupport::TestCase
     materialize(@date)
     stop = @company.stops.find_by!(customer: client)
     line = stop.stop_product_lines.find_by!(product: soda)
-    assert_equal [ 2, 1200, "pack", type.id, 6, false ],
+    assert_equal [ 2, 1500, "pack", type.id, 6, false ],
       line.attributes.values_at("planned_quantity", "unit_price", "sale_unit", "returnable_container_type_id", "containers_per_unit", "operational")
     line = stop.stop_product_lines.find_by!(product: disposable)
     assert_equal [ 1, 500, "unit", nil ], line.attributes.values_at("planned_quantity", "unit_price", "sale_unit", "returnable_container_type_id")

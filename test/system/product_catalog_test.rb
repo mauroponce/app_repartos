@@ -1,33 +1,66 @@
 require "application_system_test_case"
 
 class ProductCatalogSystemTest < ApplicationSystemTestCase
-  test "admin creates a product and reviews a bulk price increase" do
-    Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Catálogo sistema")
-    company = Company.create!(name: "Agua sistema", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 1000, water_price_12l: 800)
-    admin = company.users.create!(name: "Admin", email_address: "catalog-system@test.com", password: "password123", role: "admin")
-    visit login_path
-    fill_in "email_address", with: admin.email_address
-    fill_in "password", with: "password123"
-    click_button "Ingresar"
-    assert_current_path admin_planning_path
-    visit admin_products_path
-    assert_text "Los productos adicionales todavía no están disponibles"
-    click_link "Nuevo producto"
-    fill_in "Nombre", with: "Soda"
-    fill_in "Precio de venta", with: "100"
-    find("#product_sale_unit", visible: :all).sibling(".rh-cselect-trigger").click
-    find(".rh-cselect-option", text: "Pack").click
-    fill_in "O crear un tipo de envase", with: "Sifón"
-    click_button "Guardar producto"
-    assert_text "Soda"
-    assert_text "Sifón"
-    click_link "Actualizar precios"
-    within("tr", text: "Soda") { find("input[type=checkbox]").check }
-    fill_in "Aumento porcentual opcional", with: "10"
-    click_button "Revisar cambios"
-    assert_text "$110,00"
-    click_button "Confirmar cambios"
-    assert_text "$110,00"
-    assert_equal 110, company.products.find_by!(name: "Soda").price
+  test "admin manages products, filters and bulk prices in the drawer on desktop and mobile" do
+    Company.create!(name: "Agua sistema", province_name: "Buenos Aires", business_type: "water_delivery",
+      water_price_20l: 1000, water_price_12l: 800).then do |company|
+      admin = company.users.create!(name: "Admin", email_address: "catalog-system@test.com",
+        password: "password123", role: "admin")
+      visit login_path
+      fill_in "email_address", with: admin.email_address
+      fill_in "password", with: "password123"
+      click_button "Ingresar"
+      visit admin_products_path
+      assert_text "Catálogo de productos"
+      click_link "Agregar producto", match: :first
+      within "dialog[open]" do
+        fill_in "Nombre del producto", with: "Soda"
+        fill_in "Precio de venta (ARS)", with: "100"
+        click_button "Guardar producto"
+      end
+      assert_no_selector "dialog[open]"
+      assert_text "Soda"
+      product = company.products.find_by!(name: "Soda")
+      within "tr", text: "Soda" do
+        click_link "Editar"
+      end
+      within "dialog[open]" do
+        fill_in "Precio de venta (ARS)", with: "120"
+        uncheck "Producto activo"
+        click_button "Guardar cambios"
+      end
+      assert_no_selector "dialog[open]"
+      assert_not product.reload.active?
+      fill_in "Buscar producto", with: "Soda"
+      select "Inactivos", from: "Filtrar por estado"
+      assert_selector "tr", text: "Soda"
+      assert_no_selector "tr", text: "Bidón de agua de 20 L"
+      within "tr", text: "Soda" do
+        click_link "Editar"
+      end
+      within "dialog[open]" do
+        check "Producto activo"
+        click_button "Guardar cambios"
+      end
+      assert product.reload.active?
+      visit admin_products_path
+      click_link "Actualizar precios"
+      within "dialog[open]" do
+        fill_in "Variación de precio (%)", with: "-10"
+        click_button "Revisar cambios"
+        assert_text "Soda"
+        assert_text "$120,00"
+        assert_text "$108,00"
+        click_button "Confirmar cambios"
+      end
+      assert_no_selector "dialog[open]"
+      assert_equal 108, product.reload.price
+      page.driver.browser.manage.window.resize_to(390, 844)
+      visit admin_products_path
+      assert page.evaluate_script("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+      click_link "Agregar producto", match: :first
+      assert_selector "dialog[open]"
+      assert page.evaluate_script("document.querySelector('dialog[open]').scrollWidth <= document.querySelector('dialog[open]').clientWidth")
+    end
   end
 end

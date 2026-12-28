@@ -28,7 +28,7 @@ class CustomerProductSettingsTest < ActionDispatch::IntegrationTest
     assert_nil customer.customer_products.find_by(product: @soda)
   end
 
-  test "planning and manual new stops use special prices while existing visit prices remain frozen" do
+  test "planning and manual new stops use catalog prices while existing visit prices remain frozen" do
     customer = @company.customers.create!(name: "Ana", street: "Mitre", locality: @locality, water_usual_20l: 2)
     entry = customer.customer_products.find_by!(product: @water)
     entry.update!(special_price: 250)
@@ -36,13 +36,13 @@ class CustomerProductSettingsTest < ActionDispatch::IntegrationTest
     schedule = customer.customer_schedules.create!(weekday: date.cwday, starts_on: date, interval_weeks: 1, company: @company)
     Planning::MaterializeDayStops.new(company: @company, scheduled_date: date).call
     stop = @company.stops.find_by!(customer_schedule: schedule)
-    assert_equal 250, stop.water_unit_price_20l
-    assert_equal 500, stop.amount_to_collect
-    entry.update!(special_price: 700)
+    assert_equal 1000, stop.water_unit_price_20l
+    assert_equal 2000, stop.amount_to_collect
+    @company.update!(water_price_20l: 700)
     customer.update!(water_usual_20l: 3)
     Planning::SyncCustomerFutureStops.new(customer: customer, previous_usual_driver_id: nil).call
-    assert_equal 250, stop.reload.water_unit_price_20l
-    assert_equal 750, stop.amount_to_collect
+    assert_equal 1000, stop.reload.water_unit_price_20l
+    assert_equal 3000, stop.amount_to_collect
     post admin_stops_path, params: { stop: { customer_id: customer.id, scheduled_date: date + 1.day, water_planned_20l: 2, water_planned_12l: 0 } }
     assert_response :redirect
     assert_equal 700, @company.stops.find_by!(customer: customer, scheduled_date: date + 1.day).water_unit_price_20l

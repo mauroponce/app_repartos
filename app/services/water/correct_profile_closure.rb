@@ -32,6 +32,14 @@ module Water
         Water::CorrectClosure.new(stop: @stop, actor: @actor, reason: @reason, status: @status,
           delivered_20l: @values[:delivered_20l], delivered_12l: @values[:delivered_12l],
           returned_20l: @values[:returned_20l], returned_12l: @values[:returned_12l]).call
+        deltas = [ 20, 12 ].to_h do |size|
+          type = @stop.company.returnable_container_types.find_by!(historical_key: "water_#{size}l")
+          suffix = "#{size}l"
+          previous = before.fetch("water_delivered_#{suffix}") - before.fetch("water_returned_#{suffix}")
+          current = @stop.public_send("water_delivered_#{suffix}") - @stop.public_send("water_returned_#{suffix}")
+          [ type.id, current - previous ]
+        end
+        ContainerBalances::ApplyCorrection.call(stop: @stop, actor: @actor, deltas: deltas, reason: @reason)
         @stop.update!(status: @status, failure_reason: nil)
         difference = @stop.water_delivered_value - old_value
         if difference != 0

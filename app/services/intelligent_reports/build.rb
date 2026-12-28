@@ -10,6 +10,7 @@ module IntelligentReports
       breakdown = Breakdown.new(source).call
       metrics[:products] = breakdown[:product_rows].to_h { |row| [ row[:name], row[:quantity] ] }
       if @company.water_delivery?
+        breakdown[:container_positions] = ContainerBalances::Insights.new(company: @company, from: @from, to: @to).call
         outcomes = CommercialOpportunities::Outcomes.new(company: @company, dates: @from..@to).call
         metrics.merge!(opportunity_contacts: outcomes[:contacts], opportunity_orders: outcomes[:orders],
           recovered_customers: outcomes[:recovered], recommendation_sales: outcomes[:sales], opportunity_revenue: outcomes[:revenue])

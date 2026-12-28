@@ -17,7 +17,7 @@ class DriverDynamicCatalogTest < ActionDispatch::IntegrationTest
     post session_path, params: { email_address: @driver.email_address, password: "Password123!" }
   end
 
-  test "snapshot carries customer prices and frozen prices without activating additional products" do
+  test "snapshot carries catalog prices and frozen prices without activating additional products" do
     StopProductLines::PrepareAdditional.call(@stop)
     @pack.update!(price: 999, containers_per_unit: 3)
     get driver_today_path(date: Date.current), as: :json
@@ -30,7 +30,7 @@ class DriverDynamicCatalogTest < ActionDispatch::IntegrationTest
     assert_equal "900.0", historical["unit_price"]
     assert_equal 1, historical["planned_quantity"]
     extra = data["products"].find { |p| p["id"] == @pack.id }
-    assert_equal "700.0", extra["unit_price"]
+    assert_equal "800.0", extra["unit_price"]
     assert_equal 6, extra["containers_per_unit"]
     assert_equal 1, extra["planned_quantity"]
     assert_not extra["available_for_delivery"]
@@ -50,7 +50,7 @@ class DriverDynamicCatalogTest < ActionDispatch::IntegrationTest
     post driver_sync_operations_path, params: params, as: :json
     assert_response :success
     assert response.parsed_body["idempotent_replay"]
-    assert_empty @customer.water_container_movements
+    assert_equal [ 1, 2 ], @customer.water_container_movements.order(:id).pluck(:delta)
     assert_equal 1, @customer.water_account_entries.where(kind: "sale").count
   end
 

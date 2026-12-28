@@ -62,8 +62,9 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     assert_redirected_to prices_admin_products_path
     assert_equal BigDecimal("1125.56"), @company.reload.water_price_20l
     assert_equal BigDecimal("11.26"), second.reload.price
-    post preview_prices_admin_products_path, params: { product_ids: [ first.id ], prices: { first.id => "100" }, percentage: "-2" }
-    assert_redirected_to prices_admin_products_path
+    post preview_prices_admin_products_path, params: { bulk_percentage: "-2" }
+    assert_response :success
+    assert_select "input[name='changes[#{second.id}][new_price]'][value='11.03']"
     patch update_prices_admin_products_path, params: { changes: { first.id => { old_price: "1125.56", new_price: "-1" } } }
     assert_redirected_to prices_admin_products_path
     assert_equal BigDecimal("1125.56"), first.reload.price
@@ -181,10 +182,81 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     assert_response :not_found
     historical = @company.products.find_by!(historical_key: "water_20l")
     patch admin_product_path(historical), params: { product: { name: historical.name, price: 1, active: false } }
-    assert_response :unprocessable_entity
+    assert_redirected_to admin_products_path
+    assert_not historical.reload.active?
+    assert_not @company.reload.water_20l_enabled?
     patch toggle_admin_product_path(historical)
     assert historical.reload.active?
+    assert @company.reload.water_20l_enabled?
+    patch admin_product_path(historical), params: { product: { name: historical.name, price: "1000.50", active: true } }
+    assert historical.reload.active?
     assert_equal BigDecimal("1000.50"), @company.reload.water_price_20l
+  end
+
+  test "drawer forms configure products and returnable containers while preserving filters" do
+    get new_admin_product_path(q: "Soda", status: "active"), headers: { "Turbo-Frame" => "drawer" }
+    assert_response :success
+    assert_select "turbo-frame#drawer form"
+    assert_select "input[name='product[name]']"
+    assert_select "input[name='product[price]']"
+    assert_select "select[name='product[sale_unit]']"
+    assert_select "input[name='product[active]']"
+    assert_select "input[name='product[position]']", count: 0
+    assert_select "input[name='product[containers_per_unit]']"
+    assert_select "select[name='product[returnable_container_type_id]']"
+    assert_select "input[name='product[new_container_name]']"
+    post admin_products_path, params: { q: "Soda", status: "active", product: { name: "Soda", price: "150", sale_unit: "pack", active: "1" } }
+    assert_redirected_to admin_products_path(q: "Soda", status: "active")
+    product = @company.products.find_by!(name: "Soda")
+    get edit_admin_product_path(product, q: "Soda", status: "active"), headers: { "Turbo-Frame" => "drawer" }
+    assert_select "input[name='q'][value='Soda']"
+    patch admin_product_path(product), params: { q: "Soda", status: "active", product: { name: "Soda", price: "175", active: "0" } }
+    assert_redirected_to admin_products_path(q: "Soda", status: "active")
+    assert_not product.reload.active?
+    get admin_products_path(q: "Soda", status: "inactive")
+    assert_select "td", text: "Soda"
+    assert_select "td", text: "Bidón de agua de 20 L", count: 0
+  end
+
+  test "empty catalog invites the first product without sample data" do
+    company = Company.create!(name: "Catálogo vacío", province_name: "Buenos Aires",
+      business_type: "water_delivery", water_catalog_only: true, dynamic_delivery_enabled: true)
+    admin = company.users.create!(name: "Admin vacío", email_address: "empty-catalog@test.com",
+      password: "password123", role: "admin")
+    sign_in(admin)
+    get admin_products_path
+    assert_response :success
+    assert_select "h3", text: "Todavía no hay productos"
+    assert_select "a", text: "Agregar producto"
+    assert_equal 0, company.products.count
+  end
+
+  test "percentage preview affects active products and keeps past prices" do
+    active = @company.products.create!(name: "Soda", price: 10)
+    inactive = @company.products.create!(name: "Inactivo", price: 20, active: false)
+    customer = @company.customers.create!(name: "Cliente", street: "Mitre", locality: @locality)
+    stop = @company.stops.create!(customer: customer, scheduled_date: Date.current, water_unit_price_20l: 1000.50)
+    post preview_prices_admin_products_path, params: { bulk_percentage: "-10" }, headers: { "Turbo-Frame" => "drawer" }
+    assert_response :success
+    assert_select "turbo-frame#drawer"
+    assert_select "input[name='active_only'][value='1']"
+    assert_select "input[name='changes[#{active.id}][new_price]'][value='9.0']"
+    assert_select "input[name='changes[#{inactive.id}][new_price]']", count: 0
+    active.update!(active: false)
+    patch update_prices_admin_products_path, params: { active_only: "1", changes: {
+      active.id => { old_price: "10", new_price: "9" }
+    } }
+    assert_redirected_to prices_admin_products_path
+    assert_equal 10, active.reload.price
+    active.update!(active: true)
+    patch update_prices_admin_products_path, params: { active_only: "1", changes: {
+      active.id => { old_price: "10", new_price: "9" },
+      @company.products.find_by!(historical_key: "water_20l").id => { old_price: "1000.50", new_price: "900.45" }
+    } }
+    assert_redirected_to admin_products_path
+    assert_equal 9, active.reload.price
+    assert_equal 20, inactive.reload.price
+    assert_equal BigDecimal("1000.50"), stop.reload.water_unit_price_20l
   end
 
   test "other profiles and drivers cannot access catalog" do
