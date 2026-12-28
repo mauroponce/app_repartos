@@ -33,8 +33,8 @@ class ProductCatalogSystemTest < ApplicationSystemTestCase
       end
       assert_no_selector "dialog[open]"
       assert_not product.reload.active?
-      fill_in "Buscar producto", with: "Soda"
-      select "Inactivos", from: "Filtrar por estado"
+      find("input[aria-label='Buscar producto']").set("Soda")
+      find("select[aria-label='Filtrar por estado'] option", text: "Inactivos").select_option
       assert_selector "tr", text: "Soda"
       assert_no_selector "tr", text: "Bidón de agua de 20 L"
       within "tr", text: "Soda" do

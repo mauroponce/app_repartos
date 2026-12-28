@@ -530,7 +530,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_equal(-200, credit.water_account_balance)
     assert_equal "delivered", unplanned_stop.reload.status
     assert_equal 2400, unplanned_stop.water_delivered_value
-    assert_empty unplanned.customer_container_balances.where(returnable_container_type: @type)
+    assert_equal [ 5, false ], unplanned.customer_container_balances.find_by!(returnable_container_type: @type).attributes.values_at("quantity", "opening_known")
     assert_equal "rescheduled", rescheduled_stop.reload.status
     assert_equal 1, @company.stops.find_by!(customer: rescheduled_customer, scheduled_date: Date.current + 1).water_planned_12l
     assert_equal 6, @company.sync_operations.where(action: "close_stop", status: "applied").count
