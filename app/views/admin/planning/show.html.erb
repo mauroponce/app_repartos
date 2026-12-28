@@ -575,12 +575,6 @@
                   class: "btn-primary flex-1 text-[12.5px] min-h-[36px] py-1 disabled:opacity-50 disabled:pointer-events-none" do %>
               <%= lucide_icon("Send", size: 14) %> Publicar
             <% end %>
-            <%= button_to admin_delivery_route_path(@selected_route), method: :delete,
-                  disabled: !@selected_route.editable?,
-                  data: { turbo_confirm: "¿Eliminar esta ruta? Sus paradas volverán a pendientes." },
-                  class: "btn-icon disabled:opacity-50 disabled:pointer-events-none", title: "Eliminar ruta" do %>
-              <%= lucide_icon("Trash2", size: 15) %>
-            <% end %>
           </div>
         </div>
       <% end %>
