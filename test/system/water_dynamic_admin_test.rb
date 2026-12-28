@@ -10,7 +10,7 @@ class WaterDynamicAdminTest < ApplicationSystemTestCase
     customer = company.customers.create!(name: "Cliente dinámico", street: "Mitre", locality: locality, water_account_opening_known: true)
     route = company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
     product = company.products.create!(name: "Pack agua", price: 700, sale_unit: "pack")
-    customer.customer_products.create!(company: company, product: product, usual_quantity: 1, special_price: 650)
+    customer.customer_products.create!(company: company, product: product, usual_quantity: 1)
     stop = company.stops.create!(scheduled_date: Date.current, customer: customer, delivery_route: route,
       water_planned_20l: 1, water_unit_price_20l: 1000, water_unit_price_12l: 500)
     StopProductLines::PrepareAdditional.call(stop)
@@ -19,7 +19,7 @@ class WaterDynamicAdminTest < ApplicationSystemTestCase
       payload: { stop_id: stop.id, payload_version: 3, water_visit_version: stop.water_visit_version, status: "delivered",
         payments: { cash: "400", transfer: "200" }, product_lines: [
           { product_id: water.id, delivered_quantity: 1, pending_quantity: 0, unit_price: "1000" },
-          { product_id: product.id, delivered_quantity: 1, pending_quantity: 0, unit_price: "650" }
+          { product_id: product.id, delivered_quantity: 1, pending_quantity: 0, unit_price: "700" }
         ], container_returns: [] } }).call
     assert_equal "applied", result.operation.status, result.operation.error_message
     product.update!(name: "Pack renombrado", price: 1200)
@@ -43,7 +43,7 @@ class WaterDynamicAdminTest < ApplicationSystemTestCase
     page.save_screenshot(Rails.root.join("tmp/5b-rendicion.png")) if ENV["CAPTURE_5B"] == "1"
     visit admin_water_account_path(customer)
     find("summary", text: "Ver productos y precios").click
-    assert_text "Pack agua (pack) · $650,00"
+    assert_text "Pack agua (pack) · $700,00"
     assert_no_text "Pack renombrado"
     assert_text "Transferencia"
     page.save_screenshot(Rails.root.join("tmp/5b-cuenta.png")) if ENV["CAPTURE_5B"] == "1"

@@ -1754,7 +1754,11 @@ export default class extends Controller {
     }
 
     const usualWater = [[stop.water_planned_20l, "20 L"], [stop.water_planned_12l, "12 L"]].filter(([quantity]) => Number(quantity) > 0).map(([quantity, size]) => `${quantity} × ${size}`).join(" · ") || "Sin consumo previsto"
-    const waterSummary = waterProfile ? `<div class="driver-water-summary"><div class="driver-water-consumption"><span>Consumo habitual</span><strong>${stop.dynamic_catalog?.additional_products_enabled ? (stop.dynamic_catalog.products.filter((p) => Number(p.planned_quantity) > 0).map((p) => `${this.esc(p.name)} × ${p.planned_quantity}`).join(" · ") || "Sin consumo previsto") : usualWater}</strong></div><div class="driver-water-stats"><div><span>${stop.local_account_projection ? "Saldo proyectado" : "Deuda actual"}</span><strong>${stop.account_opening_known === true ? `$${Number(stop.account_balance || 0).toLocaleString("es-AR")}` : "Pendiente de confirmar"}</strong></div></div></div>` : ""
+    const containerBalances = (stop.container_balances || []).map((balance) => {
+      const type = stop.dynamic_catalog?.container_types?.find((item) => Number(item.id) === Number(balance.type_id))
+      return `${this.esc(type?.name || "Envase")}: ${balance.opening_known ? balance.quantity : "sin confirmar"}`
+    }).join(" · ")
+    const waterSummary = waterProfile ? `<div class="driver-water-summary"><div class="driver-water-consumption"><span>Consumo habitual</span><strong>${stop.dynamic_catalog?.additional_products_enabled ? (stop.dynamic_catalog.products.filter((p) => Number(p.planned_quantity) > 0).map((p) => `${this.esc(p.name)} × ${p.planned_quantity}`).join(" · ") || "Sin consumo previsto") : usualWater}</strong></div><div class="driver-water-stats"><div><span>${stop.local_account_projection ? "Saldo proyectado" : "Deuda actual"}</span><strong>${stop.account_opening_known === true ? `$${Number(stop.account_balance || 0).toLocaleString("es-AR")}` : "Pendiente de confirmar"}</strong></div>${containerBalances ? `<div><span>Envases en poder</span><strong>${containerBalances}${stop.container_projection_provisional ? " · Provisorio" : ""}</strong></div>` : ""}</div></div>` : ""
     const commercial = waterProfile && this.isOperationalDate() ? this.commercialForCustomer(stop.customer_id) : null
     return `
       <article class="rh-card p-4 driver-visit-card" style="--route-color:${ROUTE_COLORS[this.snapshot.routes.indexOf(route) % ROUTE_COLORS.length]};${isClosed ? "opacity:0.86;" : ""}">

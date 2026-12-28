@@ -73,7 +73,7 @@ class WaterDynamicCorrectionReviewTest < ApplicationSystemTestCase
     end
     confirm
     assert_text "Devolución de Sifón: 1 → 2"
-    assert_empty @customer.customer_container_balances.where(returnable_container_type: @type)
+    assert_equal [ 0, false ], @customer.customer_container_balances.find_by!(returnable_container_type: @type).attributes.values_at("quantity", "opening_known")
   end
 
   test "permite cambiar el resultado a sin compra sin modificar el cobro" do
@@ -146,8 +146,9 @@ class WaterDynamicCorrectionReviewTest < ApplicationSystemTestCase
     fill_in "Devolución corregida · Sifón (anterior: 1)", with: 99
     preview
     confirm
+    assert_text "Corrección registrada"
     assert_equal 1, @stop.water_closure_corrections.count
-    assert_empty @customer.customer_container_balances.where(returnable_container_type: @type)
+    assert_equal [ -97, false ], @customer.customer_container_balances.find_by!(returnable_container_type: @type).attributes.values_at("quantity", "opening_known")
     assert_equal 400, @stop.water_payments.first!.amount
   end
 

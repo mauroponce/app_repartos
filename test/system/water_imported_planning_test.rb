@@ -24,7 +24,7 @@ class WaterImportedPlanningTest < ApplicationSystemTestCase
     approval = Imports::ApproveWaterWorkbookV2.new(company: company, parsed: parsed, actor: admin).call
     Imports::CommitWaterWorkbookV2.new(company: company, parsed: parsed, actor: admin, import_key: "browser", approval_reference: approval.reference).call
     company.customers.each { |customer| customer.update!(latitude: -34.74, longitude: -58.41, location_status: "confirmed") }
-    date = Date.current.next_occurring(:monday)
+    date = Date.current.monday? ? Date.current : Date.current.next_occurring(:monday)
 
     visit login_path
     fill_in "email_address", with: admin.email_address

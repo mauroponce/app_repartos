@@ -2,6 +2,7 @@ require "application_system_test_case"
 
 class ProductCatalogSystemTest < ApplicationSystemTestCase
   test "admin manages products, filters and bulk prices in the drawer on desktop and mobile" do
+    Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Catálogo sistema")
     Company.create!(name: "Agua sistema", province_name: "Buenos Aires", business_type: "water_delivery",
       water_price_20l: 1000, water_price_12l: 800).then do |company|
       admin = company.users.create!(name: "Admin", email_address: "catalog-system@test.com",

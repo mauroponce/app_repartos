@@ -12,7 +12,7 @@ class DriverOpportunitiesTest < ApplicationSystemTestCase
     @new_customer = @company.customers.create!(name: "Cliente espontáneo", street: "Belgrano", locality: locality,
       phone: "1155550000", water_account_opening_known: true)
     @product = @company.products.create!(name: "Pack sin envase", price: 1200, sale_unit: "pack")
-    @new_customer.customer_products.create!(company: @company, product: @product, special_price: 1000)
+    @new_customer.customer_products.create!(company: @company, product: @product, usual_quantity: 1)
     @route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, status: "published")
     @stop = @company.stops.create!(customer: @planned_customer, delivery_route: @route, scheduled_date: Date.current,
       water_unit_price_20l: 1000, water_unit_price_12l: 600)
@@ -55,7 +55,7 @@ class DriverOpportunitiesTest < ApplicationSystemTestCase
     assert_text "Al día", wait: 20
     assert_equal "delivered", sale.status
     assert_equal @route.id, sale.delivery_route_id
-    assert_equal 2000, sale.water_delivered_value
+    assert_equal 2400, sale.water_delivered_value
     assert_equal 500, sale.water_payments.where(method: "cash").sole.amount
     assert_equal "pending", @stop.reload.status
   end

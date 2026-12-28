@@ -5,15 +5,17 @@ class DriverWaterProductsTest < ApplicationSystemTestCase
     locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Productos PWA")
     @company = Company.create!(name: "Agua móvil", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 1000, water_price_12l: 600)
     @driver = @company.users.create!(name: "Chofer", email_address: "water-mobile-products@test.com", password: "password123", role: "driver")
+    admin = @company.users.create!(name: "Admin", email_address: "water-mobile-products-admin@test.com", password: "password123", role: "admin")
     @customer = @company.customers.create!(name: "Cliente móvil", street: "Mitre", locality: locality,
-      water_balance_20l: 2, water_balance_20l_known: true, water_balance_12l_known: false, water_account_opening_known: true)
-    historical = @company.products.find_by!(historical_key: "water_20l")
-    @customer.customer_products.create!(company: @company, product: historical, special_price: 800)
+      water_account_opening_known: true)
+    @container_type = @company.returnable_container_types.find_by!(historical_key: "water_20l")
+    ContainerBalances::SetBalance.call(customer: @customer, type: @container_type, quantity: 2,
+      actor: admin, reason: "Conteo inicial confirmado")
     @route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, status: "published")
     @stop = @company.stops.create!(customer: @customer, delivery_route: @route, scheduled_date: Date.current,
       water_planned_20l: 2, water_unit_price_20l: 800, water_unit_price_12l: 600)
     @soda = @company.products.create!(name: "Soda", price: 700)
-    @customer.customer_products.create!(company: @company, product: @soda, special_price: 500, usual_quantity: 1)
+    @customer.customer_products.create!(company: @company, product: @soda, usual_quantity: 1)
     page.driver.browser.manage.window.resize_to(390, 844)
     visit login_path
     fill_in "email_address", with: @driver.email_address
@@ -47,17 +49,17 @@ class DriverWaterProductsTest < ApplicationSystemTestCase
     within "dialog[open]" do
       assert_text "Previstos: 2"
       assert_text "$800 por unidad"
-      assert_text "20 L: 2 antes · 4 después"
-      assert_text "12 L: saldo desconocido"
+      assert_text "20 L: 2 → 4"
+      assert_no_text "12 L: 0"
       page.driver.browser.manage.window.resize_to(320, 720)
       assert page.evaluate_script("document.querySelector('dialog[open]').scrollWidth <= document.querySelector('dialog[open]').clientWidth")
       page.driver.browser.manage.window.resize_to(390, 844)
       assert_no_text "Soda"
       find("[aria-label='Disminuir entregados 20 L']").click
       assert_equal "1", find("[data-driver-pwa-target='waterDelivered20']").value
-      assert_text "20 L: 2 antes · 3 después"
+      assert_text "20 L: 2 → 3"
       find("[data-driver-pwa-target='waterReturned20']").set("1")
-      assert_text "20 L: 2 antes · 2 después"
+      assert_text "20 L: 2 → 2"
       find("[aria-label='Aumentar entregados 20 L']").click
       find("summary", text: "+ Agregar producto").click
       click_button "Bidón de agua de 12 L"
@@ -80,13 +82,13 @@ class DriverWaterProductsTest < ApplicationSystemTestCase
       find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
       find(".rh-cselect-option", text: "No necesitaba agua").click
       find("[data-driver-pwa-target='waterReturned20']").set("1")
-      assert_text "20 L: 2 antes · 1 después"
+      assert_text "20 L: 2 → 1"
       click_button "Guardar cierre"
     end
     assert_no_selector "dialog[open]"
     assert_text "Al día", wait: 15
     assert_equal "no_purchase", @stop.reload.status
-    assert_equal 1, @customer.reload.water_balance_20l
+    assert_equal 1, @customer.customer_container_balances.find_by!(returnable_container_type: @container_type).quantity
     assert_empty @customer.water_account_entries.where(kind: "sale")
   end
   test "venta fiada y dos confirmaciones rápidas generan un solo cierre" do

@@ -9,12 +9,15 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     @driver = @company.users.create!(name: "Chofer", email_address: "dynamic-mobile@test.com", password: "password123", role: "driver")
     @admin = @company.users.create!(name: "Admin", email_address: "dynamic-mobile-admin@test.com", password: "password123", role: "admin")
     @customer = @company.customers.create!(name: "Cliente dinámico", street: "Mitre", locality: locality,
-      water_balance_20l: 2, water_balance_20l_known: true, water_account_opening_known: true)
+      water_account_opening_known: true)
+    @water_type = @company.returnable_container_types.find_by!(historical_key: "water_20l")
+    ContainerBalances::SetBalance.call(customer: @customer, type: @water_type, quantity: 2,
+      actor: @admin, reason: "Conteo inicial confirmado")
     @type = @company.returnable_container_types.create!(name: "Sifón")
     @soda = @company.products.create!(name: "Soda", price: 700, returnable_container_type: @type)
     @pack = @company.products.create!(name: "Pack soda", price: 2400, sale_unit: "pack", returnable_container_type: @type, containers_per_unit: 6)
     @bottle = @company.products.create!(name: "Agua embotellada", price: 500, sale_unit: "pack")
-    @customer.customer_products.create!(company: @company, product: @soda, special_price: 550, usual_quantity: 1)
+    @customer.customer_products.create!(company: @company, product: @soda, usual_quantity: 1)
     @route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, status: "published")
     @stop = @company.stops.create!(customer: @customer, delivery_route: @route, scheduled_date: Date.current,
       water_planned_20l: 2, water_unit_price_20l: 1000, water_unit_price_12l: 600)
@@ -33,7 +36,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
   test "venta mixta con precios, envases compartidos y cobro parcial" do
     within "dialog[open]" do
       assert_text "Soda"
-      assert_text "$550.0"
+      assert_text "$700.0"
       find("summary", text: "+ Agregar producto").click
       fill_in "Buscar producto", with: "embotellada"
       assert_no_button "Pack soda"
@@ -43,18 +46,18 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       click_button "Pack soda"
       find("[aria-label='Aumentar Entregados Pack soda']").click
       assert_no_selector "[data-dynamic-balance]"
-      find("[aria-label='Aumentar Devueltos Sifón']").click
+      find("[aria-label='Aumentar Retirados Sifón']").click
       fill_in "Efectivo recibido ($)", with: "1000"
-      assert_text "Venta: $5.450,00"
+      assert_text "Venta: $5.600,00"
       assert page.evaluate_script("document.querySelector('dialog[open]').scrollWidth <= document.querySelector('dialog[open]').clientWidth")
       page.accept_confirm { click_button "Guardar cierre" }
     end
     assert_no_selector "dialog[open]"
     assert_text "Al día", wait: 20
     assert_equal "delivered", @stop.reload.status
-    assert_equal 5450, @customer.water_account_entries.find_by!(kind: "sale").amount
+    assert_equal 5600, @customer.water_account_entries.find_by!(kind: "sale").amount
     assert_equal 1000, @customer.water_payments.sole.amount
-    assert_empty @customer.customer_container_balances.where(returnable_container_type: @type)
+    assert_equal [ 6, false ], @customer.customer_container_balances.find_by!(returnable_container_type: @type).attributes.values_at("quantity", "opening_known")
     assert_equal 1, @stop.stop_product_lines.find_by!(product: @pack).delivered_quantity
     assert_equal 1, @stop.stop_product_lines.find_by!(product: @bottle).delivered_quantity
     product_audit = StopProductLines::IntegrityAudit.call(company: @company)
@@ -94,7 +97,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     set_network(browser, offline: true)
     within "dialog[open]" do
       fill_in "Efectivo recibido ($)", with: "500"
-      find("[aria-label='Aumentar Devueltos Sifón']").click
+      find("[aria-label='Aumentar Retirados Sifón']").click
       page.execute_script <<~JS
         const files = new DataTransfer();
         files.items.add(new File(['%PDF-1.4 evidencia'], 'evidencia.pdf', { type: 'application/pdf' }));
@@ -117,7 +120,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     before = offline_journey_state
     assert_equal 1, before["operations"].length
     assert_equal 2, before["evidences"].length
-    assert_equal "550.0", before["operations"].first.dig("payload", "product_lines").find { |line| line["product_id"] == @soda.id }["unit_price"]
+    assert_equal "700.0", before["operations"].first.dig("payload", "product_lines").find { |line| line["product_id"] == @soda.id }["unit_price"]
     page.refresh
     assert_text "Sin confirmar"
     assert_equal before, offline_journey_state
@@ -143,10 +146,10 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     page.execute_script("window.releaseJourneySync()")
     assert_text "Al día", wait: 40
     assert_equal "delivered", @stop.reload.status
-    assert_equal 2550, @stop.water_delivered_value
+    assert_equal 2700, @stop.water_delivered_value
     assert_equal 1, @stop.water_account_entries.where(kind: "sale").count
     assert_equal 500, @stop.water_payments.sole.amount
-    assert_empty @customer.customer_container_balances.where(returnable_container_type: @type)
+    assert_equal [ 0, false ], @customer.customer_container_balances.find_by!(returnable_container_type: @type).attributes.values_at("quantity", "opening_known")
     assert_equal 2, @stop.stop_evidences.count
     saved = page.evaluate_async_script <<~JS
       const done = arguments[arguments.length - 1];
@@ -295,13 +298,13 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     within "dialog[open]" do
       find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
       find(".rh-cselect-option", text: "No necesitaba agua").click
-      find("[aria-label='Aumentar Devueltos Sifón']").click
+      find("[aria-label='Aumentar Retirados Sifón']").click
       click_button "Guardar cierre"
     end
     assert_no_selector "dialog[open]"
     assert_text "Al día", wait: 20
     assert_equal "no_purchase", @stop.reload.status
-    assert_empty @customer.customer_container_balances.where(returnable_container_type: @type)
+    assert_equal [ -1, false ], @customer.customer_container_balances.find_by!(returnable_container_type: @type).attributes.values_at("quantity", "opening_known")
     assert_empty @stop.water_account_entries
   end
 
@@ -314,7 +317,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_no_selector "dialog[open]"
     assert_text "Al día", wait: 20
     assert_equal "pending", @customer.water_payments.sole.status
-    assert_equal 2550, @customer.water_account_balance
+    assert_equal 2700, @customer.water_account_balance
   end
 
   test "reprogramación conserva los productos previstos sin generar venta" do
@@ -336,18 +339,20 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
   test "jornada offline conserva ventas cobros envases reintento y evidencia tras reautenticación" do
     locality = @customer.locality
     partial_customer = @company.customers.create!(name: "Cliente parcial", street: "Belgrano", locality: locality,
-      water_balance_20l_known: true, water_account_opening_known: true)
-    partial_customer.customer_products.create!(company: @company, product: @soda, usual_quantity: 2, special_price: 550)
+      water_account_opening_known: true)
+    partial_customer.customer_products.create!(company: @company, product: @soda, usual_quantity: 2)
     partial_stop = @company.stops.create!(customer: partial_customer, delivery_route: @route, scheduled_date: Date.current,
       water_planned_20l: 1, water_unit_price_20l: 1000, water_unit_price_12l: 600)
     StopProductLines::PrepareAdditional.call(partial_stop)
     debtor = @company.customers.create!(name: "Cliente deudor", street: "San Martín", locality: locality,
-      water_balance_20l: 2, water_balance_20l_known: true, water_account_opening_known: true)
+      water_account_opening_known: true)
+    ContainerBalances::SetBalance.call(customer: debtor, type: @water_type, quantity: 2,
+      actor: @admin, reason: "Conteo inicial confirmado")
     debtor.water_account_entries.create!(company: @company, kind: "opening", amount: 1000, actor: @admin)
     debtor_stop = @company.stops.create!(customer: debtor, delivery_route: @route, scheduled_date: Date.current,
       water_unit_price_20l: 1000, water_unit_price_12l: 600)
     credit = @company.customers.create!(name: "Cliente saldo a favor", street: "Rivadavia", locality: locality,
-      water_balance_20l_known: true, water_account_opening_known: true)
+      water_account_opening_known: true)
     credit.water_account_entries.create!(company: @company, kind: "opening", amount: -1200, actor: @admin)
     credit_stop = @company.stops.create!(customer: credit, delivery_route: @route, scheduled_date: Date.current,
       water_planned_20l: 1, water_unit_price_20l: 1000, water_unit_price_12l: 600)
@@ -445,7 +450,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       find(".rh-cselect-option", text: "No necesitaba agua").click
       water_type = @company.returnable_container_types.find_by!(historical_key: "water_20l")
       type_name = water_type.name
-      find("[aria-label='Aumentar Devueltos #{type_name}']").click
+      find("[aria-label='Aumentar Retirados #{type_name}']").click
       fill_in "Efectivo recibido ($)", with: "100"
       click_button "Guardar cierre"
     end
@@ -467,7 +472,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       find("summary", text: "+ Agregar producto").click
       click_button "Pack soda"
       find("[aria-label='Aumentar Entregados Pack soda']").click
-      find("[aria-label='Aumentar Devueltos Sifón']").click
+      find("[aria-label='Aumentar Retirados Sifón']").click
       page.accept_confirm { click_button "Guardar cierre" }
     end
     assert_no_selector "dialog[open]"
@@ -502,21 +507,21 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_no_text "Sin confirmar", wait: 30
     assert_text "Al día", wait: 30
     assert_equal [ "delivered", "partially_delivered", "no_purchase" ], [ @stop.reload.status, partial_stop.reload.status, debtor_stop.reload.status ]
-    assert_equal 3050, @stop.water_delivered_value
-    assert_equal 2550, @customer.water_account_balance
+    assert_equal 3200, @stop.water_delivered_value
+    assert_equal 2700, @customer.water_account_balance
     assert_equal 500, @stop.water_payments.sole.amount
-    assert_empty @customer.customer_container_balances.where(returnable_container_type: @type)
-    assert_equal 2, @customer.reload.water_balance_20l
+    assert_equal [ 1, false ], @customer.customer_container_balances.find_by!(returnable_container_type: @type).attributes.values_at("quantity", "opening_known")
+    assert_equal 4, @customer.customer_container_balances.find_by!(returnable_container_type: @water_type).quantity
     assert_equal 500, @stop.stop_product_lines.find_by!(product: @bottle).unit_price
-    assert_equal 1550, partial_stop.water_delivered_value
+    assert_equal 1700, partial_stop.water_delivered_value
     assert_equal 1, partial_stop.stop_product_lines.find_by!(product: @soda).pending_quantity
     retry_stop = @company.stops.find_by!(customer: partial_customer, scheduled_date: Date.current + 1)
     assert_equal 1, retry_stop.stop_product_lines.find_by!(product: @soda).planned_quantity
     assert_equal "pending", partial_stop.water_payments.sole.status
     assert_equal 250, partial_stop.water_payments.sole.amount
-    assert_equal 1550, partial_customer.water_account_balance
+    assert_equal 1700, partial_customer.water_account_balance
     assert_equal 900, debtor.water_account_balance
-    assert_equal 0, debtor.reload.water_balance_20l
+    assert_equal 1, debtor.customer_container_balances.find_by!(returnable_container_type: @water_type).quantity
     assert_equal 1, @stop.stop_evidences.count
     assert_equal 1, partial_stop.stop_evidences.count
     assert_equal "completed", @route.reload.status
@@ -684,7 +689,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_text "Al día", wait: 30
     assert_equal "delivered", @stop.reload.status
     assert_equal "delivered", second.reload.status
-    assert_equal 3550, @customer.water_account_balance
+    assert_equal 3700, @customer.water_account_balance
     assert_equal 2, @customer.water_account_entries.where(kind: "sale").count
   ensure
     browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
@@ -761,7 +766,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_equal 1, @company.sync_operations.where(action: "close_stop", status: "applied").count
     assert_equal 1, @stop.water_account_entries.where(kind: "sale").count
     assert_equal 1, @stop.water_payments.count
-    assert_empty @stop.water_container_movements
+    assert_equal [ 1, 2 ], @stop.water_container_movements.pluck(:delta).sort
   ensure
     browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
   end
@@ -879,7 +884,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     page.execute_script("window.dispatchEvent(new Event('online'))")
     assert_text "Al día", wait: 20
     assert_equal "delivered", @stop.reload.status
-    assert_equal 3050, @customer.water_account_entries.find_by!(kind: "sale").amount
+    assert_equal 3200, @customer.water_account_entries.find_by!(kind: "sale").amount
     assert_equal 1, @company.sync_operations.where(action: "close_stop", status: "applied").count
   ensure
     browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)

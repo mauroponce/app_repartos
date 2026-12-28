@@ -52,7 +52,7 @@ class IntelligentReportsTest < ApplicationSystemTestCase
       click_link "Repartos"
     end
     assert_selector ".analysis-tabs a[aria-current=page]", text: "Repartos"
-    assert_text "Movimientos de envases retornables"
+    assert_text "Envases en visitas"
     click_link "Mes", exact: true
     assert_current_path(/kind=monthly/)
     assert_selector ".analysis-segments a[aria-current=page]", text: "Mes"
