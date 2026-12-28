@@ -63,7 +63,7 @@ class DriverCustomerCreationTest < ActionDispatch::IntegrationTest
     assert_equal BigDecimal("-34.6037"), customer.latitude
   end
 
-  test "primera venta de agua conserva envases iniciales como desconocidos" do
+  test "primera venta de agua no crea un saldo de envases" do
     creation = process("create_customer", customer_payload)
     customer = creation.operation.customer
     water = @company.products.find_by!(historical_key: "water_20l")
@@ -74,12 +74,12 @@ class DriverCustomerCreationTest < ActionDispatch::IntegrationTest
       payments: { cash: "1000" }, container_returns: []
     })
     assert_equal "applied", sale.operation.status, sale.operation.error_message
-    assert_equal 1, customer.reload.water_balance_20l
-    assert_not customer.water_balance_20l_known?
+    assert_equal 0, customer.reload.water_balance_20l
+    assert_empty customer.water_container_movements
     assert_equal 1000, customer.water_payments.sole.amount
   end
 
-  test "primera venta de soda registra envases entregados sin inventar saldo previo" do
+  test "primera venta de soda admite devoluciones sin saldo previo" do
     type = @company.returnable_container_types.create!(name: "Sifón")
     soda = @company.products.create!(name: "Soda", price: 1200, sale_unit: "unit",
       returnable_container_type: type, containers_per_unit: 1)
@@ -91,17 +91,13 @@ class DriverCustomerCreationTest < ActionDispatch::IntegrationTest
       payments: {}, container_returns: [] }
     sale = process("create_sale", reference)
     assert_equal "applied", sale.operation.status, sale.operation.error_message
-    balance = customer.customer_container_balances.find_by!(returnable_container_type: type)
-    assert_equal 2, balance.quantity
-    assert_not balance.opening_known?
-    assert_equal 2, customer.water_container_movements.where(returnable_container_type: type).sum(:delta)
+    assert_empty customer.customer_container_balances.where(returnable_container_type: type)
+    assert_empty customer.water_container_movements
     another = process("create_sale", reference.merge(container_returns: [ { container_type_id: type.id, quantity: 1 } ]))
     assert_equal "applied", another.operation.status, another.operation.error_message
-    assert_equal 3, balance.reload.quantity
-    assert_not balance.opening_known?
+    assert_equal 1, Water::VisitReturns.new(@company).for_stop(another.operation.stop)[type.id]
     excess = process("create_sale", reference.merge(container_returns: [ { container_type_id: type.id, quantity: 10 } ]))
-    assert_equal "rejected", excess.operation.status
-    assert_match(/saldo de Sifón/, excess.operation.error_message)
+    assert_equal "applied", excess.operation.status, excess.operation.error_message
   end
 
   test "alta offline seguida de primera venta y cobranza conserva la jornada" do

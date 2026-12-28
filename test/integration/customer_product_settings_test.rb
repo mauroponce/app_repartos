@@ -10,24 +10,22 @@ class CustomerProductSettingsTest < ActionDispatch::IntegrationTest
     @soda = @company.products.create!(name: "Soda", price: 500)
   end
 
-  test "customer creation and edits persist consumption and special price without changing financial history" do
+  test "customer creation and edits persist consumption without changing financial history" do
     post admin_customers_path, params: { customer: { name: "Ana", street: "Mitre", locality_id: @locality.id }, work_mode: "one_off",
-      customer_products_present: "1", usual_products: [ { product_id: @water.id, quantity: "2" }, { product_id: @soda.id, quantity: "3" } ],
-      special_prices: [ { product_id: @water.id, price: "0" } ] }
+      customer_products_present: "1", usual_products: [ { product_id: @water.id, quantity: "2" }, { product_id: @soda.id, quantity: "3" } ] }
     assert_redirected_to admin_customers_path
     customer = @company.customers.find_by!(name: "Ana")
     assert_equal 2, customer.water_usual_20l
     assert_equal 3, customer.customer_products.find_by!(product: @soda).usual_quantity
-    assert_equal 0, customer.customer_products.find_by!(product: @water).special_price
+    assert_nil customer.customer_products.find_by!(product: @water).special_price
     assert_empty customer.water_container_movements
     assert_empty customer.water_account_entries
     patch admin_customer_path(customer), params: { customer: { name: "Ana", street: "Mitre", locality_id: @locality.id }, work_mode: "one_off",
-      customer_products_present: "1", usual_products: [ { product_id: @water.id, quantity: "2" } ], special_prices: [ { product_id: @soda.id, price: "250" } ] }
+      customer_products_present: "1", usual_products: [ { product_id: @water.id, quantity: "2" } ] }
     assert_redirected_to admin_customers_path
     assert_nil customer.customer_products.find_by!(product: @water).special_price
     assert_equal 2, customer.reload.water_usual_20l
-    assert_equal 250, customer.customer_products.find_by!(product: @soda).special_price
-    assert_nil customer.customer_products.find_by!(product: @soda).usual_quantity
+    assert_nil customer.customer_products.find_by(product: @soda)
   end
 
   test "planning and manual new stops use special prices while existing visit prices remain frozen" do

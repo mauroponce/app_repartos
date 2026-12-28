@@ -98,8 +98,12 @@
 
               <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
                 <% if current_company.water_delivery? %>
-                  <span>Entregados <%= stop.water_delivered_20l %> × 20 L · <%= stop.water_delivered_12l %> × 12 L</span>
-                  <span>Vacíos <%= stop.water_returned_20l %> / <%= stop.water_returned_12l %></span>
+                  <% if stop.catalog_only? %>
+                    <span>Entregados <%= stop.stop_product_lines.select { |line| line.delivered_quantity.positive? }.map { |line| "#{line.delivered_quantity} × #{line.product_name}" }.join(" · ").presence || "ninguno" %></span>
+                  <% else %>
+                    <span>Entregados <%= stop.water_delivered_20l %> × 20 L · <%= stop.water_delivered_12l %> × 12 L</span>
+                    <span>Vacíos <%= stop.water_returned_20l %> / <%= stop.water_returned_12l %></span>
+                  <% end %>
                   <% sale_lines = stop.stop_product_lines.select { |line| line.operational? && line.delivered_quantity.positive? } %>
                   <% priced_lines = sale_lines.select { |line| !line.unit_price.nil? } %>
                   <% known_sale = priced_lines.sum(BigDecimal("0")) { |line| line.delivered_quantity * line.unit_price } %>

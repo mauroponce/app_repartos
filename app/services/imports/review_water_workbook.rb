@@ -19,7 +19,7 @@ module Imports
       end
       localities = @company.service_localities.group_by(&:normalized_name)
       drivers = @company.users.where(role: "driver", active: true).to_a.group_by { |user| Locality.normalize_text(user.name) }
-      customers = @company.customers.includes(:locality, :customer_schedules, :water_account_entries, :water_container_movements).to_a
+      customers = @company.customers.includes(:locality, :customer_schedules, :water_account_entries).to_a
       by_code = customers.index_by(&:external_code)
       identities = customers.group_by { |customer| identity(customer.name, customer.street, customer.street_number, customer.locality_id) }
       seen_identities = {}
@@ -89,7 +89,7 @@ module Imports
     def validate_sizes(row)
       [ 20, 12 ].each do |size|
         next if @company.water_sizes.include?(size)
-        [ "Bidones habituales #{size} L", "Envases iniciales #{size} L" ].each do |field|
+        [ "Bidones habituales #{size} L" ].each do |field|
           value = row[:data][field]
           add_error("CLIENTES", row[:row_number], field, value, "El formato no está habilitado en la empresa.") if value.to_i.positive?
         end
@@ -105,21 +105,6 @@ module Imports
         amount = debt.to_d - credit.to_d
         if !customer.water_account_opening_known? || (entry&.amount || 0).to_d != amount
           add_error("CLIENTES", row[:row_number], "Deuda inicial", amount, "La apertura no coincide con la registrada o es desconocida; revisala manualmente.")
-        end
-      end
-      [ 20, 12 ].each do |size|
-        field = "Envases iniciales #{size} L"
-        value = data[field]
-        if value.nil?
-          @warnings << { sheet: "CLIENTES", row: row[:row_number], column: field, message: "Se conserva el saldo existente." }
-          next
-        end
-        movements = customer.water_container_movements.select { |movement| movement.size_liters == size }
-        initial = movements.find { |movement| movement.kind == "initial" }
-        opening = initial&.balance_after
-        opening = customer.public_send("water_balance_#{size}l") if opening.nil? && movements.empty? && customer.public_send("water_balance_#{size}l_known?")
-        if opening.nil? || opening != value
-          add_error("CLIENTES", row[:row_number], field, value, "Los envases iniciales no coinciden con una apertura verificable; revisalos manualmente.")
         end
       end
     end

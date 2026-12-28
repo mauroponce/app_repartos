@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_26_160000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_28_140000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -113,6 +113,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_160000) do
     t.integer "report_email_hour", default: 19, null: false
     t.jsonb "report_email_days", default: [1, 2, 3, 4, 5, 6, 7], null: false
     t.jsonb "report_email_recipients", default: [], null: false
+    t.boolean "water_catalog_only", default: false, null: false
     t.index ["demo"], name: "index_companies_on_single_demo", unique: true, where: "(demo = true)"
     t.index ["depot_locality_id"], name: "index_companies_on_depot_locality_id"
     t.check_constraint "NOT commercial_suggestions_enabled OR business_type::text = 'water_delivery'::text", name: "companies_commercial_suggestions_water_only"
@@ -125,7 +126,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_160000) do
     t.check_constraint "load_control_mode::text = ANY (ARRAY['off'::character varying, 'informative'::character varying, 'strict'::character varying]::text[])", name: "companies_valid_load_control_mode"
     t.check_constraint "report_email_frequency::text = ANY (ARRAY['daily'::character varying, 'weekly'::character varying]::text[])", name: "companies_report_frequency_valid"
     t.check_constraint "report_email_hour >= 0 AND report_email_hour <= 23", name: "companies_report_hour_valid"
-    t.check_constraint "water_price_20l >= 0::numeric AND water_price_12l >= 0::numeric AND (business_type::text = 'water_delivery'::text AND water_enabled AND (water_20l_enabled OR water_12l_enabled) AND (NOT water_20l_enabled OR water_price_20l IS NOT NULL) AND (NOT water_12l_enabled OR water_price_12l IS NOT NULL) OR business_type::text = 'general_delivery'::text AND (NOT water_enabled OR water_price_20l IS NOT NULL AND water_price_12l IS NOT NULL))", name: "companies_valid_water_prices"
+    t.check_constraint "water_price_20l >= 0::numeric AND water_price_12l >= 0::numeric AND (business_type::text = 'water_delivery'::text AND water_enabled AND (water_catalog_only AND dynamic_delivery_enabled OR NOT water_catalog_only AND (water_20l_enabled OR water_12l_enabled) AND (NOT water_20l_enabled OR water_price_20l IS NOT NULL) AND (NOT water_12l_enabled OR water_price_12l IS NOT NULL)) OR business_type::text = 'general_delivery'::text AND NOT water_catalog_only AND (NOT water_enabled OR water_price_20l IS NOT NULL AND water_price_12l IS NOT NULL))", name: "companies_valid_water_prices"
   end
 
   create_table "customer_container_balances", force: :cascade do |t|
@@ -277,6 +278,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_160000) do
     t.boolean "water_balance_20l_known", default: true, null: false
     t.boolean "water_balance_12l_known", default: true, null: false
     t.bigint "created_by_id"
+    t.text "container_note"
     t.index ["company_id", "active", "name"], name: "index_customers_on_company_id_and_active_and_name"
     t.index ["company_id", "external_code"], name: "index_customers_on_company_and_external_code", unique: true, where: "(external_code IS NOT NULL)"
     t.index ["company_id", "id"], name: "index_customers_on_company_id_and_id", unique: true
@@ -537,7 +539,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_160000) do
     t.datetime "updated_at", null: false
     t.index ["company_id", "period_kind", "period_start"], name: "index_intelligent_reports_unique_period", unique: true
     t.index ["company_id"], name: "index_intelligent_reports_on_company_id"
-    t.check_constraint "period_kind::text = ANY (ARRAY['daily'::character varying, 'weekly'::character varying]::text[])", name: "intelligent_reports_valid_kind"
+    t.check_constraint "period_kind::text = ANY (ARRAY['daily'::character varying, 'weekly'::character varying, 'monthly'::character varying]::text[])", name: "intelligent_reports_valid_kind"
   end
 
   create_table "localities", force: :cascade do |t|
@@ -932,6 +934,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_160000) do
     t.text "postponement_reason"
     t.integer "postponement_count", default: 0, null: false
     t.string "postponement_time"
+    t.boolean "catalog_only", default: false, null: false
     t.index ["closed_by_id"], name: "index_stops_on_closed_by_id"
     t.index ["company_id", "id"], name: "index_stops_on_company_id_and_id", unique: true
     t.index ["company_id", "scheduled_date", "customer_schedule_id"], name: "index_stops_unique_daily_schedule", unique: true, where: "(customer_schedule_id IS NOT NULL)"
@@ -942,6 +945,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_160000) do
     t.index ["delivery_route_id", "position"], name: "index_stops_on_delivery_route_id_and_position"
     t.index ["delivery_route_id"], name: "index_stops_on_delivery_route_id"
     t.index ["water_usual_driver_id"], name: "index_stops_on_water_usual_driver_id"
+    t.check_constraint "NOT catalog_only OR dynamic_delivery_required", name: "stops_catalog_only_dynamic"
     t.check_constraint "\"position\" >= 0", name: "stops_nonnegative_position"
     t.check_constraint "failure_reason IS NULL OR (failure_reason::text = ANY (ARRAY['absent'::character varying::text, 'closed'::character varying::text, 'rejected'::character varying::text, 'address_not_found'::character varying::text, 'other'::character varying::text]))", name: "stops_valid_failure_reason"
     t.check_constraint "payment_method IS NULL OR (payment_method::text = ANY (ARRAY['cash'::character varying::text, 'transfer'::character varying::text, 'check'::character varying::text, 'other'::character varying::text]))", name: "stops_valid_payment_method"

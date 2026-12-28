@@ -1,0 +1,12 @@
+<section class="rh-card analysis-pad analysis-attention-card">
+  <div class="analysis-card-head"><div><h2>Qué necesita atención</h2><p>Acciones sobre registros del período</p></div><span class="analysis-tag"><%= @data[:attention].size %> grupos</span></div>
+  <% if @data[:attention].empty? %><p class="analysis-empty">No hay situaciones pendientes registradas para este período.</p><% end %>
+  <div class="analysis-attention"><% @data[:attention].each do |item| %>
+    <%= link_to analysis_path(detail: item[:key]), data: { turbo_frame: "drawer" } do %>
+      <span class="analysis-action-icon" aria-hidden="true"><%= item[:key] == "debt" ? "$" : "↗" %></span>
+      <span class="analysis-action-text"><strong><%= item[:label] %></strong><small><%= item[:note].presence || "#{item[:count]} registros para consultar" %></small></span>
+      <span class="analysis-action-value"><%= item.key?(:amount) ? analysis_money(item[:amount]) : item[:count] %> ›</span>
+    <% end %>
+  <% end %></div>
+  <p class="analysis-footnote">Las operaciones ya conciliadas no aparecen como pendientes. Las diferencias de rendiciones confirmadas se muestran como hechos documentados.</p>
+</section>

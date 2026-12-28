@@ -1,0 +1,24 @@
+<% content_for :title, @details.title %>
+<%= turbo_frame_tag "drawer", class: "flex flex-col h-full min-h-0" do %>
+  <div class="flex items-center justify-between px-5 py-4 border-b shrink-0" style="border-color:var(--stroke)">
+    <div><h2 class="text-[17px] font-bold"><%= @details.title %></h2><p class="text-[12px]" style="color:var(--muted)"><%= l(@start) %> – <%= l(@finish) %> · <%= @details.total %> registros</p></div>
+    <button type="button" class="btn-icon" data-action="drawer#close" aria-label="Cerrar detalle"><%= lucide_icon("X") %></button>
+  </div>
+  <div class="flex-1 overflow-y-auto p-5 space-y-4">
+    <p class="text-[12px]" style="color:var(--muted)">Registros de la empresa para el período seleccionado. Los saldos corresponden al cierre; las transferencias muestran su estado actual.</p>
+    <% if @details.rows.empty? %><p>No hay registros para este indicador.</p><% else %>
+      <div class="overflow-x-auto"><table class="analysis-table"><thead><tr><% @details.columns.each do |column| %><th scope="col"><%= column %></th><% end %><th scope="col">Registro</th></tr></thead><tbody>
+      <% @details.rows.each do |row| %><tr>
+        <% row[:cells].each do |cell| %><td><%= cell.is_a?(Hash) ? analysis_money(cell[:money]) : cell.is_a?(Date) ? l(cell) : cell.presence || "—" %></td><% end %>
+        <td><%= link_to "Abrir", analysis_record_path(row), class: "analysis-link", data: { turbo_frame: "_top" } %></td>
+      </tr><% end %>
+      </tbody></table></div>
+    <% end %>
+    <div class="flex gap-3 items-center text-[13px]">
+      <% if @details.page > 1 %><%= link_to "Anterior", analysis_path(detail: params[:detail], page: @details.page - 1, driver_id: params[:driver_id]), class: "btn-ghost" %><% end %>
+      <span>Página <%= @details.page %></span>
+      <% if @details.page * IntelligentReports::Details::PAGE_SIZE < @details.total %><%= link_to "Siguiente", analysis_path(detail: params[:detail], page: @details.page + 1, driver_id: params[:driver_id]), class: "btn-ghost" %><% end %>
+    </div>
+    <%= link_to "Volver a Analizar", analysis_path, class: "analysis-link", data: { turbo_frame: "_top" } %>
+  </div>
+<% end %>

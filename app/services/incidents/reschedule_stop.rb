@@ -53,8 +53,16 @@ module Incidents
         next_pos = target_route ? (target_route.stops.maximum(:position) || 0) + 1 : 0
 
         packages, summary, amount = if @company.water_delivery?
-          planned = water_retry_quantities(original_stop)
-          [ nil, nil, planned.fetch(20) * original_stop.water_unit_price_20l.to_d + planned.fetch(12) * original_stop.water_unit_price_12l.to_d ]
+          if original_stop.catalog_only?
+            lines = original_stop.stop_product_lines.to_a
+            quantities = lines.to_h { |line| [ line.id, @incident.outcome == "partial" ? line.pending_quantity : line.planned_quantity ] }
+            selected = lines.select { |line| quantities.fetch(line.id).positive? }
+            estimate = selected.any? { |line| line.unit_price.nil? } ? nil : selected.sum(BigDecimal("0")) { |line| quantities.fetch(line.id) * line.unit_price }
+            [ nil, nil, estimate ]
+          else
+            planned = water_retry_quantities(original_stop)
+            [ nil, nil, planned.fetch(20) * original_stop.water_unit_price_20l.to_d + planned.fetch(12) * original_stop.water_unit_price_12l.to_d ]
+          end
         else
           pending_payload_for(original_stop)
         end
@@ -86,6 +94,8 @@ module Incidents
           scheduled_date: @target_date,
           delivery_route: target_route,
           customer: original_stop.customer,
+          dynamic_delivery_mode_override: original_stop.dynamic_delivery_required?,
+          catalog_only_mode_override: original_stop.catalog_only?,
           customer_schedule: nil,
           position: next_pos,
           status: "pending",
@@ -106,6 +116,17 @@ module Incidents
           window_start: original_stop.window_start,
           window_end: original_stop.window_end
         )
+
+        if original_stop.catalog_only?
+          original_stop.stop_product_lines.each do |line|
+            quantity = @incident.outcome == "partial" ? line.pending_quantity : line.planned_quantity
+            next unless quantity.positive?
+            new_stop.stop_product_lines.create!(company: @company, product: line.product, product_name: line.product_name,
+              sale_unit: line.sale_unit, planned_quantity: quantity, unit_price: line.unit_price,
+              returnable_container_type_id: line.returnable_container_type_id, containers_per_unit: line.containers_per_unit,
+              container_snapshot_known: line.container_snapshot_known?, operational: false)
+          end
+        end
 
         unless @company.water_delivery?
           Deliveries::CarryToVisit.new(source_stop: original_stop, target_stop: new_stop,
@@ -131,7 +152,9 @@ module Incidents
           actor: @actor,
           actor_name: @actor.name,
           kind: "rescheduled",
-          description: @company.water_delivery? ?
+          description: original_stop.catalog_only? ?
+            "Programó reintento de agua para el #{@target_date.strftime('%d/%m/%Y')} (#{assignment_desc}). Productos previstos: #{new_stop.stop_product_lines.map { |line| "#{line.planned_quantity} #{line.product_name}" }.join(', ').presence || 'ninguno'}. Observación: #{@notes.presence || 'sin observación'}." :
+            @company.water_delivery? ?
             "Programó reintento de agua para el #{@target_date.strftime('%d/%m/%Y')} (#{assignment_desc}). Bidones previstos: #{new_stop.water_planned_20l} de 20 L y #{new_stop.water_planned_12l} de 12 L. Observación: #{@notes.presence || 'sin observación'}." :
             "Programó reintento para el #{@target_date.strftime('%d/%m/%Y')} (#{assignment_desc}). " \
             "Remitos pendientes: #{@delivery_ids.join(', ').presence || 'visita sin remitos'}; " \

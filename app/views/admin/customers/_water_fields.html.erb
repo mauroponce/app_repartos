@@ -20,13 +20,10 @@
           ["No tiene envases nuestros", "none"], ["Sé cuántos envases tiene", "known"], ["Pendiente de confirmar", "pending"]
         ], containers), class: "rh-select", data: { action: "change->water-customer#sync" } %>
       </label>
-      <div data-water-customer-target="containers" <%= "hidden" unless containers == "known" %> class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <% current_company.water_sizes.each do |size| %>
-          <label class="rh-field"><span>Envases de <%= size %> L en poder del cliente</span>
-            <%= number_field_tag "water_initial_#{size}l", params["water_initial_#{size}l"] || 0, min: 0, step: 1, class: "rh-input", disabled: containers != "known" || incorporation != "existing" %>
-          </label>
-        <% end %>
-      </div>
+      <label data-water-customer-target="containers" <%= "hidden" unless containers == "known" %> class="rh-field">
+        <span>Envases en poder del cliente</span>
+        <%= text_area_tag "customer[container_note]", customer.container_note, rows: 2, maxlength: 500, placeholder: "Ejemplo: 3 bidones, 2 sifones", class: "rh-input", disabled: containers != "known" || incorporation != "existing" %>
+      </label>
     </section>
     <section class="pt-3 border-t space-y-2" style="border-color:var(--stroke);">
       <h3 class="font-bold text-[13px]">Cuenta corriente</h3>
@@ -42,8 +39,6 @@
       </label>
     </section>
   </div>
-<% else %>
-  <div class="pt-3 border-t text-[12px]" style="border-color:var(--stroke);">
-    <%= link_to "Ver envases y movimientos", water_balance_admin_customer_path(customer), class: "btn-link", data: { turbo_frame: "_top" } %>
-  </div>
+<% elsif customer.container_note.present? %>
+  <div class="pt-3 border-t text-[12px]" style="border-color:var(--stroke);">Envases declarados: <%= customer.container_note %></div>
 <% end %>

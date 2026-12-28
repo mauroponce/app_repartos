@@ -14,7 +14,7 @@ class SendIntelligentReportsJob < ApplicationJob
         local.to_date
       end
       ending = company.report_email_frequency == "weekly" ? start + 6.days : start
-      report = company.intelligent_reports.create_or_find_by!(period_kind: company.report_email_frequency, period_start: start) do |record|
+      report = company.intelligent_reports.find_or_create_by!(period_kind: company.report_email_frequency, period_start: start) do |record|
         record.period_end = ending
       end
       report.refresh!

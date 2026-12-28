@@ -117,11 +117,7 @@ module Demo
             notes: water ? nil : (index % 11 == 0 ? "Coordinar descarga con el encargado" : nil)
           )
           if water
-            Water::AdjustBalance.new(customer: customer, size_liters: 20, new_balance: 2,
-              actor: admin, reason: "Saldo inicial ficticio de envases", kind: "initial").call
-            Water::AdjustBalance.new(customer: customer, size_liters: 12, new_balance: 1,
-              actor: admin, reason: "Saldo inicial ficticio de envases", kind: "initial").call
-            customer.update!(water_account_opening_known: true)
+            customer.update!(water_account_opening_known: true, container_note: "2 bidones de 20 L, 1 bidón de 12 L")
           end
           schedule = if index < (water ? 72 : 100)
             company.customer_schedules.create!(customer: customer, weekday: today.cwday,

@@ -2,6 +2,7 @@ module CustomerProducts
   class LegacyQuantities
     def self.sync!(customer)
       return unless customer.company.water_delivery?
+      return unless customer.company.products.where(historical_key: Product::HISTORICAL_KEYS).exists?
 
       [ 20, 12 ].each do |size|
         next unless customer.saved_change_to_attribute?("water_usual_#{size}l")

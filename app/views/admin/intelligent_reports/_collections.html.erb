@@ -1,0 +1,16 @@
+<% metrics = @data[:metrics]; water = current_company.water_delivery? %>
+<section class="rh-card analysis-pad">
+  <div class="analysis-card-head"><div><h2>Cobranzas y cuenta corriente</h2><p>Dinero recibido y por confirmar</p></div><%= analysis_detail "Ver detalle ›", "collections" %></div>
+  <% cash = metrics[:cash].to_d; transfer = metrics[:transfers].to_d; total = [cash + transfer, 1].max %>
+  <div class="analysis-money-split" aria-hidden="true"><span style="width:<%= cash / total * 100 %>%"></span><span style="width:<%= transfer / total * 100 %>%"></span></div>
+  <dl class="analysis-metrics"><div><dt>Efectivo recibido</dt><dd><%= analysis_money(cash) %></dd></div><div><dt>Transferencias <%= water ? "confirmadas" : "registradas" %></dt><dd><%= analysis_money(transfer) %></dd></div>
+  <% if water %>
+    <div><dt><%= analysis_detail "Transferencias pendientes", "transfers" %></dt><dd><%= analysis_money(metrics[:transfers_pending]) %></dd></div>
+    <div><dt><%= analysis_detail "Cobranzas independientes¹", "independent" %></dt><dd><%= analysis_money(metrics[:independent_collections]) %></dd></div>
+    <div><dt>Deuda conocida al inicio</dt><dd><%= analysis_money(metrics[:debt_start]) %></dd></div>
+    <div><dt><%= analysis_detail "Deuda conocida al cierre", "debt" %></dt><dd><%= analysis_money(metrics[:debt_end]) %></dd></div>
+    <div><dt>Clientes con saldo inicial desconocido</dt><dd><%= metrics[:debt_unknown_customers] %></dd></div>
+  <% else %><div><dt>Otros medios registrados</dt><dd><%= analysis_money(metrics[:other_collections]) %></dd></div><% end %>
+  </dl>
+  <% if water %><p class="analysis-footnote">¹ Incluidas en efectivo y transferencias confirmadas. Las transferencias pendientes quedan fuera del total confirmado. Los clientes sin apertura conocida quedan fuera de la deuda.</p><details class="analysis-footnote"><summary>Imputación de cobros y ventas a crédito</summary><p>Cobros aplicables a deuda previa: <%= analysis_money(metrics[:prior_debt_collections]) %>, limitados por cliente al saldo conocido al inicio. Ventas no cubiertas por cobros en esas visitas: <%= analysis_money(metrics[:credit_sales]) %> (estimación; no es imputación contable por factura).</p></details><% else %><p class="analysis-footnote">Este perfil registra cobros por visita; no dispone de confirmación de transferencias ni cuenta corriente.</p><% end %>
+</section>

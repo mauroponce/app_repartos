@@ -10,6 +10,13 @@ module StopProductLines
       additional_sales = []
       additional_unpriced = []
       company.stops.includes(stop_product_lines: :product).find_each do |stop|
+        if stop.catalog_only?
+          stop.stop_product_lines.each do |line|
+            additional_unpriced << [ stop.id, line.product_id ] if line.operational? && line.delivered_quantity.positive? && line.unit_price.nil?
+          end
+          next
+        end
+
         lines = stop.stop_product_lines.index_by { |line| line.product.historical_key }
         [ 20, 12 ].each do |size|
           key = "water_#{size}l"

@@ -19,19 +19,19 @@ module StopProductLines
         if item.unit_price && (!item.unit_price.is_a?(BigDecimal) || item.unit_price.negative? || item.unit_price.round(2) != item.unit_price)
           raise InvalidClosure, "El precio de #{item.label} no es válido."
         end
-        raise InvalidClosure, "Confirmá los bidones extra de #{item.label}." if item.delivered_quantity > item.planned_quantity && !@extra_confirmed
+        raise InvalidClosure, "Confirmá los productos extra de #{item.label}." if item.delivered_quantity > item.planned_quantity && !@extra_confirmed
       end
       delivered = @items.sum(&:delivered_quantity)
       pending = @items.sum(&:pending_quantity)
-      raise InvalidClosure, "Una visita sin compra no puede tener bidones entregados." if @status == "no_purchase" && delivered.positive?
+      raise InvalidClosure, "Una visita sin compra no puede tener productos entregados." if @status == "no_purchase" && delivered.positive?
       if %w[not_delivered rescheduled].include?(@status) && delivered.positive?
-        raise InvalidClosure, "Si entregaste bidones, elegí Entregado o Entrega parcial."
+        raise InvalidClosure, "Si entregaste productos, elegí Entregado o Entrega parcial."
       end
       raise InvalidClosure, "Si no hubo compra, elegí Visitado sin compra." if @status == "delivered" && delivered.zero?
       if @status == "partially_delivered" && (delivered.zero? || pending.zero?)
-        raise InvalidClosure, "Indicá bidones entregados y pendientes confirmados para una entrega parcial."
+        raise InvalidClosure, "Indicá productos entregados y pendientes confirmados para una entrega parcial."
       end
-      raise InvalidClosure, "Los bidones pendientes sólo corresponden a una entrega parcial." if @status != "partially_delivered" && pending.positive?
+      raise InvalidClosure, "Los productos pendientes sólo corresponden a una entrega parcial." if @status != "partially_delivered" && pending.positive?
     end
 
     def sale_value

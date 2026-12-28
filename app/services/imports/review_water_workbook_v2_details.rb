@@ -12,8 +12,7 @@ module Imports
     end
 
     def call
-      @customers = @company.customers.includes(:customer_products, :customer_container_balances,
-        :water_container_movements, :water_account_entries, :customer_schedules).index_by(&:id)
+      @customers = @company.customers.includes(:customer_products, :water_account_entries, :customer_schedules).index_by(&:id)
       @opening_evidence = WaterWorkbookV2Opening.where(company_id: @company.id).index_by { |entry| [ entry.customer_id, entry.kind, entry.returnable_container_type_id ] }
       @drivers = @company.users.where(role: "driver").to_a
       @drivers_by_name = @drivers.select(&:active?).group_by { |driver| Locality.normalize_text(driver.name) }
@@ -120,43 +119,16 @@ module Imports
       type_row = @containers[data["Código tipo de envase"]]
       customer = @customers[customer_row&.dig(:record_id)]
       type_id = type_row&.dig(:record_id)
-      existing = container_opening(customer, type_id, type_row&.dig(:effective, :historical_key))
+      existing = { known: false, quantity: nil, verifiable: false, balance_id: nil, movement_id: nil }
       quantity = data["Cantidad inicial"]
       refs = { customer_code: data["Código cliente"], customer_id: customer&.id,
-        container_code: data["Código tipo de envase"], container_type_id: type_id,
-        movements: customer&.water_container_movements&.select { |entry| entry.returnable_container_type_id == type_id }&.map { |entry| [ entry.id, entry.updated_at ] }&.sort_by(&:first) }
+        container_code: data["Código tipo de envase"], container_type_id: type_id }
       item = build("ENVASES_INICIALES", row, existing[:balance_id], existing, { quantity: quantity, known: (true unless quantity.nil?) }, refs)
       dependency(item, customer_row, "Código cliente", refs[:customer_code])
       dependency(item, type_row, "Código tipo de envase", refs[:container_code])
       validate_integer(item, "Cantidad inicial", quantity, 0)
-      if customer && !quantity.nil? && (!existing[:known] || !existing[:verifiable] || existing[:quantity] != quantity)
-        fail_item(item, "Cantidad inicial", quantity, "La apertura es desconocida, incompatible o no verificable; revisala manualmente.")
-      end
       item[:effective] = quantity.nil? ? existing : existing.merge(quantity: quantity, known: true)
       finish_opening(item, !quantity.nil?, customer.present?)
-    end
-
-    def container_opening(customer, type_id, historical)
-      unknown = { known: false, quantity: nil, verifiable: false, balance_id: nil, movement_id: nil }
-      return unknown unless customer && type_id
-      balance = customer.customer_container_balances.find { |entry| entry.returnable_container_type_id == type_id }
-      movements = customer.water_container_movements.select { |entry| entry.returnable_container_type_id == type_id }.sort_by(&:id)
-      initials = movements.select { |entry| entry.kind == "initial" }
-      valid_initial = initials.one? && movements.first.id == initials.first.id && initials.first.balance_before == 0
-      if historical.present? && balance
-        suffix = historical.delete_prefix("water_")
-        return unknown.merge(balance_id: balance.id) unless [ balance.quantity, balance.opening_known ] ==
-          [ customer.public_send("water_balance_#{suffix}"), customer.public_send("water_balance_#{suffix}_known") ]
-      end
-      known = balance&.opening_known? || false
-      evidence = @opening_evidence[[ customer.id, "container", type_id ]]
-      if known && evidence
-        return { known: true, quantity: evidence.quantity, verifiable: true, balance_id: balance.id, movement_id: initials.first&.id }
-      end
-      no_activity = movements.empty? && known
-      quantity = valid_initial ? initials.first.balance_after : (balance.quantity if no_activity)
-      { known: known, quantity: quantity, verifiable: known && (valid_initial || no_activity),
-        balance_id: balance&.id, movement_id: initials.first&.id }
     end
 
     def review_route(row)

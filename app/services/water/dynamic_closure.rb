@@ -31,7 +31,7 @@ module Water
         end
         @entries[id] = [ line, delivered, pending ]
       end
-      if @lines.values.any? { |line| line.product.historical_key.blank? && line.operational? }
+      if @lines.values.any? { |line| (line.product.historical_key.blank? || @stop.catalog_only?) && line.operational? }
         raise ApplyClosure::Conflict, "La visita contiene líneas operativas que requieren revisión."
       end
       @returns = {}
@@ -59,6 +59,7 @@ module Water
     def apply!
       attrs = {}
       [ 20, 12 ].each do |size|
+        next if @stop.catalog_only?
         product = @stop.company.products.find_by!(historical_key: "water_#{size}l")
         _, delivered, pending = @entries[product.id] || [ nil, 0, 0 ]
         attrs["water_delivered_#{size}l"] = delivered
@@ -67,7 +68,7 @@ module Water
       end
       @stop.update!(attrs)
       @entries.each_value do |line, delivered, pending|
-        next if line.product.historical_key.present?
+        next if line.product.historical_key.present? && !@stop.catalog_only?
         line.dynamic_closure_write = true
         line.assign_attributes(operational: true, delivered_quantity: delivered, pending_quantity: pending)
         line.save!
@@ -80,7 +81,7 @@ module Water
     private
 
     def new_line(product, item)
-      if product.historical_key.present?
+      if product.historical_key.present? && !@stop.catalog_only?
         suffix = product.historical_key.delete_prefix("water_")
         price = @stop.public_send("water_unit_price_#{suffix}")
         return @stop.stop_product_lines.new(company: @stop.company, product: product, product_name: product.name,

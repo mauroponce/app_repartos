@@ -1,6 +1,6 @@
 module Admin
   class CustomersController < BaseController
-    before_action :set_customer, only: %i[edit update toggle_active water_balance correct_water_balance]
+    before_action :set_customer, only: %i[edit update toggle_active]
 
     def index
       @query = params[:q].to_s.strip
@@ -80,7 +80,7 @@ module Admin
 
     def create
       @customer = current_company.customers.new(customer_params)
-      initial_balances, opening = water_opening_selection
+      opening = water_opening_selection
       apply_location_flags(@customer)
       normalize_customer_time_window(@customer)
 
@@ -88,10 +88,6 @@ module Admin
       ActiveRecord::Base.transaction do
         saved = save_customer_and_schedules(@customer)
         if saved
-          initial_balances.each do |size, balance|
-            Water::AdjustBalance.new(customer: @customer, size_liters: size, new_balance: balance,
-              actor: current_user, reason: "Envases declarados al incorporar el cliente", kind: "initial").call
-          end
           if opening
             amount = (opening[:water_opening_debt] || 0).to_d - (opening[:water_opening_credit] || 0).to_d
             @customer.water_account_entries.create!(company: current_company, actor: current_user,
@@ -109,29 +105,10 @@ module Admin
         load_form_collections
         render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
       end
-    rescue Water::AdjustBalance::InvalidAdjustment, ArgumentError => e
+    rescue ArgumentError => e
       @customer.errors.add(:base, e.message)
       load_form_collections
       render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
-    end
-
-    def water_balance
-      raise ActiveRecord::RecordNotFound unless water_history_available?
-      @container_types = current_company.returnable_container_types.order(:name).to_a if current_company.water_delivery?
-      @container_balances = @customer.customer_container_balances.index_by(&:returnable_container_type_id) if current_company.water_delivery?
-      scope = @customer.water_container_movements.includes(:actor, :stop, :returnable_container_type)
-      scope = scope.where(returnable_container_type_id: current_company.returnable_container_types.find(params[:container_type_id]).id) if current_company.water_delivery? && params[:container_type_id].present?
-      @movements = scope.order(created_at: :desc, id: :desc).limit(100)
-    end
-
-    def correct_water_balance
-      raise ActiveRecord::RecordNotFound unless water_history_available?
-      type = current_company.returnable_container_types.find(params[:container_type_id]) if current_company.water_delivery? && params[:container_type_id].present?
-      Water::AdjustBalance.new(customer: @customer, size_liters: params[:size_liters], container_type: type,
-        new_balance: params[:new_balance], actor: current_user, reason: params[:reason]).call
-      redirect_to water_balance_admin_customer_path(@customer), notice: "Corrección de envases registrada."
-    rescue Water::AdjustBalance::InvalidAdjustment => e
-      redirect_to water_balance_admin_customer_path(@customer), alert: e.message
     end
 
     def edit
@@ -212,7 +189,7 @@ module Admin
 
     def customer_params
       params.require(:customer).permit(
-        :name, :external_code, :phone, :street, :street_number, :address_details, :locality_id,
+        :name, :external_code, :phone, :street, :street_number, :address_details, :container_note, :locality_id,
         :latitude, :longitude,
         :usual_driver_id,
         :time_window_mode, :preferred_time, :window_start, :window_end,
@@ -221,44 +198,25 @@ module Admin
       )
     end
 
-    def water_initial_balances
-      return {} unless current_company.water_enabled?
-
-      { 20 => params[:water_initial_20l], 12 => params[:water_initial_12l] }.transform_values do |raw|
-        value = raw.blank? ? 0 : Integer(raw.to_s, 10)
-        raise Water::AdjustBalance::InvalidAdjustment, "La cantidad de envases debe ser un entero entre 0 y 2.147.483.647." unless value.between?(0, 2_147_483_647)
-        value
-      end
-    rescue ArgumentError
-      raise Water::AdjustBalance::InvalidAdjustment, "La cantidad de envases debe ser un entero entre 0 y 2.147.483.647."
-    end
-
     def water_opening_selection
-      return [ water_initial_balances, water_opening_amounts ] unless current_company.water_delivery?
+      return water_opening_amounts unless current_company.water_delivery?
 
-      incorporation = params[:water_incorporation].presence ||
-        ((params.key?(:water_opening_known) || params.key?(:water_initial_20l) || params.key?(:water_initial_12l)) ? "existing" : "new")
+      incorporation = params[:water_incorporation].presence || "new"
       raise ArgumentError, "Elegí cómo incorporás al cliente." unless %w[new existing].include?(incorporation)
 
       if incorporation == "new"
-        @customer.water_balance_20l_known = true
-        @customer.water_balance_12l_known = true
         @customer.water_account_opening_known = true
-        return [ {}, nil ]
+        @customer.container_note = nil
+        return nil
       end
 
-      containers = params[:water_containers_status].presence || "known"
+      containers = params[:water_containers_status].presence || "none"
       account = params[:water_account_status].presence || (params[:water_opening_known] == "1" ? "legacy" : "pending")
       raise ArgumentError, "Elegí el estado de los envases." unless %w[none known pending].include?(containers)
       raise ArgumentError, "Elegí el estado de la cuenta corriente." unless %w[none debt credit pending legacy].include?(account)
 
-      if containers == "pending"
-        @customer.water_balance_20l_known = false
-        @customer.water_balance_12l_known = false
-        balances = {}
-      else
-        balances = containers == "known" ? water_initial_balances : {}
-      end
+      @customer.container_note = containers == "known" ? @customer.container_note.to_s.strip.presence : nil
+      raise ArgumentError, "Describí cuántos envases tiene el cliente." if containers == "known" && @customer.container_note.blank?
 
       opening = case account
       when "none" then { water_opening_debt: nil, water_opening_credit: nil }
@@ -270,7 +228,7 @@ module Admin
         values
       when "legacy" then water_opening_amounts
       end
-      [ balances, opening ]
+      opening
     end
 
     def water_opening_amounts
@@ -283,11 +241,6 @@ module Admin
       raise ArgumentError, error if error
 
       values
-    end
-
-    def water_history_available?
-      current_company.water_enabled? || @customer.water_balance_20l.positive? || @customer.water_balance_12l.positive? ||
-        @customer.water_container_movements.exists?
     end
 
     def apply_location_flags(customer)
@@ -376,8 +329,11 @@ module Admin
         if params[:customer_products_present] == "1"
           begin
             raise CustomerProducts::UpdateConfiguration::InvalidInput, "La configuración sólo está disponible para reparto de agua." unless current_company.water_delivery?
-            rows = params.permit(usual_products: [ :product_id, :quantity ], special_prices: [ :product_id, :price ])
-            CustomerProducts::UpdateConfiguration.call(customer: customer, usual_rows: rows[:usual_products], price_rows: rows[:special_prices])
+            rows = params.permit(usual_products: [ :product_id, :quantity ])
+            existing_prices = customer.customer_products.where.not(special_price: nil).map do |entry|
+              { product_id: entry.product_id, price: entry.special_price.to_s("F") }
+            end
+            CustomerProducts::UpdateConfiguration.call(customer: customer, usual_rows: rows[:usual_products], price_rows: existing_prices)
           rescue CustomerProducts::UpdateConfiguration::InvalidInput, ActiveRecord::RecordInvalid => e
             customer.errors.add(:base, e.message)
             raise ActiveRecord::Rollback
@@ -413,28 +369,8 @@ module Admin
         sched = existing[day] || customer.customer_schedules.new(company: current_company, weekday: day)
         rule = rules_param.respond_to?(:[]) ? rules_param[day.to_s] : nil
         sched.interval_weeks = rule&.key?(:interval_weeks) ? rule[:interval_weeks].to_i : interval
-        if rule&.key?(:usual_driver_id)
-          driver_id = rule[:usual_driver_id].presence
-          driver = current_company.drivers.find_by(id: driver_id) if driver_id
-          if driver_id && !driver
-            customer.errors.add(:base, "#{CustomerSchedule::WEEKDAYS[day]}: repartidor inválido.")
-            return false
-          end
-          sched.usual_driver = driver
-          sched.usual_order = rule[:usual_order].presence
-        end
         sched.starts_on ||= starts_on
         sched.starts_on = starts_on if params[:schedule_starts_on].present?
-        if rule&.[](:next_visit).present?
-          begin
-            next_visit = Date.iso8601(rule[:next_visit])
-            raise ArgumentError unless next_visit.cwday == day
-            sched.starts_on = next_visit
-          rescue ArgumentError
-            customer.errors.add(:base, "#{CustomerSchedule::WEEKDAYS[day]}: la próxima visita debe ser una fecha válida de ese día.")
-            return false
-          end
-        end
         sched.active = true
 
         if rules_param.respond_to?(:[]) && (rule = rules_param[day.to_s]).present?

@@ -21,7 +21,7 @@ class Imports::WaterWorkbookPersistenceTest < ActiveSupport::TestCase
     commit(parsed)
     customer = @company.customers.find_by!(external_code: "001")
     assert_equal 500, customer.water_account_balance
-    assert_equal 3, customer.water_balance_20l
+    assert_equal "3 bidones de 20 L", customer.container_note
     schedules = customer.customer_schedules.order(:weekday).to_a
     assert_equal [ @ana.id, @luis.id ], schedules.map(&:usual_driver_id)
     assert_equal [ 1, 4 ], schedules.map(&:usual_order)
@@ -66,17 +66,16 @@ class Imports::WaterWorkbookPersistenceTest < ActiveSupport::TestCase
     assert_equal 0, @company.customers.count
   end
 
-  test "rechaza aperturas incompatibles sin modificar saldos ni movimientos" do
+  test "rechaza aperturas monetarias incompatibles sin modificar notas de envases" do
     initial = build_parsed([ client("1", "Casa", debt: 500, initial: 3) ], [])
     commit(initial)
     customer = @company.customers.find_by!(external_code: "1")
     changed = build_parsed([ client("1", "Casa", debt: 600, initial: 4) ], [])
     assert review(changed).errors.any? { |error| error[:column] == "Deuda inicial" }
-    assert review(changed).errors.any? { |error| error[:column] == "Envases iniciales 20 L" }
     assert_raises(Imports::CommitWaterWorkbook::InvalidPreview) { commit(changed) }
-    assert_equal [ 500, 3 ], [ customer.reload.water_account_balance, customer.water_balance_20l ]
+    assert_equal [ 500, "3 bidones de 20 L" ], [ customer.reload.water_account_balance, customer.container_note ]
     assert_equal 1, customer.water_account_entries.count
-    assert_equal 1, customer.water_container_movements.count
+    assert_empty customer.water_container_movements
   end
 
   test "rechaza cantidades para formatos deshabilitados" do
@@ -86,7 +85,7 @@ class Imports::WaterWorkbookPersistenceTest < ActiveSupport::TestCase
     row[:data]["Envases iniciales 12 L"] = 1
     preview = review(build_parsed([ row ], []))
     assert preview.errors.any? { |error| error[:column] == "Bidones habituales 12 L" }
-    assert preview.errors.any? { |error| error[:column] == "Envases iniciales 12 L" }
+    assert_not preview.errors.any? { |error| error[:column] == "Envases iniciales 12 L" }
     assert_equal 0, @company.customers.count
   end
 

@@ -28,7 +28,19 @@ module Admin
     end
 
     def toggle
-      return redirect_to admin_products_path, alert: "Los bidones históricos se habilitan desde Configuración." if @product.historical_key.present?
+      if @product.historical_key.present?
+        return redirect_to admin_products_path, alert: "El estado de este producto se administra desde Configuración." unless current_company.water_catalog_only?
+        size = @product.historical_key.delete_prefix("water_")
+        if @product.active? && (current_company.stops.where(status: "pending").joins(:stop_product_lines)
+            .where(stop_product_lines: { product_id: @product.id }).where("stop_product_lines.planned_quantity > 0").exists? ||
+            current_company.stops.where(status: "pending").where("water_planned_#{size} > 0").exists?)
+          return redirect_to admin_products_path, alert: "No podés desactivar un producto con visitas pendientes."
+        end
+        return redirect_to admin_products_path, alert: "Configurá el precio antes de activar el producto." if !@product.active? && @product.price.nil?
+
+        current_company.update!("water_#{size}_enabled" => !@product.active?)
+        return redirect_to admin_products_path, notice: "Estado actualizado."
+      end
 
       @product.update!(active: !@product.active?)
       redirect_to admin_products_path, notice: "Estado actualizado."
@@ -107,11 +119,11 @@ module Admin
       attrs = product_params
       if @product.historical_key.present?
         forbidden = attrs.slice(:sale_unit, :returnable_container_type_id, :containers_per_unit, :active)
-        raise Products::UpdateCatalog::InvalidInput, "Los bidones históricos se configuran desde la empresa." if forbidden.present? || params[:new_container_name].present?
+        raise Products::UpdateCatalog::InvalidInput, "Los bidones históricos se configuran desde la empresa." if forbidden.present?
       elsif attrs[:returnable_container_type_id].present?
         current_company.returnable_container_types.find(attrs[:returnable_container_type_id])
       end
-      Products::UpdateCatalog.save_product!(company: current_company, product: @product, attributes: attrs, container_name: params[:new_container_name].to_s.strip)
+      Products::UpdateCatalog.save_product!(company: current_company, product: @product, attributes: attrs)
       redirect_to admin_products_path, notice: "Producto guardado."
     rescue Products::UpdateCatalog::InvalidInput, ActiveRecord::RecordInvalid => e
       @product.errors.add(:base, e.message) if @product.errors.empty?

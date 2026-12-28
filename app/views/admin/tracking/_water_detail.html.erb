@@ -7,8 +7,12 @@
     <% if stop.closed? %>
       <% if delivered.any? %><div>Entregados: <%= delivered.map { |line| "#{line.delivered_quantity} × #{line.product_name} (#{water_product_unit(line.sale_unit)})" }.join(" · ") %></div><% end %>
       <% if pending.any? %><div>Pendientes: <%= pending.map { |line| "#{line.pending_quantity} × #{line.product_name} (#{water_product_unit(line.sale_unit)})" }.join(" · ") %></div><% end %>
-      <div>Venta confirmada: <%= water_amount(water_effective_sale(stop)) %> · Vacíos 20 L: <%= stop.water_returned_20l %> · 12 L: <%= stop.water_returned_12l %></div>
-      <% stop.water_container_movements.each do |movement| %><div>Variación neta de <%= movement.returnable_container_type&.name || "envase sin identificar" %>: <%= movement.delta %></div><% end %>
+      <div>Venta confirmada: <%= water_amount(water_effective_sale(stop)) %><% unless stop.catalog_only? %> · Vacíos 20 L: <%= stop.water_returned_20l %> · 12 L: <%= stop.water_returned_12l %><% end %></div>
+      <% visit_returns = (@visit_returns ||= Water::VisitReturns.new(stop.company)) %>
+      <% visit_returns.for_stop(stop).each do |id, quantity| %>
+        <% next if !stop.catalog_only? && visit_returns.historical?(id) %>
+        <div>Devueltos de <%= visit_returns.name_for(id) %>: <%= quantity %></div>
+      <% end %>
     <% end %>
   </div>
 <% elsif stop.water_planned_20l.positive? || stop.water_planned_12l.positive? || stop.water_returned_20l.positive? || stop.water_returned_12l.positive? %>

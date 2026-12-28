@@ -9,6 +9,6 @@ class IntelligentReportMailer < ApplicationMailer
   private
 
   def report_label
-    @report.period_kind == "weekly" ? "Informe semanal" : "Informe diario"
+    { "daily" => "Informe diario", "weekly" => "Informe semanal", "monthly" => "Informe mensual" }.fetch(@report.period_kind)
   end
 end

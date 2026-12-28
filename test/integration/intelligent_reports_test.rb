@@ -21,6 +21,23 @@ class IntelligentReportsTest < ActionDispatch::IntegrationTest
     assert_not data[:preliminary]
   end
 
+  test "selector inicia en semana y permite consultar un mes completo" do
+    login(@admin)
+    get admin_intelligent_reports_path
+    assert_response :success
+    today = Time.current.in_time_zone(@company.time_zone).to_date
+    assert @company.intelligent_reports.exists?(period_kind: "weekly", period_start: today.beginning_of_week(:monday))
+    get admin_intelligent_reports_path(section: "routes")
+    assert_response :success
+
+    date = today.prev_month
+    get admin_intelligent_reports_path(kind: "monthly", date: date.iso8601)
+    assert_response :success
+    report = @company.intelligent_reports.find_by!(period_kind: "monthly", period_start: date.beginning_of_month)
+    assert_equal date.end_of_month, report.period_end
+    assert_nil report.snapshot["comparison"]
+  end
+
   test "separa ventas, cobros y transferencias y actualiza el informe preliminar" do
     route = @company.delivery_routes.create!(driver: @driver, scheduled_date: @date, status: "published")
     stop = @company.stops.create!(customer: @customer, delivery_route: route, scheduled_date: @date,
@@ -121,12 +138,14 @@ class IntelligentReportsTest < ActionDispatch::IntegrationTest
     assert_select "body", text: /Informe inteligente/
   end
 
-  test "perfil general no habilita informes ni correo de agua" do
+  test "perfil general muestra reparto sin indicadores de agua ni correo de agua" do
     general = Company.create!(name: "Reparto general", province_name: "Buenos Aires", business_type: "general_delivery")
     admin = general.users.create!(name: "Admin general", email_address: "report-general@test.com", password: "password123", role: "admin")
     login(admin)
     get admin_intelligent_reports_path
-    assert_response :not_found
+    assert_response :success
+    assert_select "h2", text: "Movimientos de envases retornables", count: 0
+    assert_select "body", text: /El perfil no registra ventas/
     assert_not general.update(report_email_enabled: true, report_email_recipients: [ admin.email_address ])
   end
 
@@ -146,15 +165,15 @@ class IntelligentReportsTest < ActionDispatch::IntegrationTest
     assert_equal 0, data.dig(:metrics, :visits)
   end
 
-  test "sólo compara jornadas equivalentes cuando hay dos antecedentes" do
-    [ 14, 7, 0 ].each do |days|
+  test "compara con la jornada anterior completa y no con promedios de otras semanas" do
+    [ 1, 0 ].each do |days|
       date = @date - days.days
       route = @company.delivery_routes.create!(driver: @driver, scheduled_date: date, status: "completed")
       @company.stops.create!(customer: @customer, delivery_route: route, scheduled_date: date,
         status: "no_purchase", water_unit_price_20l: 1000, water_unit_price_12l: 600)
     end
     data = build_report
-    assert_equal 2, data.dig(:comparison, :periods)
+    assert_equal 1, data.dig(:comparison, :periods)
     assert_equal 0, data.dig(:comparison, :sales_average)
   end
 
@@ -229,6 +248,7 @@ class IntelligentReportsTest < ActionDispatch::IntegrationTest
     local_now = Time.current.in_time_zone(@company.time_zone)
     @company.update!(report_email_enabled: true, report_email_hour: local_now.hour,
       report_email_days: [ local_now.to_date.cwday ], report_email_recipients: [ @admin.email_address ])
+    @company.intelligent_reports.create!(period_kind: "daily", period_start: local_now.to_date, period_end: local_now.to_date)
     SendIntelligentReportsJob.perform_now(Time.current)
     SendIntelligentReportsJob.perform_now(Time.current)
     assert_equal 1, ActionMailer::Base.deliveries.size
@@ -238,7 +258,233 @@ class IntelligentReportsTest < ActionDispatch::IntegrationTest
     ActionMailer::Base.deliveries.clear
   end
 
+  test "meses completos comparan contra el mes calendario anterior" do
+    [ Date.new(2026, 10, 15), Date.new(2026, 11, 15) ].each { |date| recorded_sale(date: date) }
+    data = IntelligentReports::Build.new(company: @company, from: Date.new(2026, 11, 1), to: Date.new(2026, 11, 30), kind: "monthly").call
+    assert_equal "2026-10-01", data.dig(:comparison, :from)
+    assert_equal "2026-10-31", data.dig(:comparison, :to)
+    assert_equal 1000, data.dig(:comparison, :sales_average)
+    assert_equal 30, data[:series].size
+  end
+
+  test "corrección tardía refresca el mes de la visita y sus desgloses" do
+    date = Date.new(2026, 11, 15)
+    stop = recorded_sale(date: date)
+    report = @company.intelligent_reports.create!(period_kind: "monthly", period_start: date.beginning_of_month, period_end: date.end_of_month)
+    report.refresh!
+    @company.water_account_entries.create!(customer: @customer, stop: stop, actor: @admin, kind: "adjustment", amount: -400, reason: "Corrección de venta")
+    RefreshIntelligentReportsJob.perform_now(@company.id, date)
+    assert_equal 600, report.reload.snapshot.dig("metrics", "sales").to_d
+    assert_equal 600, report.snapshot.fetch("series").find { |row| row["date"] == date.iso8601 }["sales"].to_d
+    assert_equal 600, report.snapshot.fetch("drivers").first["sales"].to_d
+  end
+
+  test "períodos abiertos y visitas pendientes suspenden comparaciones" do
+    recorded_sale(date: @date - 1.day)
+    stop = recorded_sale
+    stop.delivery_route.update!(status: "published")
+    assert_nil build_report[:comparison]
+    assert build_report[:preliminary]
+  end
+
+  test "repasos son un subconjunto de las visitas pendientes" do
+    route = @company.delivery_routes.create!(driver: @driver, scheduled_date: @date, status: "published")
+    @company.stops.create!(customer: @customer, delivery_route: route, scheduled_date: @date,
+      postponed_at: @date.noon, postponement_count: 1)
+    data = build_report
+    assert_equal 1, data.dig(:metrics, :visits)
+    assert_equal 1, data.dig(:metrics, :pending_visits)
+    assert_equal 1, data.dig(:metrics, :repasses)
+    assert_equal 0, data.dig(:metrics, :closed_visits)
+    assert_equal 1, data[:attention].find { |item| item[:key] == "pending" }[:count]
+  end
+
+  test "venta espontánea se suma a ventas sin inflar la planificación" do
+    first = recorded_sale
+    second = recorded_sale(route: first.delivery_route)
+    @company.sync_operations.create!(user: @driver, operation_id: SecureRandom.uuid, action: "create_sale",
+      status: "applied", stop: second, processed_at: @date.noon)
+    data = build_report
+    assert_equal 2000, data.dig(:metrics, :sales)
+    assert_equal 1, data.dig(:metrics, :visits)
+    assert_equal 1, data.dig(:metrics, :closed_visits)
+    assert_equal 1, data.dig(:metrics, :spontaneous_sales)
+  end
+
+  test "transferencia pendiente tiene detalle real y no integra cobros confirmados" do
+    payment = @company.water_payments.create!(customer: @customer, actor: @driver, amount: 700,
+      method: "transfer", status: "pending", source: "driver", received_at: @date.noon)
+    data = build_report
+    assert_equal 0, data.dig(:metrics, :collections)
+    assert_equal 700, data.dig(:metrics, :transfers_pending)
+    assert_equal 1, data[:attention].find { |item| item[:key] == "transfers" }[:count]
+    login(@admin)
+    get admin_intelligent_reports_path(kind: "daily", date: @date, detail: "transfers"), headers: { "Turbo-Frame" => "drawer" }
+    assert_response :success
+    assert_select "a[href=?]", admin_water_account_path(payment.customer_id)
+    payment.update!(status: "confirmed", reviewed_by: @admin, reviewed_at: Time.current)
+    assert_not build_report[:attention].any? { |item| item[:key] == "transfers" }
+  end
+
+  test "cobros usan la fecha local de la empresa incluso cerca de medianoche UTC" do
+    @company.water_payments.create!(customer: @customer, actor: @driver, amount: 200, method: "cash",
+      status: "confirmed", source: "driver", received_at: (@date + 1.day).in_time_zone("UTC").change(hour: 1))
+    data = build_report
+    assert_equal 200, data.dig(:metrics, :collections)
+    assert_equal 200, data[:series].first[:collections]
+  end
+
+  test "saldo desconocido y precio desconocido no se convierten en cero" do
+    stop = recorded_sale
+    @customer.update!(water_account_opening_known: false)
+    stop.stop_product_lines.where("delivered_quantity > 0").update_all(unit_price: nil)
+    data = build_report
+    assert_equal 0, data.dig(:metrics, :debt_end)
+    assert_equal 1, data.dig(:metrics, :debt_unknown_customers)
+    assert_nil data[:product_rows].first[:amount]
+  end
+
+  test "envases muestran devoluciones de la visita sin sumar saldos de clientes" do
+    stop = recorded_sale(quantity: 2)
+    stop.update!(water_returned_20l: 1)
+    data = build_report
+    row = data[:containers].find { |item| item[:net] == 1 }
+    assert_equal 2, row[:delivered]
+    assert_equal 1, row[:returned]
+    assert_equal 1, row[:net]
+  end
+
+  test "CSV y detalles respetan empresa y exportan correcciones sin duplicar cobros independientes" do
+    recorded_sale
+    other = Company.create!(name: "Ajena CSV", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 1000, water_price_12l: 600)
+    locality = @customer.locality
+    other.customers.create!(name: "SECRETO OTRA EMPRESA", street: "Otra", locality: locality)
+    @customer.update!(name: "=Cliente con fórmula")
+    @company.water_payments.create!(customer: @customer, actor: @driver, amount: 300, method: "cash", status: "confirmed", source: "driver", received_at: @date.noon)
+    login(@admin)
+    get admin_intelligent_reports_path(kind: "daily", date: @date, format: :csv)
+    assert_response :success
+    assert_includes response.media_type, "text/csv"
+    assert_includes response.body, "'=Cliente con fórmula"
+    assert_not_includes response.body, "SECRETO OTRA EMPRESA"
+    assert_equal 1, response.body.lines.count { |line| line.start_with?("Cobranza independiente;") }
+    get admin_intelligent_reports_path(kind: "daily", date: @date, detail: "sales")
+    assert_response :success
+    assert_not_includes response.body, "SECRETO OTRA EMPRESA"
+    get admin_intelligent_reports_path(kind: "daily", date: @date, detail: "no_existe")
+    assert_response :not_found
+    login(@driver)
+    get admin_intelligent_reports_path(kind: "daily", date: @date, format: :csv)
+    assert_redirected_to driver_today_path
+  end
+
+  test "mes bisiesto y semana que cruza meses conservan límites calendario" do
+    travel_to Time.utc(2028, 2, 29, 15) do
+      login(@admin)
+      get admin_intelligent_reports_path(kind: "monthly", date: "2028-02-15")
+      assert_response :success
+      report = @company.intelligent_reports.find_by!(period_kind: "monthly")
+      assert_equal Date.new(2028, 2, 1), report.period_start
+      assert_equal Date.new(2028, 2, 29), report.period_end
+      get admin_intelligent_reports_path(kind: "weekly", date: "2028-02-29")
+      assert_response :success
+      report = @company.intelligent_reports.find_by!(period_kind: "weekly")
+      assert_equal Date.new(2028, 2, 28), report.period_start
+      assert_equal Date.new(2028, 3, 5), report.period_end
+    end
+  end
+
+  test "semanas completas comparan con la semana inmediatamente anterior" do
+    start = (Time.current.in_time_zone(@company.time_zone).to_date - 1.week).beginning_of_week(:monday)
+    recorded_sale(date: start + 2.days)
+    recorded_sale(date: start - 5.days)
+    data = IntelligentReports::Build.new(company: @company, from: start, to: start + 6.days, kind: "weekly").call
+    assert_equal (start - 7.days).iso8601, data.dig(:comparison, :from)
+    assert_equal (start - 1.day).iso8601, data.dig(:comparison, :to)
+  end
+
+  test "detalle de cobros por repartidor conserva pagos recibidos después de su jornada" do
+    stop = recorded_sale(date: @date - 7.days)
+    @company.water_payments.create!(customer: @customer, actor: @driver, delivery_route: stop.delivery_route,
+      stop: stop, amount: 450, method: "cash", status: "confirmed", source: "office", received_at: @date.noon)
+    data = build_report
+    assert_equal 450, data[:drivers].find { |row| row[:id] == @driver.id }[:collections]
+    source = IntelligentReports::Source.new(company: @company, from: @date, to: @date)
+    details = IntelligentReports::Details.new(source: source, key: "collections", driver_id: @driver.id, driver_filter: true).call
+    assert_equal 1, details.total
+    assert_equal 450, details.rows.first[:cells].last[:money]
+  end
+
+  test "los desgloses de recuperación reutilizan los resultados del motor comercial" do
+    @company.update!(commercial_suggestions_enabled: true)
+    stop = recorded_sale
+    @company.commercial_opportunities.create!(customer: @customer, key: "recuperacion-detalle", kind: "lapsed",
+      status: "converted", source_signature: "compra-recuperada", explanation: "Sin compra reciente", suggested_action: "Consultar",
+      generated_at: @date.noon, result_stop: stop, result_action: "close_stop")
+    source = IntelligentReports::Source.new(company: @company, from: @date, to: @date)
+    recovered = IntelligentReports::Details.new(source: source, key: "recovered").call
+    sales = IntelligentReports::Details.new(source: source, key: "opportunity_sales").call
+    assert_equal 1, recovered.total
+    assert_equal @customer.id, recovered.rows.first[:id]
+    assert_equal 1, sales.total
+    assert_equal stop.id, sales.rows.first[:id]
+  end
+
+  test "alta offline tardía no cuenta como cliente nuevo en dos períodos distintos" do
+    @customer.update!(created_by: @driver)
+    @company.sync_operations.create!(user: @driver, operation_id: SecureRandom.uuid, action: "create_customer", status: "applied",
+      customer: @customer, client_recorded_at: @date.noon, processed_at: Time.current)
+    assert_equal 1, build_report.dig(:metrics, :new_customers)
+    today = Time.current.in_time_zone(@company.time_zone).to_date
+    data = IntelligentReports::Build.new(company: @company, from: today, to: today, kind: "daily").call
+    assert_equal 0, data.dig(:metrics, :new_customers)
+  end
+
+  test "reparto general muestra sólo cobros registrados sin inventar ventas ni deuda" do
+    company = Company.create!(name: "Logística general", province_name: "Buenos Aires", business_type: "general_delivery")
+    driver = company.users.create!(name: "Repartidor general", email_address: "general-analizar@test.com", password: "password123", role: "driver")
+    customer = company.customers.create!(name: "Entrega general", street: "Mitre", locality: @customer.locality)
+    route = company.delivery_routes.create!(driver: driver, scheduled_date: @date, status: "completed")
+    company.stops.create!(customer: customer, delivery_route: route, scheduled_date: @date, status: "delivered",
+      amount_to_collect: 2000, collected_amount: 1250, payment_method: "cash")
+    data = IntelligentReports::Build.new(company: company, from: @date, to: @date, kind: "daily").call
+    assert_nil data.dig(:metrics, :sales)
+    assert_nil data.dig(:metrics, :debt_end)
+    assert_equal 1250, data.dig(:metrics, :collections)
+    assert_empty data[:containers]
+    assert_empty data[:product_rows]
+    source = IntelligentReports::Source.new(company: company, from: @date, to: @date)
+    details = IntelligentReports::Details.new(source: source, key: "collections").call
+    assert_equal 1, details.total
+    assert_equal 1250, details.rows.first[:cells].last[:money]
+  end
+
+  test "diferencias de carga sólo aparecen con el control habilitado y no se presentan como rendición pendiente" do
+    stop = recorded_sale
+    @company.update!(load_control_mode: "informative")
+    @company.route_reconciliations.create!(delivery_route: stop.delivery_route, confirmed_by: @admin,
+      expected_cash: 0, counted_cash: 0, difference: 0, collected_total: 0, confirmed_at: Time.current,
+      load_snapshot: { differences: [ { item: "Envase", difference: -1 } ], reason: "Faltante documentado" })
+    data = build_report
+    assert_equal 1, data.dig(:metrics, :load_differences)
+    assert_equal 0, data.dig(:metrics, :unreconciled_routes)
+    assert data[:attention].any? { |item| item[:key] == "differences" }
+    assert_not data[:attention].any? { |item| item[:key] == "reconciliations" }
+    @company.update!(load_control_mode: "off")
+    data = build_report
+    assert_equal 0, data.dig(:metrics, :load_differences)
+    assert_not data[:attention].any? { |item| item[:key] == "differences" }
+  end
+
   private
+
+  def recorded_sale(date: @date, route: nil, quantity: 1)
+    route ||= @company.delivery_routes.create!(driver: @driver, scheduled_date: date, status: "completed")
+    stop = @company.stops.create!(customer: @customer, delivery_route: route, scheduled_date: date, status: "delivered",
+      water_planned_20l: quantity, water_delivered_20l: quantity, water_unit_price_20l: 1000, water_unit_price_12l: 600)
+    Water::RecordSale.new(stop: stop, actor: @driver).call
+    stop
+  end
 
   def build_report
     IntelligentReports::Build.new(company: @company, from: @date, to: @date, kind: "daily").call

@@ -1,0 +1,8 @@
+<section class="rh-card analysis-pad">
+  <div class="analysis-card-head"><div><h2>Por repartidor</h2><p>Resultados de las rutas asignadas · orden alfabético</p></div></div>
+  <% if @data[:drivers].empty? %><p class="analysis-empty">No hay actividad de repartidores en el período.</p><% else %>
+  <div class="analysis-table-wrap"><table class="analysis-table"><thead><tr><th scope="col">Repartidor</th><th scope="col">Visitas con resultado</th><% if current_company.water_delivery? %><th scope="col">Ventas</th><% end %><th scope="col">Cobros</th><th scope="col">Repasos</th><% if @section == "routes" %><% if current_company.water_delivery? %><th scope="col">Sin compra</th><% end %><th scope="col">Fallidas</th><% end %></tr></thead><tbody>
+    <% @data[:drivers].each do |row| %><tr><td><%= row[:name] %></td><td><%= analysis_detail "#{row[:closed]} / #{row[:visits]}", "visits", params: { driver_id: row[:id] || "" } %></td><% if current_company.water_delivery? %><td><%= analysis_detail analysis_money(row[:sales]), "sales", params: { driver_id: row[:id] || "" } %></td><% end %><td><%= analysis_detail analysis_money(row[:collections]), "collections", params: { driver_id: row[:id] || "" } %></td><td><%= row[:repasses] %></td><% if @section == "routes" %><% if current_company.water_delivery? %><td><%= row[:no_purchase] %></td><% end %><td><%= row[:failed] %></td><% end %></tr><% end %>
+  </tbody></table></div><% end %>
+  <p class="analysis-footnote">Los recorridos, la cantidad de clientes y las condiciones de cada ruta son diferentes. Estos resultados no constituyen un ranking. Los cobros se atribuyen a la ruta registrada y a su fecha de recepción.</p>
+</section>

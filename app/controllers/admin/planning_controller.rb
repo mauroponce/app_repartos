@@ -17,7 +17,7 @@ module Admin
       @unassigned_stops = current_company.stops
         .for_date(@date)
         .unassigned
-        .includes(:deliveries, :stop_product_lines, :water_usual_driver, customer: [ :locality, :usual_driver ])
+        .includes(:deliveries, :stop_product_lines, :water_usual_driver, :sync_operations, :water_closure_corrections, customer: [ :locality, :usual_driver ])
         .order(:id)
         .to_a
 
@@ -185,7 +185,7 @@ module Admin
       current_company.delivery_routes
         .for_date(@date)
         .active
-        .includes(:driver, :vehicle, stops: [ { customer: :locality }, :stop_evidences, :deliveries, :stop_product_lines ])
+        .includes(:driver, :vehicle, stops: [ { customer: :locality }, :stop_evidences, :deliveries, :stop_product_lines, :sync_operations, :water_closure_corrections ])
         .order(:created_at, :id)
         .to_a
     end

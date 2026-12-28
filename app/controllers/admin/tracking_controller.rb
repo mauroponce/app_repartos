@@ -29,7 +29,8 @@ module Admin
             :water_payments,
             :water_account_entries,
             { stop_product_lines: :product },
-            { water_container_movements: :returnable_container_type },
+            :sync_operations,
+            :water_closure_corrections,
             { stop_evidences: { file_attachment: :blob } }
           ]
         )

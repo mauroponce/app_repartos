@@ -53,17 +53,17 @@ module DriverSync
       attributes = { company: @company, customer: customer, scheduled_date: date,
         delivery_route: route, status: "pending", water_demand_confirmed: true,
         dynamic_delivery_mode_override: true, notes: @payload["notes"].to_s.strip.presence,
-        water_unit_price_20l: effective_historical_price(customer, "water_20l"),
-        water_unit_price_12l: effective_historical_price(customer, "water_12l") }
+        water_unit_price_20l: (@company.water_catalog_only? ? nil : effective_historical_price(customer, "water_20l")),
+        water_unit_price_12l: (@company.water_catalog_only? ? nil : effective_historical_price(customer, "water_12l")) }
       entries.each do |entry|
         key = entry[:product].historical_key
-        attributes["water_planned_#{key.delete_prefix('water_')}"] = entry[:quantity] if key.present?
+        attributes["water_planned_#{key.delete_prefix('water_')}"] = entry[:quantity] if key.present? && !@company.water_catalog_only?
       end
       attributes[:position] = (route.stops.maximum(:position) || 0) + 1 if route
       stop = @company.stops.create!(attributes)
       entries.each do |entry|
         product = entry[:product]
-        next if product.historical_key.present?
+        next if product.historical_key.present? && !@company.water_catalog_only?
 
         stop.stop_product_lines.create!(company: @company, product: product, product_name: product.name,
           sale_unit: product.sale_unit, planned_quantity: entry[:quantity], unit_price: entry[:price],
@@ -113,10 +113,6 @@ module DriverSync
         unless expected.finite? && expected >= 0 && expected.round(2) == expected && expected == price
           raise InvalidOpportunity, "El precio de #{product.name} cambió. Conectate para actualizarlo."
         end
-        if @action == "create_sale" && product.returnable_container_type_id && !product.historical_key && !customer.created_by_id
-          balance = customer.customer_container_balances.find_by(returnable_container_type_id: product.returnable_container_type_id)
-          raise InvalidOpportunity, "Confirmá el saldo de envases antes de vender #{product.name}." unless balance&.opening_known?
-        end
         { product: product, quantity: quantity, price: price }
       end
     end
@@ -132,20 +128,15 @@ module DriverSync
         ids << id
         type = @company.returnable_container_types.find_by(id: id)
         raise InvalidOpportunity, "Tipo de envase no disponible." unless type
-        balance = customer.customer_container_balances.find_by(returnable_container_type_id: id)
         quantity = nonnegative_integer(item["quantity"])
-        incoming = entries.sum do |entry|
-          entry[:product].returnable_container_type_id == id ? entry[:quantity] * entry[:product].containers_per_unit : 0
-        end
-        unless balance&.opening_known? || customer.created_by_id && quantity <= (balance&.quantity || 0).to_i + incoming
-          raise InvalidOpportunity, "Confirmá el saldo de #{type.name} antes de retirar envases."
-        end
         { "container_type_id" => id, "quantity" => quantity }
       end
     end
 
     def effective_historical_price(customer, key)
       product = @company.products.find_by(historical_key: key)
+      return nil unless product
+
       customer.customer_products.find_by(product_id: product.id)&.special_price || product.price
     end
 

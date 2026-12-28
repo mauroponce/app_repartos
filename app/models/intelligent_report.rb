@@ -1,7 +1,7 @@
 class IntelligentReport < ApplicationRecord
   include TenantScoped
 
-  validates :period_kind, inclusion: { in: %w[daily weekly] }
+  validates :period_kind, inclusion: { in: %w[daily weekly monthly] }
   validates :period_start, :period_end, presence: true
   validates :period_start, uniqueness: { scope: [ :company_id, :period_kind ] }
   validate :valid_period

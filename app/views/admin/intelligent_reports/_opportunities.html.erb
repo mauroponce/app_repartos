@@ -1,0 +1,6 @@
+<section class="rh-card analysis-pad">
+  <div class="analysis-card-head"><div><h2>Clientes y oportunidades</h2><p>Recomendaciones respaldadas por compras registradas</p></div><% if current_company.commercial_suggestions_enabled? %><%= link_to "Ver oportunidades ›", admin_commercial_opportunities_path, class: "analysis-link" %><% end %></div>
+  <% if !current_company.commercial_suggestions_enabled? %><p class="analysis-empty">Las sugerencias comerciales están desactivadas para esta empresa.</p><% elsif @data[:recommendations].empty? %><p class="analysis-empty">No hay recomendaciones pendientes respaldadas por compras suficientes.</p><% end %>
+  <% @data[:recommendations].each do |item| %><div class="analysis-recommendation"><strong><%= link_to item[:customer], edit_admin_customer_path(item[:customer_id]), class: "analysis-link" %></strong><p><%= item[:reason] %></p><small><%= item[:action] %></small></div><% end %>
+  <% if @data[:upcoming_orders].any? %><h3 class="analysis-subtitle">Pedidos próximos (7 días posteriores al período)</h3><% @data[:upcoming_orders].each do |item| %><p><%= link_to item[:customer], edit_admin_customer_path(item[:customer_id]), class: "analysis-link" %> · <%= l(Date.iso8601(item[:date])) %></p><% end %><% end %>
+</section>

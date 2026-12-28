@@ -388,7 +388,7 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     assert_equal [ duplicate ], response.parsed_body.fetch("resolved")
   end
 
-  test "conciliar un duplicado de agua no repite venta cobros ni envases" do
+  test "conciliar un duplicado de agua no repite venta ni cobros" do
     company = Company.create!(name: "Agua conciliación", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 5000, water_price_12l: 3000)
     admin = company.users.create!(name: "Admin agua", email_address: "sync-water-admin@test.com", password: "password123", role: "admin")
     driver = company.users.create!(name: "Chofer agua", email_address: "sync-water-driver@test.com", password: "password123", role: "driver")
@@ -402,7 +402,7 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     assert_equal "applied", original.operation.status, original.operation.error_message
     assert_equal "conflict", duplicate.operation.status
     counts = [ company.water_account_entries.count, company.water_payments.count, company.water_container_movements.count ]
-    assert counts.all?(&:positive?), counts.inspect
+    assert_equal [ 2, 2, 0 ], counts
     assert_equal 2, company.water_payments.count
     delete session_path
     post session_path, params: { email_address: admin.email_address, password: "password123" }

@@ -71,6 +71,31 @@ module Planning
 
     def sync_water_automatic_stop!(stop)
       company = @customer.company
+      if stop.catalog_only?
+        stop.sync_automatic_water_plan!(notes: @customer.notes,
+          time_window_mode: stop.time_window_mode, preferred_time: stop.preferred_time,
+          window_start: stop.window_start, window_end: stop.window_end)
+        configurations = @customer.customer_products.includes(:product).to_a
+        current = stop.stop_product_lines.includes(:product).index_by(&:product_id)
+        configurations.each do |entry|
+          next unless entry.product.active? && entry.usual_quantity
+
+          if (line = current.delete(entry.product_id))
+            line.update!(planned_quantity: entry.usual_quantity) unless line.planned_quantity == entry.usual_quantity
+          else
+            product = entry.product
+            stop.stop_product_lines.create!(company: company, product: product, product_name: product.name,
+              sale_unit: product.sale_unit, planned_quantity: entry.usual_quantity,
+              unit_price: entry.special_price.nil? ? product.price : entry.special_price,
+              returnable_container_type: product.returnable_container_type,
+              containers_per_unit: product.returnable_container_type_id ? product.containers_per_unit : nil,
+              container_snapshot_known: true, operational: false)
+          end
+        end
+        current.each_value { |line| line.update!(planned_quantity: 0) unless line.operational? || line.planned_quantity.zero? }
+        return
+      end
+
       planned_20l = company.water_sizes.include?(20) ? @customer.water_usual_20l : 0
       planned_12l = company.water_sizes.include?(12) ? @customer.water_usual_12l : 0
       stop.sync_automatic_water_plan!(

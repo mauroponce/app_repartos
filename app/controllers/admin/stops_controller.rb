@@ -10,7 +10,7 @@ module Admin
         delivery_route_id: params[:delivery_route_id],
         customer_id: params[:customer_id]
       )
-      if current_company.water_enabled? && (customer = current_company.customers.find_by(id: @stop.customer_id))
+      if current_company.water_enabled? && !current_company.water_catalog_only? && (customer = current_company.customers.find_by(id: @stop.customer_id))
         @stop.water_planned_20l = customer.water_usual_20l if current_company.water_sizes.include?(20)
         @stop.water_planned_12l = customer.water_usual_12l if current_company.water_sizes.include?(12)
       end
@@ -23,6 +23,7 @@ module Admin
       @stop = current_company.stops.new(stop_params)
       customer = scoped_customer(@stop.customer_id)
       route = scoped_delivery_route(@stop.delivery_route_id)
+      initial_product = initial_catalog_product(customer)
 
       if customer && params.dig(:stop, :time_window_mode).blank?
         day_schedule = @stop.scheduled_date ? customer.customer_schedules.active.find_by(weekday: @stop.scheduled_date.cwday) : nil
@@ -44,7 +45,22 @@ module Admin
       saved = false
       Stop.transaction do
         saved = save_with_scoped_associations(@stop, customer:, route:)
-        StopProductLines::PrepareAdditional.call(@stop) if saved && current_company.water_delivery?
+        if saved && current_company.water_delivery?
+          StopProductLines::PrepareAdditional.call(@stop)
+          if initial_product
+            product, quantity, price = initial_product
+            line = @stop.stop_product_lines.find_by(product_id: product.id)
+            if line
+              line.update!(planned_quantity: quantity)
+            else
+              @stop.stop_product_lines.create!(company: current_company, product: product, product_name: product.name,
+                sale_unit: product.sale_unit, planned_quantity: quantity, unit_price: price,
+                returnable_container_type: product.returnable_container_type,
+                containers_per_unit: product.returnable_container_type_id ? product.containers_per_unit : nil,
+                container_snapshot_known: true, operational: false)
+            end
+          end
+        end
       end
       if saved
         route&.recalculate_estimates!
@@ -56,6 +72,12 @@ module Admin
         @routes = current_company.delivery_routes.for_date(@date).active.includes(:driver)
         render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
       end
+    rescue ArgumentError => e
+      @stop.errors.add(:base, e.message)
+      @date = @stop.scheduled_date || Date.current
+      @customers = current_company.customers.active.includes(:locality).order(:name)
+      @routes = current_company.delivery_routes.for_date(@date).active.includes(:driver)
+      render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
     end
 
     def edit
@@ -443,11 +465,10 @@ module Admin
     def load_dynamic_correction_review
       @stop.reload
       @product_lines = @stop.stop_product_lines.where(operational: true).includes(:returnable_container_type).order(:id)
-      @container_movements = @stop.water_container_movements.includes(:returnable_container_type).order(:id)
       @original_sale = @stop.water_account_entries.find_by(kind: "sale")
       operations = @stop.sync_operations.where(action: %w[close_stop create_sale], status: "applied").to_a
       @original_payload = operations.first.payload if operations.one?
-      @corrections = @stop.water_closure_corrections.includes(:actor, water_container_movements: :returnable_container_type).order(:id)
+      @corrections = @stop.water_closure_corrections.includes(:actor).order(:id)
       @evidences = @stop.stop_evidences.includes(file_attachment: :blob)
       @container_types = current_company.returnable_container_types.index_by { |type| type.id.to_s }
       @review = Water::CorrectDynamicClosure.new(stop: @stop, actor: current_user).review
@@ -473,12 +494,32 @@ module Admin
       if route && route.status != "draft" && params[:confirm_product_change] != "1"
         raise ArgumentError, "Confirmá el cambio: el repartidor puede tener una versión anterior descargada."
       end
-      product = current_company.products.where(active: true, historical_key: nil).lock.find_by(id: id)
+      available = current_company.products.where(active: true)
+      available = available.where(historical_key: nil) unless stop.catalog_only?
+      product = available.lock.find_by(id: id)
       raise ArgumentError, "Seleccioná un producto activo de esta empresa." unless product
       raise ArgumentError, "El producto ya está incluido en la visita." if stop.stop_product_lines.exists?(product_id: product.id)
       stop.customer.association(:customer_products).reset
       price = CustomerProducts::PriceResolver.call(customer: stop.customer, product: product)
       raise ArgumentError, "El producto no tiene precio configurado." if price.nil?
+      [ product, quantity.to_i, price ]
+    end
+
+    def initial_catalog_product(customer)
+      id = params[:new_product_id].to_s
+      return if id.blank?
+      unless current_company.water_catalog_only? && customer && id.match?(/\A[1-9]\d{0,18}\z/)
+        raise ArgumentError, "Seleccioná un producto válido para esta visita."
+      end
+      quantity = params[:new_product_quantity].to_s
+      unless quantity.match?(/\A\d{1,10}\z/) && quantity.to_i.between?(1, 2_147_483_647)
+        raise ArgumentError, "Indicá una cantidad mayor que cero para el producto."
+      end
+      product = current_company.products.find_by(id: id, active: true)
+      raise ArgumentError, "Seleccioná un producto activo de esta empresa." unless product
+      price = CustomerProducts::PriceResolver.call(customer: customer, product: product)
+      raise ArgumentError, "El producto no tiene precio configurado." if price.nil?
+
       [ product, quantity.to_i, price ]
     end
 
@@ -489,7 +530,7 @@ module Admin
         raise ArgumentError, "Los productos no corresponden a una visita dinámica."
       end
 
-      lines = stop.stop_product_lines.includes(:product).select { |line| !line.operational? && line.product.historical_key.blank? }.index_by { |line| line.id.to_s }
+      lines = stop.stop_product_lines.includes(:product).select { |line| !line.operational? && (stop.catalog_only? || line.product.historical_key.blank?) }.index_by { |line| line.id.to_s }
       changes = []
       raw.each_pair do |id, value|
         line = lines[id]
@@ -598,7 +639,8 @@ module Admin
     def stop_params
       fields = %i[scheduled_date delivery_route_id customer_id notes time_window_mode preferred_time window_start window_end]
       if current_company.water_delivery?
-        fields += %i[water_planned_20l water_planned_12l water_demand_confirmed]
+        fields += %i[water_demand_confirmed]
+        fields += %i[water_planned_20l water_planned_12l] unless (@stop&.persisted? ? @stop.catalog_only? : current_company.water_catalog_only?)
       else
         fields += %i[remito_number merchandise_summary packages_count weight_kg amount_to_collect]
         fields += %i[water_planned_20l water_planned_12l] if current_company.water_enabled?
@@ -608,6 +650,7 @@ module Admin
 
     def apply_water_prices(stop)
       return unless current_company.water_enabled?
+      return if current_company.water_catalog_only? && (stop.new_record? || stop.catalog_only?)
 
       customer = current_company.customers.find_by(id: stop.customer_id) if stop.new_record? && current_company.water_delivery?
       price_20l = customer ? CustomerProducts::PriceResolver.historical(customer: customer, size: 20) : current_company.water_price_20l

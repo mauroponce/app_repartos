@@ -62,7 +62,7 @@ class DriverSync::ConcurrentCloseTest < ActiveSupport::TestCase
     assert_equal 1, @company.sync_operations.where(status: "applied", action: "close_stop").count
   end
 
-  test "two routes visiting one water customer preserve both container movements" do
+  test "two routes visiting one water customer close without container movements" do
     @company.update!(water_enabled: true, water_price_20l: 4500, water_price_12l: 3000)
     @stop.update!(water_planned_20l: 1, water_unit_price_20l: 4500, amount_to_collect: 4500)
     other_driver = @company.users.create!(name: "Otro", email_address: "water-concurrent-#{SecureRandom.hex(5)}@test.com",
@@ -88,8 +88,8 @@ class DriverSync::ConcurrentCloseTest < ActiveSupport::TestCase
       threads.each(&:join)
     end
     assert_equal %w[applied applied], 2.times.map { results.pop }.sort
-    assert_equal 2, @stop.customer.reload.water_balance_20l
-    assert_equal 2, @company.water_container_movements.where(kind: "closure").count
+    assert_equal 0, @stop.customer.reload.water_balance_20l
+    assert_empty @company.water_container_movements.where(kind: "closure")
   end
 
   test "administrator reassignment loaded before a close cannot reopen the visit" do

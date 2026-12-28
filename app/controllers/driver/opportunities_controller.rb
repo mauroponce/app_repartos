@@ -9,7 +9,7 @@ module Driver
       end
 
       versions = [ current_company.updated_at ] + %i[
-        customers customer_products customer_container_balances water_account_entries water_payments
+        customers customer_products water_account_entries water_payments
         stops delivery_routes route_load_movements commercial_opportunities products returnable_container_types
       ].map do |association|
         current_company.public_send(association).pick(Arel.sql("COUNT(*)"), Arel.sql("MAX(id)"), Arel.sql("MAX(updated_at)::text"))
@@ -69,8 +69,6 @@ module Driver
       account_balances = full_catalog ? current_company.water_account_entries.where(customer_id: customer_ids).group(:customer_id).sum(:amount) : {}
       pending_transfers = full_catalog ? current_company.water_payments.where(customer_id: customer_ids, method: "transfer", status: "pending")
         .group(:customer_id).sum(:amount) : {}
-      container_balances = full_catalog ? current_company.customer_container_balances.where(customer_id: customer_ids)
-        .group_by(&:customer_id) : {}
       pending_visits = full_catalog ? current_company.stops.where(customer_id: customer_ids, status: "pending",
         scheduled_date: today..(today + 90.days)).includes(:delivery_route).group_by(&:customer_id) : {}
 
@@ -105,11 +103,6 @@ module Driver
           account_balance: full_catalog && customer.water_account_opening_known? ? account_balances.fetch(customer.id, 0).to_d.to_s("F") : nil,
           pending_transfers: full_catalog && customer.water_account_opening_known? ? pending_transfers.fetch(customer.id, 0).to_d.to_s("F") : nil,
           special_prices: (special_prices[customer.id] || []).to_h { |entry| [ entry.product_id, entry.special_price.to_s("F") ] },
-          container_balances: (container_balances[customer.id] || []).map { |balance| {
-            type_id: balance.returnable_container_type_id, known: balance.opening_known?,
-            tracked_since_creation: customer.created_by_id.present? && !balance.opening_known?,
-            quantity: balance.opening_known? || customer.created_by_id.present? ? balance.quantity : nil
-          } },
           pending_visits: (pending_visits[customer.id] || []).map { |stop| {
             id: stop.id, date: stop.scheduled_date.iso8601,
             own_route: stop.delivery_route&.driver_id == current_user.id

@@ -12,7 +12,6 @@ class WaterDynamicCorrectionReviewTest < ApplicationSystemTestCase
     @type = @company.returnable_container_types.create!(name: "Sifón")
     @soda = @company.products.create!(name: "Soda", price: 700, returnable_container_type: @type)
     @customer.customer_products.create!(company: @company, product: @soda, usual_quantity: 2)
-    Water::AdjustBalance.new(customer: @customer, container_type: @type, new_balance: 0, actor: @admin, reason: "Apertura", kind: "initial").call
     @stop = @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: @route,
       water_planned_20l: 1, water_unit_price_20l: 1000, water_unit_price_12l: 500)
     StopProductLines::PrepareAdditional.call(@stop)
@@ -74,7 +73,7 @@ class WaterDynamicCorrectionReviewTest < ApplicationSystemTestCase
     end
     confirm
     assert_text "Devolución de Sifón: 1 → 2"
-    assert_equal 0, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+    assert_empty @customer.customer_container_balances.where(returnable_container_type: @type)
   end
 
   test "permite cambiar el resultado a sin compra sin modificar el cobro" do
@@ -142,15 +141,13 @@ class WaterDynamicCorrectionReviewTest < ApplicationSystemTestCase
     assert_empty @stop.water_closure_corrections
   end
 
-  test "muestra el error de saldo y no aplica cambios parciales" do
+  test "permite corregir una devolución sin saldo previo" do
     visit correction_admin_stop_path(@stop)
     fill_in "Devolución corregida · Sifón (anterior: 1)", with: 99
     preview
     confirm
-    assert_text "saldo inválido"
-    assert_field "Devolución corregida · Sifón (anterior: 1)", with: "99"
-    assert_empty @stop.water_closure_corrections
-    assert_equal 1, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+    assert_equal 1, @stop.water_closure_corrections.count
+    assert_empty @customer.customer_container_balances.where(returnable_container_type: @type)
     assert_equal 400, @stop.water_payments.first!.amount
   end
 
@@ -210,7 +207,6 @@ class WaterDynamicCorrectionReviewTest < ApplicationSystemTestCase
     assert_equal 1, @partial.water_closure_corrections.count
     products = StopProductLines::IntegrityAudit.call(company: @company)
     %i[missing mismatched delivered_without_price sales_mismatches additional_unpriced].each { |key| assert_empty products.fetch(key), key.to_s }
-    ContainerBalances::IntegrityAudit.call(company: @company).each { |key, value| assert_empty value, key.to_s }
   end
 
   test "rechaza cambios concurrentes del reintento luego de la vista previa" do

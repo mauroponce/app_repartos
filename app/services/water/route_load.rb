@@ -35,15 +35,10 @@ module Water
           available: loaded + recovered_products + adjusted - returned - lost - delivered }
       end
 
-      stop_ids = @route.stops.select(:id)
-      delivered_containers = @route.stops.where.not(status: "skipped").reorder(nil)
-        .joins(:stop_product_lines).where.not(stop_product_lines: { returnable_container_type_id: nil })
-        .group("stop_product_lines.returnable_container_type_id")
-        .sum("stop_product_lines.delivered_quantity * stop_product_lines.containers_per_unit")
-      balance_delta = @route.company.water_container_movements.where(stop_id: stop_ids)
-        .group(:returnable_container_type_id).sum(:delta)
-      recovered = (delivered_containers.keys | balance_delta.keys).to_h do |id|
-        [ id, delivered_containers.fetch(id, 0).to_i - balance_delta.fetch(id, 0).to_i ]
+      recovered = Hash.new(0)
+      visit_returns = Water::VisitReturns.new(@route.company)
+      @route.stops.where.not(status: "skipped").includes(:sync_operations, :water_closure_corrections).each do |stop|
+        visit_returns.for_stop(stop).each { |id, quantity| recovered[id] += quantity }
       end
       containers = @route.company.returnable_container_types.order(:name, :id).map do |type|
         entries = movements.select { |item| item.returnable_container_type_id == type.id }
@@ -58,6 +53,11 @@ module Water
           returned: returned, lost: lost, adjusted: adjusted,
           expected: loaded + recovered_count + adjusted - returned - lost }
       end.compact
+      recovered.each do |id, count|
+        next unless id.negative? && count.positive?
+        containers << { id: id, name: visit_returns.name_for(id), loaded: 0, recovered: count,
+          returned: 0, lost: 0, adjusted: 0, expected: count }
+      end
       { products: products, containers: containers }
     end
 

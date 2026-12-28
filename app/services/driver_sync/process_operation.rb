@@ -658,6 +658,7 @@ module DriverSync
       retry_stop = @company.stops.create!(
         scheduled_date: date, customer: stop.customer, status: "pending",
         dynamic_delivery_mode_override: stop.dynamic_delivery_required?,
+        catalog_only_mode_override: stop.catalog_only?,
         water_demand_confirmed: true,
         water_planned_20l: pending_20l, water_planned_12l: pending_12l,
         water_unit_price_20l: stop.water_unit_price_20l,
@@ -669,7 +670,7 @@ module DriverSync
       )
       if dynamic
         stop.stop_product_lines.includes(:product).each do |line|
-          next if line.product.historical_key.present?
+          next if line.product.historical_key.present? && !stop.catalog_only?
           quantity = rescheduled ? line.planned_quantity : line.pending_quantity
           next unless quantity.positive?
           retry_stop.stop_product_lines.create!(company: @company, product: line.product, product_name: line.product_name,

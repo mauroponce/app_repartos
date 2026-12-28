@@ -1,0 +1,14 @@
+<% metrics = @data[:metrics] %>
+<section class="rh-card analysis-pad">
+  <div class="analysis-card-head"><div><h2>Actividad comercial</h2><p>Gestiones y crecimiento de la cartera</p></div><%= link_to "Ver clientes ›", analysis_path(section: "clients"), class: "analysis-link" unless @section == "clients" %></div>
+  <dl class="analysis-metrics"><div><dt><%= analysis_detail "Clientes nuevos", "new_customers" %></dt><dd><%= metrics[:new_customers] %></dd></div>
+  <% if current_company.water_delivery? %>
+    <div><dt><%= analysis_detail "Pedidos futuros registrados", "orders" %></dt><dd><%= metrics[:future_orders] %></dd></div>
+    <div><dt><%= analysis_detail "Ventas espontáneas", "spontaneous" %></dt><dd><%= metrics[:spontaneous_sales] %></dd></div>
+    <% if current_company.commercial_suggestions_enabled? %>
+      <% { opportunity_contacts: ["Clientes contactados o con resultado", "contacts"], opportunity_orders: ["Pedidos desde oportunidades", "opportunity_orders"], recommendation_sales: ["Ventas efectivas desde oportunidades", "opportunity_sales"], recovered_customers: ["Clientes recuperados", "recovered"] }.each do |key, (label, detail)| %><div><dt><%= analysis_detail label, detail %></dt><dd><%= metrics[key] %></dd></div><% end %>
+      <div><dt>Facturación neta atribuida</dt><dd><%= analysis_money(metrics[:opportunity_revenue]) %></dd></div>
+    <% end %>
+  <% end %></dl>
+  <p class="analysis-footnote">Los pedidos se cuentan por fecha de registro. Un pedido pendiente no equivale a una venta ni a un ingreso asegurado.</p>
+</section>

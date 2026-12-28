@@ -56,13 +56,13 @@ class StopProductLine < ApplicationRecord
   end
 
   def additional_not_operational
-    if operational? && product && product.historical_key.blank? && !dynamic_closure_write
+    if operational? && product && (product.historical_key.blank? || stop&.catalog_only?) && !dynamic_closure_write
       errors.add(:base, "El producto todavía no está habilitado para el reparto")
     end
   end
 
   def legacy_matches_stop
-    return if product&.historical_key.blank? || stop.nil?
+    return if product&.historical_key.blank? || stop.nil? || stop.catalog_only?
 
     size = product.historical_key.delete_prefix("water_")
     expected = [ stop.public_send("water_planned_#{size}"), stop.public_send("water_delivered_#{size}"),
@@ -75,7 +75,7 @@ class StopProductLine < ApplicationRecord
   def snapshot_immutable
     if will_save_change_to_product_name? || will_save_change_to_sale_unit? || will_save_change_to_product_id? || will_save_change_to_stop_id? || will_save_change_to_company_id? ||
         will_save_change_to_returnable_container_type_id? || will_save_change_to_containers_per_unit? || will_save_change_to_container_snapshot_known? ||
-        (product&.historical_key.blank? && will_save_change_to_unit_price?)
+        ((product&.historical_key.blank? || stop&.catalog_only?) && will_save_change_to_unit_price?)
       errors.add(:base, "La identificación histórica de la línea no se puede modificar")
     end
   end

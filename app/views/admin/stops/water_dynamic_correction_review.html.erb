@@ -173,12 +173,7 @@
           <p>Devolución de <%= @container_types[id]&.name || "envase ##{id}" %>: <%= correction.before_state["returns"].fetch(id, 0) %> → <%= correction.after_state["returns"].fetch(id, 0) %></p>
         <% end %>
         <p>Diferencia de venta: <%= number_to_currency(correction.sale_difference, unit: "$", separator: ",", delimiter: ".", precision: 2) %></p>
-        <% correction.water_container_movements.each do |movement| %><p>Ajuste de <%= movement.returnable_container_type&.name %>: <%= movement.delta.positive? ? "+#{movement.delta}" : movement.delta %></p><% end %>
       </div>
     <% end %>
-  </section>
-  <section class="rh-card p-5 space-y-2"><h2 class="font-semibold">Movimientos de envases</h2>
-    <% if @container_movements.empty? %><p>Sin movimientos registrados para esta visita.</p><% end %>
-    <% @container_movements.each do |movement| %><div><%= movement.returnable_container_type&.name || "#{movement.size_liters} L" %>: <%= movement.delta %> · <%= movement.reason %></div><% end %>
   </section>
 </div></div>

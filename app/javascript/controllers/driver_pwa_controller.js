@@ -36,7 +36,7 @@ export default class extends Controller {
     "closeDialog", "closeTitle", "stopId", "statusInput",
     "failureBox", "failureReason", "partialBox", "pendingPackages", "pendingMerchandise", "rescheduleBox", "rescheduleDate",
     "collectedAmount", "paymentMethod", "collectionException", "collectionExceptionConfirm", "collectionExceptionReason", "receiverName", "driverNotes", "attachmentsInput",
-    "waterBox", "waterBalances", "waterPending", "waterDelivered20", "waterDelivered12", "waterReturned20", "waterReturned12",
+    "waterBox", "waterPending", "waterDelivered20", "waterDelivered12", "waterReturned20", "waterReturned12",
     "waterAddProduct", "dynamicWater", "legacyWater", "waterSaleTotal", "waterPartialBox", "waterPending20", "waterPending12", "genericCollectionBox", "waterAccountSummary", "waterCash", "waterTransfer", "waterTransferReference", "waterOverpaymentReason", "waterOverpaymentConfirm",
     "opportunityDialog", "opportunitySearch", "opportunityCustomers", "opportunityForm", "opportunityCustomerName", "opportunityProducts", "opportunityDate", "opportunityNotes", "opportunityRoute", "opportunityPayment", "opportunityReturns", "opportunityCash", "opportunityTransfer", "opportunityReference", "opportunityWarning", "opportunityLoadWarning", "opportunitySubmit",
     "collectionDialog", "collectionSearch", "collectionCustomers", "collectionForm", "collectionCustomerName", "collectionBalance", "collectionRoute", "collectionCash", "collectionTransfer", "collectionReference", "collectionReceiptBox", "collectionReceipt", "collectionSubmit",
@@ -419,7 +419,7 @@ export default class extends Controller {
       name: payload.name, phone: payload.phone,
       address: [payload.street, payload.street_number, locality?.name].filter(Boolean).join(" "),
       account_opening_known: true, account_balance: "0", pending_transfers: "0",
-      special_prices: {}, container_balances: [], pending_visits: [] }
+      special_prices: {}, pending_visits: [] }
   }
 
   async mergeLocalCustomers() {
@@ -849,10 +849,8 @@ export default class extends Controller {
   }
 
   renderOpportunityReturns() {
-    const balances = this.opportunityCustomer?.container_balances || []
     this.opportunityReturnsTarget.innerHTML = `<strong class="text-[13px]">Envases devueltos</strong>${(this.opportunityCatalog?.container_types || []).map((type) => {
-      const balance = balances.find((item) => item.type_id === type.id)
-      return `<label class="driver-opportunity-product"><span><strong>${this.esc(type.name)}</strong><small>${balance?.known ? `Saldo: ${balance.quantity}` : balance?.tracked_since_creation ? `Entregados desde el alta: ${balance.quantity}` : "Saldo sin confirmar"}</small></span><input type="number" min="0" step="1" inputmode="numeric" value="0" aria-label="${this.esc(type.name)} devueltos" data-opportunity-return-id="${type.id}" ${balance?.known || balance?.tracked_since_creation ? "" : "disabled"}></label>`
+      return `<label class="driver-opportunity-product"><span><strong>${this.esc(type.name)}</strong></span><input type="number" min="0" step="1" inputmode="numeric" value="0" aria-label="${this.esc(type.name)} devueltos" data-opportunity-return-id="${type.id}"></label>`
     }).join("")}`
   }
 
@@ -934,23 +932,9 @@ export default class extends Controller {
       if (!routeId || !this.opportunityCustomer.account_opening_known) return this.showError("Necesitás una ruta activa y un saldo confirmado para entregar ahora.")
       const shortages = this.loadShortages(routeId, products.map((item) => [item.product_id, item.quantity]))
       if (this.snapshot?.load_control_mode === "strict" && shortages.length) return this.showError(this.loadShortageMessage(shortages))
-      const unknownContainer = products.some((item) => {
-        const product = this.opportunityCatalog.products.find((entry) => entry.id === item.product_id)
-        return product.returnable_container_type_id && !product.historical_key && !this.opportunityCustomer.created_by_driver &&
-          !this.opportunityCustomer.container_balances.some((balance) => balance.type_id === product.returnable_container_type_id && balance.known)
-      })
-      if (unknownContainer) return this.showError("El saldo de envases no está confirmado. Conectate y pedí revisión a administración.")
       const returns = Array.from(this.opportunityReturnsTarget.querySelectorAll("[data-opportunity-return-id]"))
         .filter((input) => Number(input.value) > 0).map((input) => ({ container_type_id: Number(input.dataset.opportunityReturnId), quantity: Number(input.value) }))
       if (returns.some((item) => !Number.isSafeInteger(item.quantity) || item.quantity < 0)) return this.showError("Revisá los envases devueltos.")
-      if (returns.some((item) => {
-        const balance = this.opportunityCustomer.container_balances.find((entry) => entry.type_id === item.container_type_id)
-        const incoming = products.reduce((total, entry) => {
-          const product = this.opportunityCatalog.products.find((candidate) => candidate.id === entry.product_id)
-          return total + (product.returnable_container_type_id === item.container_type_id ? entry.quantity * product.containers_per_unit : 0)
-        }, 0)
-        return !balance || item.quantity > Number(balance.quantity || 0) + incoming
-      })) return this.showError("El retiro supera los envases entregados desde el alta o el saldo confirmado.")
       try {
         const cash = moneyToCents(this.opportunityCashTarget.value || 0)
         const transfer = moneyToCents(this.opportunityTransferTarget.value || 0)
@@ -1206,8 +1190,6 @@ export default class extends Controller {
       stop.account_balance = centsToMoney(moneyToCents(stop.account_balance || 0) + sale - cash)
       stop.pending_transfers = centsToMoney(moneyToCents(stop.pending_transfers || 0) + transfer)
       stop.projected_balance = centsToMoney(moneyToCents(stop.account_balance) - moneyToCents(stop.pending_transfers))
-      stop.water_balance_20l = Number(stop.water_balance_20l || 0) + Number(payload.water_delivered_20l || 0) - Number(payload.water_returned_20l || 0)
-      stop.water_balance_12l = Number(stop.water_balance_12l || 0) + Number(payload.water_delivered_12l || 0) - Number(payload.water_returned_12l || 0)
     })
   }
 
@@ -1745,7 +1727,7 @@ export default class extends Controller {
     }
 
     const usualWater = [[stop.water_planned_20l, "20 L"], [stop.water_planned_12l, "12 L"]].filter(([quantity]) => Number(quantity) > 0).map(([quantity, size]) => `${quantity} × ${size}`).join(" · ") || "Sin consumo previsto"
-    const waterSummary = waterProfile ? `<div class="driver-water-summary"><div class="driver-water-consumption"><span>Consumo habitual</span><strong>${stop.dynamic_catalog?.additional_products_enabled ? (stop.dynamic_catalog.products.filter((p) => Number(p.planned_quantity) > 0).map((p) => `${this.esc(p.name)} × ${p.planned_quantity}`).join(" · ") || "Sin consumo previsto") : usualWater}</strong></div><div class="driver-water-stats"><div><span>${stop.local_account_projection ? "Saldo proyectado" : "Deuda actual"}</span><strong>${stop.account_opening_known === true ? `$${Number(stop.account_balance || 0).toLocaleString("es-AR")}` : "Pendiente de confirmar"}</strong></div><div><span>Envases en poder</span><strong>${stop.water_balance_20l_known === false ? "?" : stop.water_balance_20l || 0} de 20 L · ${stop.water_balance_12l_known === false ? "?" : stop.water_balance_12l || 0} de 12 L</strong></div></div></div>` : ""
+    const waterSummary = waterProfile ? `<div class="driver-water-summary"><div class="driver-water-consumption"><span>Consumo habitual</span><strong>${stop.dynamic_catalog?.additional_products_enabled ? (stop.dynamic_catalog.products.filter((p) => Number(p.planned_quantity) > 0).map((p) => `${this.esc(p.name)} × ${p.planned_quantity}`).join(" · ") || "Sin consumo previsto") : usualWater}</strong></div><div class="driver-water-stats"><div><span>${stop.local_account_projection ? "Saldo proyectado" : "Deuda actual"}</span><strong>${stop.account_opening_known === true ? `$${Number(stop.account_balance || 0).toLocaleString("es-AR")}` : "Pendiente de confirmar"}</strong></div></div></div>` : ""
     const commercial = waterProfile && this.isOperationalDate() ? this.commercialForCustomer(stop.customer_id) : null
     return `
       <article class="rh-card p-4 driver-visit-card" style="--route-color:${ROUTE_COLORS[this.snapshot.routes.indexOf(route) % ROUTE_COLORS.length]};${isClosed ? "opacity:0.86;" : ""}">
@@ -1839,9 +1821,6 @@ export default class extends Controller {
       this.waterPending12Target.value = 0
     }
     if (this.snapshot?.water_enabled) {
-      const balance20 = stop.water_balance_20l_known === false ? "Pendiente" : (stop.water_balance_20l || 0)
-      const balance12 = stop.water_balance_12l_known === false ? "Pendiente" : (stop.water_balance_12l || 0)
-      this.waterBalancesTarget.textContent = `En poder del cliente: ${balance20} de 20 L · ${balance12} de 12 L`
       this.waterDelivered20Target.value = stop.water_delivered_20l || stop.water_planned_20l || 0
       this.waterDelivered12Target.value = stop.water_delivered_12l || stop.water_planned_12l || 0
       this.waterReturned20Target.value = stop.water_returned_20l || 0
@@ -1921,8 +1900,7 @@ export default class extends Controller {
     this.dynamicWaterTarget.innerHTML = `<div class="space-y-3"><div class="font-bold text-[13px]">Productos entregados</div>
       ${this.dynamicProducts.map((p) => `<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--stroke)"><div class="font-semibold">${this.esc(p.name)}</div><div class="text-[12px]" style="color:var(--muted)">Previstos: ${p.planned_quantity} · ${p.unit_price == null ? "Precio sin configurar" : `$${this.esc(p.unit_price)} por ${this.esc({ unit: "unidad", pack: "pack", crate: "cajón" }[p.sale_unit] || p.sale_unit)}`}</div>${quantityControl("delivered", p.id, p.delivered, `Entregados ${p.name}`)}${partial ? `<div class="text-[12px]">Pendientes confirmados</div>${quantityControl("pending", p.id, p.pending, `Pendientes ${p.name}`)}` : ""}</div>`).join("")}
       ${addable.length ? `<details><summary class="btn-ghost min-h-[44px] cursor-pointer">+ Agregar producto</summary><label class="rh-field"><span>Buscar producto</span><input type="search" class="rh-input" data-action="input->driver-pwa#filterDynamicProducts"></label><div>${addable.map((p) => `<button type="button" class="btn-ghost w-full min-h-[44px]" data-dynamic-add="${p.id}" data-search-name="${this.esc(p.name.toLocaleLowerCase())}" data-action="driver-pwa#addDynamicProduct">${this.esc(p.name)} · $${this.esc(p.unit_price)}</button>`).join("")}</div></details>` : ""}
-      <div class="font-bold text-[13px]">Envases devueltos</div>${this.dynamicReturns.map((type) => `<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--stroke)"><div class="font-semibold">${this.esc(type.name)}</div><div class="text-[12px]" data-dynamic-balance="${type.id}"></div>${quantityControl("returned", type.id, type.returned, `Devueltos ${type.name}`)}</div>`).join("")}</div>`
-    this.updateDynamicBalances()
+      <div class="font-bold text-[13px]">Envases devueltos</div>${this.dynamicReturns.map((type) => `<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--stroke)"><div class="font-semibold">${this.esc(type.name)}</div>${quantityControl("returned", type.id, type.returned, `Devueltos ${type.name}`)}</div>`).join("")}</div>`
   }
 
   filterDynamicProducts(event) {
@@ -1945,7 +1923,6 @@ export default class extends Controller {
     const item = input.dataset.dynamicKind === "returned" ? this.dynamicReturns.find((p) => p.id === Number(input.dataset.dynamicId)) : this.dynamicProducts.find((p) => p.id === Number(input.dataset.dynamicId))
     if (!item) return
     item[input.dataset.dynamicKind] = Number.isSafeInteger(value) && value >= 0 && value <= 2147483647 ? value : -1
-    this.updateDynamicBalances()
     this.updateWaterAccountSummary()
     this.updateClosureLoadWarning()
   }
@@ -1955,14 +1932,6 @@ export default class extends Controller {
     const input = button.parentElement.querySelector("input")
     input.value = Math.max(0, Number(input.value || 0) + Number(button.dataset.delta))
     this.inputDynamicQuantity({ currentTarget: input })
-  }
-
-  updateDynamicBalances() {
-    for (const type of this.dynamicReturns) {
-      const delivered = this.dynamicProducts.filter((p) => p.returnable_container_type_id === type.id).reduce((sum, p) => sum + p.delivered * Number(p.containers_per_unit || 0), 0)
-      const element = this.dynamicWaterTarget.querySelector(`[data-dynamic-balance="${type.id}"]`)
-      if (element) element.textContent = type.opening_known ? `Saldo: ${type.quantity} antes · ${Number(type.quantity) + delivered - type.returned} después` : (type.requires_initial_balance ? "Saldo inicial sin confirmar; pedí su apertura antes de usar este envase." : type.tracked_since_creation ? `Entregados desde el alta: ${type.quantity || 0} antes · ${Number(type.quantity || 0) + delivered - type.returned} después` : "Saldo inicial desconocido")
-    }
   }
 
   dynamicSaleCents() {
@@ -1980,13 +1949,6 @@ export default class extends Controller {
     if ((status === "delivered" && !delivered) || (status === "no_purchase" && delivered) || (["not_delivered", "rescheduled"].includes(status) && delivered) || (status === "partially_delivered" && (!delivered || !pending))) {
       this.showError("Revisá el resultado y las cantidades entregadas y pendientes.")
       return false
-    }
-    for (const type of this.dynamicReturns) {
-      const incoming = products.filter((p) => p.returnable_container_type_id === type.id).reduce((sum, p) => sum + p.delivered * Number(p.containers_per_unit || 0), 0)
-      if ((type.requires_initial_balance && (incoming || type.returned)) || ((type.opening_known || type.tracked_since_creation) && type.returned > Number(type.quantity || 0) + incoming)) {
-        this.showError(`Revisá el saldo inicial y las devoluciones de ${type.name}.`)
-        return false
-      }
     }
     const extra = products.some((p) => p.delivered > Number(p.planned_quantity || 0))
     if (extra && !window.confirm("La entrega supera lo habitual. ¿Confirmás las cantidades reales?")) return false
@@ -2019,12 +1981,6 @@ export default class extends Controller {
         stop.account_balance = centsToMoney(moneyToCents(stop.account_balance || 0) + sale - cash)
         stop.pending_transfers = centsToMoney(moneyToCents(stop.pending_transfers || 0) + transfer)
         stop.projected_balance = centsToMoney(moneyToCents(stop.account_balance) - moneyToCents(stop.pending_transfers))
-        for (const type of stop.dynamic_catalog?.container_types || []) {
-          if (!type.opening_known) continue
-          const delivered = (payload.product_lines || []).filter((p) => p.returnable_container_type_id === type.id).reduce((sum, p) => sum + Number(p.delivered_quantity) * Number(p.containers_per_unit || 0), 0)
-          const returned = (payload.container_returns || []).filter((r) => r.container_type_id === type.id).reduce((sum, r) => sum + Number(r.quantity), 0)
-          type.quantity = Number(type.quantity) + delivered - returned
-        }
       })
     }
     target.local_dynamic_payload = structuredClone(payload)
@@ -2083,21 +2039,9 @@ export default class extends Controller {
     this.updateWaterPending()
   }
 
-  updateWaterBalances(stop) {
-    const parts = [20, 12].map((size) => {
-      if (stop[`water_balance_${size}l_known`] !== true) return `${size} L: saldo desconocido`
-      const before = Number(stop[`water_balance_${size}l`] || 0)
-      const delivered = Number(this[`waterDelivered${size}Target`].value || 0)
-      const returned = Number(this[`waterReturned${size}Target`].value || 0)
-      return `${size} L: ${before} antes · ${before + delivered - returned} después`
-    })
-    this.waterBalancesTarget.textContent = parts.join(" · ")
-  }
-
   updateWaterPending() {
     if (this.waterBoxTarget.hidden) return
     if (this.dynamicMode) {
-      this.updateDynamicBalances()
       this.updateWaterAccountSummary()
       this.updateClosureLoadWarning()
       return
@@ -2110,7 +2054,6 @@ export default class extends Controller {
       ? `Diferencia respecto de lo habitual: ${pending20} de 20 L · ${pending12} de 12 L. Sólo anotá pendientes si quedaron confirmados.`
       : `Pendientes: ${pending20} de 20 L · ${pending12} de 12 L`
     if (this.isWaterDelivery()) {
-      this.updateWaterBalances(stop)
       this.updateWaterAccountSummary()
       this.updateClosureLoadWarning()
     }
@@ -2485,7 +2428,6 @@ export default class extends Controller {
       const delivered = Number(deliveredTarget.value || 0)
       const returned = Number(returnedTarget.value || 0)
       const planned = Number(stop[`water_planned_${size}l`] || 0)
-      const balance = Number(stop[`water_balance_${size}l`] || 0)
       deliveredTotal += delivered
       if (![delivered, returned].every(Number.isInteger) || delivered < 0 || returned < 0 || (!waterProfile && delivered > planned)) {
         this.showError(`Revisá las cantidades de ${size} L.`)
@@ -2501,13 +2443,6 @@ export default class extends Controller {
         return false
       }
       if (waterProfile && delivered > planned) extra = true
-      if (returned > balance + delivered) {
-        const unknown = waterProfile && stop[`water_balance_${size}l_known`] !== true
-        this.showError(unknown ? `El saldo inicial de ${size} L es desconocido. Pedí revisión antes de registrar esa devolución.` :
-          `Revisá los vacíos de ${size} L: el cliente tiene ${balance} y recibe ${delivered}.`)
-        returnedTarget.focus()
-        return false
-      }
       if (["not_delivered", "rescheduled"].includes(status) && delivered > 0) {
         this.showError(`Si dejaste bidones de ${size} L, elegí Entregado o Entrega parcial.`)
         return false

@@ -22,14 +22,13 @@ class Water::WaterProfileClosureTest < ActiveSupport::TestCase
   end
 
   test "no purchase allows return but creates no pending units" do
-    Water::AdjustBalance.new(customer: @customer, size_liters: 20, new_balance: 1,
-      actor: @admin, reason: "Apertura", kind: "initial").call
     closure = Water::ApplyClosure.new(stop: @stop, actor: @admin, sync_operation: nil,
       payload: { "status" => "no_purchase", "water_returned_20l" => 1 })
     closure.validate!
     closure.apply!
-    assert_equal 0, @customer.reload.water_balance_20l
+    assert_equal 1, @stop.reload.water_returned_20l
     assert_equal 0, @stop.reload.water_pending_20l
+    assert_empty @customer.water_container_movements
   end
 
   test "partial outcome requires explicit pending quantities" do

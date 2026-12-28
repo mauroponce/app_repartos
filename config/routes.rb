@@ -55,7 +55,6 @@ Rails.application.routes.draw do
         patch :update_prices, path: "precios"
       end
     end
-    resources :returnable_container_types, path: "tipos-envase", only: %i[index create edit update]
     resources :sync_operations, path: "operaciones-repartidor", only: %i[index show] do
       patch :resolve, on: :member, path: "conciliar"
       patch :resolve_receipt, on: :member, path: "vincular-comprobante"
@@ -74,7 +73,6 @@ Rails.application.routes.draw do
     get "analizar/informe", to: "intelligent_reports#index", as: :intelligent_reports
     get "cuentas", to: "water_accounts#index", as: :water_accounts
     get "cuentas/exportar", to: "water_accounts#export_customers", as: :export_water_accounts
-    get "envases-agua/exportar", to: "water_accounts#export_containers", as: :export_water_containers
     get "cuentas/movimientos/exportar", to: "water_accounts#export_movements", as: :export_water_movements
     get "visitas-agua/exportar", to: "water_accounts#export_visits", as: :export_water_visits
     get "productos-agua/exportar", to: "water_accounts#export_products", as: :export_water_products
@@ -132,8 +130,6 @@ Rails.application.routes.draw do
       end
       member do
         patch :toggle_active
-        get :water_balance, path: "envases"
-        patch :correct_water_balance, path: "envases/corregir"
       end
     end
 

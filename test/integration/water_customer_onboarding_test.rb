@@ -10,26 +10,26 @@ class WaterCustomerOnboardingTest < ActionDispatch::IntegrationTest
     post session_path, params: { email_address: @admin.email_address, password: "Password123!" }
   end
 
-  test "new customer confirms zero openings and ignores hidden values" do
+  test "new customer ignores hidden container description" do
     create_customer("Nuevo", water_incorporation: "new", water_containers_status: "known",
-      water_initial_20l: "5", water_account_status: "debt", water_opening_amount: "100")
+      customer: { name: "Nuevo", street: "Mitre", locality_id: @locality.id, container_note: "3 bidones" },
+      water_account_status: "debt", water_opening_amount: "100")
     customer = @company.customers.find_by!(name: "Nuevo")
-    assert customer.water_balance_20l_known?
-    assert customer.water_balance_12l_known?
+    assert_nil customer.container_note
     assert customer.water_account_opening_known?
-    assert_equal 0, customer.water_balance_20l
     assert_equal 0, customer.water_account_balance
     assert_empty customer.water_container_movements
     assert_empty customer.water_account_entries
   end
 
-  test "existing customer can record known containers and debt or credit" do
+  test "existing customer can describe containers and record debt or credit" do
     create_customer("Deuda", water_incorporation: "existing", water_containers_status: "known",
-      water_initial_20l: "2", water_initial_12l: "1", water_account_status: "debt", water_opening_amount: "1.234,50")
+      customer: { name: "Deuda", street: "Mitre", locality_id: @locality.id, container_note: "3 bidones, 2 sifones" },
+      water_account_status: "debt", water_opening_amount: "1.234,50")
     debtor = @company.customers.find_by!(name: "Deuda")
-    assert_equal [ 2, 1 ], [ debtor.water_balance_20l, debtor.water_balance_12l ]
+    assert_equal "3 bidones, 2 sifones", debtor.container_note
     assert_equal BigDecimal("1234.50"), debtor.water_account_balance
-    assert_equal 2, debtor.water_container_movements.count
+    assert_empty debtor.water_container_movements
     assert_equal 1, debtor.water_account_entries.count
 
     create_customer("Crédito", water_incorporation: "existing", water_containers_status: "none",
@@ -39,17 +39,13 @@ class WaterCustomerOnboardingTest < ActionDispatch::IntegrationTest
     assert_empty creditor.water_container_movements
   end
 
-  test "pending openings can be confirmed without fictitious movements" do
+  test "pending account can be confirmed without container balances" do
     create_customer("Pendiente", water_incorporation: "existing", water_containers_status: "pending",
-      water_initial_20l: "invalid", water_account_status: "pending", water_opening_amount: "invalid")
+      water_account_status: "pending", water_opening_amount: "invalid")
     customer = @company.customers.find_by!(name: "Pendiente")
-    assert_not customer.water_balance_20l_known?
     assert_not customer.water_account_opening_known?
     get admin_customers_path
     assert_includes response.body, "Pendiente"
-    patch correct_water_balance_admin_customer_path(customer), params: { size_liters: 20, new_balance: 0,
-      reason: "Confirmado con el cliente" }
-    assert customer.reload.water_balance_20l_known?
     assert_empty customer.water_container_movements
     post admin_confirm_water_account_opening_path(customer), params: { direction: "none", office_request_id: SecureRandom.uuid }
     assert customer.reload.water_account_opening_known?
@@ -77,13 +73,9 @@ class WaterCustomerOnboardingTest < ActionDispatch::IntegrationTest
     assert_equal 2, customer.water_account_entries.count
   end
 
-  test "invalid amount and quantity leave no customer or movement" do
+  test "known containers require a description and invalid account amounts are rejected" do
     create_customer("Inválido", water_incorporation: "existing", water_containers_status: "known",
-      water_initial_20l: "-1", water_account_status: "debt", water_opening_amount: "100")
-    assert_response :unprocessable_entity
-    assert_not @company.customers.exists?(name: "Inválido")
-    create_customer("Inválido", water_incorporation: "existing", water_containers_status: "known",
-      water_initial_20l: "2147483648", water_account_status: "none")
+      water_account_status: "debt", water_opening_amount: "100")
     assert_response :unprocessable_entity
     assert_not @company.customers.exists?(name: "Inválido")
     create_customer("Inválido", water_incorporation: "existing", water_containers_status: "none",

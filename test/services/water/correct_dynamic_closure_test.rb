@@ -15,7 +15,6 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
     @pack = @company.products.create!(name: "Pack", price: 2100, sale_unit: "pack", returnable_container_type: @type, containers_per_unit: 6)
     @disposable = @company.products.create!(name: "Descartable", price: 6000)
     [ @soda, @pack, @disposable ].each { |product| @customer.customer_products.create!(company: @company, product: product, usual_quantity: 1) }
-    Water::AdjustBalance.new(customer: @customer, container_type: @type, new_balance: 0, actor: @admin, reason: "Apertura", kind: "initial").call
     @stop = @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: @route,
       water_planned_20l: 2, water_unit_price_20l: 5000, water_unit_price_12l: 3000)
     StopProductLines::PrepareAdditional.call(@stop)
@@ -41,7 +40,7 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
     assert_equal(-5000, correction.sale_difference)
     assert_equal(-5000, correction.water_account_entries.first!.amount)
     assert_equal 1, @stop.reload.water_delivered_20l
-    assert_equal(-1, correction.water_container_movements.first!.delta)
+    assert_empty correction.water_container_movements
     assert_equal 24700, sale.reload.amount
     assert_equal 1000, payment.reload.amount
     assert_equal original_payload, @operation.reload.payload
@@ -52,8 +51,7 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
   test "aumenta soda y agrupa envases compartidos con packs" do
     correction = correct(quantities: @quantities.merge(@soda.id => 4, @pack.id => 3))
     assert_equal 3600, correction.sale_difference
-    assert_equal [ 7 ], correction.water_container_movements.pluck(:delta)
-    assert_equal 20, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+    assert_empty correction.water_container_movements
     assert_equal 4, @stop.stop_product_lines.find_by!(product: @soda).delivered_quantity
     assert_integrity
   end
@@ -70,17 +68,16 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
     correction = correct(returns: { @type.id => 3 })
     assert_equal 0, correction.sale_difference
     assert_empty correction.water_account_entries
-    assert_equal(-1, correction.water_container_movements.first!.delta)
-    assert_equal 12, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+    assert_empty correction.water_container_movements
+    assert_equal 3, correction.after_state["returns"][@type.id.to_s]
     assert_integrity
   end
 
   test "sincroniza devoluciones históricas de bidones" do
     water_type = @water.returnable_container_type
     correction = correct(returns: @returns.merge(water_type.id => 1))
-    assert_equal(-1, correction.water_container_movements.find_by!(returnable_container_type: water_type).delta)
+    assert_empty correction.water_container_movements
     assert_equal 1, @stop.reload.water_returned_20l
-    assert_equal 1, @customer.reload.water_balance_20l
     assert_integrity
   end
 
@@ -128,12 +125,6 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
     assert_integrity
   end
 
-  test "rechaza diferencias en los movimientos originales" do
-    @stop.water_container_movements.where(sync_operation: @operation, returnable_container_type: @type).delete_all
-    assert_raises(Water::CorrectDynamicClosure::InvalidCorrection) { correct }
-    assert_empty WaterClosureCorrection.where(stop: @stop)
-  end
-
   test "rechaza parciales, reprogramaciones y motivos insuficientes" do
     assert_raises(Water::CorrectDynamicClosure::InvalidCorrection) { correct(reason: "corto") }
     %w[partially_delivered rescheduled].each do |status|
@@ -153,11 +144,11 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
     end
   end
 
-  test "rechaza saldos insuficientes y revierte todo" do
+  test "permite registrar devoluciones sin saldo de envases" do
     before = @stop.water_closure_corrections.count
-    assert_raises(Water::CorrectDynamicClosure::InvalidCorrection) { correct(returns: { @type.id => 100 }) }
-    assert_equal before, @stop.water_closure_corrections.count
-    assert_equal 13, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+    correction = correct(returns: { @type.id => 100 })
+    assert_equal before + 1, @stop.water_closure_corrections.count
+    assert_equal 100, correction.after_state["returns"][@type.id.to_s]
     assert_integrity
   end
 
@@ -191,12 +182,11 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
     assert_empty @stop.water_closure_corrections
   end
 
-  test "una falla posterior al movimiento revierte toda la transacción" do
+  test "una falla al aplicar líneas revierte toda la transacción" do
     service = build_service(quantities: @quantities.merge(@soda.id => 4))
     service.define_singleton_method(:apply_lines!) { |_| raise "Falla simulada" }
     assert_raises(RuntimeError) { service.call }
     assert_empty WaterClosureCorrection.where(stop: @stop)
-    assert_equal 13, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
     assert_equal 3, @stop.stop_product_lines.find_by!(product: @soda).delivered_quantity
     assert_integrity
   end
@@ -207,7 +197,7 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
     args = partial_args
     correction = Water::CorrectDynamicClosure.new(**args).call
     assert_equal(-1500, correction.sale_difference)
-    assert_equal(-1, correction.water_container_movements.first!.delta)
+    assert_empty correction.water_container_movements
     assert_equal 3, @retry.stop_product_lines.find_by!(product: @soda).planned_quantity
     assert_equal 1500, @retry.stop_product_lines.find_by!(product: @soda).unit_price
     assert_equal Date.current + 1, @retry.reload.scheduled_date
@@ -224,7 +214,7 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
     end
     assert_equal 1, @partial.water_closure_corrections.count
     assert_equal 1, @partial.water_account_entries.where(kind: "adjustment").count
-    assert_equal 1, correction.water_container_movements.count
+    assert_empty correction.water_container_movements
     event = @incident.incident_events.find_by!(kind: "note")
     assert_includes event.description, "Soda: 2 → 3"
     assert_equal @admin.id, event.actor_id
@@ -317,6 +307,5 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
   def assert_integrity
     products = StopProductLines::IntegrityAudit.call(company: @company)
     %i[missing mismatched delivered_without_price sales_mismatches additional_unpriced].each { |key| assert_empty products.fetch(key), key.to_s }
-    ContainerBalances::IntegrityAudit.call(company: @company).each { |key, value| assert_empty value, key.to_s }
   end
 end

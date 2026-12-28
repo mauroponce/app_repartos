@@ -136,8 +136,8 @@ module Imports
               default_packages_count: packages_count,
               water_usual_20l: row.water_usual_20l || 0,
               water_usual_12l: row.water_usual_12l || 0,
-              water_balance_20l_known: !@company.water_delivery? || !row.water_initial_20l.nil?,
-              water_balance_12l_known: !@company.water_delivery? || !row.water_initial_12l.nil?,
+              container_note: [ ("#{row.water_initial_20l} bidones de 20 L" unless row.water_initial_20l.nil?),
+                ("#{row.water_initial_12l} bidones de 12 L" unless row.water_initial_12l.nil?) ].compact.join(", ").presence,
               latitude: row.latitude,
               longitude: row.longitude,
               location_status: row.latitude.present? ? row.location_status : "unlocated",
@@ -156,16 +156,6 @@ module Imports
 
           row.update!(customer: customer)
           apply_water_opening!(customer, row, new_customer: customer_previously_new) if @company.water_delivery?
-          if @company.water_enabled? && !customer.water_container_movements.where.not(kind: "initial").exists?
-            { 20 => row.water_initial_20l, 12 => row.water_initial_12l }.each do |size, balance|
-              next if balance.nil?
-              next if customer.water_container_movements.where(size_liters: size, kind: "initial").exists?
-              next unless customer_previously_new
-
-              Water::AdjustBalance.new(customer: customer, size_liters: size, new_balance: balance,
-                actor: @import.uploaded_by, reason: "Saldo inicial de importación ##{@import.id}", kind: "initial").call
-            end
-          end
         end
 
         @import.update!(status: "completed", completed_at: Time.current)

@@ -283,17 +283,14 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
     assert_equal :conflict, review(clients: [ data ]).monetary_openings.first[:action]
   end
 
-  test "revisa apertura de envases original y distingue desconocidos" do
-    customer = @company.customers.create!(external_code: "C", name: "Casa", street: "Mitre", locality: @locality)
-    type = @company.returnable_container_types.create!(external_code: "E", name: "Sifón")
-    CustomerContainerBalance.insert_all!([ { company_id: @company.id, customer_id: customer.id, returnable_container_type_id: type.id, quantity: 3, opening_known: true } ])
-    @company.water_container_movements.create!(customer: customer, returnable_container_type: type, kind: "initial", delta: 2, balance_before: 0, balance_after: 2)
-    @company.water_container_movements.create!(customer: customer, returnable_container_type: type, kind: "balance_correction", delta: 1, balance_before: 2, balance_after: 3)
+  test "reimportar envases no altera la nota existente" do
+    @company.customers.create!(external_code: "C", name: "Casa", street: "Mitre", locality: @locality, container_note: "2 sifones")
+    @company.returnable_container_types.create!(external_code: "E", name: "Sifón")
     opening = row("Código cliente" => "C", "Código tipo de envase" => "E", "Cantidad inicial" => 2)
     args = { clients: [ client("C", nil, nil, nil) ], containers: [ container("E", nil) ], openings: [ opening ] }
     assert_equal :unchanged, review(**args).container_openings.first[:action]
     opening[:data]["Cantidad inicial"] = 3
-    assert_equal :conflict, review(**args).container_openings.first[:action]
+    assert_equal :unchanged, review(**args).container_openings.first[:action]
     opening[:data]["Cantidad inicial"] = nil
     assert_equal :unchanged, review(**args).container_openings.first[:action]
   end
@@ -319,12 +316,12 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
     assert_equal second.id, review(**args).routes.first[:references][:customer_id]
   end
 
-  test "bloquea una apertura de envases desconocida y propaga conflictos del tipo" do
+  test "omite apertura de envases de clientes existentes" do
     @company.customers.create!(external_code: "C", name: "Casa", street: "Mitre", locality: @locality)
     @company.returnable_container_types.create!(external_code: "E", name: "Sifón")
     opening = row("Código cliente" => "C", "Código tipo de envase" => "E", "Cantidad inicial" => 0)
     args = { clients: [ client("C", nil, nil, nil) ], containers: [ container("E", nil) ], openings: [ opening ] }
-    assert_equal :conflict, review(**args).container_openings.first[:action]
+    assert_equal :unchanged, review(**args).container_openings.first[:action]
     args[:containers] = [ container("E", "") ]
     args[:clients] = [ client("C", "", nil, nil) ]
     assert_equal :conflict, review(**args).container_openings.first[:action]

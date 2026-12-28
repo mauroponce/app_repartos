@@ -104,7 +104,7 @@ export default class extends Controller {
     }
 
     const searchedAddress = this.addressKey()
-    this.renderMessage("Consultando LocationIQ…")
+    this.resultsTarget.innerHTML = ""
 
     try {
       const csrf = document.querySelector('meta[name="csrf-token"]')?.content

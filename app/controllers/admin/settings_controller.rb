@@ -52,7 +52,7 @@ module Admin
         :depot_street, :depot_street_number, :depot_locality_id,
         :depot_latitude, :depot_longitude, :depot_location_confirmed,
         :default_departure_time, :default_service_minutes,
-        *(current_company.water_delivery? ? [ :water_20l_enabled, :water_12l_enabled, :water_price_20l, :water_price_12l,
+        *(current_company.water_delivery? ? [ *(current_company.water_catalog_only? ? [] : [ :water_20l_enabled, :water_12l_enabled, :water_price_20l, :water_price_12l ]),
           :driver_orders_enabled, :driver_spontaneous_sales_enabled, :driver_independent_collections_enabled,
           :driver_customer_creation_enabled, :driver_customer_recurrence_enabled, :commercial_suggestions_enabled,
           :commercial_min_purchases, :commercial_delay_multiplier, :load_control_mode,

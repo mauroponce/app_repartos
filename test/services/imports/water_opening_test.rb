@@ -27,8 +27,7 @@ class Imports::WaterOpeningTest < ActiveSupport::TestCase
     assert_equal 6000, customer.water_account_balance
     assert customer.water_account_opening_known?
     assert_equal 2, customer.water_usual_20l
-    assert_not customer.water_balance_20l_known?
-    assert_not customer.water_balance_12l_known?
+    assert_nil customer.container_note
 
     second = make_import(debt: 6000)
     Imports::CommitImport.new(second).call
@@ -37,28 +36,26 @@ class Imports::WaterOpeningTest < ActiveSupport::TestCase
   end
 
 
-  test "reimportación conserva apertura y envases confirmados sin movimientos repetidos" do
+  test "reimportación conserva apertura y nota de envases sin movimientos" do
     first = make_import(debt: 6000)
     first.rows.sole.update!(water_initial_20l: 3, water_initial_12l: 0)
     Imports::CommitImport.new(first).call
     customer = @company.customers.find_by!(external_code: "0007")
     second = make_import(debt: 6000)
     second.rows.sole.update!(water_initial_20l: 8, water_initial_12l: 4)
-    assert_match(/incompatibles/, second.rows.sole.water_initial_warnings.join(" "))
     Imports::CommitImport.new(second).call
-    assert_equal [ 3, 0 ], [ customer.reload.water_balance_20l, customer.water_balance_12l ]
-    assert_equal 1, customer.water_container_movements.count
+    assert_equal "3 bidones de 20 L, 0 bidones de 12 L", customer.reload.container_note
+    assert_empty customer.water_container_movements
     assert_equal 1, customer.water_account_entries.where(kind: "opening").count
   end
 
-  test "advierte que los envases omitidos conservan los datos existentes" do
+  test "envases omitidos conservan la nota existente" do
     first = make_import(debt: 6000)
     first.rows.sole.update!(water_initial_20l: 3)
     Imports::CommitImport.new(first).call
     second = make_import(debt: 6000)
-    assert_match(/omitidos/, second.rows.sole.water_initial_warnings.join(" "))
     Imports::CommitImport.new(second).call
-    assert_equal 3, @company.customers.find_by!(external_code: "0007").water_balance_20l
+    assert_equal "3 bidones de 20 L", @company.customers.find_by!(external_code: "0007").container_note
   end
 
   test "changed opening cannot overwrite customer history" do
@@ -69,13 +66,12 @@ class Imports::WaterOpeningTest < ActiveSupport::TestCase
     assert_equal 6000, @company.customers.find_by!(external_code: "0007").water_account_balance
   end
 
-  test "imported zero containers are known without a fictitious movement" do
+  test "imported zero containers are kept as text without a movement" do
     batch = make_import(debt: nil)
     batch.rows.sole.update!(water_initial_20l: 0)
     Imports::CommitImport.new(batch).call
     customer = @company.customers.find_by!(external_code: "0007")
-    assert customer.water_balance_20l_known?
-    assert_not customer.water_balance_12l_known?
+    assert_equal "0 bidones de 20 L", customer.container_note
     assert_empty customer.water_container_movements
     assert_not customer.water_account_opening_known?
   end

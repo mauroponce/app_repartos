@@ -348,8 +348,6 @@ class Water::AccountTest < ActiveSupport::TestCase
 
   test "visit without purchase can collect previous debt and return empties" do
     @customer.water_account_entries.create!(company: @company, kind: "opening", amount: 6000, actor: @admin)
-    Water::AdjustBalance.new(customer: @customer, size_liters: 20, new_balance: 1,
-      actor: @admin, reason: "Apertura", kind: "initial").call
     @stop.update!(status: "pending", water_delivered_20l: 0)
     result = DriverSync::ProcessOperation.new(user: @driver, params: {
       operation_id: SecureRandom.uuid, action: "close_stop", payload: {
@@ -359,7 +357,8 @@ class Water::AccountTest < ActiveSupport::TestCase
     }).call
     assert_equal "applied", result.operation.status, result.operation.error_message
     assert_equal "no_purchase", @stop.reload.status
-    assert_equal 0, @customer.reload.water_balance_20l
+    assert_equal 1, @stop.reload.water_returned_20l
+    assert_empty @customer.water_container_movements
     assert_equal 4000, @customer.water_account_balance
     assert_equal 0, @stop.water_account_entries.where(kind: "sale").count
   end
@@ -377,15 +376,13 @@ class Water::AccountTest < ActiveSupport::TestCase
     assert_equal 0, @customer.water_account_entries.count
   end
 
-  test "administrative correction preserves sale history and adjusts account and containers" do
-    Water::AdjustBalance.new(customer: @customer, size_liters: 20, new_balance: 2,
-      actor: @admin, reason: "Apertura", kind: "initial").call
+  test "administrative correction preserves sale history and adjusts account" do
     Water::RecordSale.new(stop: @stop, actor: @driver).call
     Water::CorrectProfileClosure.new(stop: @stop, actor: @admin, reason: "Se verificó una unidad menos",
       status: "delivered", delivered_20l: 1, delivered_12l: 0,
       returned_20l: 0, returned_12l: 0).call
     assert_equal 1, @stop.reload.water_delivered_20l
-    assert_equal 1, @customer.reload.water_balance_20l
+    assert_empty @customer.water_container_movements
     assert_equal 5_000, @customer.water_account_balance
     assert_equal %w[sale adjustment], @stop.water_account_entries.order(:id).pluck(:kind)
     assert_equal(-5_000, @stop.water_account_entries.find_by!(kind: "adjustment").amount)

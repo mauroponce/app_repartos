@@ -21,14 +21,10 @@ module Products
       amount
     end
 
-    def self.save_product!(company:, product:, attributes:, container_name: nil)
+    def self.save_product!(company:, product:, attributes:)
       company.with_lock do
         attrs = attributes.to_h.symbolize_keys
         price = money(attrs.delete(:price), allow_nil: product.historical_key.present?)
-        if container_name.present?
-          raise InvalidInput, "Seleccioná un envase o creá uno nuevo, no ambos." if attrs[:returnable_container_type_id].present?
-          attrs[:returnable_container_type_id] = company.returnable_container_types.create!(name: container_name).id
-        end
         if product.historical_key.present?
           size = product.historical_key.delete_prefix("water_")
           company.update!("water_price_#{size}" => price)

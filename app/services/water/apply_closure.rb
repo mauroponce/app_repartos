@@ -43,8 +43,6 @@ module Water
         if @payload["status"] == "delivered" && delivered != planned
           raise Conflict, "Indicá entrega parcial si quedan bidones de #{size} L pendientes."
         end
-        available = @stop.customer.public_send("water_balance_#{suffix}") + delivered
-        raise Conflict, "Revisá los envases de #{size} L: el retiro supera el saldo disponible (#{available})." if returned > available
       end
     end
 
@@ -83,18 +81,7 @@ module Water
     def apply_legacy_general!
       @quantities.each do |size, (delivered, returned)|
         suffix = SIZES.fetch(size)
-        before = @stop.customer.public_send("water_balance_#{suffix}")
-        delta = delivered - returned
         @stop.update!("water_delivered_#{suffix}" => delivered, "water_returned_#{suffix}" => returned)
-        next if delivered.zero? && returned.zero?
-
-        @stop.customer.update!("water_balance_#{suffix}" => before + delta) unless delta.zero?
-        @stop.company.water_container_movements.create!(
-          customer: @stop.customer, stop: @stop, sync_operation: @sync_operation,
-          actor: @actor, size_liters: size, kind: "closure", delta: delta,
-          balance_before: before, balance_after: before + delta,
-          reason: "Entregados: #{delivered}; retirados: #{returned}"
-        )
       end
     end
 
@@ -131,10 +118,6 @@ module Water
         delivered, returned = @quantities.fetch(size)
         if delivered.positive? && !@stop.company.water_sizes.include?(size)
           raise Conflict, "El formato de #{size} L no está habilitado para venta."
-        end
-        available = @stop.customer.public_send("water_balance_#{suffix}") + delivered
-        if returned > available
-          raise Conflict, "Revisá los envases de #{size} L: el retiro supera el saldo disponible (#{available})."
         end
       end
     end

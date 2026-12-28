@@ -93,11 +93,14 @@ module Admin
         route = current_company.delivery_routes.find(params[:delivery_route_id])
         stops = stops.where(delivery_route_id: route.id)
       end
-      stops = stops.includes(:customer, :attempted_deliveries, delivery_route: [ :driver, :vehicle ])
+      stops = stops.includes(:customer, :attempted_deliveries, :stop_product_lines, delivery_route: [ :driver, :vehicle ])
         .order(:scheduled_date, :id)
       headers = [ "Fecha de visita", "Fecha efectiva", "ID parada", "Código cliente", "Remitos vinculados", "Estado de la visita", "Motivo fallo", "Cobrado en visita", "Medio de pago", "Motivo cobro excepcional", "Repartidor", "Vehículo", "Observaciones" ]
-      water_export = current_company.water_enabled? || stops.where("water_planned_20l > 0 OR water_planned_12l > 0").exists?
+      water_export = (!current_company.water_catalog_only? && current_company.water_enabled?) ||
+        stops.where(catalog_only: false).where("water_planned_20l > 0 OR water_planned_12l > 0").exists?
       headers += [ "Llenos 20 L", "Vacíos 20 L", "Llenos 12 L", "Vacíos 12 L", "Saldo de agua entregada" ] if water_export
+      catalog_export = current_company.water_catalog_only? || stops.where(catalog_only: true).exists?
+      headers += [ "Productos entregados" ] if catalog_export
       csv = CSV.generate(col_sep: ";", encoding: "UTF-8") do |out|
         out << headers
         stops.each do |stop|
@@ -108,6 +111,11 @@ module Admin
             stop.collected_amount, Stop::PAYMENT_METHODS[stop.payment_method], stop.collection_exception_reason, route&.driver&.name,
             route&.vehicle&.display_name, stop.driver_notes ]
           row += [ stop.water_delivered_20l, stop.water_returned_20l, stop.water_delivered_12l, stop.water_returned_12l, stop.water_delivered_balance ] if water_export
+          if catalog_export
+            products = stop.stop_product_lines.select { |line| line.delivered_quantity.positive? }
+              .map { |line| "#{line.delivered_quantity} #{line.product_name}" }.join(" / ")
+            row += [ products ]
+          end
           out << row.map { |value| safe_csv(value) }
         end
       end

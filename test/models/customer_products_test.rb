@@ -79,9 +79,8 @@ class CustomerProductsTest < ActiveSupport::TestCase
     assert_raises(ActiveRecord::RecordNotUnique) { CustomerProduct.transaction(requires_new: true) { duplicate.save!(validate: false) } }
   end
 
-  test "migration preserves quantities and existing balances" do
+  test "migration preserves quantities and account entries" do
     @customer.update!(water_usual_20l: 4, water_usual_12l: 2)
-    Water::AdjustBalance.new(customer: @customer, size_liters: 20, new_balance: 3, actor: nil, reason: "Inicial", kind: "initial").call
     @company.water_account_entries.create!(customer: @customer, kind: "opening", amount: 300)
     stop = @company.stops.create!(customer: @customer, scheduled_date: Date.current, water_unit_price_20l: 777)
     migration = CreateCustomerProducts.new
@@ -108,9 +107,7 @@ class CustomerProductsTest < ActiveSupport::TestCase
       locations_migration.migrate(:up)
     end
     assert_equal [ 4, 2 ], %w[water_20l water_12l].map { |key| @customer.customer_products.joins(:product).find_by!(products: { historical_key: key }).usual_quantity }
-    assert_equal 3, @customer.reload.water_balance_20l
     assert_equal 2, @customer.customer_products.count
-    assert_equal 1, @customer.water_container_movements.count
     assert_equal 1, @customer.water_account_entries.count
     assert_equal 300, @customer.water_account_balance
     assert_equal 777, stop.reload.water_unit_price_20l

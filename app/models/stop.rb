@@ -65,12 +65,15 @@ class Stop < ApplicationRecord
   validate :collection_has_consistent_payment_method
   validate :no_purchase_requires_water_profile
   validate :water_plan_uses_enabled_sizes
+  validate :catalog_only_requires_dynamic_delivery, on: :create
   validate :legacy_water_delivery_within_plan
   validate :frozen_water_prices, on: :update
   validates :water_plan_source, inclusion: { in: %w[manual automatic] }
   attr_accessor :dynamic_delivery_mode_override
+  attr_accessor :catalog_only_mode_override
 
   before_validation :set_dynamic_delivery_mode, on: :create
+  before_validation :set_catalog_only_mode, on: :create
   before_update :mark_manually_changed_water_plan
   before_update :clear_pending_postponement, if: :closing_pending_postponement?
   after_save :sync_legacy_product_lines
@@ -79,6 +82,11 @@ class Stop < ApplicationRecord
     self.dynamic_delivery_required = dynamic_delivery_mode_override.nil? ? DriverSync::DynamicDelivery.enabled_for_company?(company) : dynamic_delivery_mode_override
   end
   private :set_dynamic_delivery_mode
+
+  def set_catalog_only_mode
+    self.catalog_only = catalog_only_mode_override.nil? ? company&.water_catalog_only? : catalog_only_mode_override
+  end
+  private :set_catalog_only_mode
 
   scope :for_date, ->(date) { where(scheduled_date: date) }
   scope :unassigned, -> { where(delivery_route_id: nil).where.not(status: "skipped") }
@@ -142,6 +150,12 @@ class Stop < ApplicationRecord
   end
 
   def water_pending_value
+    if catalog_only?
+      return stop_product_lines.where(operational: true).to_a.sum(BigDecimal("0")) do |line|
+        line.pending_quantity * line.unit_price.to_d
+      end
+    end
+
     water_pending_20l * water_unit_price_20l.to_d + water_pending_12l * water_unit_price_12l.to_d
   end
 
@@ -211,11 +225,24 @@ class Stop < ApplicationRecord
   def water_plan_uses_enabled_sizes
     return unless company&.water_delivery? && status == "pending"
 
+    if catalog_only?
+      if water_planned_20l.positive? || water_planned_12l.positive?
+        errors.add(:base, "Los productos de esta visita deben cargarse desde el catálogo")
+      end
+      return
+    end
+
     [ 20, 12 ].each do |size|
       next if company.water_sizes.include?(size) || public_send("water_planned_#{size}l").to_i.zero?
 
       errors.add("water_planned_#{size}l", "usa un formato no habilitado")
     end
+  end
+
+  def catalog_only_requires_dynamic_delivery
+    return unless catalog_only? && !dynamic_delivery_required?
+
+    errors.add(:dynamic_delivery_required, "debe usar productos del catálogo")
   end
 
   def collection_has_consistent_payment_method

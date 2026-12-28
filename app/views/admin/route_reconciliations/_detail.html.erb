@@ -95,7 +95,6 @@
     <h2 class="font-bold">Productos entregados</h2>
     <% if @delivered_products.empty? %><p>Sin productos entregados.</p><% end %>
     <% @delivered_products.each do |item| %><div><%= item[:name] %>: <%= item[:quantity] %> (<%= water_product_unit(item[:unit]) %>)</div><% end %>
-    <% if @container_totals.any? %><h2 class="font-bold">Variación neta de envases</h2><% @container_totals.each do |item| %><div><%= item[:name] %>: <%= item[:delta] %></div><% end %><% end %>
   </div>
   <div class="rh-card overflow-x-auto"><table class="rh-table"><thead><tr><th>Visita</th><th>Resultado</th><th>Venta real</th><th>Efectivo</th><th>Transferencia confirmada</th><th>A revisar</th></tr></thead><tbody>
     <% @stops.each do |stop| %><tr><td><%= stop.customer.display_name %> · #<%= stop.id %></td><td><%= Stop::STATUS_LABELS[stop.status] %></td><td><%= show_amount.call(current_company.water_delivery? ? water_effective_sale(stop) : stop.water_delivered_value) %></td><td><%= show_amount.call(@route_payments.select { |p| p.stop_id == stop.id && p.method == "cash" && p.source == "driver" }.sum(&:amount)) %></td><td><%= show_amount.call(@route_payments.select { |p| p.stop_id == stop.id && p.method == "transfer" && p.status == "confirmed" && p.source == "driver" }.sum(&:amount)) %></td><td><%= show_amount.call(@route_payments.select { |p| p.stop_id == stop.id && p.method == "transfer" && p.status == "pending" && p.source == "driver" }.sum(&:amount)) %></td></tr><% end %>

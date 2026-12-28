@@ -11,7 +11,6 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     @customer = @company.customers.create!(name: "Cliente dinámico", street: "Mitre", locality: locality,
       water_balance_20l: 2, water_balance_20l_known: true, water_account_opening_known: true)
     @type = @company.returnable_container_types.create!(name: "Sifón")
-    Water::AdjustBalance.new(customer: @customer, container_type: @type, new_balance: 3, actor: @admin, reason: "Apertura", kind: "initial").call
     @soda = @company.products.create!(name: "Soda", price: 700, returnable_container_type: @type)
     @pack = @company.products.create!(name: "Pack soda", price: 2400, sale_unit: "pack", returnable_container_type: @type, containers_per_unit: 6)
     @bottle = @company.products.create!(name: "Agua embotellada", price: 500, sale_unit: "pack")
@@ -43,8 +42,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       find("summary", text: "+ Agregar producto").click
       click_button "Pack soda"
       find("[aria-label='Aumentar Entregados Pack soda']").click
-      assert_selector "[data-dynamic-balance='#{@type.id}']", count: 1
-      assert_text "Saldo: 3 antes · 10 después"
+      assert_no_selector "[data-dynamic-balance]"
       find("[aria-label='Aumentar Devueltos Sifón']").click
       fill_in "Efectivo recibido ($)", with: "1000"
       assert_text "Venta: $5.450,00"
@@ -56,13 +54,12 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_equal "delivered", @stop.reload.status
     assert_equal 5450, @customer.water_account_entries.find_by!(kind: "sale").amount
     assert_equal 1000, @customer.water_payments.sole.amount
-    assert_equal 9, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+    assert_empty @customer.customer_container_balances.where(returnable_container_type: @type)
     assert_equal 1, @stop.stop_product_lines.find_by!(product: @pack).delivered_quantity
     assert_equal 1, @stop.stop_product_lines.find_by!(product: @bottle).delivered_quantity
     product_audit = StopProductLines::IntegrityAudit.call(company: @company)
     assert_includes product_audit.delete(:additional_sales), @stop.id
     product_audit.each_value { |entries| assert_empty entries }
-    ContainerBalances::IntegrityAudit.call(company: @company).each_value { |entries| assert_empty entries }
   end
 
   test "cambia entre jornadas offline y sincroniza la entrega en su jornada original" do
@@ -149,7 +146,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_equal 2550, @stop.water_delivered_value
     assert_equal 1, @stop.water_account_entries.where(kind: "sale").count
     assert_equal 500, @stop.water_payments.sole.amount
-    assert_equal 3, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+    assert_empty @customer.customer_container_balances.where(returnable_container_type: @type)
     assert_equal 2, @stop.stop_evidences.count
     saved = page.evaluate_async_script <<~JS
       const done = arguments[arguments.length - 1];
@@ -304,7 +301,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_no_selector "dialog[open]"
     assert_text "Al día", wait: 20
     assert_equal "no_purchase", @stop.reload.status
-    assert_equal 2, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+    assert_empty @customer.customer_container_balances.where(returnable_container_type: @type)
     assert_empty @stop.water_account_entries
   end
 
@@ -341,7 +338,6 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     partial_customer = @company.customers.create!(name: "Cliente parcial", street: "Belgrano", locality: locality,
       water_balance_20l_known: true, water_account_opening_known: true)
     partial_customer.customer_products.create!(company: @company, product: @soda, usual_quantity: 2, special_price: 550)
-    Water::AdjustBalance.new(customer: partial_customer, container_type: @type, new_balance: 0, actor: @admin, reason: "Apertura", kind: "initial").call
     partial_stop = @company.stops.create!(customer: partial_customer, delivery_route: @route, scheduled_date: Date.current,
       water_planned_20l: 1, water_unit_price_20l: 1000, water_unit_price_12l: 600)
     StopProductLines::PrepareAdditional.call(partial_stop)
@@ -357,7 +353,6 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       water_planned_20l: 1, water_unit_price_20l: 1000, water_unit_price_12l: 600)
     unplanned = @company.customers.create!(name: "Cliente sin consumo", street: "Sarmiento", locality: locality,
       water_account_opening_known: true)
-    Water::AdjustBalance.new(customer: unplanned, container_type: @type, new_balance: 0, actor: @admin, reason: "Apertura", kind: "initial").call
     unplanned_stop = @company.stops.create!(customer: unplanned, delivery_route: @route, scheduled_date: Date.current,
       water_unit_price_20l: 1000, water_unit_price_12l: 600)
     rescheduled_customer = @company.customers.create!(name: "Cliente reprogramado", street: "Caseros", locality: locality,
@@ -510,8 +505,8 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_equal 3050, @stop.water_delivered_value
     assert_equal 2550, @customer.water_account_balance
     assert_equal 500, @stop.water_payments.sole.amount
-    assert_equal 4, @customer.customer_container_balances.find_by!(returnable_container_type: @type).quantity
-    assert_equal 4, @customer.reload.water_balance_20l
+    assert_empty @customer.customer_container_balances.where(returnable_container_type: @type)
+    assert_equal 2, @customer.reload.water_balance_20l
     assert_equal 500, @stop.stop_product_lines.find_by!(product: @bottle).unit_price
     assert_equal 1550, partial_stop.water_delivered_value
     assert_equal 1, partial_stop.stop_product_lines.find_by!(product: @soda).pending_quantity
@@ -521,7 +516,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_equal 250, partial_stop.water_payments.sole.amount
     assert_equal 1550, partial_customer.water_account_balance
     assert_equal 900, debtor.water_account_balance
-    assert_equal 1, debtor.reload.water_balance_20l
+    assert_equal 0, debtor.reload.water_balance_20l
     assert_equal 1, @stop.stop_evidences.count
     assert_equal 1, partial_stop.stop_evidences.count
     assert_equal "completed", @route.reload.status
@@ -529,7 +524,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_equal(-200, credit.water_account_balance)
     assert_equal "delivered", unplanned_stop.reload.status
     assert_equal 2400, unplanned_stop.water_delivered_value
-    assert_equal 5, unplanned.customer_container_balances.find_by!(returnable_container_type: @type).quantity
+    assert_empty unplanned.customer_container_balances.where(returnable_container_type: @type)
     assert_equal "rescheduled", rescheduled_stop.reload.status
     assert_equal 1, @company.stops.find_by!(customer: rescheduled_customer, scheduled_date: Date.current + 1).water_planned_12l
     assert_equal 6, @company.sync_operations.where(action: "close_stop", status: "applied").count
@@ -634,7 +629,6 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     product_audit = StopProductLines::IntegrityAudit.call(company: @company)
     assert_includes product_audit.delete(:additional_sales), @stop.id
     product_audit.each_value { |entries| assert_empty entries }
-    ContainerBalances::IntegrityAudit.call(company: @company).each_value { |entries| assert_empty entries }
   ensure
     set_network(browser, offline: false) if browser
   end
@@ -767,7 +761,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     assert_equal 1, @company.sync_operations.where(action: "close_stop", status: "applied").count
     assert_equal 1, @stop.water_account_entries.where(kind: "sale").count
     assert_equal 1, @stop.water_payments.count
-    assert_equal 2, @stop.water_container_movements.count
+    assert_empty @stop.water_container_movements
   ensure
     browser&.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
   end

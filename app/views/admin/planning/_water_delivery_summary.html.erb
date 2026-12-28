@@ -3,7 +3,8 @@
   <% { "Entregados" => summary.delivered, "Pendientes" => summary.pending }.each do |label, items| %>
     <% if items.any? %><span><strong><%= label %>:</strong> <%= items.map { |item| "#{item[:quantity]} #{item[:name]} (#{water_product_unit(item[:unit])})" }.join(" · ") %></span><% end %>
   <% end %>
-  <% returned = [[stop.water_returned_20l, 20], [stop.water_returned_12l, 12]].filter_map { |quantity, size| "#{quantity} × #{size} L" if quantity.positive? } %>
+  <% visit_returns = (@visit_returns ||= Water::VisitReturns.new(stop.company)) %>
+  <% returned = visit_returns.for_stop(stop).filter_map { |id, quantity| "#{quantity} × #{visit_returns.name_for(id)}" if quantity.positive? } %>
   <% if returned.any? %><span><strong>Vacíos retirados:</strong> <%= returned.join(" · ") %></span><% end %>
   <span><strong>Venta:</strong> <%= summary.delivered_value.nil? ? "importe desconocido" : format_ars(summary.delivered_value) %></span>
 <% else %>

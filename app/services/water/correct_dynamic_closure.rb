@@ -55,7 +55,6 @@ module Water
         correction = @stop.water_closure_corrections.create!(company: @stop.company, actor: @actor,
           sync_operation: operation, correction_id: @correction_id, reason: @reason,
           request_data: request, before_state: before, after_state: after, sale_difference: difference)
-        apply_container_changes!(correction, before, after)
         apply_lines!(after)
         apply_retry!(after) if @retry
         record_retry_correction!(correction, before, after) if @retry
@@ -184,13 +183,14 @@ module Water
     def apply_retry!(state)
       attrs = {}
       [ 20, 12 ].each do |size|
+        next if @stop.catalog_only?
         product = @stop.company.products.find_by!(historical_key: "water_#{size}l")
         attrs["water_planned_#{size}l"] = state.fetch("products").dig(product.id.to_s, "pending_quantity") || 0
       end
       @retry.update!(attrs)
       state.fetch("products").each do |id, product|
         source = @stop.stop_product_lines.find_by!(product_id: id)
-        next if source.product.historical_key.present?
+        next if source.product.historical_key.present? && !@stop.catalog_only?
         line = @retry.stop_product_lines.find_or_initialize_by(product_id: id)
         if line.new_record?
           line.assign_attributes(company: @stop.company, product_name: product["name"], sale_unit: product["unit"],
@@ -261,7 +261,6 @@ module Water
       end
       original = { "status" => payload["status"], "products" => products, "returns" => returns }
       check_outcome!(original)
-      verify_original_movements!(operation, original)
       sale = @stop.water_account_entries.where(kind: "sale").to_a
       expected = sale_value(original)
       unless expected.zero? ? sale.empty? : sale.one? && sale.first.amount == expected
@@ -291,22 +290,7 @@ module Water
       result
     end
 
-    def verify_original_movements!(operation, original)
-      expected = totals(original)
-      movements = @stop.water_container_movements.where(sync_operation: operation, kind: "closure").to_a
-      actual = movements.index_by { |movement| movement.returnable_container_type_id.to_s }
-      active_ids = original.fetch("products").values.filter_map { |p| p["container_type_id"].to_s if p["container_type_id"] && p["quantity"].positive? }
-      active_ids += original.fetch("returns").filter_map { |id, value| id if value.positive? }
-      unless movements.size == actual.size && actual.keys.sort == active_ids.uniq.sort &&
-          actual.all? { |id, movement| movement.delta == expected[id] && movement.customer_id == @stop.customer_id }
-        raise InvalidCorrection, "Los movimientos originales de envases no coinciden con el cierre."
-      end
-    end
-
     def effective_history!(operation, original)
-      if @stop.water_container_movements.where(kind: "correction", water_closure_correction_id: nil).exists?
-        raise InvalidCorrection, "La visita tiene correcciones anteriores que requieren revisión."
-      end
       state = original
       @stop.water_closure_corrections.order(:id).each do |correction|
         unless correction.sync_operation_id == operation.id && correction.before_state == state
@@ -317,13 +301,6 @@ module Water
         entries = correction.water_account_entries.to_a
         unless correction.sale_difference == difference && (difference.zero? ? entries.empty? : entries.one? && entries.first.amount == difference)
           raise InvalidCorrection, "Los ajustes de cuenta no coinciden con el historial."
-        end
-        old_totals, new_totals = totals(state), totals(next_state)
-        expected = (old_totals.keys | new_totals.keys).to_h { |id| [ id, new_totals[id] - old_totals[id] ] }.reject { |_, delta| delta.zero? }
-        movements = correction.water_container_movements.to_a
-        actual = movements.to_h { |movement| [ movement.returnable_container_type_id.to_s, movement.delta ] }
-        unless movements.size == actual.size && actual == expected
-          raise InvalidCorrection, "Los ajustes de envases no coinciden con el historial."
         end
         state = next_state
       end
@@ -345,6 +322,7 @@ module Water
         raise InvalidCorrection, "La visita contiene productos ajenos al cierre original."
       end
       [ 20, 12 ].each do |size|
+        next if @stop.catalog_only?
         type = @stop.company.returnable_container_types.find_by!(historical_key: "water_#{size}l")
         unless @stop.public_send("water_returned_#{size}l") == state.fetch("returns").fetch(type.id.to_s, 0)
           raise InvalidCorrection, "Las devoluciones vigentes no coinciden con el historial."
@@ -394,37 +372,10 @@ module Water
       state.fetch("products").values.sum(BigDecimal("0")) { |product| product.fetch("quantity") * BigDecimal(product.fetch("price")) }
     end
 
-    def apply_container_changes!(correction, before, after)
-      old_totals, new_totals = totals(before), totals(after)
-      (old_totals.keys | new_totals.keys).sort.each do |id|
-        difference = new_totals[id] - old_totals[id]
-        next if difference.zero?
-        type = @stop.company.returnable_container_types.find_by!(id: id)
-        balance = @stop.customer.customer_container_balances.find_by(returnable_container_type: type)
-        raise InvalidCorrection, "Confirmá el saldo inicial de #{type.name}." unless balance&.opening_known?
-        old_balance = balance.quantity
-        new_balance = old_balance + difference
-        raise InvalidCorrection, "La corrección deja un saldo inválido de #{type.name}." unless new_balance.between?(0, MAX_QUANTITY)
-        size = type.historical_key&.delete_prefix("water_")&.delete_suffix("l")&.to_i
-        if size
-          suffix = "#{size}l"
-          unless old_balance == @stop.customer.public_send("water_balance_#{suffix}") && @stop.customer.public_send("water_balance_#{suffix}_known")
-            raise InvalidCorrection, "El saldo histórico de #{type.name} no coincide."
-          end
-          @stop.customer.update!("water_balance_#{suffix}" => new_balance)
-        else
-          balance.ledger_write = true
-          balance.update!(quantity: new_balance)
-        end
-        @stop.water_container_movements.create!(company: @stop.company, customer: @stop.customer, actor: @actor,
-          water_closure_correction: correction, returnable_container_type: type, size_liters: size, kind: "correction",
-          delta: difference, balance_before: old_balance, balance_after: new_balance, reason: @reason)
-      end
-    end
-
     def apply_lines!(state)
       attributes = { status: state.fetch("status"), failure_reason: nil }
       [ 20, 12 ].each do |size|
+        next if @stop.catalog_only?
         product = @stop.company.products.find_by!(historical_key: "water_#{size}l")
         attributes["water_pending_#{size}l_count"] = state.fetch("products").dig(product.id.to_s, "pending_quantity") || 0
         attributes["water_delivered_#{size}l"] = state.fetch("products").dig(product.id.to_s, "quantity") || 0
@@ -433,7 +384,7 @@ module Water
       @stop.update!(attributes)
       state.fetch("products").each do |id, product|
         line = @stop.stop_product_lines.includes(:product).find_by!(product_id: id)
-        next if line.product.historical_key.present?
+        next if line.product.historical_key.present? && !@stop.catalog_only?
         line.dynamic_closure_write = true
         line.update!(delivered_quantity: product.fetch("quantity"), pending_quantity: product.fetch("pending_quantity", 0))
       end

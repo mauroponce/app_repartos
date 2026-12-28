@@ -17,7 +17,7 @@ class DriverDynamicCatalogTest < ActionDispatch::IntegrationTest
     post session_path, params: { email_address: @driver.email_address, password: "Password123!" }
   end
 
-  test "snapshot carries customer prices, frozen prices and dynamic balances without activating additional products" do
+  test "snapshot carries customer prices and frozen prices without activating additional products" do
     StopProductLines::PrepareAdditional.call(@stop)
     @pack.update!(price: 999, containers_per_unit: 3)
     get driver_today_path(date: Date.current), as: :json
@@ -34,10 +34,9 @@ class DriverDynamicCatalogTest < ActionDispatch::IntegrationTest
     assert_equal 6, extra["containers_per_unit"]
     assert_equal 1, extra["planned_quantity"]
     assert_not extra["available_for_delivery"]
-    balance = data["container_types"].find { |c| c["id"] == @type.id }
-    assert_not balance["opening_known"]
-    assert_nil balance["quantity"]
-    assert balance["requires_initial_balance"]
+    container = data["container_types"].find { |c| c["id"] == @type.id }
+    assert_equal "Sifón", container["name"]
+    assert_not container.key?("quantity")
   end
 
   test "version three closes historical products at frozen prices once" do
@@ -51,7 +50,7 @@ class DriverDynamicCatalogTest < ActionDispatch::IntegrationTest
     post driver_sync_operations_path, params: params, as: :json
     assert_response :success
     assert response.parsed_body["idempotent_replay"]
-    assert_equal 2, @customer.water_container_movements.count
+    assert_empty @customer.water_container_movements
     assert_equal 1, @customer.water_account_entries.where(kind: "sale").count
   end
 
@@ -83,14 +82,13 @@ class DriverDynamicCatalogTest < ActionDispatch::IntegrationTest
   end
 
   test "version three handles explicit returns and partial payments" do
-    @customer.update!(water_balance_20l: 2, water_balance_20l_known: true)
     params = close_params(SecureRandom.uuid)
     params[:payload][:water_visit_version] = @stop.reload.water_visit_version
     params[:payload][:container_returns] = [ { container_type_id: @p20.returnable_container_type_id, quantity: 2 } ]
     params[:payload][:payments] = { cash: "500" }
     post driver_sync_operations_path, params: params, as: :json
     assert_response :success
-    assert_equal 1, @customer.reload.water_balance_20l
+    assert_equal 2, Water::VisitReturns.new(@company).for_stop(@stop.reload)[@p20.returnable_container_type_id]
     assert_equal 500, @customer.water_payments.sole.amount
     assert_equal 2100, @customer.water_account_entries.find_by!(kind: "sale").amount
   end
@@ -126,15 +124,13 @@ class DriverDynamicCatalogTest < ActionDispatch::IntegrationTest
     assert_equal 1, @customer.water_account_entries.where(kind: "sale").count
   end
 
-  test "return without a sale keeps zero distinct from unknown" do
-    @customer.update!(water_balance_20l: 2, water_balance_20l_known: true)
+  test "return without a sale records returned containers" do
     params = close_params(SecureRandom.uuid)
     params[:payload].merge!(water_visit_version: @stop.reload.water_visit_version, status: "no_purchase", product_lines: [],
       container_returns: [ { container_type_id: @p20.returnable_container_type_id, quantity: 2 } ])
     post driver_sync_operations_path, params: params, as: :json
     assert_response :success
-    assert_equal 0, @customer.reload.water_balance_20l
-    assert @customer.water_balance_20l_known?
+    assert_equal 2, Water::VisitReturns.new(@company).for_stop(@stop.reload)[@p20.returnable_container_type_id]
     assert_empty @customer.water_account_entries.where(kind: "sale")
   end
 

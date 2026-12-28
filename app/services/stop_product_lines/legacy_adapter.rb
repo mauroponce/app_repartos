@@ -4,7 +4,7 @@ module StopProductLines
       water_planned_12l water_delivered_12l water_pending_12l_count water_unit_price_12l].freeze
 
     def self.sync!(stop)
-      return unless stop.company.water_delivery?
+      return unless stop.company.water_delivery? && !stop.catalog_only?
       return unless stop.previously_new_record? || (stop.saved_changes.keys & TRACKED_FIELDS).any?
 
       products = stop.company.products.where(historical_key: Product::HISTORICAL_KEYS).index_by(&:historical_key)

@@ -25,8 +25,19 @@ module CommercialOpportunities
       sold_stop_ids = @company.water_account_entries.where(stop_id: amounts.keys, kind: "sale").distinct.pluck(:stop_id)
       recovered = sales.where(kind: "lapsed", result_stop_id: sold_stop_ids).distinct.count(:customer_id)
       contacted_ids = contacts.pluck(:customer_id) | orders.pluck(:customer_id) | sales.pluck(:customer_id)
+      @records = {
+        contacts: @company.customers.where(id: contacted_ids),
+        orders: @company.stops.where(id: orders.select(:result_stop_id)),
+        sales: @company.stops.where(id: sold_stop_ids),
+        recovered: @company.customers.where(id: sales.where(kind: "lapsed", result_stop_id: sold_stop_ids).select(:customer_id))
+      }
       { contacts: contacted_ids.size, orders: orders.distinct.count(:result_stop_id), sales: sold_stop_ids.size,
         recovered: recovered, revenue: amounts.slice(*sold_stop_ids).values.sum }
+    end
+
+    def records(kind)
+      call unless @records
+      @records.fetch(kind)
     end
 
     private

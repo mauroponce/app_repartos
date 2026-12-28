@@ -11,11 +11,12 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     sign_in(@admin)
   end
 
-  test "create edit toggle and create a shared container" do
-    post admin_products_path, params: { product: { name: "Soda", price: "150.50", sale_unit: "pack", position: 3, active: true }, new_container_name: "Sifón" }
+  test "create edit toggle and reuse an existing container" do
+    container = @company.returnable_container_types.first
+    post admin_products_path, params: { product: { name: "Soda", price: "150.50", sale_unit: "pack", position: 3, active: true, returnable_container_type_id: container.id } }
     assert_redirected_to admin_products_path
     product = @company.products.find_by!(name: "Soda")
-    assert_equal "Sifón", product.returnable_container_type.name
+    assert_equal container.id, product.returnable_container_type_id
     assert_equal BigDecimal("150.50"), product.price
     patch admin_product_path(product), params: { product: { name: "Soda grande", price: "175.25", sale_unit: "crate", position: 1, active: true, returnable_container_type_id: product.returnable_container_type_id } }
     assert_redirected_to admin_products_path
@@ -25,7 +26,7 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     patch toggle_admin_product_path(product)
     assert product.reload.active?
     post admin_products_path, params: { product: { name: "Soda chica", price: "100", sale_unit: "unit", position: 0, active: true, returnable_container_type_id: product.returnable_container_type_id } }
-    assert_equal 2, product.returnable_container_type.products.count
+    assert_equal 2, product.returnable_container_type.products.where(name: [ "Soda grande", "Soda chica" ]).count
   end
 
   test "historical prices update company and preserve existing visits while new planning uses price" do
@@ -148,11 +149,10 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     assert_equal BigDecimal("950.55"), historical.reload.price
   end
 
-  test "reject invalid amounts without creating a product or a container" do
-    post admin_products_path, params: { product: { name: "Soda", price: "-1", sale_unit: "unit", position: 0 }, new_container_name: "Sifón" }
+  test "reject invalid amounts without creating a product" do
+    post admin_products_path, params: { product: { name: "Soda", price: "-1", sale_unit: "unit", position: 0 } }
     assert_response :unprocessable_entity
     assert_not @company.products.exists?(name: "Soda")
-    assert_not @company.returnable_container_types.exists?(name: "Sifón")
     post admin_products_path, params: { product: { name: "Soda", price: "", sale_unit: "unit", position: 0 } }
     assert_response :unprocessable_entity
     post admin_products_path, params: { product: { name: "Soda", price: "1.001", sale_unit: "unit", position: 0 } }
@@ -161,11 +161,7 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     assert_redirected_to prices_admin_products_path
   end
 
-  test "container management and filters remain company scoped" do
-    post admin_returnable_container_types_path, params: { returnable_container_type: { name: "Sifón" } }
-    container = @company.returnable_container_types.find_by!(name: "Sifón")
-    patch admin_returnable_container_type_path(container), params: { returnable_container_type: { name: "Retornable" } }
-    assert_equal "Retornable", container.reload.name
+  test "product filters remain company scoped" do
     @company.products.create!(name: "Soda", price: 100, active: false)
     get admin_products_path, params: { q: "Soda", status: "inactive" }
     assert_response :success
@@ -189,8 +185,6 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     patch toggle_admin_product_path(historical)
     assert historical.reload.active?
     assert_equal BigDecimal("1000.50"), @company.reload.water_price_20l
-    get edit_admin_returnable_container_type_path(@other.returnable_container_types.first)
-    assert_response :not_found
   end
 
   test "other profiles and drivers cannot access catalog" do
@@ -198,8 +192,6 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     admin = general.users.create!(name: "General", email_address: "catalog-general@test.com", password: "password123", role: "admin")
     sign_in(admin)
     get admin_products_path
-    assert_response :not_found
-    get admin_returnable_container_types_path
     assert_response :not_found
     get admin_settings_path
     assert_select "a", text: "Productos y precios", count: 0

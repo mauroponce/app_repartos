@@ -1,0 +1,18 @@
+<section class="rh-card analysis-pad">
+  <div class="analysis-card-head"><div><h2><%= current_company.water_delivery? ? "Ventas y cobranzas" : "Cobranzas registradas" %></h2><p>Evolución del período · pesos argentinos</p></div><%= analysis_detail "Ver movimientos ›", "collections" %></div>
+  <% rows = @data[:series]; maximum = [rows.flat_map { |row| [row[:sales].to_d, row[:collections].to_d] }.max.to_d, 1].max %>
+  <div class="analysis-legend"><% if current_company.water_delivery? %><span>● Ventas</span><% end %><span class="analysis-collect">● <%= current_company.water_delivery? ? "Cobros confirmados" : "Cobros registrados" %></span></div>
+  <div class="analysis-chart"><svg viewBox="0 0 760 245" role="img" aria-label="Evolución diaria de ventas y cobranzas. Cada barra permite consultar sus registros.">
+    <% [0, 0.5, 1].each do |fraction| %><line x1="65" x2="750" y1="<%= 205 - fraction * 170 %>" y2="<%= 205 - fraction * 170 %>" class="analysis-gridline"/><text x="58" y="<%= 209 - fraction * 170 %>" text-anchor="end" class="analysis-chart-label"><%= number_to_human(maximum * fraction, units: { thousand: "mil", million: "M", billion: "mil M" }, precision: 2, separator: ",") %></text><% end %>
+    <% slot = 680.0 / [rows.size, 1].max; bar = [slot * 0.32, 30].min %>
+    <% rows.each_with_index do |row, index| %>
+      <% x = 70 + index * slot + slot / 2; date = Date.iso8601(row[:date]) %>
+      <% [[:sales, "analysis-sale-bar", x - bar - 1, "Ventas"], [:collections, "analysis-collection-bar", x + 1, "Cobros"]].each do |key, css, bar_x, label| %>
+        <% next if row[key].nil? %><% height = row[key].to_d / maximum * 170 %>
+        <a href="<%= analysis_path(kind: "daily", date: date, detail: key == :sales ? "sales" : "collections") %>" data-turbo-frame="drawer" aria-label="<%= l(date) %>, <%= label %>: <%= analysis_money(row[key]) %>"><rect x="<%= bar_x %>" y="<%= 205 - height %>" width="<%= bar %>" height="<%= [height, 2].max %>" rx="3" class="<%= css %>"/><title><%= l(date) %> · <%= label %>: <%= analysis_money(row[key]) %></title></a>
+      <% end %>
+      <% if rows.size <= 8 || index % 5 == 0 || index == rows.size - 1 %><text x="<%= x %>" y="229" text-anchor="middle" class="analysis-chart-label"><%= date.strftime("%d/%m") %></text><% end %>
+    <% end %>
+  </svg></div>
+  <p class="analysis-footnote">Tocá una barra para consultar el día. Los cobros independientes están incluidos una sola vez.</p>
+</section>

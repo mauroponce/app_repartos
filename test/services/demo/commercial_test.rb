@@ -84,7 +84,8 @@ class Demo::CommercialTest < ActiveSupport::TestCase
     assert_equal %w[completed draft in_progress], company.delivery_routes.pluck(:status).sort
     assert_equal 90, company.stops.for_date(Date.current).count
     assert_equal 2, company.stops.for_date(Date.current + 1).count
-    assert_equal 180, company.water_container_movements.where(kind: "initial").count
+    assert_equal 0, company.water_container_movements.count
+    assert company.customers.all? { |customer| customer.container_note.present? }
     assert company.customers.all?(&:water_account_opening_known?)
     assert company.customers.all? { |customer| customer.water_usual_20l + customer.water_usual_12l > 0 }
     assert company.customers.where.not(usual_driver_id: nil).count == 90
@@ -105,7 +106,7 @@ class Demo::CommercialTest < ActiveSupport::TestCase
     assert company.customers.any? { |customer| customer.water_account_balance.negative? }
     assert company.customers.any? { |customer| customer.water_account_balance.positive? }
     assert company.customers.any? { |customer| customer.water_account_balance.zero? }
-    assert company.water_container_movements.where(kind: "closure").exists?
+    assert_empty company.water_container_movements
     assert_equal 2, company.incidents.where.not(rescheduled_stop_id: nil).count
     partial = company.stops.find_by!(status: "partially_delivered")
     retry_stop = company.incidents.find_by!(stop: partial).rescheduled_stop

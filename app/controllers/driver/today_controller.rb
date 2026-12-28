@@ -106,10 +106,6 @@ module Driver
                 water_delivered_12l: stop.water_delivered_12l,
                 water_returned_20l: stop.water_returned_20l,
                 water_returned_12l: stop.water_returned_12l,
-                water_balance_20l: stop.customer.water_balance_20l,
-                water_balance_12l: stop.customer.water_balance_12l,
-                water_balance_20l_known: stop.customer.water_balance_20l_known?,
-                water_balance_12l_known: stop.customer.water_balance_12l_known?,
                 **(current_company.water_delivery? ? {
                   dynamic_catalog: @catalog_snapshot.for_stop(stop),
                   water_unit_price_20l: stop.water_unit_price_20l&.to_s("F"),
@@ -119,8 +115,10 @@ module Driver
                   water_demand_confirmed: stop.water_demand_confirmed?,
                   water_visit_version: stop.water_visit_version,
                   account_opening_known: stop.customer.water_account_opening_known?,
-                  estimated_sale: (stop.water_planned_20l * stop.water_unit_price_20l.to_d +
-                    stop.water_planned_12l * stop.water_unit_price_12l.to_d).to_s("F"),
+                  estimated_sale: (stop.catalog_only? ?
+                    stop.stop_product_lines.sum(BigDecimal("0")) { |line| line.planned_quantity * line.unit_price.to_d } :
+                    stop.water_planned_20l * stop.water_unit_price_20l.to_d +
+                      stop.water_planned_12l * stop.water_unit_price_12l.to_d).to_s("F"),
                   actual_sale: stop.water_delivered_value.to_s("F"),
                   account_balance: @account_balances.fetch(stop.customer_id, 0).to_d.to_s("F"),
                   pending_transfers: @pending_transfers.fetch(stop.customer_id, 0).to_d.to_s("F"),

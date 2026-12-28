@@ -33,30 +33,13 @@ module Water
         if delivered.negative? || returned.negative? || (!@stop.company.water_delivery? && delivered > planned)
           raise InvalidCorrection, "Revisá las cantidades de #{size} L."
         end
-        old_delivered = @stop.public_send("water_delivered_#{suffix}")
-        old_returned = @stop.public_send("water_returned_#{suffix}")
-        if @stop.company.water_delivery? && delivered > old_delivered && !@stop.company.water_sizes.include?(size)
+        if @stop.company.water_delivery? && delivered > @stop.public_send("water_delivered_#{suffix}") && !@stop.company.water_sizes.include?(size)
           raise InvalidCorrection, "El formato de #{size} L no está habilitado para nuevas entregas."
         end
         if @stop.company.water_delivery? && delivered.positive? && @stop.public_send("water_unit_price_#{suffix}").nil?
           raise InvalidCorrection, "Falta el precio de #{size} L de esta visita."
         end
-        old_delta = old_delivered - old_returned
-        new_delta = delivered - returned
-        difference = new_delta - old_delta
-        before = @stop.customer.public_send("water_balance_#{suffix}")
-        raise InvalidCorrection, "La corrección deja un saldo negativo de envases de #{size} L; revisá los movimientos posteriores." if before + difference < 0
-
         @stop.update!("water_delivered_#{suffix}" => delivered, "water_returned_#{suffix}" => returned)
-        next if delivered == old_delivered && returned == old_returned
-
-        @stop.customer.update!("water_balance_#{suffix}" => before + difference) unless difference.zero?
-        @stop.company.water_container_movements.create!(
-          customer: @stop.customer, stop: @stop, actor: @actor, size_liters: size,
-          kind: "correction", delta: difference, balance_before: before,
-          balance_after: before + difference,
-          reason: "#{@reason} · Entregados #{old_delivered}→#{delivered}; retirados #{old_returned}→#{returned}"
-        )
       end
     rescue ArgumentError
       raise InvalidCorrection, "Indicá cantidades enteras de bidones."

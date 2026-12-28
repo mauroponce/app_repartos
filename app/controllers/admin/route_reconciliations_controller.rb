@@ -23,12 +23,7 @@ module Admin
           .where("jsonb_array_length(load_warnings) > 0").order(created_at: :desc) if @load_summary
         @load_products = current_company.products.order(:position, :id) if @load_summary
         @load_container_types = current_company.returnable_container_types.order(:name, :id) if @load_summary
-        stop_ids = @stops.map(&:id)
         @delivered_products = Water::OperationalProductSummary.new(@stops).delivered
-        @container_totals = current_company.water_container_movements.where(stop_id: stop_ids)
-          .includes(:returnable_container_type).to_a.group_by(&:returnable_container_type).map do |type, movements|
-            { name: type&.name || "Envase sin identificar", delta: movements.sum(&:delta) }
-          end.sort_by { |item| item[:name].downcase }
         @route_payments = current_company.water_payments.where(delivery_route: @route).order(:id).to_a
         @sales_total = Water::OperationalProductSummary.new(@stops).delivered_value
         @totals = {

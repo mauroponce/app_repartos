@@ -105,27 +105,23 @@ class DriverOpportunitiesTest < ActionDispatch::IntegrationTest
     assert_equal 0, @company.stops.count
   end
 
-  test "venta inmediata mueve envases y no duplica al reenviar el UUID" do
+  test "venta inmediata registra devoluciones y no duplica al reenviar el UUID" do
     water = @company.products.find_by!(historical_key: "water_20l")
     container = water.returnable_container_type
-    @customer.update!(water_balance_20l: 2)
     payload = { customer_id: @customer.id, scheduled_date: Date.current.iso8601, delivery_route_id: @route.id,
       products: [ { product_id: water.id, quantity: 2, unit_price: "5000" } ],
       container_returns: [ { container_type_id: container.id, quantity: 1 } ], payments: { cash: "10000" } }
     id = SecureRandom.uuid
     result = process("create_sale", payload, id: id)
     assert_equal "applied", result.operation.status, result.operation.error_message
-    assert_equal 3, @customer.reload.water_balance_20l
-    assert_equal 1, result.operation.stop.water_container_movements.where(returnable_container_type: container).count
+    assert_equal 1, Water::VisitReturns.new(@company).for_stop(result.operation.stop)[container.id]
+    assert_empty result.operation.stop.water_container_movements
     assert process("create_sale", payload, id: id).idempotent_replay
     assert_equal 1, @company.stops.where(customer: @customer, scheduled_date: Date.current).count
   end
 
-  test "venta rechaza saldo desconocido y ruta ajena sin crear visitas" do
-    @customer.update!(water_account_opening_known: false)
+  test "venta rechaza ruta ajena sin crear visitas" do
     payload = order_payload(Date.current).merge(delivery_route_id: @route.id, payments: {})
-    assert_match(/saldo/, process("create_sale", payload).operation.error_message)
-    @customer.reload.update!(water_account_opening_known: true)
     other = @company.users.create!(name: "Otro", email_address: "other-opportunities@test.com", password: "password123", role: "driver")
     foreign_route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: other, status: "published")
     result = process("create_sale", payload.merge(delivery_route_id: foreign_route.id))

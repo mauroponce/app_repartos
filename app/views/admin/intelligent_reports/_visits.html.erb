@@ -1,0 +1,14 @@
+<% metrics = @data[:metrics] %>
+<section class="rh-card analysis-pad">
+  <div class="analysis-card-head"><div><h2>Resultado del reparto</h2><p>Visitas planificadas del período</p></div><%= analysis_detail "Ver visitas ›", "visits" %></div>
+  <div class="analysis-visit-total"><strong><%= metrics[:closed_visits] %> / <%= metrics[:visits] %></strong><span>visitas con resultado registrado</span></div>
+  <progress max="<%= [metrics[:visits], 1].max %>" value="<%= metrics[:closed_visits] %>" aria-label="Avance de visitas"></progress>
+  <dl class="analysis-metrics">
+    <div><dt><%= current_company.water_delivery? ? "Clientes que compraron (incluye espontáneas)" : "Clientes atendidos" %></dt><dd><%= current_company.water_delivery? ? metrics[:buyers] : metrics[:served] %></dd></div>
+    <% if current_company.water_delivery? %><div><dt>Visitas sin compra</dt><dd><%= metrics[:no_purchase] %></dd></div><% end %>
+    <div><dt>Fallidas o reprogramadas</dt><dd><%= metrics[:failed] %></dd></div>
+    <div><dt><%= analysis_detail "Visitas pendientes", "pending" %></dt><dd><%= metrics[:pending_visits] %></dd></div>
+    <div><dt><%= analysis_detail "Repasos (incluidos en pendientes)", "repasses" %></dt><dd><%= metrics[:repasses] %></dd></div>
+  </dl>
+  <% if current_company.water_delivery? %><p class="analysis-footnote">Ventas espontáneas fuera de la planificación: <%= analysis_detail metrics[:spontaneous_sales], "spontaneous" %>. Se incluyen en ventas y cobros; no se suman a las visitas planificadas.</p><% end %>
+</section>

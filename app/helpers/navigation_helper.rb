@@ -22,7 +22,7 @@ module NavigationHelper
       {
         key: :fleet,
         label: "Clientes",
-        icon: "Truck",
+        icon: "Store",
         path: admin_customers_path,
         controllers: %w[customers customer_imports water_accounts],
         items: [
@@ -46,14 +46,15 @@ module NavigationHelper
       {
         key: :analyze,
         label: "Analizar",
+        icon: "ChartColumn",
         path: admin_intelligent_reports_path,
-        disabled: !current_company&.water_delivery?,
-        badge: current_company&.water_delivery? ? nil : "Próximamente",
         controllers: %w[commercial_opportunities intelligent_reports],
-        items: current_company&.water_delivery? ? [
-          { label: "Informe inteligente", path: admin_intelligent_reports_path, icon: "ChartColumn", controllers: %w[intelligent_reports] },
-          { label: "Oportunidades", path: admin_commercial_opportunities_path, icon: "Lightbulb", controllers: %w[commercial_opportunities] }
-        ] : []
+        items: [
+          { label: "Resumen", path: admin_intelligent_reports_path, icon: "ChartColumn", controllers: %w[intelligent_reports] },
+          *(current_company&.water_delivery? && current_company&.commercial_suggestions_enabled? ? [
+            { label: "Oportunidades", path: admin_commercial_opportunities_path, icon: "Lightbulb", controllers: %w[commercial_opportunities] }
+          ] : [])
+        ]
       }
     ]
   end

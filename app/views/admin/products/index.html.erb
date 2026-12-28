@@ -2,13 +2,12 @@
 <header class="rh-header">
   <h1>Productos y precios</h1>
   <div class="flex gap-2">
-    <%= link_to "Tipos de envase", admin_returnable_container_types_path, class: "btn-ghost" %>
     <%= link_to "Actualizar precios", prices_admin_products_path, class: "btn-ghost" %>
     <%= link_to "Nuevo producto", new_admin_product_path, class: "btn-primary" %>
   </div>
 </header>
 <div class="rh-page"><div class="rh-page-stack">
-  <p class="text-[13px]" style="color:var(--muted)">Los productos adicionales todavía no están disponibles para registrar entregas.</p>
+  <% unless current_company.water_catalog_only? %><p class="text-[13px]" style="color:var(--muted)">Los productos adicionales sólo están disponibles en visitas dinámicas habilitadas.</p><% end %>
   <%= form_with url: admin_products_path, method: :get, class: "flex flex-wrap gap-2" do |f| %>
     <%= f.search_field :q, value: params[:q], placeholder: "Buscar producto", aria: { label: "Buscar producto" }, class: "rh-input" %>
     <%= f.select :status, [["Todos los estados", ""], ["Activos", "active"], ["Inactivos", "inactive"]], { selected: params[:status] }, class: "rh-select", aria: { label: "Estado" } %>
@@ -23,7 +22,7 @@
       <td><%= product.returnable_container_type&.name || "—" %></td>
       <td><%= status_pill(product.active? ? "Activo" : "Inactivo", product.active? ? :green : :grey) %></td>
       <td><div class="flex gap-3"><%= link_to "Editar", edit_admin_product_path(product), class: "underline" %>
-        <% if product.historical_key.blank? %><%= button_to(product.active? ? "Desactivar" : "Activar", toggle_admin_product_path(product), method: :patch, class: "underline") %><% end %>
+        <% if product.historical_key.blank? || current_company.water_catalog_only? %><%= button_to(product.active? ? "Desactivar" : "Activar", toggle_admin_product_path(product), method: :patch, class: "underline") %><% end %>
       </div></td>
     </tr><% end %></tbody>
   </table><% if @products.empty? %><p class="p-5">No se encontraron productos.</p><% end %></div>

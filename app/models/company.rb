@@ -37,11 +37,13 @@ class Company < ApplicationRecord
   has_many :route_load_movements, dependent: :restrict_with_error
 
   after_create :seed_default_incident_causes!
-  after_create :seed_historical_catalog!, if: :water_delivery?
+  after_create :seed_historical_catalog!, if: -> { water_delivery? && !water_catalog_only? }
   after_update :sync_historical_catalog!, if: :water_delivery?
 
   validates :name, :province_name, :time_zone, presence: true
   validates :business_type, inclusion: { in: BUSINESS_TYPES }
+  validates :water_catalog_only, inclusion: { in: [ false ] }, unless: :water_delivery?
+  validates :dynamic_delivery_enabled, inclusion: { in: [ true ] }, if: :water_catalog_only?
   validates :load_control_mode, inclusion: { in: %w[off informative strict] }
   validates :commercial_min_purchases, numericality: { only_integer: true, in: 4..8 }
   validates :commercial_delay_multiplier, numericality: { in: 1.3..2.5 }
@@ -55,12 +57,13 @@ class Company < ApplicationRecord
     :report_email_enabled,
     inclusion: { in: [ false ] }, unless: :water_delivery?
   validate :business_type_immutable, on: :update
+  validate :water_catalog_mode_immutable, on: :update
   validates :default_departure_time, format: { with: /\A([01]\d|2[0-3]):[0-5]\d\z/, message: "debe tener formato HH:MM" }
   validates :default_service_minutes, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 240 }
   validates :water_price_20l, :water_price_12l, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
   validates :water_price_20l, :water_price_12l, presence: true, if: -> { water_enabled? && !water_delivery? }
-  validates :water_price_20l, presence: true, if: -> { water_delivery? && water_20l_enabled? }
-  validates :water_price_12l, presence: true, if: -> { water_delivery? && water_12l_enabled? }
+  validates :water_price_20l, presence: true, if: -> { water_delivery? && !water_catalog_only? && water_20l_enabled? }
+  validates :water_price_12l, presence: true, if: -> { water_delivery? && !water_catalog_only? && water_12l_enabled? }
   validate :at_least_one_water_size
   validate :pending_water_size_stays_enabled, on: :update
   validates :province_name, inclusion: { in: ->(_) { Locality.provinces_list }, message: "no es una provincia válida" }
@@ -184,6 +187,12 @@ class Company < ApplicationRecord
     errors.add(:business_type, "no se puede cambiar desde la edición de empresa")
   end
 
+  def water_catalog_mode_immutable
+    return unless will_save_change_to_water_catalog_only?
+
+    errors.add(:water_catalog_only, "no se puede cambiar desde la edición de empresa")
+  end
+
   def activate_water_delivery
     return unless water_delivery?
 
@@ -192,13 +201,13 @@ class Company < ApplicationRecord
   end
 
   def at_least_one_water_size
-    return unless water_delivery? && !water_20l_enabled? && !water_12l_enabled?
+    return unless water_delivery? && !water_catalog_only? && !water_20l_enabled? && !water_12l_enabled?
 
     errors.add(:base, "Habilitá al menos un formato de bidón")
   end
 
   def pending_water_size_stays_enabled
-    return unless water_delivery?
+    return unless water_delivery? && !water_catalog_only?
 
     [ 20, 12 ].each do |size|
       next unless public_send("will_save_change_to_water_#{size}l_enabled?") && !public_send("water_#{size}l_enabled?")

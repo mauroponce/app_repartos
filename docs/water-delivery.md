@@ -1,10 +1,10 @@
 # Reparto de agua: configuración y operación
 
-La [visión de producto](product-vision.md) es la referencia principal. Super Admin elige `water_delivery`, formatos habilitados de 20 y/o 12 L, precios, depósito y administrador. Las empresas reales nacen vacías. El escenario opcional West Water tiene **90 clientes, tres vehículos y tres repartidores**; ver [demo](demo_comercial.md). No hay conversión automática desde reparto general.
+La [visión de producto](product-vision.md) es la referencia principal. Super Admin elige `water_delivery`, depósito y administrador. Las empresas nuevas nacen con el catálogo de productos y envases vacío; administración carga los productos y precios reales. Las empresas de agua existentes conservan los bidones históricos como productos del catálogo y las visitas anteriores mantienen su contrato. El escenario opcional West Water tiene **90 clientes, tres vehículos y tres repartidores**; ver [demo](demo_comercial.md). No hay conversión automática desde reparto general.
 
 ## Clientes y apertura
 
-Al dar de alta un cliente nuevo o incorporar uno ya existente en la distribuidora, registrar consumo habitual estimado y recurrencia. Para una cartera existente, relevar envases por formato y deuda inicial o saldo a favor cuando se conocen; también pueden quedar desconocidos. Un saldo cero confirmado no equivale a un saldo no confirmado: confirmar posteriormente la apertura con la información real. Lo mismo aplica a envases desconocidos frente a cero confirmado. Importar CSV/XLSX permite revisar antes de confirmar; no presupongas que los datos ausentes son cero confirmado.
+Al dar de alta un cliente nuevo o incorporar uno ya existente en la distribuidora, registrar consumo habitual estimado y recurrencia. Para una cartera existente, anotar los envases declarados en texto libre si se conocen y registrar la deuda inicial o el saldo a favor cuando se conocen. La nota de envases no se usa para calcular un saldo; un saldo monetario cero confirmado no equivale a una apertura monetaria pendiente. Importar CSV/XLSX permite revisar antes de confirmar; no presupongas que los datos ausentes son cero confirmado.
 
 ## Jornada
 
@@ -22,7 +22,7 @@ Los pagos conservan fecha de operación, sincronización o carga y revisión. La
 
 ## Envases por tipo
 
-En la ficha del cliente se muestran los tipos configurados, su saldo o la indicación de apertura desconocida; el historial se puede filtrar por tipo. Administración puede registrar la apertura o ajustar el saldo con motivo, sin generar deuda. El saldo representa envases en poder del cliente: entrega menos devolución explícita; no se permiten saldos negativos. Los bidones de 20 y 12 L conservan la compatibilidad con la PWA y el importador actuales. Los tipos adicionales y factores de conversión se utilizan en cierres dinámicos habilitados. Los detalles de migración, fuentes de verdad y auditoría están en [catálogo de productos](product-catalog.md#envases-retornables-dinámicos).
+En el alta de un cliente existente se puede guardar una nota libre sobre los envases que tiene, por ejemplo «3 bidones, 2 sifones». La ficha muestra esa nota. La PWA registra envases devueltos por visita, sin mantener saldos por cliente ni exigir una apertura de envases. Los tipos históricos se conservan para interpretar visitas anteriores; no hay administración de tipos de envase.
 
 ## Reportes de productos y exportación
 
@@ -42,7 +42,7 @@ El servicio recibe `stop`, `actor`, `correction_id` UUID, `expected_version`, `r
 
 Reportes presenta visitas atendidas, ventas efectivas por producto, cobros confirmados en ruta y transferencias pendientes según fecha y repartidor. Las correcciones actualizan las cantidades efectivas; los ajustes de cuenta no se suman otra vez a la venta. Una venta con precios históricos faltantes se indica como incompleta. Para exportar desde el reporte se debe filtrar un período explícito de hasta 93 días; el CSV conserva el alcance histórico y el repartidor seleccionado.
 
-El CSV de visitas mantiene una fila por visita y las columnas históricas, con resúmenes de productos previstos, entregados y pendientes. El CSV de productos contiene el detalle por línea. El CSV de envases informa cada cliente y tipo con su saldo conocido o estado desconocido, sin reconstruir entregas y devoluciones a partir de movimientos netos.
+El CSV de visitas mantiene una fila por visita y las columnas históricas, con resúmenes de productos previstos, entregados y pendientes. El CSV de productos contiene el detalle por línea. La exportación de clientes incluye la nota de envases declarados; no se exportan saldos de envases por tipo.
 
 ## Recorridos habituales y planificación
 

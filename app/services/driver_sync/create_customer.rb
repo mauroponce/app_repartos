@@ -37,8 +37,7 @@ module DriverSync
         location_status: latitude ? "confirmed" : "unlocated",
         location_manually_confirmed: latitude.present?,
         location_confirmed_at: latitude ? Time.current : nil,
-        water_account_opening_known: true,
-        water_balance_20l_known: false, water_balance_12l_known: false)
+        water_account_opening_known: true)
       @sync_operation.customer = customer
       @sync_operation.status = "applied"
       customer

@@ -42,7 +42,6 @@ class Imports::CommitWaterWorkbookV2Test < ActiveSupport::TestCase
       customer = @company.customers.find_by!(external_code: item[:references][:customer_code])
       assert_equal item[:effective][:amount], customer.water_account_balance
     end
-    ContainerBalances::IntegrityAudit.call(company: @company).each_value { |errors| assert_empty errors }
     StopProductLines::IntegrityAudit.call(company: @company).each_value { |errors| assert_empty errors }
     counts = [ Customer.count, CustomerProduct.count, CustomerSchedule.count, WaterAccountEntry.count, WaterContainerMovement.count, WaterWorkbookV2Opening.count ]
     assert_equal batch.id, commit(parsed, approval, "batch-300").id
@@ -124,21 +123,18 @@ class Imports::CommitWaterWorkbookV2Test < ActiveSupport::TestCase
     assert_equal 100, @company.water_account_entries.first.amount
   end
 
-  test "conserva evidencia de envase histórico cero aun con movimientos posteriores" do
+  test "conserva la nota de envase inicial en una reimportación" do
     parsed = small
     parsed.container_types << row("Código tipo de envase" => "E", "Identidad histórica" => "water_20l")
     parsed.opening_containers << row("Código cliente" => "1", "Código tipo de envase" => "E", "Cantidad inicial" => 0)
     commit(parsed, approve(parsed), "container-zero")
     customer = @company.customers.find_by!(external_code: "1")
-    assert customer.water_balance_20l_known?
-    assert_not customer.water_balance_12l_known?
-    Water::AdjustBalance.new(customer: customer, size_liters: 20, new_balance: 2, actor: @admin, reason: "Ajuste de prueba").call
+    assert_match(/0 /, customer.container_note)
     reapproval = approve(parsed)
     assert_equal :unchanged, reapproval.preview.container_openings.first[:action]
     commit(parsed, reapproval, "container-zero-reimport")
-    assert_equal 2, customer.reload.water_balance_20l
-    assert_equal 1, customer.water_container_movements.count
-    ContainerBalances::IntegrityAudit.call(company: @company).each_value { |errors| assert_empty errors }
+    assert_match(/0 /, customer.reload.container_note)
+    assert_empty customer.water_container_movements
   end
 
   test "rechaza reutilizar un identificador con otros datos" do

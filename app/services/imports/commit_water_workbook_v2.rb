@@ -95,7 +95,7 @@ module Imports
     def save_customers(preview)
       @customers = {}
       preview.clients.each do |item|
-        record = item[:record_id] ? @company.customers.find(item[:record_id]) : @company.customers.new(water_balance_20l_known: false, water_balance_12l_known: false)
+        record = item[:record_id] ? @company.customers.find(item[:record_id]) : @company.customers.new
         record.assign_attributes(item[:effective].slice(:external_code, :name, :phone, :street, :street_number, :locality_id, :address_details, :notes))
         record.save! if record.new_record? || record.has_changes_to_save?
         @customers[item[:proposed][:external_code]] = record
@@ -137,8 +137,7 @@ module Imports
         customer = @customers.fetch(item[:references][:customer_code])
         type = @containers.fetch(item[:references][:container_code])
         quantity = item[:effective][:quantity]
-        Water::AdjustBalance.new(customer: customer, container_type: type, new_balance: quantity,
-          actor: domain_actor, reason: "Apertura importación V2 ##{@batch.id}", kind: "initial").call
+        customer.update!(container_note: [ customer.container_note, "#{quantity} #{type.name}" ].compact_blank.join(", "))
         WaterWorkbookV2Opening.create!(company: @company, customer: customer, water_workbook_v2_import: @batch,
           returnable_container_type: type, kind: "container", quantity: quantity)
       end

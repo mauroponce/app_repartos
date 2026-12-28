@@ -1,0 +1,9 @@
+<section class="rh-card analysis-pad">
+  <div class="analysis-card-head"><div><h2>Productos más vendidos</h2><p>Cantidades entregadas e importes registrados</p></div></div>
+  <% if @data[:product_rows].empty? %><p class="analysis-empty">No hay líneas de productos disponibles para desglosar en el período.</p><% end %>
+  <% maximum = @data[:product_rows].map { |row| row[:quantity] }.max.to_i %>
+  <% @data[:product_rows].first(8).each do |row| %><div class="analysis-product"><div><strong><%= row[:name] %></strong><span><%= row[:quantity] %> <%= {unit: "unidades", pack: "paquetes", crate: "cajones"}[row[:unit].to_sym] %></span></div><strong><%= analysis_money(row[:amount]) %></strong></div><div class="analysis-product-bar"><span style="width:<%= maximum.positive? ? row[:quantity].to_f / maximum * 100 : 0 %>%"></span></div><% end %>
+  <% if @data[:product_rows].size > 8 %><p class="analysis-footnote">Se muestran los 8 productos con mayor cantidad. El CSV incluye todos.</p><% end %>
+  <% if @data[:product_rows].all? { |row| row[:amount].present? } %><% difference = @data.dig(:metrics, :sales).to_d - @data[:product_rows].sum { |row| row[:amount].to_d } %><% unless difference.zero? %><p class="analysis-footnote">Importe neto sin desglose en estas líneas: <strong><%= analysis_money(difference) %></strong>.</p><% end %><% end %>
+  <p class="analysis-footnote">Importes según líneas efectivas. Ajustes generales sin desglose por producto pueden diferir de las ventas netas de cuenta corriente. Un precio desconocido se muestra como no disponible.</p>
+</section>

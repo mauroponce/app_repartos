@@ -31,6 +31,7 @@ class Customer < ApplicationRecord
   normalizes :external_code, with: ->(code) { code.to_s.strip.presence }
   validates :external_code, uniqueness: { scope: :company_id }, allow_nil: true
   validates :street, presence: true, length: { maximum: 140 }
+  validates :container_note, length: { maximum: 500 }
   validates :location_status, inclusion: { in: LOCATION_STATUSES }
   validates :default_packages_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
   validates :default_weight_kg, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
@@ -46,7 +47,6 @@ class Customer < ApplicationRecord
   before_validation :invalidate_changed_address
   before_validation :normalize_blank_water_name
   after_save { self.location_confirmed_for_address = false }
-  after_save :sync_legacy_container_balances, if: -> { company&.water_delivery? }
   after_save :sync_legacy_water_quantities, if: -> { company&.water_delivery? }
 
   scope :active, -> { where(active: true) }
@@ -120,10 +120,6 @@ class Customer < ApplicationRecord
   end
 
   private
-
-  def sync_legacy_container_balances
-    ContainerBalances::LegacyProjection.sync!(self)
-  end
 
   def sync_legacy_water_quantities
     CustomerProducts::LegacyQuantities.sync!(self)

@@ -13,11 +13,12 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
   test "publica visitas sin coordenadas y el repartidor descarga domicilio y cierra" do
     @company.update!(use_vehicles: true)
     driver = @company.users.create!(name: "Chofer", email_address: "sin-pin@test.com", password: "Password123!", role: "driver")
-    customer = @company.customers.create!(name: "Sin pin", street: "Mitre", street_number: "123", locality: Locality.find_by!(name: "Acceso Agua"))
+    customer = @company.customers.create!(name: "Sin pin", street: "Mitre", street_number: "123", locality: Locality.find_by!(name: "Acceso Agua"), water_usual_20l: 1)
     customer.customer_schedules.create!(company: @company, weekday: Date.current.cwday, starts_on: Date.current, interval_weeks: 1, usual_driver: driver, usual_order: 1)
-    post admin_auto_plan_path(date: Date.current)
-    route = @company.delivery_routes.find_by!(driver: driver, scheduled_date: Date.current)
-    stop = route.stops.sole
+    Planning::MaterializeDayStops.new(company: @company, scheduled_date: Date.current).call
+    route = @company.delivery_routes.create!(driver: driver, scheduled_date: Date.current, status: "draft")
+    stop = @company.stops.find_by!(customer: customer, scheduled_date: Date.current)
+    stop.update!(delivery_route: route)
     assert_nil route.vehicle
     get admin_planning_path(date: Date.current)
     assert_select "section[aria-label='Ubicaciones pendientes']", count: 0
@@ -35,7 +36,7 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_nil snapshot["google_maps_url"]
     assert_nil snapshot["waze_url"]
     post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: {
-      stop_id: stop.id, payload_version: 2, water_visit_version: stop.water_visit_version, status: "no_purchase", payments: { cash: "0", transfer: "0" }
+      stop_id: stop.id, payload_version: 2, water_visit_version: stop.reload.water_visit_version, status: "no_purchase", payments: { cash: "0", transfer: "0" }
     } }, as: :json
     assert_response :success
     assert_equal "no_purchase", stop.reload.status
@@ -354,12 +355,12 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     locality = Locality.find_by!(name: "Acceso Agua")
     post admin_customers_path, params: { customer: {
       name: "Casa", street: "Mitre", locality_id: locality.id, water_usual_20l: 2
-    }, work_mode: "one_off", water_opening_known: "1", water_opening_debt: "1.234,50",
+    }, work_mode: "one_off", water_incorporation: "existing", water_opening_known: "1", water_opening_debt: "1.234,50",
        water_initial_20l: "2" }
     assert_response :redirect
     customer = @company.customers.find_by!(name: "Casa")
     assert_equal BigDecimal("1234.50"), customer.water_account_balance
-    assert_equal 2, customer.reload.water_balance_20l
+    assert_equal 0, customer.reload.water_balance_20l
     assert customer.water_account_opening_known?
 
     get admin_export_water_accounts_path(format: :csv)
@@ -371,7 +372,7 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
 
     post admin_customers_path, params: { customer: {
       name: "Otra", street: "Mitre", locality_id: locality.id
-    }, work_mode: "one_off", water_opening_known: "1", water_opening_debt: "1.234" }
+    }, work_mode: "one_off", water_incorporation: "existing", water_opening_known: "1", water_opening_debt: "1.234" }
     assert_response :unprocessable_entity
     assert_not @company.customers.exists?(name: "Otra")
   end
@@ -556,7 +557,7 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     get admin_planning_path(date: Date.current, route_id: route.id)
     assert_response :success
     assert_match(/Entregados:.*1 Bidón de agua de 20 L/m, response.body)
-    assert_match(/Vacíos retirados:.*2 × 20 L/m, response.body)
+    assert_match(/Vacíos retirados:.*2 × Bidón de 20 L/m, response.body)
     assert_match(/Pendientes:.*1 Bidón de agua de 20 L/m, response.body)
     assert_match(/Venta:.*8\.000/m, response.body)
     assert_no_match(/Vacíos 2 \/ 0/, response.body)

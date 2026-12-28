@@ -96,7 +96,7 @@ class WaterReconciliationTest < ActionDispatch::IntegrationTest
     assert_equal 1, response.parsed_body["routes"].first["stops"].first["water_delivered_20l"]
   end
 
-  test "manual customer creation records both initial container balances atomically" do
+  test "manual customer creation ignores legacy container balance parameters" do
     post admin_customers_path, params: {
       work_mode: "one_off", water_initial_20l: 3, water_initial_12l: 2,
       customer: { name: "Cliente nuevo", street: "Belgrano", locality_id: @cash_stop.customer.locality_id,
@@ -104,8 +104,8 @@ class WaterReconciliationTest < ActionDispatch::IntegrationTest
     }
     assert_response :redirect
     customer = @company.customers.find_by!(name: "Cliente nuevo")
-    assert_equal [ 3, 2 ], [ customer.water_balance_20l, customer.water_balance_12l ]
-    assert_equal [ 12, 20 ], customer.water_container_movements.order(:size_liters).pluck(:size_liters)
+    assert_equal [ 0, 0 ], [ customer.water_balance_20l, customer.water_balance_12l ]
+    assert_empty customer.water_container_movements
   end
 
   private

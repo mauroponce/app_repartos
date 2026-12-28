@@ -68,8 +68,11 @@
     <% end %>
 
     <div class="space-y-3">
-      <h2 class="text-[16px] font-bold">Reparto de agua en bidones</h2>
-      <% if @company.water_delivery? %>
+      <h2 class="text-[16px] font-bold"><%= @company.water_catalog_only? ? "Productos de reparto" : "Reparto de agua en bidones" %></h2>
+      <% if @company.water_catalog_only? %>
+        <p class="text-[12px]" style="color:var(--muted);">Configurá los productos, precios y envases desde el catálogo.</p>
+        <%= link_to "Productos y precios", admin_products_path, class: "btn-link" %>
+      <% elsif @company.water_delivery? %>
         <p class="text-[12px]" style="color:var(--muted);">Perfil de empresa: Reparto de agua</p>
         <div class="flex gap-4 text-[13px]">
           <label class="flex items-center gap-2"><%= f.check_box :water_20l_enabled %> Bidón 20 L</label>
@@ -78,11 +81,13 @@
       <% else %>
         <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :water_enabled %> Habilitar reparto de agua para esta empresa</label>
       <% end %>
+      <% unless @company.water_catalog_only? %>
       <p class="text-[12px]" style="color:var(--muted);">Los precios se aplican a las próximas visitas; las visitas ya preparadas conservan su valor.</p>
       <div class="grid grid-cols-2 gap-3">
         <label class="rh-field"><span>Precio bidón 20 L (ARS)</span><%= f.number_field :water_price_20l, min: 0, step: 0.01, class: "rh-input" %></label>
         <label class="rh-field"><span>Precio bidón 12 L (ARS)</span><%= f.number_field :water_price_12l, min: 0, step: 0.01, class: "rh-input" %></label>
       </div>
+      <% end %>
     </div>
 
     <hr style="border-color:var(--stroke)">
