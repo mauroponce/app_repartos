@@ -47,6 +47,7 @@ class ProductCatalogSystemTest < ApplicationSystemTestCase
         check "Producto activo"
         click_button "Guardar cambios"
       end
+      assert_no_selector "dialog[open]"
       assert product.reload.active?
       visit admin_products_path
       click_link "Actualizar precios"
