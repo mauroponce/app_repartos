@@ -44,7 +44,7 @@ module Planning
             customer: customer,
             customer_schedule: schedule,
             water_schedule_snapshot: @company.water_delivery?,
-            water_usual_driver_id: @company.water_delivery? ? customer.usual_driver_id : nil,
+            water_usual_driver_id: @company.water_delivery? ? schedule.effective_usual_driver&.id : nil,
             water_usual_order: @company.water_delivery? ? schedule.usual_order : nil,
             status: "pending",
             packages_count: @company.water_delivery? ? nil : customer.default_packages_count,

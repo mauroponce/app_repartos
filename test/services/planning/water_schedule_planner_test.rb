@@ -9,7 +9,7 @@ class Planning::WaterSchedulePlannerTest < ActiveSupport::TestCase
     @pedro = @company.users.create!(name: "Pedro", email_address: "pedro-#{SecureRandom.hex(4)}@test.local", role: "driver", password: "password123")
   end
 
-  test "aplica repartidor habitual del cliente, orden habitual y conserva instantáneas" do
+  test "aplica repartidor habitual de la recurrencia, orden habitual y conserva instantáneas" do
     a = customer("A", driver: @juan)
     b = customer("B", driver: @juan)
     c = customer("C", driver: @juan)
@@ -18,13 +18,13 @@ class Planning::WaterSchedulePlannerTest < ActiveSupport::TestCase
     schedule(c, driver: @pedro)
     thursday = a.customer_schedules.create!(company: @company, weekday: 4, starts_on: @date, interval_weeks: 1, usual_driver: @juan)
     materialize(@date)
-    route = @company.delivery_routes.find_by!(scheduled_date: @date, driver: @juan)
+    route = @company.delivery_routes.find_by!(scheduled_date: @date, driver: @pedro)
     assert_equal %w[B A C], route.stops.ordered.map { |stop| stop.customer.name }
     stop = route.stops.find_by!(customer: a)
-    assert_equal [ @juan.id, 2 ], [ stop.water_usual_driver_id, stop.water_usual_order ]
+    assert_equal [ @pedro.id, 2 ], [ stop.water_usual_driver_id, stop.water_usual_order ]
     first.update!(usual_driver: @juan, usual_order: 7, time_window_mode: "afternoon")
     Planning::SyncCustomerFutureStops.new(customer: a, previous_usual_driver_id: @juan.id).call
-    assert_equal [ @juan.id, 2, "any" ], stop.reload.attributes.values_at("water_usual_driver_id", "water_usual_order", "time_window_mode")
+    assert_equal [ @pedro.id, 2, "any" ], stop.reload.attributes.values_at("water_usual_driver_id", "water_usual_order", "time_window_mode")
     materialize(@date + 3)
     assert_equal @juan.id, @company.stops.find_by!(customer_schedule: thursday, scheduled_date: @date + 3).delivery_route.driver_id
     assert_equal 0, materialize(@date)
