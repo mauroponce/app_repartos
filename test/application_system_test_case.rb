@@ -62,16 +62,15 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
       return if find("[data-driver-detail-title]").text == name
       click_button "Volver"
     end
-    button = all("button.driver-stop", text: name, wait: 5).first
-    unless button
+    unless has_css?("button.driver-stop", text: name, wait: 5)
       check "Ver realizadas"
-      button = find("button.driver-stop", text: name)
     end
-    begin
-      button.click
-    rescue Selenium::WebDriver::Error::StaleElementReferenceError
-      find("button.driver-stop", text: name).click
+    page.document.synchronize do
+      unless has_css?("[data-driver-detail-backdrop]:not([hidden])", wait: 0)
+        find("button.driver-stop", text: name, wait: 0).click
+      end
+      assert_selector "[data-driver-detail-backdrop]:not([hidden])", wait: 0
     end
-    assert_selector "[data-driver-detail-backdrop]:not([hidden])"
+    assert_selector "[data-driver-detail-title]", text: name
   end
 end
