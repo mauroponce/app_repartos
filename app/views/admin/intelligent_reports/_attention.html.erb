@@ -11,7 +11,7 @@
     <% end %>
   <% end %>
   <% if current_company.water_delivery? && metrics[:debt_unknown_customers].to_i.positive? %>
-    <%= link_to admin_water_accounts_path(filter: "pending") do %><span class="analysis-action-icon" aria-hidden="true">?</span><span class="analysis-action-text"><strong>Saldos iniciales por confirmar</strong><small>Estos clientes no integran la deuda conocida.</small></span><span class="analysis-action-value"><%= metrics[:debt_unknown_customers] %> ›</span><% end %>
+    <%= link_to admin_customers_path(account: "pending") do %><span class="analysis-action-icon" aria-hidden="true">?</span><span class="analysis-action-text"><strong>Saldos iniciales por confirmar</strong><small>Estos clientes no integran la deuda conocida.</small></span><span class="analysis-action-value"><%= metrics[:debt_unknown_customers] %> ›</span><% end %>
   <% end %>
   <% if current_company.water_delivery? %>
     <% { unknown_customers: ["Envases con cantidad inicial por confirmar", "unknown"], review_customers: ["Cantidades de envases para revisar", "review"], reconcile_customers: ["Diferencias de envases por conciliar", "reconcile"], recover_customers: ["Oportunidades de recuperación de envases", "recover"] }.each do |key, (label, filter)| %>

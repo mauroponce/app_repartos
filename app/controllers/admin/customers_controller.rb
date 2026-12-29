@@ -10,6 +10,17 @@ module Admin
       @sort = %w[created_at name locality].include?(params[:sort].to_s) ? params[:sort].to_s : "created_at"
       @direction = %w[asc desc].include?(params[:direction].to_s) ? params[:direction].to_s : (@sort == "created_at" ? "desc" : "asc")
       scope = current_company.customers.search(@query)
+      @account_filter = params[:account].presence_in(%w[debt credit pending transfers]) if current_company.water_delivery?
+      if @account_filter
+        totals = current_company.water_account_entries.select("customer_id, SUM(amount) AS balance").group(:customer_id).to_sql
+        scope = scope.joins("LEFT JOIN (#{totals}) account_totals ON account_totals.customer_id = customers.id")
+        scope = case @account_filter
+        when "debt" then scope.where("customers.water_account_opening_known AND COALESCE(account_totals.balance, 0) > 0")
+        when "credit" then scope.where("customers.water_account_opening_known AND COALESCE(account_totals.balance, 0) < 0")
+        when "pending" then scope.where(water_account_opening_known: false)
+        when "transfers" then scope.where(id: current_company.water_payments.where(method: "transfer", status: "pending").select(:customer_id))
+        end
+      end
       @recurrence = %w[with without].include?(params[:recurrence]) ? params[:recurrence] : "all"
       @container_filter = params[:containers] if current_company.water_delivery? && %w[known unknown review reconcile recover increase].include?(params[:containers])
       schedule_customers = current_company.customer_schedules.active.select(:customer_id)
@@ -41,6 +52,10 @@ module Admin
         Arel::Nodes::NamedFunction.new("LOWER", [ Locality.arel_table[:name] ])
       else
         Customer.arel_table[:created_at]
+      end
+      if @account_filter == "debt"
+        sort_expression = Arel.sql("account_totals.balance")
+        @direction = "desc"
       end
       sort_orders = [ sort_expression.public_send(@direction) ]
       if @sort == "locality"

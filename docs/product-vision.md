@@ -30,8 +30,9 @@ Todos los planes incluyen las mismas funcionalidades. Son decisiones comerciales
 
 ## 3. Capacidades funcionales clave (Qué SÍ debe hacer el producto)
 - **Empresa y base operativa:**
-  - Configurar datos de la empresa, catálogo de localidades válidas según provincia y ubicación del depósito (punto de partida y referencia del mapa).
-  - Definir parámetros operativos base (hora de salida habitual, minutos estimados por parada, retorno al depósito).
+  - Administración edita nombre, provincia y domicilio del depósito; puede buscar o ajustar su ubicación bajo demanda. La provincia define jurisdicción y localidades válidas. Un cambio de domicilio invalida el pin anterior; en agua, la falta de ubicación no impide guardar.
+  - Super Admin define en la edición de cada empresa la hora de salida, los minutos estimados por parada y, para agua, los permisos del repartidor, el control de carga, los umbrales comerciales y la programación del informe. El administrador conserva la decisión de activar el correo y elegir destinatarios activos. El retorno al depósito sigue siendo una regla interna.
+  - Las nuevas empresas de agua con catálogo dinámico empiezan sin datos de negocio, con pedidos, ventas espontáneas, cobranzas independientes, alta rápida y oportunidades habilitados; recurrencias desde la PWA y control de carga desactivados. Usan 4 compras, demora 1,5, salida 08:00 y 5 minutos por parada. El correo empieza desactivado, diario a las 19 h y sin destinatarios. Las empresas existentes conservan sus valores.
 - **Cartera de clientes:**
   - Registrar y editar clientes con dirección (`calle`, `altura`, `localidad` validada contra la provincia), recurrencia (`semanal`, `quincenal`, `puntual`), franja horaria preferencial y notas.
   - Resolver ubicación en el mapa al buscar o importar, permitiendo mover el pin manualmente y conservar el estado de calidad (`confirmed`, `needs_review`, `unlocated`). En `water_delivery`, ningún estado exige una confirmación adicional para guardar el cliente, planificar o publicar.

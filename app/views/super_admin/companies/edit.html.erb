@@ -18,6 +18,75 @@
       </div>
     <% end %>
     <%= render "company_fields", f: f, company: @company, provinces: @provinces %>
+    <hr style="border-color:var(--stroke)">
+    <section class="space-y-3">
+      <h2 class="text-[16px] font-bold">Planificación de repartos</h2>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label class="rh-field"><span>Hora de salida habitual</span><%= f.time_field :default_departure_time, class: "rh-input" %></label>
+        <label class="rh-field"><span>Minutos estimados por parada</span><%= f.number_field :default_service_minutes, min: 0, max: 240, class: "rh-input" %></label>
+      </div>
+    </section>
+    <% if @company.water_delivery? %>
+      <hr style="border-color:var(--stroke)">
+      <section class="space-y-3">
+        <h2 class="text-[16px] font-bold">Operaciones del repartidor</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
+          <label class="flex items-center gap-2"><%= f.check_box :driver_orders_enabled %> Crear pedidos para planificar</label>
+          <label class="flex items-center gap-2"><%= f.check_box :driver_spontaneous_sales_enabled %> Ventas fuera del recorrido</label>
+          <label class="flex items-center gap-2"><%= f.check_box :driver_independent_collections_enabled %> Cobranzas independientes</label>
+          <label class="flex items-center gap-2"><%= f.check_box :driver_customer_creation_enabled %> Alta de clientes desde el reparto</label>
+          <label class="flex items-center gap-2"><%= f.check_box :driver_customer_recurrence_enabled %> Configurar visitas recurrentes</label>
+        </div>
+        <label class="rh-field"><span>Control de carga durante la jornada</span><%= f.select :load_control_mode, [["Sin control", "off"], ["Informativo: advertir y registrar diferencias", "informative"], ["Estricto: impedir ventas que superen la carga", "strict"]], {}, class: "rh-select" %></label>
+        <p class="text-[12px]" style="color:var(--muted)">Coordiná cualquier cambio antes de una jornada. La cola offline del repartidor puede contener operaciones que el servidor todavía no conoce.</p>
+      </section>
+      <hr style="border-color:var(--stroke)">
+      <section class="space-y-3">
+        <h2 class="text-[16px] font-bold">Oportunidades comerciales</h2>
+        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :commercial_suggestions_enabled %> Detectar oportunidades automáticamente</label>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label class="rh-field"><span>Compras mínimas</span><%= f.number_field :commercial_min_purchases, min: 4, max: 8, step: 1, class: "rh-input" %></label>
+          <label class="rh-field"><span>Multiplicador de demora</span><%= f.number_field :commercial_delay_multiplier, min: 1.3, max: 2.5, step: 0.1, class: "rh-input" %></label>
+        </div>
+      </section>
+      <hr style="border-color:var(--stroke)">
+      <section class="space-y-3" data-controller="report-schedule">
+        <h2 class="text-[16px] font-bold">Programación del informe por correo</h2>
+        <p class="text-[12px]" style="color:var(--muted)">Estado: <%= @company.report_email_enabled? ? "Activado por la empresa" : "Desactivado" %>. Los destinatarios los elige la empresa.</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label class="rh-field"><span>Frecuencia</span><%= f.select :report_email_frequency, [["Diario", "daily"], ["Semanal", "weekly"]], {}, class: "rh-select", data: { action: "change->report-schedule#frequencyChanged" } %></label>
+          <label class="rh-field"><span>Hora local</span><%= f.select :report_email_hour, (0..23).map { |hour| [format("%02d:00", hour), hour] }, {}, class: "rh-select" %></label>
+        </div>
+        <div class="text-[13px]"><strong>Días de envío</strong>
+          <div class="flex flex-wrap gap-3 mt-2">
+            <% %w[Lunes Martes Miércoles Jueves Viernes Sábado Domingo].each_with_index do |label, index| %>
+              <label class="flex items-center gap-1"><%= check_box_tag "company[report_email_days][]", index + 1, @company.report_email_days.include?(index + 1), data: { report_schedule_target: "day" } %><%= label %></label>
+            <% end %>
+          </div>
+          <%= hidden_field_tag "company[report_email_days][]", "" %>
+          <p class="text-[12px] mt-2" style="color:var(--muted)">Para una programación semanal nueva, elegí un solo día. Los horarios existentes se conservan hasta que los cambies.</p>
+        </div>
+      </section>
+      <% unless @company.water_catalog_only? %>
+        <hr style="border-color:var(--stroke)">
+        <section class="space-y-3">
+          <h2 class="text-[16px] font-bold">Formatos históricos de agua</h2>
+          <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :water_20l_enabled %> Bidón 20 L</label>
+          <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :water_12l_enabled %> Bidón 12 L</label>
+        </section>
+      <% end %>
+    <% else %>
+      <hr style="border-color:var(--stroke)">
+      <section class="space-y-3">
+        <h2 class="text-[16px] font-bold">Módulo legado de agua</h2>
+        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :water_enabled %> Habilitar reparto de agua</label>
+        <p class="text-[12px]" style="color:var(--muted)">El administrador puede actualizar los precios después de habilitar el módulo.</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label class="rh-field"><span>Precio bidón 20 L (ARS)</span><%= f.number_field :water_price_20l, min: 0, step: 0.01, class: "rh-input" %></label>
+          <label class="rh-field"><span>Precio bidón 12 L (ARS)</span><%= f.number_field :water_price_12l, min: 0, step: 0.01, class: "rh-input" %></label>
+        </div>
+      </section>
+    <% end %>
     <div class="flex justify-end gap-2">
       <%= f.submit "Guardar cambios", class: "btn-primary" %>
     </div>

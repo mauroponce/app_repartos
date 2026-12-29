@@ -91,7 +91,14 @@ module IntelligentReports
     def debt
       @title, @columns = "Deuda conocida al cierre del período", [ "Cliente", "Saldo al cierre" ]
       balances = @source.end_balances.select { |_id, amount| amount.positive? }
-      @rows = paginate(@source.company.customers.where(id: balances.keys)).order(:name, :id).map do |customer|
+      @total = balances.size
+      @page = [ @page, [ (@total.to_f / PAGE_SIZE).ceil, 1 ].max ].min
+      ids = balances.sort_by { |id, amount| [ -amount, id ] }.map(&:first).slice((@page - 1) * PAGE_SIZE, PAGE_SIZE) || []
+      customers = @source.company.customers.where(id: ids).index_by(&:id)
+      @rows = ids.filter_map do |id|
+        customer = customers[id]
+        next unless customer
+
         row([ customer.display_name, { money: balances.fetch(customer.id) } ], "account", customer.id)
       end
     end

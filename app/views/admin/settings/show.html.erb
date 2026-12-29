@@ -1,164 +1,79 @@
 <% content_for :title, "Configuración" %>
 <% depot_center = @company.map_center_coordinates %>
-
-<header class="rh-header">
-  <h1>Configuración de empresa</h1>
-</header>
-
+<header class="rh-header"><h1>Configuración de empresa</h1></header>
 <div class="rh-page">
-  <div class="rh-page-stack">
-    <%= form_with model: @company, url: admin_settings_path, method: :patch,
-          data: {
-            controller: "location-picker locality-select",
-            locality_select_url_value: localities_path,
-            location_picker_lookup_url_value: geocode_depot_admin_settings_path,
-            location_picker_center_lat_value: depot_center[0],
-            location_picker_center_lon_value: depot_center[1]
-          },
-          class: "rh-card p-6 sm:p-8 space-y-6" do |f| %>
-
+  <%= form_with model: @company, url: admin_settings_path, method: :patch,
+        data: { controller: "location-picker locality-select report-preferences",
+          locality_select_url_value: localities_path,
+          location_picker_lookup_url_value: geocode_depot_admin_settings_path,
+          location_picker_center_lat_value: depot_center[0],
+          location_picker_center_lon_value: depot_center[1],
+          location_picker_lazy_value: true },
+        class: "rh-card p-5 sm:p-8 space-y-6" do |f| %>
     <% if @company.errors.any? %>
-      <div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
-        <%= @company.errors.full_messages.to_sentence %>
-      </div>
+      <div role="alert" class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber);"><%= @company.errors.full_messages.to_sentence %></div>
     <% end %>
-
-    <div class="space-y-4">
-      <h2 class="text-[16px] font-bold">Datos generales y jurisdicción</h2>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <label class="rh-field">
-          <span>Nombre de la empresa</span>
-          <%= f.text_field :name, required: true, class: "rh-input" %>
-        </label>
-        <label class="rh-field">
-          <span>Provincia</span>
-          <%= f.select :province_name, @provinces, {}, class: "rh-select", data: { locality_select_target: "province", action: "locality-select#reload" } %>
-        </label>
-      </div>
-    </div>
-
+    <section class="space-y-3">
+      <h2 class="text-[16px] font-bold">Datos de empresa</h2>
+      <label class="rh-field"><span>Nombre de la empresa</span><%= f.text_field :name, required: true, class: "rh-input" %></label>
+    </section>
     <hr style="border-color:var(--stroke)">
-
-    <% if @company.water_delivery? %>
-      <div class="space-y-3">
-        <h2 class="text-[16px] font-bold">Operaciones del repartidor</h2>
-        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :driver_orders_enabled %> Permitir crear pedidos para planificar</label>
-        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :driver_spontaneous_sales_enabled %> Permitir ventas fuera del recorrido</label>
-        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :driver_independent_collections_enabled %> Permitir cobranzas independientes</label>
-        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :driver_customer_creation_enabled %> Permitir alta de clientes desde el reparto</label>
-        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :driver_customer_recurrence_enabled %> Permitir configurar visitas recurrentes</label>
-        <label class="rh-field"><span>Control de carga durante la jornada</span><%= f.select :load_control_mode, [["Sin control", "off"], ["Informativo: advertir y registrar diferencias", "informative"], ["Estricto: impedir ventas que superen la carga", "strict"]], {}, class: "rh-select" %></label>
-        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :commercial_suggestions_enabled %> Mostrar oportunidades comerciales basadas en compras reales</label>
-        <details class="text-[13px]"><summary>Umbrales de sugerencias</summary><div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
-          <label class="rh-field"><span>Compras mínimas para analizar</span><%= f.select :commercial_min_purchases, [["4 compras", 4], ["5 compras", 5], ["6 compras", 6], ["8 compras", 8]], {}, class: "rh-select" %></label>
-          <label class="rh-field"><span>Demora para sugerir reposición</span><%= f.select :commercial_delay_multiplier, [["50% más que lo habitual", 1.5], ["80% más que lo habitual", 1.8], ["El doble de lo habitual", 2.0]], {}, class: "rh-select" %></label>
-        </div></details>
-        <details class="text-[13px]"><summary>Informe inteligente por correo</summary><div class="space-y-3 mt-3">
-          <label class="flex items-center gap-2"><%= f.check_box :report_email_enabled %> Enviar informe automáticamente</label>
-          <div class="grid grid-cols-2 gap-3">
-            <label class="rh-field"><span>Frecuencia</span><%= f.select :report_email_frequency, [["Diario", "daily"], ["Semanal", "weekly"]], {}, class: "rh-select" %></label>
-            <label class="rh-field"><span>Hora local</span><%= f.select :report_email_hour, (0..23).map { |hour| [ format("%02d:00", hour), hour ] }, {}, class: "rh-select" %></label>
-          </div>
-          <div><strong>Días de envío</strong><div class="flex flex-wrap gap-3 mt-1"><% %w[Lunes Martes Miércoles Jueves Viernes Sábado Domingo].each_with_index do |label, index| %><label class="flex items-center gap-1"><%= check_box_tag "company[report_email_days][]", index + 1, @company.report_email_days.include?(index + 1) %><%= label %></label><% end %></div><%= hidden_field_tag "company[report_email_days][]", "" %></div>
-          <div><strong>Destinatarios (administradores activos)</strong><div class="flex flex-wrap gap-3 mt-1"><% @company.admins.where(active: true).order(:name).each do |admin| %><label class="flex items-center gap-1"><%= check_box_tag "company[report_email_recipients][]", admin.email_address, @company.report_email_recipients.include?(admin.email_address) %><%= admin.name %></label><% end %></div><%= hidden_field_tag "company[report_email_recipients][]", "" %></div>
-          <p style="color:var(--muted)">El envío diario se sugiere al finalizar la jornada. El correo muestra el resumen y requiere iniciar sesión para abrir detalles.</p>
-        </div></details>
+    <section class="space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-[16px] font-bold">Depósito / punto de salida</h2>
+        <span data-location-picker-target="status" class="text-[12px]" style="color:var(--muted)"><%= @company.depot_coordinates.nil? ? "Sin ubicación" : @company.depot_location_confirmed? ? "Ubicación confirmada" : "Ubicación pendiente de confirmar" %></span>
       </div>
-      <hr style="border-color:var(--stroke)">
-    <% end %>
-
-    <div class="space-y-3">
-      <h2 class="text-[16px] font-bold"><%= @company.water_catalog_only? ? "Productos de reparto" : "Reparto de agua en bidones" %></h2>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label class="rh-field"><span>Calle</span><%= f.text_field :depot_street, class: "rh-input", data: { location_picker_target: "street", action: "input->location-picker#addressChanged" } %></label>
+        <label class="rh-field"><span>Altura</span><%= f.text_field :depot_street_number, class: "rh-input", data: { location_picker_target: "streetNumber", action: "input->location-picker#addressChanged" } %></label>
+        <label class="rh-field"><span>Provincia de operación</span><%= f.select :province_name, @provinces, {}, class: "rh-select", data: { locality_select_target: "province", action: "change->location-picker#addressChanged change->locality-select#reload" } %></label>
+        <label class="rh-field"><span>Localidad</span><%= f.select :depot_locality_id, options_for_select(@localities.map { |l| [ l.label, l.id ] }, @company.depot_locality_id), { include_blank: "Elegir localidad…" }, class: "rh-select", data: { location_picker_target: "locality", locality_select_target: "locality", action: "change->location-picker#addressChanged" } %></label>
+      </div>
+      <button type="button" class="btn-link text-[12.5px]" data-action="location-picker#toggleMap">Ver o ajustar en el mapa</button>
+      <div data-location-picker-target="panel" hidden class="space-y-3">
+        <button type="button" class="btn-ghost text-[12.5px]" data-action="location-picker#search"><%= lucide_icon("Search", size: 14) %> Buscar en el mapa</button>
+        <div data-location-picker-target="mapWarning" hidden role="alert" class="text-[12px]" style="color:var(--amber);">No se pudo cargar el mapa. Podés buscar y seleccionar un domicilio de la lista.</div>
+        <div data-location-picker-target="results" class="space-y-1.5"></div>
+        <div class="relative rounded-xl overflow-hidden border" style="height:240px;border-color:var(--ctrl);"><div data-location-picker-target="map" class="w-full h-full"></div></div>
+        <p class="text-[12px]" style="color:var(--muted)">Una coincidencia aproximada queda pendiente. Arrastrá el pin o tocá el mapa para confirmar la ubicación.</p>
+      </div>
+      <%= f.hidden_field :depot_latitude, data: { location_picker_target: "lat" } %>
+      <%= f.hidden_field :depot_longitude, data: { location_picker_target: "lon" } %>
+      <%= f.hidden_field :depot_location_confirmed, value: @company.depot_location_confirmed? ? "1" : "0", data: { location_picker_target: "confirmed" } %>
+    </section>
+    <hr style="border-color:var(--stroke)">
+    <section class="space-y-3">
+      <h2 class="text-[16px] font-bold">Productos y precios</h2>
       <% if @company.water_catalog_only? %>
-        <p class="text-[12px]" style="color:var(--muted);">Configurá los productos, precios y envases desde el catálogo.</p>
-        <%= link_to "Productos y precios", admin_products_path, class: "btn-link" %>
-      <% elsif @company.water_delivery? %>
-        <p class="text-[12px]" style="color:var(--muted);">Perfil de empresa: Reparto de agua</p>
-        <div class="flex gap-4 text-[13px]">
-          <label class="flex items-center gap-2"><%= f.check_box :water_20l_enabled %> Bidón 20 L</label>
-          <label class="flex items-center gap-2"><%= f.check_box :water_12l_enabled %> Bidón 12 L</label>
+        <p class="text-[12px]" style="color:var(--muted)">Configurá los productos, precios y envases desde el catálogo.</p>
+        <%= link_to "Ir a productos y precios", admin_products_path, class: "btn-link" %>
+      <% elsif @company.water_delivery? || @company.water_enabled? %>
+        <p class="text-[12px]" style="color:var(--muted)">Los precios nuevos se aplican a las próximas visitas.</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label class="rh-field"><span>Precio bidón 20 L (ARS)</span><%= f.number_field :water_price_20l, min: 0, step: 0.01, class: "rh-input" %></label>
+          <label class="rh-field"><span>Precio bidón 12 L (ARS)</span><%= f.number_field :water_price_12l, min: 0, step: 0.01, class: "rh-input" %></label>
         </div>
       <% else %>
-        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :water_enabled %> Habilitar reparto de agua para esta empresa</label>
+        <p class="text-[12px]" style="color:var(--muted)">Esta empresa no usa el módulo de productos de agua.</p>
       <% end %>
-      <% unless @company.water_catalog_only? %>
-      <p class="text-[12px]" style="color:var(--muted);">Los precios se aplican a las próximas visitas; las visitas ya preparadas conservan su valor.</p>
-      <div class="grid grid-cols-2 gap-3">
-        <label class="rh-field"><span>Precio bidón 20 L (ARS)</span><%= f.number_field :water_price_20l, min: 0, step: 0.01, class: "rh-input" %></label>
-        <label class="rh-field"><span>Precio bidón 12 L (ARS)</span><%= f.number_field :water_price_12l, min: 0, step: 0.01, class: "rh-input" %></label>
-      </div>
-      <% end %>
-    </div>
-
-    <hr style="border-color:var(--stroke)">
-
-    <div class="space-y-3">
-      <div class="flex items-center justify-between">
-        <h2 class="text-[16px] font-bold">Depósito / Punto de salida</h2>
-        <button type="button" class="btn-link text-[12.5px]" data-action="location-picker#search">
-          <%= lucide_icon("Search", size: 14) %> Buscar en el mapa
-        </button>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
-        <label class="rh-field sm:col-span-2">
-          <span>Calle</span>
-          <%= f.text_field :depot_street, class: "rh-input", data: { location_picker_target: "street" } %>
-        </label>
-        <label class="rh-field">
-          <span>Altura</span>
-          <%= f.text_field :depot_street_number, class: "rh-input", data: { location_picker_target: "streetNumber" } %>
-        </label>
-        <label class="rh-field">
-          <span>Localidad</span>
-          <%= f.select :depot_locality_id, options_for_select(@localities.map { |l| [ l.label, l.id ] }, @company.depot_locality_id), { include_blank: "Elegir localidad…" }, class: "rh-select", data: { location_picker_target: "locality", locality_select_target: "locality" } %>
-        </label>
-      </div>
-
-      <div data-location-picker-target="mapWarning" hidden role="alert" class="text-[12px]" style="color:var(--amber);">No se pudo cargar el mapa. Podés buscar y seleccionar un domicilio de la lista.</div>
-      <div data-location-picker-target="results" class="space-y-1.5"></div>
-
-      <div class="relative rounded-xl overflow-hidden border" style="height:240px;border-color:var(--ctrl);">
-        <div data-location-picker-target="map" class="w-full h-full"></div>
-      </div>
-
-      <div class="grid grid-cols-2 gap-3">
-        <label class="rh-field">
-          <span>Latitud depósito</span>
-          <%= f.number_field :depot_latitude, step: "any", class: "rh-input", data: { location_picker_target: "lat", action: "change->location-picker#syncFromInputs" } %>
-        </label>
-        <label class="rh-field">
-          <span>Longitud depósito</span>
-          <%= f.number_field :depot_longitude, step: "any", class: "rh-input", data: { location_picker_target: "lon", action: "change->location-picker#syncFromInputs" } %>
-        </label>
-      </div>
-
-      <label class="flex items-center gap-2 text-[13px] font-semibold cursor-pointer">
-        <%= f.check_box :depot_location_confirmed, class: "w-4 h-4", data: { location_picker_target: "confirmed" } %>
-        <span>Ubicación del depósito confirmada manualmente</span>
-      </label>
-    </div>
-
-    <hr style="border-color:var(--stroke)">
-
-    <div class="space-y-4">
-      <h2 class="text-[16px] font-bold">Parámetros de ruteo y flota</h2>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <label class="rh-field">
-          <span>Hora de salida habitual</span>
-          <%= f.time_field :default_departure_time, value: @company.default_departure_time, class: "rh-input" %>
-        </label>
-        <label class="rh-field">
-          <span>Tiempo estimado por parada (minutos)</span>
-          <%= f.number_field :default_service_minutes, min: 0, max: 240, class: "rh-input" %>
-        </label>
-      </div>
-
-    </div>
-
-      <div class="flex justify-end pt-2">
-        <%= f.submit "Guardar configuración", class: "btn-primary" %>
-      </div>
+    </section>
+    <% if @company.water_delivery? %>
+      <hr style="border-color:var(--stroke)">
+      <section class="space-y-3">
+        <h2 class="text-[16px] font-bold">Informe inteligente</h2>
+        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :report_email_enabled, data: { report_preferences_target: "enabled", action: "change->report-preferences#toggle" } %> Recibir por correo</label>
+        <div data-report-preferences-target="options" <%= "hidden" unless @company.report_email_enabled? %> class="space-y-3">
+          <p class="text-[12px]" style="color:var(--muted)">Envío <%= @company.report_email_frequency == "weekly" ? "semanal" : "diario" %> · <%= format("%02d:00", @company.report_email_hour) %> h · <%= @company.report_email_days.map { |day| %w[Lunes Martes Miércoles Jueves Viernes Sábado Domingo][day - 1] }.join(", ") %> (hora local).</p>
+          <p class="text-[13px] font-semibold">Destinatarios: administradores activos</p>
+          <div class="flex flex-wrap gap-3 text-[13px]">
+            <% @company.admins.where(active: true).order(:name).each do |admin| %>
+              <label class="flex items-center gap-1"><%= check_box_tag "company[report_email_recipients][]", admin.email_address, @company.report_email_recipients.include?(admin.email_address) %><%= admin.name %></label>
+            <% end %>
+          </div>
+          <%= hidden_field_tag "company[report_email_recipients][]", "" %>
+        </div>
+      </section>
     <% end %>
-  </div>
+    <div class="flex justify-end pt-2"><%= f.submit "Guardar cambios", class: "btn-primary" %></div>
+  <% end %>
 </div>

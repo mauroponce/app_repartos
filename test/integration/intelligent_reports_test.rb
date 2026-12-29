@@ -43,7 +43,7 @@ class IntelligentReportsTest < ActionDispatch::IntegrationTest
     login(@admin)
     get admin_intelligent_reports_path(kind: "daily", date: @date)
     assert_response :success
-    assert_select "a[href='#{admin_water_accounts_path(filter: 'pending')}']", text: /Saldos iniciales por confirmar/
+    assert_select "a[href='#{admin_customers_path(account: 'pending')}']", text: /Saldos iniciales por confirmar/
     assert_select "a[href*='detail=decline']", text: /Clientes cuyo consumo disminuyó/
     assert_select ".analysis-kpi", text: /1 saldo inicial sin confirmar/
     get admin_intelligent_reports_path(kind: "daily", date: @date, detail: "decline"), headers: { "Turbo-Frame" => "drawer" }
@@ -255,6 +255,17 @@ class IntelligentReportsTest < ActionDispatch::IntegrationTest
     assert_equal 1000, data.dig(:metrics, :prior_debt_collections)
   end
 
+  test "detalle de deuda al cierre ordena importes históricos de mayor a menor" do
+    second = @company.customers.create!(name: "Mayor deuda", street: "Alsina", locality: @customer.locality,
+      water_account_opening_known: true)
+    @company.water_account_entries.create!(customer: @customer, actor: @admin, kind: "opening", amount: 100, created_at: @date.noon)
+    @company.water_account_entries.create!(customer: second, actor: @admin, kind: "opening", amount: 500, created_at: @date.noon)
+    source = IntelligentReports::Source.new(company: @company, from: @date, to: @date)
+    detail = IntelligentReports::Details.new(source: source, key: "debt").call
+    assert_equal [ second.id, @customer.id ], detail.rows.map { |row| row[:id] }
+    assert_equal [ 500, 100 ], detail.rows.map { |row| row[:cells].last[:money] }
+  end
+
   test "muestra pedidos próximos sin contarlos como ventas realizadas" do
     stop = @company.stops.create!(customer: @customer, scheduled_date: @date + 3.days,
       water_planned_20l: 2, water_unit_price_20l: 1000, water_unit_price_12l: 600)
@@ -352,7 +363,7 @@ class IntelligentReportsTest < ActionDispatch::IntegrationTest
     login(@admin)
     get admin_intelligent_reports_path(kind: "daily", date: @date, detail: "transfers"), headers: { "Turbo-Frame" => "drawer" }
     assert_response :success
-    assert_select "a[href=?]", admin_water_account_path(payment.customer_id)
+    assert_select "a[href=?]", history_admin_customer_path(payment.customer_id)
     payment.update!(status: "confirmed", reviewed_by: @admin, reviewed_at: Time.current)
     assert_not build_report[:attention].any? { |item| item[:key] == "transfers" }
   end

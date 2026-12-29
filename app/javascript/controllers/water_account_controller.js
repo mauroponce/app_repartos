@@ -22,7 +22,12 @@ export default class extends Controller {
   static values = {
     balance: Number,
     openingKnown: Boolean,
-    directUploadUrl: String
+    directUploadUrl: String,
+    autoOpen: Boolean
+  }
+
+  connect() {
+    if (this.autoOpenValue) this.openPayment()
   }
 
   openPayment() {

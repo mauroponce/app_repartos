@@ -19,6 +19,16 @@ module SuperAdmin
         @company.dynamic_delivery_enabled = true
         @company.water_20l_enabled = false
         @company.water_12l_enabled = false
+        @company.assign_attributes(
+          driver_orders_enabled: true, driver_spontaneous_sales_enabled: true,
+          driver_independent_collections_enabled: true, driver_customer_creation_enabled: true,
+          driver_customer_recurrence_enabled: false, commercial_suggestions_enabled: true,
+          load_control_mode: "off", commercial_min_purchases: 4,
+          commercial_delay_multiplier: 1.5, default_departure_time: "08:00",
+          default_service_minutes: 5, report_email_enabled: false,
+          report_email_frequency: "daily", report_email_hour: 19,
+          report_email_recipients: []
+        )
       end
       @provinces = Locality.provinces_list
       admin_attrs = params.fetch(:admin, {}).permit(:name, :email_address, :password)
@@ -62,13 +72,24 @@ module SuperAdmin
     def update
       return head :unprocessable_entity if params.fetch(:company, {}).key?(:business_type)
 
-      @company.assign_attributes(company_params)
-      address_changed = @company.depot_street_changed? || @company.depot_street_number_changed? || @company.depot_locality_id_changed?
+      requested = company_params
+      old_suggestions_enabled = @company.commercial_suggestions_enabled?
+      old_load_control_mode = @company.load_control_mode
+      @company.assign_attributes(requested)
+      address_changed = @company.will_save_change_to_depot_street? || @company.will_save_change_to_depot_street_number? ||
+        @company.will_save_change_to_depot_locality_id? || @company.will_save_change_to_province_name?
       if address_changed
         @company.assign_attributes(depot_latitude: nil, depot_longitude: nil, depot_location_confirmed: false)
       end
 
-      if @company.save(context: :onboarding)
+      if @company.load_control_mode != old_load_control_mode && load_control_change_blocked?
+        @company.errors.add(:load_control_mode, "no se puede cambiar con rutas operativas o pendientes de rendición, u operaciones sin conciliar. Coordiná el cambio antes de la próxima jornada.")
+        saved = false
+      else
+        saved = @company.save(context: :onboarding)
+      end
+      if saved
+        RefreshCommercialOpportunitiesJob.perform_later(@company.id) if !old_suggestions_enabled && @company.commercial_suggestions_enabled?
         Companies::LocateDepot.call(@company) if address_changed
         redirect_to super_admin_companies_path, notice: "Empresa actualizada."
       else
@@ -114,12 +135,39 @@ module SuperAdmin
     end
 
     def company_params
-      # Los parámetros de ruteo (salida, min. por parada, retorno) se editan en Configuración.
       base = [ :name, :province_name, :depot_street, :depot_street_number, :depot_locality_id ]
       if action_name == "create"
         base << :business_type
+      else
+        base.concat([ :default_departure_time, :default_service_minutes ])
+        if @company.water_delivery?
+          base.concat([ :driver_orders_enabled, :driver_spontaneous_sales_enabled,
+            :driver_independent_collections_enabled, :driver_customer_creation_enabled,
+            :driver_customer_recurrence_enabled, :load_control_mode,
+            :commercial_suggestions_enabled, :commercial_min_purchases,
+            :commercial_delay_multiplier, :report_email_frequency, :report_email_hour ])
+          base.concat([ :water_20l_enabled, :water_12l_enabled ]) unless @company.water_catalog_only?
+          base << { report_email_days: [] }
+        else
+          base.concat([ :water_enabled, :water_price_20l, :water_price_12l ])
+        end
       end
-      params.require(:company).permit(*base)
+      permitted = params.require(:company).permit(*base)
+      if permitted[:report_email_days]
+        permitted[:report_email_days] = permitted[:report_email_days].reject(&:blank?).map(&:to_i).uniq
+      end
+      permitted
+    end
+
+    def load_control_change_blocked?
+      routes = @company.delivery_routes.where(status: %w[published in_progress])
+      worked = @company.stops.select(:delivery_route_id)
+      paid = @company.water_payments.select(:delivery_route_id)
+      pending_reconciliations = @company.delivery_routes.where(status: "completed")
+        .where(id: worked).or(@company.delivery_routes.where(status: "completed", id: paid))
+        .where.not(id: @company.route_reconciliations.select(:delivery_route_id))
+      unresolved_operations = @company.sync_operations.where(status: %w[conflict rejected], resolved_at: nil)
+      routes.exists? || pending_reconciliations.exists? || unresolved_operations.exists?
     end
   end
 end

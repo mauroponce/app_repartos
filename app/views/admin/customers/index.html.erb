@@ -9,7 +9,7 @@
     end
     indicator = @sort == key ? (@direction == "asc" ? "↑" : "↓") : "↕"
     link_to safe_join([ label, tag.span(indicator, "aria-hidden": true) ], " "),
-      admin_customers_path(q: @query, recurrence: @recurrence, containers: @container_filter, container_type_id: params[:container_type_id], from: params[:from], to: params[:to], sort: key, direction: direction),
+      admin_customers_path(q: @query, recurrence: @recurrence, account: @account_filter, containers: @container_filter, container_type_id: params[:container_type_id], from: params[:from], to: params[:to], sort: key, direction: direction),
       data: { turbo_frame: "_top" },
       class: "inline-flex items-center gap-1 text-inherit no-underline hover:underline"
   end
@@ -35,6 +35,7 @@
         <%= hidden_field_tag :sort, @sort %>
         <%= hidden_field_tag :direction, @direction %>
         <%= hidden_field_tag :recurrence, @recurrence if @recurrence != "all" %>
+        <%= hidden_field_tag :account, @account_filter if @account_filter %>
         <%= hidden_field_tag :containers, @container_filter if @container_filter %>
         <div class="relative flex-1 min-w-0 max-w-md">
           <%= search_field_tag :q, @query, placeholder: "Buscar por nombre, calle o localidad…", aria: { label: "Buscar por nombre, calle o localidad" }, class: "rh-input",
@@ -54,9 +55,9 @@
     </div>
     <%= turbo_frame_tag "customers-results", data: { turbo_action: "advance" } do %>
     <span data-customer-count="<%= @total %>" hidden></span>
-    <% if @recurrence != "all" || @container_filter %>
-      <% labels = { "with" => "Con reparto recurrente", "without" => "Sin reparto recurrente", "known" => "Con envases registrados", "unknown" => "Cantidad inicial desconocida", "review" => "Cantidades para revisar", "reconcile" => "Pendiente de conciliación", "recover" => "Oportunidades de recuperación", "increase" => "Aumento reciente" } %>
-      <% filter_labels = [labels[@recurrence], labels[@container_filter], @filter_container_type&.name] %>
+    <% if @recurrence != "all" || @container_filter || @account_filter %>
+      <% labels = { "with" => "Con reparto recurrente", "without" => "Sin reparto recurrente", "known" => "Con envases registrados", "unknown" => "Cantidad inicial desconocida", "review" => "Cantidades para revisar", "reconcile" => "Pendiente de conciliación", "recover" => "Oportunidades de recuperación", "increase" => "Aumento reciente", "debt" => "Clientes con deuda actual", "credit" => "Clientes con saldo a favor", "pending" => "Saldo inicial pendiente de confirmar", "transfers" => "Transferencias por confirmar" } %>
+      <% filter_labels = [labels[@recurrence], labels[@container_filter], labels[@account_filter], @filter_container_type&.name] %>
       <% filter_labels << "#{es_date(@filter_from)} al #{es_date(@filter_to)}" if @filter_from %>
       <div class="px-5 py-2 border-b flex items-center gap-2 flex-wrap text-[12.5px]" style="border-color:var(--stroke);color:var(--muted);">
         <span>Filtro aplicado: <%= filter_labels.compact.join(" · ") %></span>
@@ -94,7 +95,7 @@
                     <% balance = @account_balances.fetch(c.id, 0).to_d %>
                     <% balance_label = if !c.water_account_opening_known? then "Por confirmar" elsif balance.positive? then "#{format_ars(balance)} de deuda" elsif balance.negative? then "#{format_ars(balance.abs)} a favor" else "Al día · $0" end %>
                     <% balance_color = !c.water_account_opening_known? ? "var(--amber)" : balance.positive? ? "var(--danger)" : "var(--ok)" %>
-                    <%= link_to balance_label, admin_water_account_path(c), title: balance_label, class: "block truncate text-[12.5px] font-semibold", style: "color:#{balance_color}", data: { turbo_frame: "_top" } %>
+                    <%= link_to balance_label, history_admin_customer_path(c, listing: request.query_parameters), title: balance_label, class: "block truncate text-[12.5px] font-semibold", style: "color:#{balance_color}", data: { turbo_frame: "_top" } %>
                   <% else %><span style="color:var(--muted);">—</span><% end %>
                 </td>
                 <td>
@@ -123,6 +124,12 @@
                           data: { turbo_frame: "drawer", action: "click->dropdown#close" },
                           class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5",
                           style: "color:var(--text)" %>
+                    <% if current_company.water_delivery? %>
+                      <%= link_to "Historial", history_admin_customer_path(c, listing: request.query_parameters), role: "menuitem", data: { turbo_frame: "_top" }, class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5", style: "color:var(--text)" %>
+                      <%= link_to "Registrar cobro", history_admin_customer_path(c, listing: request.query_parameters, pay: 1), role: "menuitem", data: { turbo_frame: "_top" }, class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5", style: "color:var(--text)" %>
+                      <%= link_to "Gestionar envases", water_balance_admin_customer_path(c), role: "menuitem", data: { turbo_frame: "_top" }, class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5", style: "color:var(--text)" %>
+                    <% end %>
+                    <%= link_to "Programar visita", new_admin_stop_path(customer_id: c.id), role: "menuitem", data: { turbo_frame: "drawer" }, class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5", style: "color:var(--text)" %>
                     <%= button_to (c.active? ? "Desactivar" : "Activar"),
                           toggle_active_admin_customer_path(c),
                           method: :patch,
@@ -139,7 +146,7 @@
       </div>
     <% else %>
       <div class="p-12 text-center">
-        <div class="font-bold text-[15px] mb-1"><%= (@query.present? || @recurrence != "all" || @container_filter) ? "Sin coincidencias" : "Todavía no cargaste clientes" %></div>
+        <div class="font-bold text-[15px] mb-1"><%= (@query.present? || @recurrence != "all" || @container_filter || @account_filter) ? "Sin coincidencias" : "Todavía no cargaste clientes" %></div>
         <p class="text-[13px] mb-5" style="color:var(--muted);">Cargá tu primer cliente manualmente.</p>
         <div class="inline-flex gap-2">
           <%= link_to "Agregar cliente", new_admin_customer_path, data: { turbo_frame: "drawer" }, class: "btn-primary" %>
@@ -150,8 +157,8 @@
         <nav class="flex items-center justify-between gap-3 px-5 py-4 border-t" style="border-color:var(--stroke);" aria-label="Páginas de clientes">
           <span class="text-[12.5px]" style="color:var(--muted);">Página <%= @page %> de <%= (@total.to_f / 20).ceil %></span>
           <div class="flex gap-2">
-            <% if @page > 1 %><%= link_to "Anterior", admin_customers_path(q: @query, recurrence: @recurrence, sort: @sort, direction: @direction, containers: params[:containers], container_type_id: params[:container_type_id], from: params[:from], to: params[:to], page: @page - 1), class: "btn-ghost" %><% end %>
-            <% if @page * 20 < @total %><%= link_to "Siguiente", admin_customers_path(q: @query, recurrence: @recurrence, sort: @sort, direction: @direction, containers: params[:containers], container_type_id: params[:container_type_id], from: params[:from], to: params[:to], page: @page + 1), class: "btn-ghost" %><% end %>
+          <% if @page > 1 %><%= link_to "Anterior", admin_customers_path(q: @query, recurrence: @recurrence, account: @account_filter, sort: @sort, direction: @direction, containers: params[:containers], container_type_id: params[:container_type_id], from: params[:from], to: params[:to], page: @page - 1), class: "btn-ghost" %><% end %>
+          <% if @page * 20 < @total %><%= link_to "Siguiente", admin_customers_path(q: @query, recurrence: @recurrence, account: @account_filter, sort: @sort, direction: @direction, containers: params[:containers], container_type_id: params[:container_type_id], from: params[:from], to: params[:to], page: @page + 1), class: "btn-ghost" %><% end %>
           </div>
         </nav>
       <% end %>

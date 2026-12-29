@@ -71,12 +71,12 @@ Rails.application.routes.draw do
     get "historial", to: "history#legacy", as: :history
     get "repartos/reportes", to: "history#index", as: :reports
     get "analizar/informe", to: "intelligent_reports#index", as: :intelligent_reports
-    get "cuentas", to: "water_accounts#index", as: :water_accounts
+    get "cuentas", to: "water_accounts#legacy_index", as: :water_accounts
     get "cuentas/exportar", to: "water_accounts#export_customers", as: :export_water_accounts
     get "cuentas/movimientos/exportar", to: "water_accounts#export_movements", as: :export_water_movements
     get "visitas-agua/exportar", to: "water_accounts#export_visits", as: :export_water_visits
     get "productos-agua/exportar", to: "water_accounts#export_products", as: :export_water_products
-    get "cuentas/:customer_id", to: "water_accounts#show", as: :water_account
+    get "cuentas/:customer_id", to: "water_accounts#legacy_show", as: :water_account
     post "cuentas/:customer_id/comprobantes-directos", to: "water_accounts#direct_upload_receipt", as: :water_account_receipt_uploads
     post "cuentas/:customer_id/pagos", to: "water_accounts#create_payment", as: :water_account_payments
     post "cuentas/:customer_id/ajustes", to: "water_accounts#create_adjustment", as: :water_account_adjustments
@@ -130,6 +130,7 @@ Rails.application.routes.draw do
       end
       member do
         patch :toggle_active
+        get :history, path: "historial", to: "water_accounts#show"
         get :water_balance, path: "envases"
         patch :correct_water_balance, path: "envases/corregir"
       end

@@ -38,17 +38,19 @@ class DemoWaterTest < ApplicationSystemTestCase
     assert_selector "h1", text: "Repartos"
     save_screenshot(screenshots.join("seguimiento.png"))
     visit admin_water_accounts_path
-    assert_text "Cobranzas"
-    save_screenshot(screenshots.join("cobranzas-desktop.png"))
+    assert_current_path admin_customers_path
+    assert_text "Clientes"
+    save_screenshot(screenshots.join("clientes-desktop.png"))
     visit admin_water_account_path(company.customers.first)
-    assert_text "Cuenta corriente"
-    save_screenshot(screenshots.join("cuenta-cliente-desktop.png"))
+    assert_current_path history_admin_customer_path(company.customers.first)
+    assert_text "Historial de movimientos"
+    save_screenshot(screenshots.join("historial-cliente-desktop.png"))
     visit admin_water_accounts_path
     page.driver.browser.manage.window.resize_to(390, 844)
-    save_screenshot(screenshots.join("cobranzas-mobile.png"))
+    save_screenshot(screenshots.join("clientes-mobile.png"))
     visit admin_water_account_path(company.customers.first)
-    assert_text "Cuenta corriente"
-    save_screenshot(screenshots.join("cuenta-cliente-mobile.png"))
+    assert_text "Historial de movimientos"
+    save_screenshot(screenshots.join("historial-cliente-mobile.png"))
 
     using_session(:driver) do
       visit login_path
@@ -82,7 +84,7 @@ class DemoWaterTest < ApplicationSystemTestCase
 
     transfer = company.water_payments.find_by!(method: "transfer", status: "pending")
     visit admin_water_account_path(transfer.customer)
-    assert_text "Transferencias a revisar"
+    assert_text "transferencia pendiente"
     within(".wa-pending-item", text: transfer.reference) { click_button "Confirmar" }
     assert_text "Transferencia revisada."
     assert_equal "confirmed", transfer.reload.status

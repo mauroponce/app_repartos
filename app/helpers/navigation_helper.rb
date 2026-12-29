@@ -26,8 +26,7 @@ module NavigationHelper
         path: admin_customers_path,
         controllers: %w[customers customer_imports water_accounts],
         items: [
-          { label: "Clientes", path: admin_customers_path, icon: "Store", controllers: %w[customers customer_imports] },
-          *(current_company&.water_delivery? ? [ { label: "Cobranzas", path: admin_water_accounts_path, icon: "Wallet", controllers: %w[water_accounts] } ] : [])
+          { label: "Clientes", path: admin_customers_path, icon: "Store", controllers: %w[customers customer_imports water_accounts] }
         ]
       },
       {

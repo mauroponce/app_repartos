@@ -23,7 +23,7 @@ module IntelligentReportsHelper
 
   def analysis_record_path(row)
     case row[:target]
-    when "account" then admin_water_account_path(row[:id])
+    when "account" then history_admin_customer_path(row[:id])
     when "customer" then edit_admin_customer_path(row[:id])
     when "stop" then edit_admin_stop_path(row[:id])
     when "reconciliation" then reconciliation_admin_delivery_route_path(row[:id])

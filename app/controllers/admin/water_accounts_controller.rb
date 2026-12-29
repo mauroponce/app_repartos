@@ -7,6 +7,16 @@ module Admin
     before_action :require_water_profile!
     before_action :set_listing_context, only: %i[show create_payment create_adjustment review_transfer confirm_opening]
 
+    def legacy_index
+      filters = { "debt" => "debt", "credit" => "credit", "pending" => "pending", "transfers" => "transfers" }
+      redirect_to admin_customers_path(account: filters[params[:filter]]), status: :see_other
+    end
+
+    def legacy_show
+      customer = current_company.customers.find(params[:customer_id])
+      redirect_to history_admin_customer_path(customer), status: :see_other
+    end
+
     def index
       @query = params[:q].to_s.strip
       @filter = params[:filter].presence_in(%w[debt all current credit pending transfers]) || "debt"
@@ -59,7 +69,7 @@ module Admin
     end
 
     def show
-      @customer = current_company.customers.find(params[:customer_id])
+      @customer = current_company.customers.find(params[:id])
       @account_balance = @customer.water_account_balance
       @pending_amount = @customer.water_pending_transfers
       @account_status_label = if !@customer.water_account_opening_known?
@@ -71,40 +81,13 @@ module Admin
       else
         "Cuenta al día"
       end
-      @entries = @customer.water_account_entries.includes(:actor, { stop: [ :stop_product_lines, :sync_operations ] }, payment: [ :actor, :delivery_route, { receipt_attachment: :blob } ]).order(id: :desc).limit(100).to_a
-      running = @account_balance
-      @running_balances = @entries.to_h do |entry|
-        balance_after = running
-        running -= entry.amount
-        [ entry.id, balance_after ]
-      end
-      @projected_balance = @account_balance - @pending_amount
-      @movement_filter = params[:filter].presence_in(%w[all charge payment adjust]) || "all"
-      @payments = @customer.water_payments.where(status: %w[pending rejected]).includes(:actor, :reviewed_by, :delivery_route, receipt_attachment: :blob).order(id: :desc).limit(100).to_a
-      @pending_payments = @payments.select { |payment| payment.method == "transfer" && payment.status == "pending" }
-      @account_history = (
-        @entries.map { |entry| { entry: entry, payment: entry.payment, date: entry.occurred_at, id: entry.id } } +
-        @payments.map do |payment|
-          { entry: nil, payment: payment, date: payment.received_at, id: payment.id }
-        end
-      ).sort_by { |item| [ item[:date], item[:id] ] }.reverse
-      @visible_history = case @movement_filter
-      when "charge" then @account_history.select { |item| item[:entry] && %w[opening sale].include?(item[:entry].kind) }
-      when "payment" then @account_history.select { |item| item[:entry].nil? || item[:entry].kind == "payment" }
-      when "adjust" then @account_history.select { |item| item[:entry] && %w[adjustment reversal].include?(item[:entry].kind) }
-      else @account_history
-      end
-      @account_filter = if @pending_amount.positive?
-        "pending"
-      elsif !@customer.water_account_opening_known?
-        nil
-      elsif @account_balance.positive?
-        "debt"
-      elsif @account_balance.zero?
-        "current"
-      end
+      @pending_payments = @customer.water_payments.where(method: "transfer", status: "pending").includes(:actor, receipt_attachment: :blob).order(received_at: :desc, id: :desc).limit(20).to_a
+      @pending_payments_count = @customer.water_payments.where(method: "transfer", status: "pending").count
+      @container_balances = @customer.customer_container_balances.index_by(&:returnable_container_type_id)
+      @history = Water::CustomerHistory.new(customer: @customer, filter: params[:filter], page: params[:page]).call
       @last_payment_at = @customer.water_payments.where(status: "confirmed").maximum(:received_at)
       @recent_stops = current_company.stops.where(customer: @customer).order(scheduled_date: :desc, id: :desc).limit(25)
+      render :history
     end
 
     def create_payment
@@ -174,9 +157,9 @@ module Admin
       payment = current_company.water_payments.find(params[:id])
       Water::ReviewTransfer.new(payment: payment, reviewer: current_user,
         decision: params[:decision], reason: params[:reason]).call
-      redirect_to admin_water_account_path(payment.customer, listing: @listing_context.presence), notice: "Transferencia revisada."
+      redirect_to history_admin_customer_path(payment.customer, listing: @listing_context.presence), notice: "Transferencia revisada."
     rescue Water::ReviewTransfer::InvalidReview, ActiveRecord::RecordInvalid => e
-      redirect_to admin_water_account_path(payment.customer, listing: @listing_context.presence), alert: e.message
+      redirect_to history_admin_customer_path(payment.customer, listing: @listing_context.presence), alert: e.message
     end
 
     def confirm_opening
@@ -184,9 +167,9 @@ module Admin
       Water::ConfirmAccountOpening.new(customer: customer, actor: current_user,
         amount: params[:amount], direction: params[:direction],
         office_request_id: params[:office_request_id]).call
-      redirect_to admin_water_account_path(customer, listing: @listing_context.presence), notice: "Saldo de cuenta confirmado."
+      redirect_to history_admin_customer_path(customer, listing: @listing_context.presence), notice: "Saldo de cuenta confirmado."
     rescue Water::ConfirmAccountOpening::InvalidOpening, Water::AdjustAccount::InvalidAdjustment => e
-      redirect_to admin_water_account_path(params[:customer_id], listing: @listing_context.presence), alert: e.message
+      redirect_to history_admin_customer_path(params[:customer_id], listing: @listing_context.presence), alert: e.message
     end
 
     def export_customers
@@ -336,18 +319,20 @@ module Admin
     end
 
     def permitted_listing_context(raw)
-      values = raw.permit(:filter, :q, :usual_driver_id, :sort, :page).to_h
-      values.delete("filter") unless values["filter"].in?(%w[debt all current credit pending transfers])
-      values.delete("sort") unless values["sort"].in?(%w[debt name balance last_payment])
-      values.delete("usual_driver_id") unless values["usual_driver_id"].to_s.match?(/\A(?:none|\d+)\z/)
+      values = raw.permit(:account, :q, :sort, :direction, :recurrence, :containers, :container_type_id, :from, :to, :page).to_h
+      values.delete("account") unless values["account"].in?(%w[debt credit pending transfers])
+      values.delete("sort") unless values["sort"].in?(%w[created_at name locality])
+      values.delete("direction") unless values["direction"].in?(%w[asc desc])
+      values.delete("recurrence") unless values["recurrence"].in?(%w[with without])
+      values.delete("containers") unless values["containers"].in?(%w[known unknown review reconcile recover increase])
+      values.delete("container_type_id") unless values["container_type_id"].to_s.match?(/\A\d+\z/)
+      %w[from to].each { |key| values.delete(key) unless values[key].to_s.match?(/\A\d{4}-\d{2}-\d{2}\z/) }
       values.delete("page") unless values["page"].to_s.match?(/\A[1-9]\d*\z/)
       values
     end
 
     def payment_return_path(customer)
-      return admin_water_account_path(customer, listing: @listing_context.presence) unless params[:return_to_listing] == "1"
-
-      admin_water_accounts_path(permitted_listing_context(params))
+      history_admin_customer_path(customer, listing: @listing_context.presence)
     end
 
     def receipt_blob_for

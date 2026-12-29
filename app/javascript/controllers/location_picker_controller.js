@@ -2,7 +2,7 @@ import { Controller } from "@hotwired/stimulus"
 import { createMapLibreMap, maplibregl } from "lib/maplibre_setup"
 
 export default class extends Controller {
-  static targets = ["map", "panel", "street", "streetNumber", "locality", "lat", "lon", "confirmed", "precision", "results", "mapWarning"]
+  static targets = ["map", "panel", "street", "streetNumber", "locality", "lat", "lon", "confirmed", "precision", "results", "mapWarning", "status"]
   static values = {
     lookupUrl: String,
     centerLat: { type: Number, default: -34.6037 },
@@ -53,7 +53,7 @@ export default class extends Controller {
       })
 
       if (hasInitial) {
-        this.placePin(initialLat, initialLon, false)
+        this.placePin(initialLat, initialLon, null)
       }
 
       this.map.on("click", (e) => {
@@ -97,6 +97,7 @@ export default class extends Controller {
     this.pin?.remove()
     this.pin = null
     if (this.hasResultsTarget) this.resultsTarget.innerHTML = ""
+    this.updateStatus()
   }
 
   async search() {
@@ -186,11 +187,12 @@ export default class extends Controller {
     this.latTarget.value = fixedLat
     this.lonTarget.value = fixedLon
 
-    if (markManual && this.hasConfirmedTarget) {
-      if (this.confirmedTarget.type === "hidden") this.confirmedTarget.value = "1"
-      else this.confirmedTarget.checked = true
+    if (markManual !== null && this.hasConfirmedTarget) {
+      if (this.confirmedTarget.type === "hidden") this.confirmedTarget.value = markManual ? "1" : "0"
+      else this.confirmedTarget.checked = markManual
     }
     if (markManual && this.hasPrecisionTarget) this.precisionTarget.value = "manual"
+    this.updateStatus()
 
     if (!this.map) return
 
@@ -208,6 +210,7 @@ export default class extends Controller {
           else this.confirmedTarget.checked = true
         }
         if (this.hasPrecisionTarget) this.precisionTarget.value = "manual"
+        this.updateStatus()
       })
     } else {
       this.pin.setLngLat([parseFloat(fixedLon), parseFloat(fixedLat)])
@@ -216,6 +219,13 @@ export default class extends Controller {
 
   renderMessage(text) {
     this.resultsTarget.innerHTML = `<div class="text-[12px]" style="color:var(--muted);">${this.escape(text)}</div>`
+  }
+
+  updateStatus() {
+    if (!this.hasStatusTarget) return
+    const located = this.latTarget.value !== "" && this.lonTarget.value !== ""
+    const confirmed = this.hasConfirmedTarget && (this.confirmedTarget.type === "hidden" ? this.confirmedTarget.value === "1" : this.confirmedTarget.checked)
+    this.statusTarget.textContent = !located ? "Sin ubicación" : confirmed ? "Ubicación confirmada" : "Ubicación pendiente de confirmar"
   }
 
   escape(text) {

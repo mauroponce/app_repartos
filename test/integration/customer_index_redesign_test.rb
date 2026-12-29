@@ -25,10 +25,10 @@ class CustomerIndexRedesignTest < ActionDispatch::IntegrationTest
     assert_select "table[aria-label='Clientes'] th", text: "Saldo"
     assert_select "table[aria-label='Clientes'] th", text: "Fecha Creación", count: 0
     assert_select "a[href=?]", edit_admin_customer_path(debt), text: "Deudor"
-    assert_select "a[href=?]", admin_water_account_path(debt), text: /\$1\.250 de deuda/
-    assert_select "a[href=?]", admin_water_account_path(current), text: "Al día · $0"
-    assert_select "a[href=?]", admin_water_account_path(credit), text: "$400 a favor"
-    assert_select "a[href=?]", admin_water_account_path(unknown), text: "Por confirmar"
+    assert_select "a[href=?]", history_admin_customer_path(debt), text: /\$1\.250 de deuda/
+    assert_select "a[href=?]", history_admin_customer_path(current), text: "Al día · $0"
+    assert_select "a[href=?]", history_admin_customer_path(credit), text: "$400 a favor"
+    assert_select "a[href=?]", history_admin_customer_path(unknown), text: "Por confirmar"
     assert_select "input[name='customer_ids[]']", count: 4
     assert_select "input[aria-label='Seleccionar todos los clientes visibles']", count: 1
     assert_select "[data-controller='dropdown']", count: 4

@@ -13,4 +13,12 @@
   <% else %><div><dt>Otros medios registrados</dt><dd><%= analysis_money(metrics[:other_collections]) %></dd></div><% end %>
   </dl>
   <% if water %><p class="analysis-footnote">¹ Incluidas en efectivo y transferencias confirmadas. Las transferencias pendientes quedan fuera del total confirmado. Los clientes sin apertura conocida quedan fuera de la deuda.</p><details class="analysis-footnote"><summary>Imputación de cobros y ventas a crédito</summary><p>Cobros aplicables a deuda previa: <%= analysis_money(metrics[:prior_debt_collections]) %>, limitados por cliente al saldo conocido al inicio. Ventas no cubiertas por cobros en esas visitas: <%= analysis_money(metrics[:credit_sales]) %> (estimación; no es imputación contable por factura).</p></details><% else %><p class="analysis-footnote">Este perfil registra cobros por visita; no dispone de confirmación de transferencias ni cuenta corriente.</p><% end %>
+  <% if water %><div class="flex gap-3 flex-wrap mt-3 text-[13px]">
+    <%= link_to "Clientes con deuda actual", admin_customers_path(account: "debt"), class: "analysis-link" %>
+    <%= link_to "Clientes con saldo a favor", admin_customers_path(account: "credit"), class: "analysis-link" %>
+    <%= link_to "Saldos iniciales por confirmar", admin_customers_path(account: "pending"), class: "analysis-link" %>
+    <%= link_to "Transferencias por confirmar", admin_customers_path(account: "transfers"), class: "analysis-link" %>
+    <%= link_to "Exportar cartera actual", admin_export_water_accounts_path(format: :csv), class: "analysis-link" %>
+    <%= link_to "Exportar movimientos", admin_export_water_movements_path(format: :csv), class: "analysis-link" %>
+  </div><p class="analysis-footnote">Los filtros de Clientes muestran saldos actuales. La deuda al cierre corresponde al período seleccionado.</p><% end %>
 </section>
