@@ -1756,9 +1756,9 @@ export default class extends Controller {
     const usualWater = [[stop.water_planned_20l, "20 L"], [stop.water_planned_12l, "12 L"]].filter(([quantity]) => Number(quantity) > 0).map(([quantity, size]) => `${quantity} × ${size}`).join(" · ") || "Sin consumo previsto"
     const containerBalances = (stop.container_balances || []).map((balance) => {
       const type = stop.dynamic_catalog?.container_types?.find((item) => Number(item.id) === Number(balance.type_id))
-      return `${this.esc(type?.name || "Envase")}: ${balance.opening_known ? balance.quantity : "sin confirmar"}`
+      return `${this.esc(type?.name || "Envase")}: ${balance.opening_known ? balance.quantity : balance.historical_unverified ? "dato histórico por confirmar" : `variación ${balance.quantity >= 0 ? "+" : ""}${balance.quantity} (inicio desconocido)`}${balance.needs_review ? " · Revisar" : ""}`
     }).join(" · ")
-    const waterSummary = waterProfile ? `<div class="driver-water-summary"><div class="driver-water-consumption"><span>Consumo habitual</span><strong>${stop.dynamic_catalog?.additional_products_enabled ? (stop.dynamic_catalog.products.filter((p) => Number(p.planned_quantity) > 0).map((p) => `${this.esc(p.name)} × ${p.planned_quantity}`).join(" · ") || "Sin consumo previsto") : usualWater}</strong></div><div class="driver-water-stats"><div><span>${stop.local_account_projection ? "Saldo proyectado" : "Deuda actual"}</span><strong>${stop.account_opening_known === true ? `$${Number(stop.account_balance || 0).toLocaleString("es-AR")}` : "Pendiente de confirmar"}</strong></div>${containerBalances ? `<div><span>Envases en poder</span><strong>${containerBalances}${stop.container_projection_provisional ? " · Provisorio" : ""}</strong></div>` : ""}</div></div>` : ""
+    const waterSummary = waterProfile ? `<div class="driver-water-summary"><div class="driver-water-consumption"><span>Consumo habitual</span><strong>${stop.dynamic_catalog?.additional_products_enabled ? (stop.dynamic_catalog.products.filter((p) => Number(p.planned_quantity) > 0).map((p) => `${this.esc(p.name)} × ${p.planned_quantity}`).join(" · ") || "Sin consumo previsto") : usualWater}</strong></div><div class="driver-water-stats"><div><span>${stop.local_account_projection ? "Saldo proyectado" : "Deuda actual"}</span><strong>${stop.account_opening_known === true ? `$${Number(stop.account_balance || 0).toLocaleString("es-AR")}` : "Pendiente de confirmar"}</strong></div>${containerBalances ? `<div><span>Envases registrados</span><strong>${containerBalances}${stop.container_projection_provisional ? " · Provisorio" : ""}</strong></div>` : ""}</div></div>` : ""
     const commercial = waterProfile && this.isOperationalDate() ? this.commercialForCustomer(stop.customer_id) : null
     return `
       <article class="rh-card p-4 driver-visit-card" style="--route-color:${ROUTE_COLORS[this.snapshot.routes.indexOf(route) % ROUTE_COLORS.length]};${isClosed ? "opacity:0.86;" : ""}">
@@ -1946,7 +1946,7 @@ export default class extends Controller {
         const previous = balances.find((balance) => balance.type_id === type.id)
         const next = Number(previous?.quantity || 0) + (deliveredByType.get(type.id) || 0) - type.returned
         const provisional = this.findStop(Number(this.stopIdTarget.value))?.container_projection_provisional ? " · Provisorio" : ""
-        const summary = previous?.opening_known ? `Registrados: ${previous.quantity} → ${next}${next < 0 ? " · Revisar diferencia" : ""}${provisional}` : `Saldo inicial sin confirmar${provisional}`
+        const summary = previous?.opening_known ? `Registrados: ${previous.quantity} → ${next}${next < 0 ? " · Revisar diferencia" : ""}${provisional}` : previous?.historical_unverified ? `Dato histórico por confirmar · Anotá la variación de esta visita${provisional}` : `Variación desde inicio desconocido: ${next >= 0 ? "+" : ""}${next}${provisional}`
         return `<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--stroke)"><div class="font-semibold">${this.esc(type.name)}</div>${quantityControl("returned", type.id, type.returned, `Retirados ${type.name}`)}<div class="text-[12px]" style="color:var(--muted)" data-container-summary-id="${type.id}">${summary}</div></div>`
       }).join("")}</details>` : ""}</div>`
   }
@@ -2008,7 +2008,7 @@ export default class extends Controller {
       const previous = stop?.container_balances?.find((balance) => Number(balance.type_id) === type.id)
       const next = Number(previous?.quantity || 0) + (delivered.get(type.id) || 0) - type.returned
       const provisional = stop?.container_projection_provisional ? " · Provisorio" : ""
-      element.textContent = previous?.opening_known ? `Registrados: ${previous.quantity} → ${next}${next < 0 ? " · Revisar diferencia" : ""}${provisional}` : `Saldo inicial sin confirmar${provisional}`
+      element.textContent = previous?.opening_known ? `Registrados: ${previous.quantity} → ${next}${next < 0 ? " · Revisar diferencia" : ""}${provisional}` : previous?.historical_unverified ? `Dato histórico por confirmar · Anotá la variación de esta visita${provisional}` : `Variación desde inicio desconocido: ${next >= 0 ? "+" : ""}${next}${provisional}`
     })
   }
 

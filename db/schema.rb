@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_28_230000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_020000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -138,6 +138,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_230000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.boolean "needs_review", default: false, null: false
+    t.bigint "last_physical_count_movement_id"
+    t.boolean "historical_unverified", default: false, null: false
     t.index ["company_id", "customer_id", "returnable_container_type_id"], name: "index_customer_container_balances_unique", unique: true
     t.index ["company_id", "needs_review"], name: "index_container_balances_review"
     t.index ["company_id", "returnable_container_type_id"], name: "index_customer_container_balances_type"
@@ -1144,7 +1146,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_230000) do
     t.datetime "updated_at", null: false
     t.bigint "returnable_container_type_id"
     t.bigint "water_closure_correction_id"
+    t.bigint "physical_count_reference_id"
+    t.boolean "applied_to_balance", default: true, null: false
     t.index ["actor_id"], name: "index_water_container_movements_on_actor_id"
+    t.index ["company_id", "applied_to_balance"], name: "index_water_movements_reconciliation"
     t.index ["company_id", "customer_id", "returnable_container_type_id", "id"], name: "index_water_movements_customer_type"
     t.index ["company_id", "customer_id", "size_liters", "id"], name: "index_water_movements_on_customer_size"
     t.index ["company_id"], name: "index_water_container_movements_on_company_id"

@@ -139,6 +139,65 @@ class DriverSync::ConcurrentCloseTest < ActiveSupport::TestCase
     end
   end
 
+  test "physical count concurrent with driver synchronization preserves the observed quantity" do
+    water_company = Company.create!(name: "Conteo concurrente", province_name: "Buenos Aires",
+      business_type: "water_delivery", water_price_20l: 1000, water_price_12l: 600)
+    admin = water_company.users.create!(name: "Admin", email_address: "count-admin-#{SecureRandom.hex(5)}@test.com",
+      password: "Password123!", role: "admin")
+    driver = water_company.users.create!(name: "Chofer", email_address: "count-driver-#{SecureRandom.hex(5)}@test.com",
+      password: "Password123!", role: "driver")
+    customer = water_company.customers.create!(name: "Cliente", street: "Maipú", locality: @locality,
+      water_account_opening_known: true)
+    type = water_company.returnable_container_types.find_by!(historical_key: "water_20l")
+    route = water_company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
+    stop = water_company.stops.create!(scheduled_date: Date.current, customer: customer, delivery_route: route,
+      water_planned_20l: 2, water_unit_price_20l: 1000)
+    gate = Queue.new
+    results = Queue.new
+    threads = [
+      Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do
+          gate.pop
+          results << ContainerBalances::SetBalance.call(customer: Customer.find(customer.id), type: type,
+            quantity: 5, actor: admin, reason: "Conteo físico concurrente").quantity
+        end
+      end,
+      Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do
+          gate.pop
+          results << DriverSync::ProcessOperation.new(user: User.find(driver.id), params: {
+            operation_id: SecureRandom.uuid, action: "close_stop", payload: {
+              stop_id: stop.id, payload_version: 2, water_visit_version: stop.water_visit_version,
+              status: "delivered", water_delivered_20l: 2, payments: {} }
+          }).call.operation.status
+        end
+      end
+    ]
+    2.times { gate << true }
+    threads.each(&:join)
+    assert_equal [ 5, "applied" ], 2.times.map { results.pop }.sort_by(&:to_s)
+    balance = customer.customer_container_balances.find_by!(returnable_container_type: type)
+    assert_equal 5, balance.quantity
+    assert_equal 1, stop.water_container_movements.count
+    assert_equal 1, stop.water_account_entries.where(kind: "sale").count
+    assert_empty ContainerBalances::Audit.new(company: water_company).call.select { |finding| finding.code == "balance_mismatch" }
+  ensure
+    threads&.each(&:join)
+    if water_company&.persisted?
+      WaterAccountEntry.where(company_id: water_company.id).delete_all
+      WaterPayment.where(company_id: water_company.id).delete_all
+      WaterContainerMovement.where(company_id: water_company.id).delete_all
+      CustomerContainerBalance.where(company_id: water_company.id).delete_all
+      SyncOperation.where(company_id: water_company.id).delete_all
+      water_company.stops.destroy_all
+      water_company.delivery_routes.destroy_all
+      water_company.customers.destroy_all
+      water_company.users.destroy_all
+      water_company.incident_causes.destroy_all
+      water_company.destroy!
+    end
+  end
+
   test "administrator reassignment loaded before a close cannot reopen the visit" do
     admin = @company.users.create!(name: "Admin", email_address: "admin-#{SecureRandom.hex(5)}@test.com",
       password: "Password123!", role: "admin")

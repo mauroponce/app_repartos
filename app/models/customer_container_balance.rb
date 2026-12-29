@@ -23,7 +23,8 @@ class CustomerContainerBalance < ApplicationRecord
 
   def dynamic_changes_use_ledger
     return if ledger_write
-    if new_record? || will_save_change_to_quantity? || will_save_change_to_opening_known? || will_save_change_to_needs_review?
+    if new_record? || will_save_change_to_quantity? || will_save_change_to_opening_known? || will_save_change_to_needs_review? ||
+        will_save_change_to_last_physical_count_movement_id? || will_save_change_to_historical_unverified?
       errors.add(:base, "El saldo debe modificarse mediante un movimiento de envases")
     end
   end

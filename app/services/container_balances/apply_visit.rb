@@ -26,16 +26,19 @@ module ContainerBalances
           before = balance.quantity
           after = before + delivered - returned
           delta = after - before
+          pending = ContainerBalances::Reconciliation.pending?(balance: balance, stop: stop)
           unless after.between?(-2_147_483_647, 2_147_483_647) && delta.between?(-2_147_483_648, 2_147_483_647)
             raise InvalidVisit, "La cantidad de envases es demasiado grande."
           end
 
           balance.ledger_write = true
-          balance.update!(quantity: after, needs_review: balance.needs_review? || (balance.opening_known? && after.negative?))
+          balance.update!(quantity: pending ? before : after,
+            needs_review: pending || balance.needs_review? || (balance.opening_known? && after.negative?))
           size = type.historical_key&.delete_prefix("water_")&.delete_suffix("l")&.to_i
           company.water_container_movements.create!(customer: stop.customer, stop: stop, sync_operation: sync_operation,
             actor: actor, returnable_container_type: type, size_liters: size, kind: "closure", delta: delta,
-            balance_before: before, balance_after: after, reason: "Entregados: #{delivered}; retirados: #{returned}")
+            balance_before: before, balance_after: after, applied_to_balance: !pending,
+            reason: "Entregados: #{delivered}; retirados: #{returned}")
         end
       end
     rescue ContainerBalances::VisitQuantities::InvalidVisit => e

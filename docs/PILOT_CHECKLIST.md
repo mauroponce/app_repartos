@@ -15,7 +15,7 @@ Este procedimiento no autoriza un despliegue. Registrar fecha, SHA aprobado, dis
 | Control | Acción y resultado esperado |
 | --- | --- |
 | Empresa | Crear empresa de agua vacía, provincia, localidades, depósito, zona horaria y parámetros operativos. Crear administrador y chofer con cuentas distintas; comprobar aislamiento de otra empresa. |
-| Productos y precios | Configurar agua de 20/12 L, soda y su envase retornable. Registrar unidad, precio general y un precio especial de un cliente. No confundir precio actual con precio congelado de visita. |
+| Productos y precios | Configurar agua de 20/12 L, soda y su envase retornable. Registrar unidad y precio general. No confundir precio actual con precio congelado de visita. |
 | Clientes | Cargar sólo clientes autorizados; revisar domicilio, teléfono y frecuencia. Verificar saldo inicial de cuenta y envases contra la distribuidora, con responsable y fecha. Mantener desconocido lo que no pueda comprobarse. |
 | Ruta | Materializar fecha, asignar chofer y vehículo, revisar paradas y cantidades, ordenar, publicar. Contar visitas y productos contra la planilla. Probar cambio de chofer antes de salir. |
 | Carga | Empezar en modo informativo con conteo físico; registrar carga inicial y reposición real con origen. No habilitar modo estricto hasta conciliar un día completo sin diferencias inexplicadas. |
@@ -27,6 +27,7 @@ Registrar cada caso en una planilla con hora, cliente, resultado esperado, resul
 
 - [ ] Entrega completa: agua y soda, efectivo, transferencia y comprobante; administración ve visita, cuenta, envases y caja correctos. Transferencia queda pendiente hasta su revisión.
 - [ ] Envases: abrir un tipo con cero conocido y otro desconocido; vender un pack con envase compartido, retirar más y menos vacíos que entregados, y retirar sin compra. Confirmar después la cantidad real con motivo. Revisar que una sincronización repetida y dos dispositivos no dupliquen movimientos, y que las operaciones pendientes figuren como provisorias.
+- [ ] Conteo tardío: guardar una entrega sin conexión a las 10 h, confirmar cinco envases físicos a las 14 h y sincronizar a las 18 h. La venta y el cobro se aplican una vez; la cantidad confirmada sigue en cinco y el movimiento queda para conciliación. Repetir con corrección de visita anterior, formulario administrativo desactualizado y exportación CSV. Ejecutar `bin/rails containers:audit COMPANY_ID=...` y revisar todos los hallazgos con responsable.
 - [ ] Entrega parcial y reintento: conservar cobro de la primera visita, registrar cantidades pendientes y próxima fecha; segunda visita cobra sólo lo que corresponda. Sin compra y no entregada no generan ventas ficticias.
 - [ ] Sin conexión: descargar, cortar red, cerrar dos visitas, guardar cobro y comprobante, cerrar y reabrir PWA sin borrar datos, reconectar. Cada operación se aplica una vez; el archivo llega aunque tarde más que la venta. Repetir sincronización y comparar cantidades e importes.
 - [ ] Venta espontánea: cliente sin visita pendiente, agua/soda y envases, ruta correcta. Si existe visita pendiente, abrirla; no crear una duplicada. Una ruta rendida rechaza operaciones nuevas y exige revisión.

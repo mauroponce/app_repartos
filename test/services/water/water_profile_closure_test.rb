@@ -52,12 +52,15 @@ class Water::WaterProfileClosureTest < ActiveSupport::TestCase
     closure.validate!
     closure.apply!
     balance = @customer.customer_container_balances.find_by!(returnable_container_type: @company.returnable_container_types.find_by!(historical_key: "water_20l"))
-    assert_equal(-2, balance.reload.quantity)
+    assert_equal 0, balance.reload.quantity
     assert balance.needs_review?
     assert_equal(-2, @stop.water_container_movements.last.delta)
+    assert_not @stop.water_container_movements.last.applied_to_balance?
+    pending_id = @stop.water_container_movements.last.id
     ContainerBalances::SetBalance.call(customer: @customer, type: balance.returnable_container_type,
       quantity: 0, actor: @admin, reason: "Recuento físico confirmado")
     assert_equal [ 0, false ], [ balance.reload.quantity, balance.needs_review? ]
-    assert_equal 2, @customer.water_container_movements.last.delta
+    assert_equal 0, @customer.water_container_movements.last.delta
+    assert_equal pending_id, @customer.water_container_movements.last.physical_count_reference_id
   end
 end

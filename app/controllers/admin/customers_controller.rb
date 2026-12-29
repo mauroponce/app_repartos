@@ -12,11 +12,12 @@ module Admin
       schedule_customers = current_company.customer_schedules.active.select(:customer_id)
       scope = scope.where(id: schedule_customers) if @recurrence == "with"
       scope = scope.where.not(id: schedule_customers) if @recurrence == "without"
-      if current_company.water_delivery? && %w[known unknown review recover increase].include?(params[:containers])
+      if current_company.water_delivery? && %w[known unknown review reconcile recover increase].include?(params[:containers])
         type_id = current_company.returnable_container_types.find(params[:container_type_id]).id if params[:container_type_id].present?
-        from = Date.iso8601(params[:from].to_s) rescue Date.current.beginning_of_week(:monday)
-        to = Date.iso8601(params[:to].to_s) rescue Date.current
-        from, to = Date.current.beginning_of_week(:monday), Date.current unless from <= to && to <= Date.current && from >= Date.current - 2.years
+        today = Time.current.in_time_zone(current_company.time_zone).to_date
+        from = Date.iso8601(params[:from].to_s) rescue today.beginning_of_week(:monday)
+        to = Date.iso8601(params[:to].to_s) rescue today
+        from, to = today.beginning_of_week(:monday), today unless from <= to && from <= today && from >= today - 2.years
         scope = scope.merge(ContainerBalances::Insights.new(company: current_company,
           from: from, to: to).scope_for(params[:containers], type_id: type_id))
       end
@@ -48,7 +49,31 @@ module Admin
       if current_company.water_delivery?
         @account_balances = current_company.water_account_entries.where(customer_id: @customers.select(:id)).group(:customer_id).sum(:amount)
         @container_balances = current_company.customer_container_balances.where(customer_id: @customers.map(&:id)).includes(:returnable_container_type).group_by(&:customer_id)
+        @last_purchases = current_company.stop_product_lines.joins(:stop).where(stops: { customer_id: @customers.map(&:id) }, operational: true)
+          .where("stop_product_lines.delivered_quantity > 0").group("stops.customer_id").maximum("stops.scheduled_date")
       end
+      return unless request.format.csv?
+      return head :not_found unless current_company.water_delivery?
+
+      require "csv"
+      safe_cell = ->(value) { value.to_s.match?(/\A[=+\-@\t\r]/) ? "'#{value}" : value }
+      types = current_company.returnable_container_types.order(:name, :id).to_a
+      csv = CSV.generate(col_sep: ";", encoding: "UTF-8") do |rows|
+        rows << %w[cliente_id cliente envase cantidad estado revision]
+        scope.in_batches(of: 500) do |batch|
+          customers = batch.to_a
+          balances = current_company.customer_container_balances.where(customer_id: customers.map(&:id))
+            .group_by(&:customer_id).transform_values { |items| items.index_by(&:returnable_container_type_id) }
+          customers.each do |customer|
+            types.each do |type|
+              balance = balances.fetch(customer.id, {})[type.id]
+              rows << [ customer.id, safe_cell.call(customer.display_name), safe_cell.call(type.name), balance&.opening_known? ? balance.quantity : nil,
+                balance&.opening_known? ? "Confirmada" : "Desconocida", balance&.needs_review? ? "Pendiente" : "" ]
+            end
+          end
+        end
+      end
+      send_data "\uFEFF" + csv, filename: "rutahoy-envases-#{Date.current}.csv", type: "text/csv; charset=utf-8"
     end
 
     def suggestions
@@ -160,6 +185,7 @@ module Admin
       return head :not_found unless current_company.water_delivery?
       @container_types = current_company.returnable_container_types.order(:name, :id).to_a
       @container_balances = @customer.customer_container_balances.index_by(&:returnable_container_type_id)
+      @latest_container_movement_ids = @customer.water_container_movements.group(:returnable_container_type_id).maximum(:id)
       @movements = @customer.water_container_movements.includes(:actor, :returnable_container_type, :stop)
       @movements = @movements.where(returnable_container_type_id: current_company.returnable_container_types.find(params[:container_type_id]).id) if params[:container_type_id].present?
       @page = [ params[:page].to_i, 1 ].max
@@ -171,7 +197,8 @@ module Admin
       return head :not_found unless current_company.water_delivery?
       type = current_company.returnable_container_types.find(params[:container_type_id])
       ContainerBalances::SetBalance.call(customer: @customer, type: type, quantity: params[:new_balance],
-        actor: current_user, reason: params[:reason])
+        actor: current_user, reason: params[:reason],
+        expected_movement_id: params[:expected_movement_ids]&.fetch(type.id.to_s, nil))
       redirect_to water_balance_admin_customer_path(@customer), notice: "Saldo de envases registrado."
     rescue ContainerBalances::SetBalance::InvalidBalance, ActiveRecord::RecordInvalid => e
       redirect_to water_balance_admin_customer_path(@customer), alert: e.message

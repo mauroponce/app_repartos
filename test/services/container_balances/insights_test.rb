@@ -28,4 +28,38 @@ class ContainerBalances::InsightsTest < ActiveSupport::TestCase
     assert_equal [ known_customer.id ], insights.scope_for("recover").pluck(:id)
     assert_equal [ unknown_customer.id, missing_customer.id ], insights.scope_for("unknown").order(:id).pluck(:id)
   end
+
+  test "period increase uses each confirmed type and recovery ignores commercial status" do
+    locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Envases períodos")
+    company = Company.create!(name: "Períodos envases", province_name: "Buenos Aires", business_type: "water_delivery",
+      water_price_20l: 1000, water_price_12l: 600)
+    admin = company.users.create!(name: "Admin", email_address: "envases-periodos@test.com", password: "password123", role: "admin")
+    customer = company.customers.create!(name: "Cliente", street: "Mitre", locality: locality)
+    first = company.returnable_container_types.find_by!(historical_key: "water_20l")
+    second = company.returnable_container_types.find_by!(historical_key: "water_12l")
+    date = Time.current.in_time_zone(company.time_zone).to_date
+    travel_to 1.day.ago do
+      [ first, second ].each do |type|
+        ContainerBalances::SetBalance.call(customer: customer, type: type, quantity: 2,
+          actor: admin, reason: "Conteo inicial comprobado")
+      end
+    end
+    stop = company.stops.create!(customer: customer, scheduled_date: date)
+    ContainerBalances::ApplyCorrection.call(stop: stop, actor: admin,
+      deltas: { first.id => 2, second.id => 2 }, reason: "Corrección de visita actual")
+    report = ContainerBalances::Insights.new(company: company, from: date, to: date.end_of_month)
+    assert_equal 0, report.call[:increase_customers]
+    assert_empty report.scope_for("increase")
+    ContainerBalances::ApplyCorrection.call(stop: stop, actor: admin,
+      deltas: { first.id => 1 }, reason: "Corrección adicional actual")
+    company.commercial_opportunities.create!(customer: customer, key: "descartada-envases",
+      kind: "lapsed", status: "dismissed", source_signature: "historica",
+      explanation: "Descartada", suggested_action: "Consultar", generated_at: Time.current)
+    assert_equal 1, report.call[:increase_customers]
+    assert_equal [ customer.id ], report.scope_for("increase").pluck(:id)
+    assert_equal [ customer.id ], report.scope_for("increase", type_id: first.id).pluck(:id)
+    assert_empty report.scope_for("increase", type_id: second.id)
+    assert_equal 1, report.call[:recover_customers]
+    assert_equal [ customer.id ], report.scope_for("recover").pluck(:id)
+  end
 end

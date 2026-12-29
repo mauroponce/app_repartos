@@ -22,13 +22,16 @@ module ContainerBalances
           end
           before = balance.quantity
           after = before + delta
+          pending = ContainerBalances::Reconciliation.pending?(balance: balance, stop: stop)
           raise InvalidCorrection, "La cantidad de envases es demasiado grande." unless after.between?(-2_147_483_647, 2_147_483_647)
           balance.ledger_write = true
-          balance.update!(quantity: after, needs_review: balance.needs_review? || (balance.opening_known? && after.negative?))
+          balance.update!(quantity: pending ? before : after,
+            needs_review: pending || balance.needs_review? || (balance.opening_known? && after.negative?))
           stop.company.water_container_movements.create!(customer: stop.customer, stop: stop, actor: actor,
             water_closure_correction: correction, returnable_container_type: type,
             size_liters: type.historical_key&.delete_prefix("water_")&.delete_suffix("l")&.to_i,
-            kind: "correction", delta: delta, balance_before: before, balance_after: after, reason: reason)
+            kind: "correction", delta: delta, balance_before: before, balance_after: after,
+            applied_to_balance: !pending, reason: reason)
         end
       end
     rescue ArgumentError, TypeError

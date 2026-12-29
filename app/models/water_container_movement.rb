@@ -12,12 +12,19 @@ class WaterContainerMovement < ApplicationRecord
   validates :size_liters, inclusion: { in: [ 12, 20 ] }, allow_nil: true
   validates :kind, inclusion: { in: %w[initial closure correction balance_correction] }
   validates :balance_before, :balance_after, numericality: { only_integer: true }
+  validate :pending_movement_kind
   validate :same_company
   validate :valid_container_type
   before_update :prevent_changes
   before_destroy :prevent_changes, unless: -> { destroyed_by_association.present? }
 
   private
+
+  def pending_movement_kind
+    if !applied_to_balance? && !%w[closure correction].include?(kind)
+      errors.add(:applied_to_balance, "requiere un movimiento de visita")
+    end
+  end
 
   def assign_legacy_type
     return unless company&.water_delivery? && size_liters.present? && returnable_container_type.nil?

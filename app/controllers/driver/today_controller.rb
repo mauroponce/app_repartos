@@ -112,7 +112,8 @@ module Driver
                   dynamic_catalog: @catalog_snapshot.for_stop(stop),
                   container_balances: @container_balances.fetch(stop.customer_id, []).map { |balance|
                     { type_id: balance.returnable_container_type_id, quantity: balance.quantity,
-                      opening_known: balance.opening_known?, needs_review: balance.needs_review? }
+                      opening_known: balance.opening_known?, needs_review: balance.needs_review?,
+                      historical_unverified: balance.historical_unverified? }
                   },
                   water_unit_price_20l: stop.water_unit_price_20l&.to_s("F"),
                   water_unit_price_12l: stop.water_unit_price_12l&.to_s("F"),

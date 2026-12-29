@@ -10,9 +10,9 @@ El escenario comercial aislado conserva sus datos propios. Las nuevas empresas r
 
 ## Consumo habitual y precios
 
-`customer_products` relaciona cliente y producto de una misma empresa. Una cantidad habitual entera representa una previsión, no una venta ni una reserva. El precio de venta vigente sale del catálogo general. Los valores antiguos de `special_price` se conservan como datos históricos, pero no se aplican a nuevas visitas.
+`customer_products` relaciona cliente y producto de una misma empresa. Una cantidad habitual entera representa una previsión, no una venta ni una reserva. El precio de venta vigente sale del catálogo general.
 
-La migración verifica los consumos históricos positivos de 20 y 12 L en `customer_products` antes de habilitar visitas nuevas desde el catálogo. En empresas que conservan esos productos históricos, los campos antiguos del cliente siguen sincronizados para las visitas anteriores. Los demás productos usan `customer_products` directamente. Un registro histórico puede conservar un precio especial sin consumo habitual.
+La migración verifica los consumos históricos positivos de 20 y 12 L en `customer_products` antes de habilitar visitas nuevas desde el catálogo. En empresas que conservan esos productos históricos, los campos antiguos del cliente siguen sincronizados para las visitas anteriores. Los demás productos usan `customer_products` directamente. Las nuevas visitas usan el precio general; los datos legados permanecen sin aplicarse a ventas nuevas.
 
 Las visitas nuevas congelan el precio general al crearse; las ya materializadas conservan sus precios cuando se sincronizan sus cantidades. Los productos inactivos no se agregan a nuevas visitas; sus datos anteriores permanecen visibles.
 
@@ -34,7 +34,7 @@ La migración crea índices y rellena líneas en una transacción; su duración 
 
 Cada empresa de agua define sus tipos de envase; varios productos pueden compartir uno y un producto descartable no tiene ninguno. `containers_per_unit` es un entero positivo, normalmente uno: un pack de seis envases usa seis. Las nuevas líneas de visita congelan el tipo y el factor junto con el producto; un cambio posterior en el catálogo no modifica esa configuración. Las líneas adicionales existentes antes de esta migración quedan con configuración desconocida: no se deduce retroactivamente a partir del catálogo actual.
 
-Los saldos y movimientos históricos se conservan. Los cierres nuevos escriben un movimiento transaccional por tipo; la cantidad del cliente se muestra sólo con apertura confirmada. Si el inicio es desconocido se conserva la variación desde el alta sin presentarla como total. Una confirmación posterior registra la diferencia entre la proyección y la cantidad real, sin repetir visitas anteriores. Los retiros que dejan una cantidad negativa se aplican y quedan para revisión. La observación libre sigue disponible.
+Los saldos y movimientos históricos se conservan. Los cierres nuevos escriben un movimiento transaccional por tipo; la cantidad del cliente se muestra sólo con apertura confirmada. Si el inicio es desconocido se conserva la variación sin presentarla como total. Una confirmación posterior registra el último movimiento contemplado y la diferencia con el conteo físico. Los movimientos tardíos de visitas anteriores o de la misma jornada quedan pendientes de conciliación sin alterar el conteo. Los retiros que dejan una cantidad negativa quedan para revisión. La observación libre sigue disponible.
 
 La PWA registra vacíos retirados por visita, ofrece copiar la cantidad entregada y conserva tipo y factor congelados en las líneas. Productos permite elegir ningún envase, uno existente o crear un tipo nuevo; no hay pantalla independiente para administrar tipos. Analizar agrupa cantidades confirmadas por tipo y enlaza a clientes, sin confundir posesión con deuda o pérdida.
 
@@ -91,7 +91,7 @@ Antes de sincronizar, se consulta al servidor y se compara la identidad; desde e
 
 La jornada automatizada de Chrome usa una puerta de red además de la emulación offline de DevTools: bloquear sólo la pestaña no garantiza que el service worker quede desconectado. Se guardan dos cierres con evidencia, se recarga, se cierra la pestaña y se vuelve a abrir antes de restablecer red, y luego se comprueban sincronización y movimientos. Para reproducirla, ejecutar `PWA_APP_IP=<IP_DEL_CONTENEDOR_WEB> PWA_GATE_BIND=<GATEWAY_DEL_CONTENEDOR> python3 test/system/support/offline_network_gate.py` en el host y pasar `PWA_NETWORK_GATE_URL=http://<GATEWAY_DEL_CONTENEDOR>:9888`, `CAPYBARA_APP_HOST=http://127.0.0.1:9887` y `REMOTE_CHROME_URL` a la prueba de sistema. La puerta de prueba escucha el puerto de control 9888 en el host: usarla sólo en un entorno local aislado y cerrarla al terminar.
 
-Las pruebas son automatizadas con Chrome; no se probaron teléfonos físicos Android ni iOS. El navegador puede desalojar almacenamiento local por falta de espacio o políticas del sistema, por lo que conviene sincronizar periódicamente. La activación comercial continúa deshabilitada.
+Las pruebas son automatizadas con Chrome; no se probaron teléfonos físicos Android ni iOS. El navegador puede desalojar almacenamiento local por falta de espacio o políticas del sistema, por lo que conviene sincronizar periódicamente.
 
 ## Planificación y reportes de productos
 
