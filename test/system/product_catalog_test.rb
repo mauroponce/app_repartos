@@ -33,6 +33,9 @@ class ProductCatalogSystemTest < ApplicationSystemTestCase
       end
       assert_no_selector "dialog[open]"
       assert_not product.reload.active?
+      within "tr", text: "Soda" do
+        assert_text "Inactivo"
+      end
       find("input[aria-label='Buscar producto']").set("Soda")
       assert_current_path(/q=Soda/, wait: 20)
       find("button.rh-cselect-trigger[aria-label='Filtrar por estado']").click
