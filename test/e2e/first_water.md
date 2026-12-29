@@ -9,4 +9,6 @@ Usar únicamente una base de test nueva con nombre `rutahoy_test_*`. Nunca ejecu
 
 Para validar varios cierres móviles offline sin alterar los totales del escenario principal, repetí los pasos 1–3 en **otra base aislada**, ejecutá `first_water_planning.js`, `first_water_mobile_flows.js` y `verify_first_water_mobile.rb` en ese orden. Este segundo recorrido cubre efectivo, transferencia pendiente, envases, visita fallida, cierre y reapertura offline, sincronización y reintento.
 
+En esa segunda base, ejecutá después `first_water_additional_mobile.js` y `verify_first_water_additional_mobile.rb`. Verifican una entrega parcial con visita pendiente, un repaso, una reprogramación y dos visitas sin compra.
+
 La importación V2 de los 100 clientes se confirma desde Super Admin. Los archivos Ruby todavía completan repartidores, vehículos, recurrencias, aperturas y la mayoría de los cierres mediante modelos y servicios. Por eso el recorrido automatizado aún no valida todas las acciones de la PWA. Un cobro ficticio incompatible con un saldo a favor se rechaza de manera intencional y después se concilia desde Administración.
