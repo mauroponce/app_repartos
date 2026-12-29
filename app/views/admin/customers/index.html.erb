@@ -9,7 +9,7 @@
     end
     indicator = @sort == key ? (@direction == "asc" ? "↑" : "↓") : "↕"
     link_to safe_join([ label, tag.span(indicator, "aria-hidden": true) ], " "),
-      admin_customers_path(q: @query, recurrence: @recurrence, sort: key, direction: direction),
+      admin_customers_path(q: @query, recurrence: @recurrence, containers: @container_filter, container_type_id: params[:container_type_id], from: params[:from], to: params[:to], sort: key, direction: direction),
       data: { turbo_frame: "_top" },
       class: "inline-flex items-center gap-1 text-inherit no-underline hover:underline"
   end
@@ -19,12 +19,6 @@
 <header class="rh-header">
   <h1>Clientes</h1>
   <div class="flex items-center gap-2">
-    <% if current_company.water_delivery? %>
-      <%= link_to "Importaciones anteriores", admin_customer_imports_path, class: "btn-ghost" %>
-      <%= link_to "Exportar envases CSV", admin_customers_path(format: :csv, q: @query, recurrence: @recurrence, containers: params[:containers], container_type_id: params[:container_type_id], from: params[:from], to: params[:to]), class: "btn-ghost" %>
-    <% else %>
-      <%= link_to new_admin_customer_import_path, class: "btn-ghost" do %><%= lucide_icon("FileUp", size: 15) %> Importar clientes<% end %>
-    <% end %>
     <%= link_to new_admin_customer_path, data: { turbo_frame: "drawer" }, class: "btn-primary" do %>
       <%= lucide_icon("Plus", size: 15) %> Agregar cliente
     <% end %>
@@ -34,103 +28,89 @@
 <div class="rh-page">
   <div class="rh-page-stack">
     <div class="rh-card" data-controller="customer-bulk-assignment">
-      <div class="px-5 py-4 border-b flex items-center justify-between gap-3 flex-wrap" style="border-color:var(--stroke);">
-      <%= form_with url: admin_customers_path, method: :get, class: "flex items-center gap-2 flex-wrap flex-1",
-            data: { controller: "customer-search", customer_search_url_value: suggestions_admin_customers_path, turbo_frame: "customers-results" } do %>
+      <div class="px-5 py-4 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3" style="border-color:var(--stroke);">
+      <%= form_with url: admin_customers_path, method: :get, class: "flex items-center gap-2 w-full sm:flex-1",
+            data: { controller: "customer-search", customer_search_url_value: suggestions_admin_customers_path,
+              action: "turbo:frame-render@document->customer-search#updateCount", turbo_frame: "customers-results" } do %>
         <%= hidden_field_tag :sort, @sort %>
         <%= hidden_field_tag :direction, @direction %>
-        <div class="relative flex-1 min-w-[220px] max-w-md">
-          <%= search_field_tag :q, @query, placeholder: (current_company.water_delivery? ? "Buscar por nombre, calle o localidad…" : "Buscar por nombre, calle, localidad o código…"), class: "rh-input",
+        <%= hidden_field_tag :recurrence, @recurrence if @recurrence != "all" %>
+        <%= hidden_field_tag :containers, @container_filter if @container_filter %>
+        <div class="relative flex-1 min-w-0 max-w-md">
+          <%= search_field_tag :q, @query, placeholder: "Buscar por nombre, calle o localidad…", aria: { label: "Buscar por nombre, calle o localidad" }, class: "rh-input",
                 autocomplete: "off", role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": "customer-suggestions",
                 data: { customer_search_target: "input", action: "input->customer-search#search keydown->customer-search#keydown" } %>
           <div id="customer-suggestions" role="listbox" class="hidden absolute z-20 top-full mt-1 w-full rounded-lg border shadow-lg max-h-64 overflow-y-auto"
                style="background:var(--surface);border-color:var(--stroke);" data-customer-search-target="suggestions"></div>
         </div>
-        <%= select_tag :recurrence, options_for_select([[ "Todos los clientes", "all" ], [ "Con reparto recurrente", "with" ], [ "Sin reparto recurrente", "without" ]], @recurrence), aria: { label: "Filtrar por recurrencia" }, class: "rh-select w-auto", onchange: "this.form.requestSubmit()" %>
         <% if current_company.water_delivery? %>
           <%= hidden_field_tag :from, params[:from] if params[:from].present? %>
           <%= hidden_field_tag :to, params[:to] if params[:to].present? %>
           <%= hidden_field_tag :container_type_id, params[:container_type_id] if params[:container_type_id].present? %>
-          <%= select_tag :containers, options_for_select([["Todos los envases", ""], ["Con envases registrados", "known"], ["Cantidad inicial desconocida", "unknown"], ["Cantidades para revisar", "review"], ["Pendiente de conciliación", "reconcile"], ["Oportunidades de recuperación", "recover"], ["Aumento reciente", "increase"]], params[:containers]), class: "rh-select w-auto", aria: { label: "Filtrar por envases" }, onchange: "this.form.requestSubmit()" %>
         <% end %>
       <% end %>
+      <span id="customer-results-count" class="text-[12.5px] whitespace-nowrap" style="color:var(--muted);" aria-live="polite"><%= @total %> <%= @total == 1 ? "cliente" : "clientes" %></span>
       <button type="button" class="btn-primary" hidden data-customer-bulk-assignment-target="button" data-action="customer-bulk-assignment#open">Asignar a Repartidor</button>
     </div>
-
     <%= turbo_frame_tag "customers-results", data: { turbo_action: "advance" } do %>
-    <div class="px-5 py-2 text-[12.5px]" style="color:var(--muted);"><%= @total %> <%= @total == 1 ? "cliente" : "clientes" %></div>
+    <span data-customer-count="<%= @total %>" hidden></span>
+    <% if @recurrence != "all" || @container_filter %>
+      <% labels = { "with" => "Con reparto recurrente", "without" => "Sin reparto recurrente", "known" => "Con envases registrados", "unknown" => "Cantidad inicial desconocida", "review" => "Cantidades para revisar", "reconcile" => "Pendiente de conciliación", "recover" => "Oportunidades de recuperación", "increase" => "Aumento reciente" } %>
+      <% filter_labels = [labels[@recurrence], labels[@container_filter], @filter_container_type&.name] %>
+      <% filter_labels << "#{es_date(@filter_from)} al #{es_date(@filter_to)}" if @filter_from %>
+      <div class="px-5 py-2 border-b flex items-center gap-2 flex-wrap text-[12.5px]" style="border-color:var(--stroke);color:var(--muted);">
+        <span>Filtro aplicado: <%= filter_labels.compact.join(" · ") %></span>
+        <%= link_to "Quitar filtro", admin_customers_path(q: @query.presence), data: { turbo_frame: "_top" }, class: "btn-link" %>
+      </div>
+    <% end %>
     <% if @customers.any? %>
       <div class="overflow-x-auto overflow-y-visible">
-        <table class="rh-table">
+        <table class="rh-table rh-customers-table" aria-label="Clientes">
+          <colgroup><col style="width:4%"><col style="width:20%"><col style="width:24%"><col style="width:15%"><col style="width:17%"><col style="width:16%"><col style="width:4%"></colgroup>
           <thead>
             <tr>
-              <th class="w-10"><input type="checkbox" aria-label="Seleccionar todos los clientes visibles" data-customer-bulk-assignment-target="selectAll" data-action="change->customer-bulk-assignment#toggleAll"></th>
-              <th aria-sort="<%= sort_aria.call('name') %>" style="width:260px;min-width:260px;max-width:260px;"><%= sort_link.call("Cliente", "name") %></th>
+              <th><input type="checkbox" aria-label="Seleccionar todos los clientes visibles" data-customer-bulk-assignment-target="selectAll" data-action="change->customer-bulk-assignment#toggleAll"></th>
+              <th aria-sort="<%= sort_aria.call('name') %>"><%= sort_link.call("Cliente", "name") %></th>
               <th aria-sort="<%= sort_aria.call('locality') %>"><%= sort_link.call("Domicilio", "locality") %></th>
-              <th aria-sort="<%= sort_aria.call('created_at') %>"><%= sort_link.call("Fecha Creación", "created_at") %></th>
-              <th>Recurrencia / Horario</th>
-              <th>Repartidor habitual</th>
-              <th class="text-right">Acciones</th>
+              <th>Saldo</th>
+              <th>Reparto habitual</th>
+              <th>Repartidor</th>
+              <th aria-label="Acciones"></th>
             </tr>
           </thead>
           <tbody>
             <% @customers.each do |c| %>
               <tr>
                 <td><input type="checkbox" name="customer_ids[]" value="<%= c.id %>" aria-label="Seleccionar <%= c.display_name %>" form="bulk-customer-assignment" data-customer-bulk-assignment-target="checkbox" data-action="change->customer-bulk-assignment#refresh"></td>
-                <td style="width:260px;min-width:260px;max-width:260px;">
-                  <div class="font-semibold"><%= c.display_name %></div>
-                  <% if !current_company.water_delivery? && c.external_code.present? %>
-                    <div class="text-[11px]" style="color:var(--muted);">Código <%= c.external_code %></div>
-                  <% end %>
-                  <div class="text-[12px] flex items-center gap-1" style="color:var(--muted);">
-                    <% if c.phone.present? %><%= lucide_icon("Phone", size: 12) %><%= c.phone %><% end %>
-                    <% unless c.active? %> <%= status_pill("Inactivo", :grey) %><% end %>
-                  </div>
-                  <% if c.container_note.present? %><div class="text-[11.5px]" style="color:var(--muted);">Envases en poder del cliente: <%= c.container_note %></div><% end %>
+                <td>
+                  <%= link_to c.display_name, edit_admin_customer_path(c), title: c.display_name, class: "block font-semibold truncate", data: { turbo_frame: "drawer" } %>
+                </td>
+                <td>
+                  <div class="truncate" title="<%= c.full_street %>"><%= c.full_street %></div>
+                  <div class="text-[12px] truncate" title="<%= c.locality.label %>" style="color:var(--muted);"><%= c.locality.label %></div>
+                </td>
+                <td>
                   <% if current_company.water_delivery? %>
-                    <% balances = @container_balances.fetch(c.id, []) %>
-                    <% container_summary = balances.any? ? balances.map { |b| "#{b.returnable_container_type.name} #{b.opening_known? ? "#{b.quantity} #{b.needs_review? ? '(conteo por conciliar)' : '(confirmado)'}" : b.historical_unverified? ? '(dato histórico provisorio)' : '(inicio desconocido)'}" }.join(" · ") : "sin saldo confirmado" %>
-                    <div class="text-[11.5px]"><%= link_to "Envases: #{container_summary}", water_balance_admin_customer_path(c), class: "btn-link", data: { turbo_frame: "_top" } %></div>
-                    <div class="text-[11.5px]" style="color:var(--muted)">Última compra: <%= @last_purchases[c.id] ? l(@last_purchases[c.id]) : "Sin compra registrada" %></div>
                     <% balance = @account_balances.fetch(c.id, 0).to_d %>
-                    <div class="text-[11.5px]"><%= link_to "Cuenta: #{c.water_account_opening_known? ? "#{balance.positive? ? 'Debe' : balance.negative? ? 'A favor' : 'Al día'} #{format_ars(balance.abs)}" : 'Saldo previo pendiente de confirmar'}", admin_water_account_path(c), class: "btn-link", data: { turbo_frame: "_top" } %></div>
-                  <% end %>
+                    <% balance_label = if !c.water_account_opening_known? then "Por confirmar" elsif balance.positive? then "#{format_ars(balance)} de deuda" elsif balance.negative? then "#{format_ars(balance.abs)} a favor" else "Al día · $0" end %>
+                    <% balance_color = !c.water_account_opening_known? ? "var(--amber)" : balance.positive? ? "var(--danger)" : "var(--ok)" %>
+                    <%= link_to balance_label, admin_water_account_path(c), title: balance_label, class: "block truncate text-[12.5px] font-semibold", style: "color:#{balance_color}", data: { turbo_frame: "_top" } %>
+                  <% else %><span style="color:var(--muted);">—</span><% end %>
                 </td>
                 <td>
-                  <div><%= c.full_street %></div>
-                  <div class="text-[12px]" style="color:var(--muted);"><%= c.locality.label %><%= " · #{c.address_details}" if c.address_details.present? %></div>
-                  <% if c.location_status == "needs_review" %><div class="text-[11px]" style="color:var(--amber);">Ubicación aproximada · revisá el pin</div><% elsif c.location_status == "unlocated" %><div class="text-[11px]" style="color:var(--muted);">Sin ubicación en el mapa</div><% end %>
-                </td>
-                <td><%= es_date(c.created_at) %><% if c.created_by %><div class="text-[11px]" style="color:var(--muted);">Alta: <%= c.created_by.name %></div><% end %></td>
-                <td>
-                  <div class="flex flex-wrap gap-1 mb-1">
-                    <% active_scheds = c.customer_schedules.select(&:active?) %>
-                    <% if active_scheds.any? %>
-                      <% active_scheds.sort_by(&:weekday).each do |s| %>
-                        <div>
-                          <%= status_pill(s.label_with_time, :blue) %>
-                          <span class="text-[11.5px]" style="color:var(--muted);"><%= "Semanal" if s.interval_weeks == 1 %><%= " · #{s.usual_driver.name}" if s.usual_driver %><%= " · Orden #{s.usual_order}" if s.usual_order %></span>
-                        </div>
-                      <% end %>
-                    <% else %>
-                      <span class="text-[12px]" style="color:var(--muted);">Solo visitas puntuales</span>
-                    <% end %>
-                  </div>
-                  <div class="text-[11.5px]" style="color:var(--muted);">
-                    <% if active_scheds.any? %>
-                      <% next_visit = active_scheds.filter_map(&:next_visit_on).min %>
-                      <%= next_visit ? "Próxima visita: #{es_date(next_visit)}" : "Sin próxima visita programada" %>
-                    <% else %>
-                      <%= c.effective_time_window_label %>
-                    <% end %>
-                  </div>
+                  <% active_scheds = c.customer_schedules.select(&:active?).sort_by(&:weekday) %>
+                  <% if active_scheds.any? %>
+                    <% schedule_label = active_scheds.map { |schedule| schedule.label + (schedule.interval_weeks == 1 ? " · Semanal" : "") }.join(" · ") %>
+                    <div class="font-medium truncate" title="<%= schedule_label %>"><%= schedule_label %></div>
+                    <% next_visit = active_scheds.filter_map(&:next_visit_on).min %>
+                    <div class="text-[12px] truncate" style="color:var(--muted);"><%= next_visit ? "Próx. #{es_date(next_visit)}" : "Sin próxima visita" %></div>
+                  <% else %><span class="text-[12px]" style="color:var(--muted);">Sin reparto recurrente</span><% end %>
                 </td>
                 <td>
                   <% if c.usual_driver %>
-                    <span class="inline-flex items-center gap-1.5 text-[12.5px]">
-                      <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:<%= c.usual_driver.color %>"></span>
-                      <%= c.usual_driver.name %>
-                      <% unless c.usual_driver.active? %><span style="color:var(--danger);">(Inactivo)</span><% end %>
+                    <span class="flex items-center gap-1.5 min-w-0 text-[12.5px]">
+                      <span class="w-2 h-2 rounded-full shrink-0" style="background:<%= c.usual_driver.color %>"></span>
+                      <span class="truncate" title="<%= c.usual_driver.name %>"><%= c.usual_driver.name %></span>
                     </span>
                   <% else %>
                     <span class="text-[12px]" style="color:var(--muted);">—</span>
@@ -159,10 +139,9 @@
       </div>
     <% else %>
       <div class="p-12 text-center">
-        <div class="font-bold text-[15px] mb-1"><%= (@query.present? || @recurrence != "all") ? "Sin coincidencias" : "Todavía no cargaste clientes" %></div>
-        <p class="text-[13px] mb-5" style="color:var(--muted);"><%= current_company.water_delivery? ? "Cargá tu primer cliente manualmente." : "Cargá tu primer cliente manualmente o importá un padrón en Excel." %></p>
+        <div class="font-bold text-[15px] mb-1"><%= (@query.present? || @recurrence != "all" || @container_filter) ? "Sin coincidencias" : "Todavía no cargaste clientes" %></div>
+        <p class="text-[13px] mb-5" style="color:var(--muted);">Cargá tu primer cliente manualmente.</p>
         <div class="inline-flex gap-2">
-          <%= link_to "Importar clientes", new_admin_customer_import_path, class: "btn-ghost" unless current_company.water_delivery? %>
           <%= link_to "Agregar cliente", new_admin_customer_path, data: { turbo_frame: "drawer" }, class: "btn-primary" %>
         </div>
       </div>

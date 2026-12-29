@@ -38,7 +38,7 @@ module NavigationHelper
         controllers: %w[settings drivers driver_absences vehicles products returnable_container_types],
         items: [
           { label: "Configuración", path: admin_settings_path, icon: "Settings", controllers: %w[settings] },
-          *(current_company&.water_delivery? ? [ { label: "Productos y precios", path: admin_products_path, icon: "Package", controllers: %w[products returnable_container_types] } ] : []),
+          *(current_company&.water_delivery? ? [ { label: "Productos", path: admin_products_path, icon: "Package", controllers: %w[products returnable_container_types] } ] : []),
           { label: "Repartidores", path: admin_drivers_path, icon: "Users", controllers: %w[drivers driver_absences] },
           { label: "Vehículos", path: admin_vehicles_path, icon: "Truck", controllers: %w[vehicles] }
         ]

@@ -57,7 +57,12 @@ class CustomerImportsFlowTest < ActionDispatch::IntegrationTest
 
     get admin_customers_path
     assert_response :success
-    assert_select "a[href='#{new_admin_customer_import_path}']", text: /Importar clientes/
+    assert_select "a[href='#{new_admin_customer_import_path}']", count: 0
+    delete session_path
+    super_admin = User.create!(name: "Operador", email_address: "import-flow-super@test.com", password: "password123", role: "super_admin")
+    post session_path, params: { email_address: super_admin.email_address, password: "password123" }
+    post impersonate_super_admin_company_path(@company), params: { reason: "Importación asistida", destination: "customer_imports" }
+    assert_redirected_to admin_customer_imports_path
 
     uploaded_file = Rack::Test::UploadedFile.new(
       SAMPLE_XLSX_PATH,

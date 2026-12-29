@@ -31,6 +31,13 @@ export default class extends Controller {
     this.timer = setTimeout(() => this.load(query), 300)
   }
 
+  updateCount(event) {
+    if (event.target.id !== "customers-results") return
+    const count = Number(event.target.querySelector("[data-customer-count]")?.dataset.customerCount)
+    const label = document.getElementById("customer-results-count")
+    if (label && Number.isFinite(count)) label.textContent = `${count} ${count === 1 ? "cliente" : "clientes"}`
+  }
+
   async load(query) {
     this.element.requestSubmit()
     this.request = new AbortController()

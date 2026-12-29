@@ -346,7 +346,7 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
       upload = Rack::Test::UploadedFile.new(file.path, "text/csv")
       post admin_customer_imports_path, params: { customer_import: { source_file: upload } }
     end
-    assert_redirected_to admin_customer_imports_path
+    assert_response :not_found
     assert_empty @company.customer_imports
     assert_equal 0, @company.customers.count
   end

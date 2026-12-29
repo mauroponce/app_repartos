@@ -154,8 +154,8 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
 
     get admin_customers_path
     assert_response :success
-    assert_includes response.body, "Lun · Mañana"
-    assert_includes response.body, "Mar · 09:00–12:30"
+    assert_includes response.body, "Lun · Semanal"
+    assert_includes response.body, "Mar · Semanal"
 
     # Editing the customer preselects both days and switches cleanly to one_off
     get edit_admin_customer_path(created)
@@ -255,8 +255,8 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Panadería Central"
     assert_includes response.body, "quincenal"
     assert_includes response.body, "Repartidor A"
-    assert_includes response.body, "Orden 3"
-    assert_includes response.body, "Próxima visita"
+    assert_not_includes response.body, "Orden 3"
+    assert_includes response.body, "Próx."
     assert_not_includes response.body, "Cliente puntual"
     assert_select "a[href='/admin/recurrentes']", count: 0
     get admin_customers_path(recurrence: "without")

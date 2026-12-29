@@ -103,7 +103,8 @@ module SuperAdmin
       access = SupportAccess.create!(company: @company, super_admin: current_user,
         represented_user: admin, reason: reason, started_at: Time.current)
       impersonate_user!(admin, access: access)
-      redirect_to admin_planning_path, notice: "Impersonando a #{admin.email_address}."
+      destination = params[:destination] == "customer_imports" ? admin_customer_imports_path : admin_planning_path
+      redirect_to destination, notice: "Impersonando a #{admin.email_address}."
     end
 
     private

@@ -1,6 +1,6 @@
-<% content_for :title, "Productos y precios" %>
+<% content_for :title, "Productos" %>
 <header class="rh-header">
-  <h1>Productos y precios</h1>
+  <h1>Productos</h1>
   <div class="flex flex-wrap gap-2">
     <%= link_to prices_admin_products_path(q: params[:q], status: params[:status]), data: { turbo_frame: "drawer" }, class: "btn-ghost" do %>
       <%= lucide_icon("RefreshCw", size: 15) %> Actualizar precios
@@ -16,35 +16,50 @@
     <p class="text-[13px]" style="color:var(--muted)">Administrá los productos y precios que usás en tus ventas.</p>
   </div>
   <div class="rh-card">
-    <%= form_with url: admin_products_path, method: :get, class: "rh-product-filters p-4 border-b", style: "border-color:var(--stroke);",
-        data: { controller: "product-filters", turbo_frame: "products-results" } do |f| %>
-      <div class="rh-product-search">
-        <%= lucide_icon("Search", size: 16) %>
-        <%= f.search_field :q, value: params[:q], placeholder: "Buscar producto…", aria: { label: "Buscar producto" },
-            class: "rh-input", data: { action: "input->product-filters#search" } %>
-      </div>
-      <div class="rh-product-status">
-        <%= f.select :status, [["Todos los estados", ""], ["Activos", "active"], ["Inactivos", "inactive"]],
-            { selected: params[:status] }, class: "rh-select", aria: { label: "Filtrar por estado" },
-            data: { action: "change->product-filters#filter" } %>
-      </div>
-    <% end %>
     <%= turbo_frame_tag "products-results", data: { turbo_action: "advance" } do %>
-      <div class="px-4 py-2 text-[12.5px]" style="color:var(--muted)"><%= @total %> <%= @total == 1 ? "producto" : "productos" %> · <%= @active_count %> activos</div>
+      <div class="px-5 py-4 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3" style="border-color:var(--stroke);">
+        <%= form_with url: admin_products_path, method: :get, class: "rh-product-filters w-full sm:flex-1",
+            data: { controller: "product-filters", turbo_frame: "products-results" } do |f| %>
+          <div class="rh-product-search">
+            <%= lucide_icon("Search", size: 16) %>
+            <%= f.search_field :q, value: params[:q], placeholder: "Buscar producto…", aria: { label: "Buscar producto" },
+                class: "rh-input", data: { action: "input->product-filters#search" } %>
+          </div>
+          <div class="rh-product-status">
+            <%= f.select :status, [["Todos los estados", ""], ["Activos", "active"], ["Inactivos", "inactive"]],
+                { selected: params[:status] }, class: "rh-select", aria: { label: "Filtrar por estado" },
+                data: { action: "change->product-filters#filter" } %>
+          </div>
+        <% end %>
+        <span class="text-[12.5px] whitespace-nowrap" style="color:var(--muted);"><%= @total %> <%= @total == 1 ? "producto" : "productos" %> · <%= @active_count %> activos</span>
+      </div>
       <% if @products.any? %>
-        <div class="overflow-x-auto">
-          <table class="rh-table min-w-[620px]">
-            <thead><tr><th>Producto</th><th>Precio de venta</th><th>Unidad de venta</th><th>Estado</th><th class="text-right">Acciones</th></tr></thead>
+        <div class="overflow-x-auto overflow-y-visible">
+          <table class="rh-table rh-products-table" aria-label="Productos">
+            <colgroup><col style="width:32%"><col style="width:21%"><col style="width:19%"><col style="width:18%"><col style="width:10%"></colgroup>
+            <thead><tr><th>Producto</th><th>Precio de venta</th><th>Unidad de venta</th><th>Estado</th><th aria-label="Acciones"></th></tr></thead>
             <tbody>
               <% @products.each do |product| %>
                 <tr class="<%= 'opacity-60' unless product.active? %>">
-                  <td class="font-semibold"><%= product.name %></td>
+                  <td><span class="block truncate font-semibold" title="<%= product.name %>"><%= product.name %></span></td>
                   <td class="whitespace-nowrap font-semibold"><%= product.price.nil? ? "Sin configurar" : number_to_currency(product.price, unit: "$", separator: ",", delimiter: ".", precision: 2) %></td>
                   <td><%= Product::SALE_UNIT_LABELS[product.sale_unit] %></td>
                   <td><%= status_pill(product.active? ? "Activo" : "Inactivo", product.active? ? :green : :grey) %></td>
-                  <td class="text-right whitespace-nowrap">
-                    <%= link_to "Editar", edit_admin_product_path(product, q: params[:q], status: params[:status]),
-                        data: { turbo_frame: "drawer" }, class: "btn-ghost" %>
+                  <td class="text-right">
+                    <%= render "shared/row_actions" do %>
+                      <%= link_to "Editar", edit_admin_product_path(product, q: params[:q], status: params[:status]),
+                            role: "menuitem",
+                            data: { turbo_frame: "drawer", action: "click->dropdown#close" },
+                            class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5",
+                            style: "color:var(--text)" %>
+                      <%= button_to (product.active? ? "Desactivar" : "Activar"),
+                            toggle_admin_product_path(product, q: params[:q], status: params[:status]),
+                            method: :patch,
+                            data: { turbo_frame: "_top" },
+                            role: "menuitem",
+                            class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
+                            style: "color:var(--text)" %>
+                    <% end %>
                   </td>
                 </tr>
               <% end %>

@@ -1,7 +1,7 @@
 require "test_helper"
 
 class ContainerAnalysisTest < ActionDispatch::IntegrationTest
-  test "daily weekly and monthly indicators match customer filters including future period ends and CSV" do
+  test "daily weekly and monthly indicators match customer filters including future period ends" do
     locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Analizar envases")
     company = Company.create!(name: "Analizar envases", province_name: "Buenos Aires", business_type: "water_delivery",
       water_price_20l: 1000, water_price_12l: 600)
@@ -28,10 +28,13 @@ class ContainerAnalysisTest < ActionDispatch::IntegrationTest
       assert_response :success
       assert_includes response.body, "1 cliente"
       assert_includes response.body, customer.name
+      assert_includes response.body, "Filtro aplicado: Aumento reciente"
+      assert_includes response.body, "#{I18n.l(from, locale: :es)} al #{I18n.l(to, locale: :es)}"
       get admin_customers_path(format: :csv, containers: "increase", from: from.iso8601, to: to.iso8601)
-      assert_response :success
-      assert_includes response.body, "Cliente de envases"
-      assert_includes response.body, "Confirmada"
+      assert_response :not_found
     end
+    get admin_customers_path(containers: "known", container_type_id: type.id)
+    assert_response :success
+    assert_includes response.body, "Filtro aplicado: Con envases registrados · #{type.name}"
   end
 end

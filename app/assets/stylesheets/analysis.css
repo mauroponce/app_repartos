@@ -1,5 +1,5 @@
 .analysis-page { padding-top: 14px; }
-.analysis-page .rh-page-stack { gap: 14px; max-width: 1120px; margin-inline: auto; }
+.analysis-page .rh-page-stack { gap: 14px; max-width: 1460px; margin-inline: auto; }
 .analysis-heading, .analysis-toolbar, .analysis-date-controls, .analysis-period, .analysis-card-head { display: flex; align-items: center; gap: 12px; }
 .analysis-heading { justify-content: space-between; color: var(--muted); font-size: 13px; flex-wrap: wrap; }
 .analysis-heading span { font-size: 12px; }

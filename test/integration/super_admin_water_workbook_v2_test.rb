@@ -179,11 +179,18 @@ class SuperAdminWaterWorkbookV2Test < ActionDispatch::IntegrationTest
     assert_response :redirect
   end
 
-  test "el administrador de agua conserva acceso a importaciones V1 históricas" do
+  test "solo soporte de Super Admin accede a importaciones V1 históricas" do
     legacy = @company.customer_imports.create!(uploaded_by: @admin, status: "completed")
     sign_in(@admin)
     get admin_customers_path
-    assert_select "a[href=?]", admin_customer_imports_path, text: "Importaciones anteriores"
+    assert_select "a[href=?]", admin_customer_imports_path, count: 0
+    get admin_customer_imports_path
+    assert_response :not_found
+    get admin_customer_import_path(legacy)
+    assert_response :not_found
+    sign_in(@super_admin)
+    post impersonate_super_admin_company_path(@company), params: { reason: "Revisión de historial", destination: "customer_imports" }
+    assert_redirected_to admin_customer_imports_path
     get admin_customer_imports_path
     assert_response :success
     assert_select "a[href=?]", admin_customer_import_path(legacy)

@@ -10,16 +10,14 @@ class WaterImportTemplateTest < ActionDispatch::IntegrationTest
     admin = company.users.create!(name: "Admin", email_address: "plantilla@test.local", password: "password123", role: "admin")
     post session_path, params: { email_address: admin.email_address, password: "password123" }
     get template_admin_customer_imports_path
-    assert_redirected_to admin_customer_imports_path
+    assert_response :not_found
 
     file = Rack::Test::UploadedFile.new(Rails.root.join("app/assets/templates/plantilla_importacion_agua.xlsx"),
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", true)
     assert_no_difference "CustomerImport.count" do
       post admin_customer_imports_path, params: { customer_import: { source_file: file } }
     end
-    assert_redirected_to admin_customer_imports_path
-    follow_redirect!
-    assert_match(/Super Admin/i, response.body)
+    assert_response :not_found
   end
 
   test "empresa general no accede a la plantilla de agua" do
@@ -38,17 +36,15 @@ class WaterImportTemplateTest < ActionDispatch::IntegrationTest
     post session_path, params: { email_address: admin.email_address, password: "password123" }
 
     get admin_customer_import_path(import)
-    assert_response :success
-    assert_select "form[action=?]", commit_admin_customer_import_path(import), count: 0
-    assert_select "form[action*=?]", "filas/#{row.id}", count: 0
+    assert_response :not_found
 
     patch update_row_admin_customer_import_path(import, row_id: row.id), params: { customer_import_row: { normalized_name: "Modificado" } }
-    assert_redirected_to admin_customer_imports_path
+    assert_response :not_found
     assert_equal "Anterior", row.reload.normalized_name
     assert_no_difference "Customer.count" do
       post commit_admin_customer_import_path(import)
     end
-    assert_redirected_to admin_customer_imports_path
+    assert_response :not_found
     assert_equal "ready_for_review", import.reload.status
   end
 end

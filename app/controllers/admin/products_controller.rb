@@ -34,9 +34,9 @@ module Admin
     def toggle
       Products::UpdateCatalog.save_product!(company: current_company, product: @product,
         attributes: { price: @product.price, active: !@product.active? })
-      redirect_to admin_products_path, notice: "Estado actualizado."
+      redirect_to index_path, notice: "Estado actualizado."
     rescue Products::UpdateCatalog::InvalidInput, ActiveRecord::RecordInvalid => e
-      redirect_to admin_products_path, alert: e.message
+      redirect_to index_path, alert: e.message
     end
 
     def prices

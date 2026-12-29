@@ -1,5 +1,6 @@
 module Admin
   class CustomerImportsController < BaseController
+    before_action :require_super_admin_support!
     before_action :block_new_water_imports, only: %i[new create template update_row commit]
     before_action :set_import, only: %i[show commit update_row]
 
@@ -167,6 +168,10 @@ module Admin
     end
 
     private
+
+    def require_super_admin_support!
+      head :not_found unless impersonator_session
+    end
 
     def block_new_water_imports
       return unless current_company.water_delivery?
