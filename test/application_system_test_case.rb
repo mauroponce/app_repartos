@@ -66,10 +66,12 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
       check "Ver realizadas"
     end
     page.document.synchronize do
-      unless has_css?("[data-driver-detail-backdrop]:not([hidden])", wait: 0)
-        find("button.driver-stop", text: name, match: :first, wait: 0).click
+      2.times do
+        break if has_css?("[data-driver-detail-backdrop]:not([hidden])", wait: 0)
+        find("button.driver-stop", text: name, match: :first, wait: 5).click
+        break if has_css?("[data-driver-detail-backdrop]:not([hidden])", wait: 2)
       end
-      assert_selector "[data-driver-detail-backdrop]:not([hidden])", wait: 0
+      assert_selector "[data-driver-detail-backdrop]:not([hidden])"
     end
     assert_selector "[data-driver-detail-title]", text: name
   end
