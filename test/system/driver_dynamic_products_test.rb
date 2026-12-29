@@ -563,7 +563,8 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       end
       within "dialog[open]" do
         find("summary", text: "Envases vacíos retirados").click
-        assert_text "Saldo inicial sin confirmar"
+        assert_text "Variación desde inicio desconocido: +0"
+        assert_no_text "Registrados: 0"
         find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
         find(".rh-cselect-option", text: "No necesitaba agua").click
         click_button "Guardar cierre"
