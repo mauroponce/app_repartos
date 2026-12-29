@@ -11,8 +11,10 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     @customer = @company.customers.create!(name: "Cliente dinámico", street: "Mitre", locality: locality,
       water_account_opening_known: true)
     @water_type = @company.returnable_container_types.find_by!(historical_key: "water_20l")
-    ContainerBalances::SetBalance.call(customer: @customer, type: @water_type, quantity: 2,
-      actor: @admin, reason: "Conteo inicial confirmado")
+    travel_to 1.day.ago do
+      ContainerBalances::SetBalance.call(customer: @customer, type: @water_type, quantity: 2,
+        actor: @admin, reason: "Conteo inicial confirmado")
+    end
     @type = @company.returnable_container_types.create!(name: "Sifón")
     @soda = @company.products.create!(name: "Soda", price: 700, returnable_container_type: @type)
     @pack = @company.products.create!(name: "Pack soda", price: 2400, sale_unit: "pack", returnable_container_type: @type, containers_per_unit: 6)
@@ -346,8 +348,10 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     StopProductLines::PrepareAdditional.call(partial_stop)
     debtor = @company.customers.create!(name: "Cliente deudor", street: "San Martín", locality: locality,
       water_account_opening_known: true)
-    ContainerBalances::SetBalance.call(customer: debtor, type: @water_type, quantity: 2,
-      actor: @admin, reason: "Conteo inicial confirmado")
+    travel_to 1.day.ago do
+      ContainerBalances::SetBalance.call(customer: debtor, type: @water_type, quantity: 2,
+        actor: @admin, reason: "Conteo inicial confirmado")
+    end
     debtor.water_account_entries.create!(company: @company, kind: "opening", amount: 1000, actor: @admin)
     debtor_stop = @company.stops.create!(customer: debtor, delivery_route: @route, scheduled_date: Date.current,
       water_unit_price_20l: 1000, water_unit_price_12l: 600)

@@ -9,8 +9,10 @@ class DriverWaterProductsTest < ApplicationSystemTestCase
     @customer = @company.customers.create!(name: "Cliente móvil", street: "Mitre", locality: locality,
       water_account_opening_known: true)
     @container_type = @company.returnable_container_types.find_by!(historical_key: "water_20l")
-    ContainerBalances::SetBalance.call(customer: @customer, type: @container_type, quantity: 2,
-      actor: admin, reason: "Conteo inicial confirmado")
+    travel_to 1.day.ago do
+      ContainerBalances::SetBalance.call(customer: @customer, type: @container_type, quantity: 2,
+        actor: admin, reason: "Conteo inicial confirmado")
+    end
     @route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, status: "published")
     @stop = @company.stops.create!(customer: @customer, delivery_route: @route, scheduled_date: Date.current,
       water_planned_20l: 2, water_unit_price_20l: 800, water_unit_price_12l: 600)
