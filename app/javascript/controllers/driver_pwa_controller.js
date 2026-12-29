@@ -1418,7 +1418,8 @@ export default class extends Controller {
     const collections = this.opportunityCatalog?.permissions?.collections && this.isOperationalDate()
     const load = this.snapshot?.load_control_mode !== "off" && this.snapshot?.load_control_mode != null
     if (!collections && !load) return ""
-    return `<details class="driver-quick-actions">${this.quickActionsContent()}</details>`
+    const open = this.element.querySelector(".driver-quick-actions")?.open
+    return `<details class="driver-quick-actions" ${open ? "open" : ""}>${this.quickActionsContent()}</details>`
   }
 
   quickActionsContent() {

@@ -34,6 +34,8 @@ class DriverCollectionsTest < ApplicationSystemTestCase
     browser.execute_cdp("Network.enable")
     browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
     find(".driver-quick-actions summary").click
+    find("input[aria-label='Buscar nombre o domicilio']").set("deudor")
+    assert_selector ".driver-quick-actions[open]"
     click_button "Registrar cobro"
     within '[data-driver-pwa-target="collectionDialog"]' do
       fill_in "Cliente", with: "1155550011"
