@@ -89,7 +89,7 @@
                   <% if c.container_note.present? %><div class="text-[11.5px]" style="color:var(--muted);">Envases en poder del cliente: <%= c.container_note %></div><% end %>
                   <% if current_company.water_delivery? %>
                     <% balances = @container_balances.fetch(c.id, []) %>
-                    <% container_summary = balances.any? ? balances.map { |b| "#{b.returnable_container_type.name} #{b.opening_known? ? b.quantity : 'sin confirmar'}#{b.needs_review? ? ' · revisar' : ''}" }.join(" · ") : "sin saldo confirmado" %>
+                    <% container_summary = balances.any? ? balances.map { |b| "#{b.returnable_container_type.name} #{b.opening_known? ? "#{b.quantity} #{b.needs_review? ? '(conteo por conciliar)' : '(confirmado)'}" : b.historical_unverified? ? '(dato histórico provisorio)' : '(inicio desconocido)'}" }.join(" · ") : "sin saldo confirmado" %>
                     <div class="text-[11.5px]"><%= link_to "Envases: #{container_summary}", water_balance_admin_customer_path(c), class: "btn-link", data: { turbo_frame: "_top" } %></div>
                     <div class="text-[11.5px]" style="color:var(--muted)">Última compra: <%= @last_purchases[c.id] ? l(@last_purchases[c.id]) : "Sin compra registrada" %></div>
                     <% balance = @account_balances.fetch(c.id, 0).to_d %>

@@ -12,10 +12,16 @@ report_dir=$(mktemp -d tmp/restore-rehearsal.XXXXXX)
 docker compose exec -T db createdb -U rutahoy "$rehearsal_db"
 docker compose exec -T db pg_restore -U rutahoy -d "$rehearsal_db" --no-owner --no-acl --single-transaction --exit-on-error < "$backup_file"
 # DATABASE_URL heredado se neutraliza y se comprueba la conexión efectiva dentro del mismo proceso que migra.
-runner=(docker compose exec -T -e RAILS_ENV=test -e RUTAHOY_TEST_DATABASE="$rehearsal_db" web env -u DATABASE_URL bin/rails runner)
+runner=(docker compose exec -T -e RAILS_ENV=test -e RUTAHOY_TEST_DATABASE="$rehearsal_db" -e CONTAINER_REVIEW_BACKFILL="${CONTAINER_REVIEW_BACKFILL:-0}" web env -u DATABASE_URL bin/rails runner)
+if [[ "${CONTAINER_REVIEW_BACKFILL:-0}" == 1 ]]; then
+  "${runner[@]}" scripts/verify_container_review_backfill.rb > "$report_dir/container_review_before.json"
+fi
 "${runner[@]}" scripts/restore_snapshot.rb > "$report_dir/before.json"
 "${runner[@]}" 'expected = ENV.fetch("RUTAHOY_TEST_DATABASE"); actual = ActiveRecord::Base.connection.select_value("SELECT current_database()"); abort "Conexión insegura" unless Rails.env.test? && expected.match?(/\Arutahoy_test_[a-z0-9_]+\z/) && actual == expected; puts "Migrando exclusivamente #{actual}"; ActiveRecord::Base.connection_pool.migration_context.migrate'
 "${runner[@]}" "load 'scripts/restore_snapshot.rb'" "$report_dir/before.json" > "$report_dir/after.json"
+if [[ "${CONTAINER_REVIEW_BACKFILL:-0}" == 1 ]]; then
+  "${runner[@]}" scripts/verify_container_review_backfill.rb "$report_dir/container_review_before.json"
+fi
 if ! diff -u "$report_dir/before.json" "$report_dir/after.json"; then
   echo "Diferencias de datos detectadas: revisar $report_dir antes de cualquier despliegue" >&2; exit 1
 fi

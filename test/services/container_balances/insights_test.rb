@@ -62,4 +62,25 @@ class ContainerBalances::InsightsTest < ActiveSupport::TestCase
     assert_equal 1, report.call[:recover_customers]
     assert_equal [ customer.id ], report.scope_for("recover").pluck(:id)
   end
+
+  test "pending physical count is excluded from confirmed totals and remains in review" do
+    locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Envases por conciliar")
+    company = Company.create!(name: "Por conciliar", province_name: "Buenos Aires", business_type: "water_delivery",
+      water_price_20l: 1000, water_price_12l: 600)
+    admin = company.users.create!(name: "Admin", email_address: "pending-insights@test.com", password: "password123", role: "admin")
+    customer = company.customers.create!(name: "Cliente", street: "Paz", locality: locality)
+    type = company.returnable_container_types.find_by!(historical_key: "water_20l")
+    ContainerBalances::SetBalance.call(customer: customer, type: type, quantity: 5,
+      actor: admin, reason: "Conteo físico inicial")
+    stop = company.stops.create!(customer: customer, scheduled_date: Date.current)
+    ContainerBalances::ApplyCorrection.call(stop: stop, actor: admin, deltas: { type.id => 1 },
+      reason: "Entrega posterior al conteo")
+
+    insights = ContainerBalances::Insights.new(company: company)
+    assert_empty insights.call[:per_type]
+    assert_equal 0, insights.call[:known_customers]
+    assert_equal 1, insights.call[:review_customers]
+    assert_equal 1, insights.call[:reconcile_customers]
+    assert_empty insights.scope_for("known")
+  end
 end

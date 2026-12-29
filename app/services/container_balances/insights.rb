@@ -7,7 +7,7 @@ module ContainerBalances
     def call
       return {} unless @company.water_delivery?
       balances = @company.customer_container_balances
-      known = balances.where(opening_known: true).where("quantity > 0")
+      known = balances.where(opening_known: true, needs_review: false).where("quantity > 0")
       names = @company.returnable_container_types.pluck(:id, :name).to_h
       per_type = known.group(:returnable_container_type_id).sum(:quantity).map do |id, quantity|
         { id: id, name: names.fetch(id), quantity: quantity }
@@ -23,7 +23,7 @@ module ContainerBalances
       balances = @company.customer_container_balances
       balances = balances.where(returnable_container_type_id: type_id) if type_id
       case kind
-      when "known" then @company.customers.where(id: balances.where(opening_known: true).where("quantity > 0").select(:customer_id))
+      when "known" then @company.customers.where(id: balances.where(opening_known: true, needs_review: false).where("quantity > 0").select(:customer_id))
       when "unknown" then unknown_scope(type_id)
       when "review" then @company.customers.where(id: balances.where(needs_review: true).select(:customer_id))
       when "reconcile" then reconciliation_scope(type_id)
@@ -86,7 +86,7 @@ module ContainerBalances
       increases = increases.where(returnable_container_type_id: type_id) if type_id
       increases = increases.group(:customer_id, :returnable_container_type_id).having("SUM(delta) >= 3")
         .select(:customer_id, :returnable_container_type_id)
-      known = @company.customer_container_balances.where(opening_known: true).where("quantity > 0")
+      known = @company.customer_container_balances.where(opening_known: true, needs_review: false).where("quantity > 0")
       @company.customers.where(<<~SQL)
         EXISTS (SELECT 1 FROM (#{increases.to_sql}) increases
           JOIN customer_container_balances balances ON balances.company_id = customers.company_id

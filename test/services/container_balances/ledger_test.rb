@@ -54,6 +54,19 @@ class ContainerBalances::LedgerTest < ActiveSupport::TestCase
     assert_equal 2, @customer.water_container_movements.count
   end
 
+  test "same day online visit after a physical count is conservatively pending" do
+    count = ContainerBalances::SetBalance.call(customer: @customer, type: @type, quantity: 5,
+      actor: @admin, reason: "Conteo físico al mediodía")
+    result = DriverSync::ProcessOperation.new(user: @driver, params: { operation_id: SecureRandom.uuid,
+      action: "close_stop", payload: { stop_id: @stop.id, payload_version: 2,
+        water_visit_version: @stop.water_visit_version, status: "delivered",
+        water_delivered_20l: 1, payments: {} } }).call
+
+    assert_equal "applied", result.operation.status
+    assert_equal [ 5, true ], [ count.reload.quantity, count.needs_review? ]
+    assert_not @customer.water_container_movements.last.applied_to_balance?
+  end
+
   test "new count includes previously pending movements through an auditable reference" do
     ContainerBalances::SetBalance.call(customer: @customer, type: @type, quantity: 5,
       actor: @admin, reason: "Primer conteo físico")
@@ -74,6 +87,32 @@ class ContainerBalances::LedgerTest < ActiveSupport::TestCase
     assert_includes ContainerBalances::Audit.new(company: @company).call.map(&:code), "unbacked_opening"
     other = Company.create!(name: "Otra agua", province_name: "Buenos Aires", business_type: "water_delivery",
       water_price_20l: 1000, water_price_12l: 600)
+    assert_empty ContainerBalances::Audit.new(company: other).call
+  end
+
+  test "audit identifies duplicate sources invalid references and differences without writing" do
+    balance = ContainerBalances::SetBalance.call(customer: @customer, type: @type, quantity: 4,
+      actor: @admin, reason: "Conteo físico inicial")
+    first = @company.water_container_movements.create!(customer: @customer, stop: @stop,
+      returnable_container_type: @type, size_liters: 20, kind: "closure", delta: 1,
+      balance_before: 4, balance_after: 5)
+    second = @company.water_container_movements.create!(customer: @customer, stop: @stop,
+      returnable_container_type: @type, size_liters: 20, kind: "closure", delta: 1,
+      balance_before: 5, balance_after: 6)
+    balance.update_columns(quantity: 7, last_physical_count_movement_id: second.id)
+    other = Company.create!(name: "Otra agua", province_name: "Buenos Aires", business_type: "water_delivery",
+      water_price_20l: 1000, water_price_12l: 600)
+    foreign = other.users.create!(name: "Otro", email_address: "audit-foreign@test.com", password: "password123", role: "admin")
+    first.update_columns(actor_id: foreign.id)
+    before = [ balance.reload.attributes, first.reload.attributes, second.reload.attributes ]
+
+    codes = ContainerBalances::Audit.new(company: @company).call.map(&:code)
+
+    assert_includes codes, "duplicate_movement"
+    assert_includes codes, "invalid_count_reference"
+    assert_includes codes, "balance_mismatch"
+    assert_includes codes, "invalid_association"
+    assert_equal before, [ balance.reload.attributes, first.reload.attributes, second.reload.attributes ]
     assert_empty ContainerBalances::Audit.new(company: other).call
   end
 end

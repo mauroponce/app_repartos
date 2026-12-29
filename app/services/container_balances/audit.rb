@@ -16,6 +16,8 @@ module ContainerBalances
           movements.none? { |entry| %w[initial balance_correction].include?(entry.kind) }
         add(findings, "unverified_legacy", balance, nil, "Cantidad histórica pendiente de confirmar") if balance.historical_unverified?
         add(findings, "invalid_count_reference", balance, nil, "Referencia de conteo físico inexistente") if balance.last_physical_count_movement_id && !count
+        add(findings, "invalid_count_reference", balance, count, "La referencia no corresponde a un conteo físico") if count &&
+          !%w[initial balance_correction].include?(count.kind)
         add(findings, "negative_quantity", balance, nil, "Cantidad negativa") if balance.quantity.negative?
         last_applied = nil
         sources = {}

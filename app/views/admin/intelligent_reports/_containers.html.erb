@@ -1,7 +1,7 @@
 <section class="rh-card analysis-pad">
   <% positions = @data[:container_positions] || {} %>
   <% if positions[:per_type].present? %>
-    <div class="analysis-card-head"><div><h2>Envases registrados en clientes</h2><p>Cantidades confirmadas por tipo. No indican pérdida ni deuda.</p></div></div>
+    <div class="analysis-card-head"><div><h2>Envases registrados en clientes</h2><p>Cantidades confirmadas sin revisión pendiente, por tipo. Las cantidades por conciliar se consultan aparte. No indican pérdida ni deuda.</p></div></div>
     <div class="analysis-table-wrap"><table class="analysis-table"><thead><tr><th>Envase</th><th>En poder de clientes</th></tr></thead><tbody>
       <% positions[:per_type].each do |item| %><tr><td><%= link_to item[:name], admin_customers_path(containers: "known", container_type_id: item[:id]), class: "analysis-link" %></td><td><%= item[:quantity] %></td></tr><% end %>
     </tbody></table></div>

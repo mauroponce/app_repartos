@@ -15,6 +15,9 @@ abort "Tablas perdidas en la actualización" if previous && (previous.keys - con
 snapshot = tables.filter_map do |table|
   next unless connection.data_source_exists?(table)
   columns = previous ? previous.dig(table, "columns") : connection.columns(table).map(&:name)
+  if table == "customer_container_balances" && ENV["CONTAINER_REVIEW_BACKFILL"] == "1"
+    columns -= %w[opening_known needs_review historical_unverified updated_at]
+  end
   next unless columns
   missing = columns - connection.columns(table).map(&:name)
   abort "Columnas perdidas en #{table}: #{missing.join(', ')}" if missing.any?

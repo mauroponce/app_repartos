@@ -68,7 +68,7 @@ module Admin
             types.each do |type|
               balance = balances.fetch(customer.id, {})[type.id]
               rows << [ customer.id, safe_cell.call(customer.display_name), safe_cell.call(type.name), balance&.opening_known? ? balance.quantity : nil,
-                balance&.opening_known? ? "Confirmada" : "Desconocida", balance&.needs_review? ? "Pendiente" : "" ]
+                balance&.opening_known? ? (balance.needs_review? ? "Contada; pendiente de conciliación" : "Confirmada") : (balance&.historical_unverified? ? "Provisoria; dato histórico" : "Desconocida"), balance&.needs_review? ? "Pendiente" : "" ]
             end
           end
         end
