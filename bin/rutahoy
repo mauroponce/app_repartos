@@ -1,0 +1,79 @@
+#!/usr/bin/env ruby
+require "json"
+require "net/http"
+require "uri"
+require "optparse"
+
+class SupportCli
+  def initialize(argv)
+    @argv = argv
+    @base = ENV.fetch("RUTAHOY_SUPPORT_URL", "").delete_suffix("/")
+    @token = ENV.fetch("RUTAHOY_SUPPORT_API_TOKEN", "")
+    raise "Configurá RUTAHOY_SUPPORT_URL y RUTAHOY_SUPPORT_API_TOKEN" if @base.empty? || @token.empty?
+    uri = URI(@base)
+    raise "RUTAHOY_SUPPORT_URL debe usar HTTPS (HTTP solo en localhost)" unless uri.scheme == "https" || (uri.scheme == "http" && %w[localhost 127.0.0.1].include?(uri.host))
+  end
+
+  def run
+    group = @argv.shift
+    action = @argv.shift
+    options = {}
+    OptionParser.new do |parser|
+      %w[cliente caso tipo detalle mensaje origen estado titulo contacto relacionado responsable clave referencia operacion alcance area resumen metadata].each do |name|
+        parser.on("--#{name} VALUE") { |value| options[name] = value }
+      end
+    end.parse!(@argv)
+
+    result = case [group, action]
+    when ["clientes", "buscar"] then request(:get, "/internal/support/search", q: @argv.first)
+    when ["clientes", "contexto"] then request(:get, "/internal/support/companies/#{id(@argv.first)}/context", q: options["detalle"])
+    when ["clientes", "casos"] then request(:get, "/internal/support/companies/#{id(@argv.first)}/cases")
+    when ["clientes", "resumen"] then request(:patch, "/internal/support/companies/#{id(@argv.first)}/summary", summary: options.fetch("resumen"))
+    when ["casos", "detalle"] then request(:get, "/internal/support/cases/#{id(@argv.first)}")
+    when ["casos", "crear"]
+      request(:post, "/internal/support/cases", company_id: id(options.fetch("cliente")), message: options.fetch("mensaje"),
+        title: options["titulo"], origin: options["origen"] || "codex", kind: options["tipo"] || "incident",
+        company_contact_id: options["contacto"], related_case_id: options["relacionado"],
+        assignee_id: options["responsable"], request_key: options["clave"], scope: options["alcance"], product_area: options["area"])
+    when ["casos", "registrar"]
+      request(:post, "/internal/support/cases/#{id(options.fetch('caso'))}/events", kind: options.fetch("tipo"),
+        content: options.fetch("detalle"), reference: options["referencia"], operation_id: options["operacion"],
+        metadata: options["metadata"] ? JSON.parse(options["metadata"]) : {})
+    when ["casos", "estado"] then request(:patch, "/internal/support/cases/#{id(options.fetch('caso'))}/status", status: options.fetch("estado"))
+    when ["casos", "clasificar"] then request(:patch, "/internal/support/cases/#{id(options.fetch('caso'))}",
+      scope: options["alcance"], product_area: options["area"], related_case_id: options["relacionado"],
+      assignee_id: options["responsable"], kind: options["tipo"])
+    when ["soluciones", "buscar"] then request(:get, "/internal/support/solutions", q: @argv.first)
+    else raise "Comando desconocido. Consultá docs/customer-memory.md"
+    end
+    puts JSON.pretty_generate(result)
+  end
+
+  private
+
+  def id(value)
+    raise "ID inválido" unless value.to_s.match?(/\A\d+\z/)
+    value
+  end
+
+  def request(method, path, body = {})
+    uri = URI("#{@base}#{path}")
+    uri.query = URI.encode_www_form(body.compact) if method == :get && body.any?
+    klass = { get: Net::HTTP::Get, post: Net::HTTP::Post, patch: Net::HTTP::Patch }.fetch(method)
+    req = klass.new(uri)
+    req["Authorization"] = "Bearer #{@token}"
+    req["Content-Type"] = "application/json"
+    req.body = JSON.generate(body.compact) unless method == :get
+    response = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https", open_timeout: 5, read_timeout: 15) { |http| http.request(req) }
+    parsed = JSON.parse(response.body)
+    raise "HTTP #{response.code}: #{parsed['error'] || response.message}" unless response.is_a?(Net::HTTPSuccess)
+    parsed
+  end
+end
+
+begin
+  SupportCli.new(ARGV).run
+rescue StandardError => e
+  warn e.message
+  exit 1
+end

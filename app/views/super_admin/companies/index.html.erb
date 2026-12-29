@@ -9,6 +9,10 @@
 
 <div class="rh-page">
   <div class="rh-page-stack">
+    <%= form_with url: super_admin_companies_path, method: :get, class: "rh-card p-4 flex gap-2" do |f| %>
+      <%= f.search_field :q, value: params[:q], placeholder: "Buscar por empresa, ID, teléfono o email", class: "rh-input flex-1" %>
+      <%= f.submit "Buscar", class: "btn-primary" %>
+    <% end %>
     <div class="rh-card">
     <% if @companies.any? %>
       <div class="overflow-x-auto overflow-y-visible">
@@ -49,6 +53,7 @@
                           role: "menuitem",
                           class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5",
                           style: "color:var(--text)" %>
+                    <%= link_to "Historial / Soporte", super_admin_company_support_path(company), role: "menuitem", class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5", style: "color:var(--text)" %>
                     <%= button_to (company.active? ? "Desactivar" : "Reactivar"),
                           toggle_active_super_admin_company_path(company),
                           method: :patch,

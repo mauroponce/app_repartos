@@ -16,6 +16,9 @@ class Company < ApplicationRecord
   has_many :products, dependent: :delete_all
   has_many :returnable_container_types, dependent: :destroy
   has_many :users, dependent: :destroy
+  has_many :company_contacts, dependent: :restrict_with_error
+  has_many :support_cases, dependent: :restrict_with_error
+  has_many :support_audit_entries, dependent: :restrict_with_error
   has_many :vehicles, dependent: :destroy
   has_many :driver_absences, dependent: :destroy
   has_many :customers, dependent: :destroy

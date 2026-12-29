@@ -4,6 +4,10 @@ module SuperAdmin
 
     def index
       @companies = Company.includes(:users).order(created_at: :desc)
+      if params[:q].present?
+        ids = Support::Memory.search(params[:q]).map { |match| match[:id] }
+        @companies = @companies.where(id: ids)
+      end
       @provinces = Locality.provinces_list
     end
 

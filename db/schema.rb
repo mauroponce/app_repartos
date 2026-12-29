@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_060000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_120100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -114,6 +114,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_060000) do
     t.jsonb "report_email_days", default: [1, 2, 3, 4, 5, 6, 7], null: false
     t.jsonb "report_email_recipients", default: [], null: false
     t.boolean "water_catalog_only", default: false, null: false
+    t.text "support_summary"
     t.index ["demo"], name: "index_companies_on_single_demo", unique: true, where: "(demo = true)"
     t.index ["depot_locality_id"], name: "index_companies_on_depot_locality_id"
     t.check_constraint "NOT commercial_suggestions_enabled OR business_type::text = 'water_delivery'::text", name: "companies_commercial_suggestions_water_only"
@@ -127,6 +128,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_060000) do
     t.check_constraint "report_email_frequency::text = ANY (ARRAY['daily'::character varying, 'weekly'::character varying]::text[])", name: "companies_report_frequency_valid"
     t.check_constraint "report_email_hour >= 0 AND report_email_hour <= 23", name: "companies_report_hour_valid"
     t.check_constraint "water_price_20l >= 0::numeric AND water_price_12l >= 0::numeric AND (business_type::text = 'water_delivery'::text AND water_enabled AND (water_catalog_only AND dynamic_delivery_enabled OR NOT water_catalog_only AND (water_20l_enabled OR water_12l_enabled) AND (NOT water_20l_enabled OR water_price_20l IS NOT NULL) AND (NOT water_12l_enabled OR water_price_12l IS NOT NULL)) OR business_type::text = 'general_delivery'::text AND NOT water_catalog_only AND (NOT water_enabled OR water_price_20l IS NOT NULL AND water_price_12l IS NOT NULL))", name: "companies_valid_water_prices"
+  end
+
+  create_table "company_contacts", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "user_id"
+    t.string "name", null: false
+    t.string "role"
+    t.string "phone"
+    t.string "normalized_phone"
+    t.string "email"
+    t.boolean "primary", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "user_id"], name: "index_company_contacts_on_company_id_and_user_id", unique: true, where: "(user_id IS NOT NULL)"
+    t.index ["company_id"], name: "index_company_contacts_on_company_id"
+    t.index ["email"], name: "index_company_contacts_on_email"
+    t.index ["normalized_phone"], name: "index_company_contacts_on_normalized_phone"
+    t.index ["user_id"], name: "index_company_contacts_on_user_id"
   end
 
   create_table "customer_container_balances", force: :cascade do |t|
@@ -989,6 +1008,67 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_060000) do
     t.index ["support_access_id"], name: "index_support_actions_on_support_access_id"
   end
 
+  create_table "support_audit_entries", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "user_id"
+    t.string "actor", null: false
+    t.string "action", null: false
+    t.string "record_type", null: false
+    t.bigint "record_id", null: false
+    t.jsonb "changeset", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.index ["company_id", "created_at"], name: "index_support_audit_entries_on_company_id_and_created_at"
+    t.index ["company_id"], name: "index_support_audit_entries_on_company_id"
+    t.index ["user_id"], name: "index_support_audit_entries_on_user_id"
+  end
+
+  create_table "support_case_events", force: :cascade do |t|
+    t.bigint "support_case_id", null: false
+    t.bigint "company_id", null: false
+    t.datetime "occurred_at", null: false
+    t.string "kind", null: false
+    t.string "actor", null: false
+    t.bigint "user_id"
+    t.text "content", null: false
+    t.jsonb "metadata", default: {}, null: false
+    t.string "reference"
+    t.string "operation_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "occurred_at"], name: "index_support_case_events_on_company_id_and_occurred_at"
+    t.index ["company_id"], name: "index_support_case_events_on_company_id"
+    t.index ["support_case_id", "operation_id"], name: "index_support_case_events_on_support_case_id_and_operation_id", unique: true, where: "(operation_id IS NOT NULL)"
+    t.index ["support_case_id"], name: "index_support_case_events_on_support_case_id"
+    t.index ["user_id"], name: "index_support_case_events_on_user_id"
+  end
+
+  create_table "support_cases", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "company_contact_id"
+    t.bigint "related_case_id"
+    t.string "title", null: false
+    t.text "description"
+    t.string "kind", default: "incident", null: false
+    t.string "origin", default: "internal", null: false
+    t.string "priority", default: "normal", null: false
+    t.string "status", default: "pending", null: false
+    t.string "scope", default: "company", null: false
+    t.string "product_area"
+    t.string "request_key"
+    t.datetime "opened_at", null: false
+    t.datetime "last_activity_at", null: false
+    t.datetime "resolved_at"
+    t.bigint "assignee_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["assignee_id"], name: "index_support_cases_on_assignee_id"
+    t.index ["company_contact_id"], name: "index_support_cases_on_company_contact_id"
+    t.index ["company_id", "request_key"], name: "index_support_cases_on_company_id_and_request_key", unique: true, where: "(request_key IS NOT NULL)"
+    t.index ["company_id", "status", "last_activity_at"], name: "idx_on_company_id_status_last_activity_at_ac8cbf0c66"
+    t.index ["company_id"], name: "index_support_cases_on_company_id"
+    t.index ["related_case_id"], name: "index_support_cases_on_related_case_id"
+  end
+
   create_table "sync_operation_evidences", force: :cascade do |t|
     t.bigint "sync_operation_id", null: false
     t.bigint "company_id", null: false
@@ -1289,6 +1369,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_060000) do
   add_foreign_key "commercial_opportunities", "stops", column: "source_stop_id"
   add_foreign_key "commercial_opportunities", "users", column: "handled_by_id"
   add_foreign_key "companies", "localities", column: "depot_locality_id"
+  add_foreign_key "company_contacts", "companies"
+  add_foreign_key "company_contacts", "users"
   add_foreign_key "customer_container_balances", "companies"
   add_foreign_key "customer_container_balances", "customers", column: ["company_id", "customer_id"], primary_key: ["company_id", "id"], name: "fk_container_balances_customer_company"
   add_foreign_key "customer_container_balances", "returnable_container_types", column: ["company_id", "returnable_container_type_id"], primary_key: ["company_id", "id"], name: "fk_container_balances_type_company"
@@ -1381,6 +1463,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_060000) do
   add_foreign_key "support_accesses", "users", column: "represented_user_id"
   add_foreign_key "support_accesses", "users", column: "super_admin_id"
   add_foreign_key "support_actions", "support_accesses"
+  add_foreign_key "support_audit_entries", "companies"
+  add_foreign_key "support_audit_entries", "users"
+  add_foreign_key "support_case_events", "companies"
+  add_foreign_key "support_case_events", "support_cases"
+  add_foreign_key "support_case_events", "users"
+  add_foreign_key "support_cases", "companies"
+  add_foreign_key "support_cases", "company_contacts"
+  add_foreign_key "support_cases", "support_cases", column: "related_case_id"
+  add_foreign_key "support_cases", "users", column: "assignee_id"
   add_foreign_key "sync_operation_evidences", "companies"
   add_foreign_key "sync_operation_evidences", "sync_operations"
   add_foreign_key "sync_operation_evidences", "users", column: "resolved_by_id"

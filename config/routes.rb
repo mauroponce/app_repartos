@@ -17,6 +17,12 @@ Rails.application.routes.draw do
   # Panel Super Admin (alta y gestión de empresas + admins iniciales)
   namespace :super_admin, path: "super-admin", path_names: { new: "nuevo", edit: "editar" } do
     resources :companies, path: "empresas", only: %i[index new create edit update] do
+      resource :support, path: "soporte", only: %i[show update], controller: "support" do
+        resources :contacts, only: %i[create update], controller: "support_contacts"
+        resources :cases, only: %i[create show update], controller: "support_cases" do
+          resources :events, only: %i[create], controller: "support_case_events"
+        end
+      end
       member do
         patch :toggle_active, path: "alternar-estado"
         post :impersonate, path: "ingresar-como"
@@ -40,6 +46,21 @@ Rails.application.routes.draw do
           post :confirm, path: "confirmar"
         end
       end
+    end
+  end
+
+  namespace :internal do
+    namespace :support do
+      get "search", to: "memory#search"
+      get "companies/:company_id/context", to: "memory#context"
+      get "companies/:company_id/cases", to: "memory#cases"
+      patch "companies/:company_id/summary", to: "memory#summary"
+      get "cases/:id", to: "memory#case_detail"
+      patch "cases/:id", to: "memory#classify"
+      post "cases", to: "memory#create_case"
+      post "cases/:id/events", to: "memory#create_event"
+      patch "cases/:id/status", to: "memory#status"
+      get "solutions", to: "memory#solutions"
     end
   end
 

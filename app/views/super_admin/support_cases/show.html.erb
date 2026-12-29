@@ -1,0 +1,38 @@
+<% content_for :title, "Caso ##{@support_case.id}" %>
+<header class="rh-header"><div class="flex items-center gap-3"><%= link_to "← Soporte", super_admin_company_support_path(@company), class: "btn-ghost" %><h1>Caso #<%= @support_case.id %> · <%= @support_case.title %></h1></div></header>
+<div class="rh-page"><div class="rh-page-stack">
+  <section class="rh-card p-5 space-y-3">
+    <p class="text-[13px]">Estado: <%= SupportCase::STATUS_LABELS.fetch(@support_case.status) %> · Origen: <%= SupportCase::ORIGIN_LABELS.fetch(@support_case.origin) %> · Alcance: <%= SupportCase::SCOPE_LABELS.fetch(@support_case.scope) %></p>
+    <% if @support_case.related_case_id %><p>Relacionado con el caso #<%= @support_case.related_case_id %></p><% end %>
+    <%= form_with model: @support_case, url: super_admin_company_support_case_path(@company, @support_case), method: :patch, class: "flex gap-2" do |f| %>
+      <%= f.select :status, SupportCase::STATUSES.map { |v| [SupportCase::STATUS_LABELS.fetch(v), v] }, {}, class: "rh-select" %><%= f.submit "Actualizar estado", class: "btn-ghost" %>
+    <% end %>
+    <details><summary class="cursor-pointer text-[13px]">Clasificación y vínculos</summary>
+      <%= form_with model: @support_case, url: super_admin_company_support_case_path(@company, @support_case), method: :patch, class: "grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2" do |f| %>
+        <%= f.select :kind, SupportCase::KINDS.map { |v| [SupportCase::KIND_LABELS.fetch(v), v] }, {}, class: "rh-select" %>
+        <%= f.select :scope, [["Específico de esta empresa", "company"], ["Configuración reutilizable", "configuration"], ["Error general del producto", "product"], ["Mejora reutilizable", "improvement"]], {}, class: "rh-select" %>
+        <%= f.text_field :product_area, placeholder: "Módulo afectado", class: "rh-input" %>
+        <%= f.collection_select :assignee_id, User.where(role: "super_admin", active: true).order(:name), :id, :name, { include_blank: "Sin responsable" }, class: "rh-select" %>
+        <%= f.collection_select :related_case_id, @company.support_cases.where.not(id: @support_case.id).order(last_activity_at: :desc).limit(50), :id, :title, { include_blank: "Sin caso relacionado" }, class: "rh-select" %>
+        <%= f.submit "Guardar clasificación", class: "btn-ghost" %>
+      <% end %>
+    </details>
+  </section>
+  <section class="rh-card p-5 space-y-3">
+    <h2 class="font-bold">Registrar intervención</h2>
+    <%= form_with url: super_admin_company_support_case_events_path(@company, @support_case), scope: :support_case_event, class: "space-y-2" do |f| %>
+      <%= f.select :kind, SupportCaseEvent::KINDS.map { |v| [SupportCaseEvent::KIND_LABELS.fetch(v), v] }, {}, class: "rh-select" %>
+      <%= f.text_area :content, rows: 3, required: true, class: "rh-input w-full" %>
+      <%= f.text_field :reference, placeholder: "Commit o PR (opcional)", class: "rh-input" %>
+      <%= f.submit "Registrar", class: "btn-primary" %>
+    <% end %>
+  </section>
+  <section class="rh-card p-5 space-y-3"><h2 class="font-bold">Historial</h2>
+    <% @events.each do |event| %>
+      <article class="border-t pt-3" style="border-color:var(--stroke)">
+        <p class="text-[12px]" style="color:var(--muted)"><%= l(event.occurred_at, format: :short) %> · <%= SupportCaseEvent::KIND_LABELS.fetch(event.kind) %> · <%= SupportCaseEvent::ACTOR_LABELS.fetch(event.actor) %> · Evento #<%= event.id %> <%= event.reference %></p>
+        <p class="whitespace-pre-wrap text-[13px]"><%= event.content %></p>
+      </article>
+    <% end %>
+  </section>
+</div></div>

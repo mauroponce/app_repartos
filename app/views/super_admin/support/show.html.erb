@@ -1,0 +1,80 @@
+<% content_for :title, "Soporte · #{@company.name}" %>
+<header class="rh-header"><div class="flex items-center gap-3"><%= link_to "← Empresas", super_admin_companies_path, class: "btn-ghost" %><h1>Historial / Soporte · <%= @company.name %></h1></div></header>
+<div class="rh-page"><div class="rh-page-stack">
+  <section class="rh-card p-5 space-y-3">
+    <h2 class="font-bold">Memoria de la empresa</h2>
+    <%= form_with model: @company, url: super_admin_company_support_path(@company), method: :patch, class: "space-y-2" do |f| %>
+      <%= f.text_area :support_summary, rows: 5, class: "rh-input w-full", placeholder: "Situación actual, pendientes, compromisos y decisiones relevantes" %>
+      <%= f.submit "Guardar resumen", class: "btn-primary" %>
+    <% end %>
+  </section>
+  <section class="rh-card p-5 space-y-3">
+    <h2 class="font-bold">Contactos</h2>
+    <% @company.company_contacts.order(:id).each do |contact| %>
+      <div class="text-[13px]"><p><%= contact.name %> · <%= contact.role %> · <%= contact.phone %> · <%= contact.email %></p>
+        <details><summary class="cursor-pointer btn-link">Editar contacto</summary>
+          <%= form_with model: contact, url: super_admin_company_support_contact_path(@company, contact), method: :patch, class: "grid grid-cols-1 sm:grid-cols-5 gap-2 pt-2" do |f| %>
+            <%= f.text_field :name, required: true, class: "rh-input" %>
+            <%= f.telephone_field :phone, class: "rh-input" %>
+            <%= f.email_field :email, class: "rh-input" %>
+            <%= f.collection_select :user_id, @company.users.order(:name), :id, :name, { include_blank: "Sin usuario vinculado" }, class: "rh-select" %>
+            <%= f.submit "Guardar", class: "btn-ghost" %>
+          <% end %>
+        </details>
+      </div>
+    <% end %>
+    <%= form_with model: CompanyContact.new, url: super_admin_company_support_contacts_path(@company), class: "grid grid-cols-1 sm:grid-cols-5 gap-2" do |f| %>
+      <%= f.text_field :name, placeholder: "Nombre", required: true, class: "rh-input" %>
+      <%= f.telephone_field :phone, placeholder: "Teléfono", class: "rh-input" %>
+      <%= f.email_field :email, placeholder: "Email", class: "rh-input" %>
+      <%= f.collection_select :user_id, @company.users.order(:name), :id, :name, { include_blank: "Sin usuario vinculado" }, class: "rh-select" %>
+      <%= f.submit "Agregar contacto", class: "btn-ghost" %>
+    <% end %>
+  </section>
+  <section class="rh-card p-5 space-y-3">
+    <h2 class="font-bold">Nueva interacción</h2>
+    <%= form_with url: super_admin_company_support_cases_path(@company), scope: :support_case, class: "space-y-2" do |f| %>
+      <%= f.hidden_field :request_key, value: SecureRandom.uuid %>
+      <%= f.text_area :message, rows: 4, required: true, placeholder: "Pegá el mensaje original o escribí una nota", class: "rh-input w-full" %>
+      <div class="flex flex-wrap gap-2">
+        <%= f.select :origin, [["WhatsApp", "whatsapp"], ["Email", "email"], ["Llamada", "call"], ["Interno", "internal"]], {}, class: "rh-select" %>
+        <%= f.collection_select :company_contact_id, @company.company_contacts.order(:name), :id, :name, { include_blank: "Sin contacto asociado" }, class: "rh-select" %>
+        <%= f.submit "Registrar", class: "btn-primary" %>
+      </div>
+      <details class="text-[13px]"><summary class="cursor-pointer">Opciones del caso</summary>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
+          <%= f.text_field :title, placeholder: "Título opcional", class: "rh-input" %>
+          <%= f.select :kind, SupportCase::KINDS.map { |v| [SupportCase::KIND_LABELS.fetch(v), v] }, {}, class: "rh-select" %>
+          <%= f.collection_select :related_case_id, @company.support_cases.order(last_activity_at: :desc).limit(50), :id, :title, { include_blank: "Sin caso relacionado" }, class: "rh-select" %>
+          <%= f.select :scope, [["Específico de esta empresa", "company"], ["Configuración reutilizable", "configuration"], ["Error general del producto", "product"], ["Mejora reutilizable", "improvement"]], {}, class: "rh-select" %>
+          <%= f.text_field :product_area, placeholder: "Módulo afectado (opcional)", class: "rh-input" %>
+          <%= f.collection_select :assignee_id, User.where(role: "super_admin", active: true).order(:name), :id, :name, { include_blank: "Sin responsable" }, class: "rh-select" %>
+        </div>
+      </details>
+    <% end %>
+  </section>
+  <section class="rh-card p-5 space-y-3">
+    <h2 class="font-bold">Casos</h2>
+    <%= form_with url: super_admin_company_support_path(@company), method: :get, class: "flex flex-wrap gap-2" do |f| %>
+      <%= f.select :kind, [["Todos los tipos", ""]] + SupportCase::KINDS.map { |v| [SupportCase::KIND_LABELS.fetch(v), v] }, { selected: params[:kind] }, class: "rh-select" %>
+      <%= f.select :status, [["Todos los estados", ""]] + SupportCase::STATUSES.map { |v| [SupportCase::STATUS_LABELS.fetch(v), v] }, { selected: params[:status] }, class: "rh-select" %>
+      <%= f.date_field :from, value: params[:from], class: "rh-input" %>
+      <%= f.date_field :to, value: params[:to], class: "rh-input" %>
+      <%= f.submit "Filtrar", class: "btn-ghost" %>
+    <% end %>
+    <% @cases.each do |record| %>
+      <p class="text-[13px]"><%= link_to "##{record.id} · #{record.title}", super_admin_company_support_case_path(@company, record), class: "btn-link" %> · <%= SupportCase::STATUS_LABELS.fetch(record.status) %> · <%= l(record.last_activity_at, format: :short) %></p>
+    <% end %>
+  </section>
+  <section class="rh-card p-5 space-y-2">
+    <h2 class="font-bold">Actividad reciente</h2>
+    <% @events.each do |event| %>
+      <p class="text-[13px]"><%= l(event.occurred_at, format: :short) %> · <%= link_to "Caso ##{event.support_case_id}", super_admin_company_support_case_path(@company, event.support_case_id), class: "btn-link" %> · <%= SupportCaseEvent::KIND_LABELS.fetch(event.kind) %>: <%= truncate(event.content, length: 160) %></p>
+    <% end %>
+  </section>
+  <section class="rh-card p-5 space-y-2"><h2 class="font-bold">Cambios en contactos y memoria</h2>
+    <% @audit_entries.each do |entry| %>
+      <p class="text-[13px]"><%= l(entry.created_at, format: :short) %> · <%= entry.actor == "codex" ? "Codex" : "Administrador" %> · <%= entry.record_type == "CompanyContact" ? "Contacto" : "Resumen" %> · <%= entry.action == "create" ? "creado" : "actualizado" %> · #<%= entry.record_id %></p>
+    <% end %>
+  </section>
+</div></div>

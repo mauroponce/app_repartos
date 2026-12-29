@@ -4,6 +4,7 @@
   <div class="flex items-center gap-3">
     <%= link_to super_admin_companies_path, class: "btn-icon" do %><%= lucide_icon("ChevronLeft") %><% end %>
     <h1><%= @company.name %></h1>
+    <%= link_to "Historial / Soporte", super_admin_company_support_path(@company), class: "btn-ghost" %>
   </div>
 </header>
 
