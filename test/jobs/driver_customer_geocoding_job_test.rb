@@ -10,7 +10,7 @@ class DriverCustomerGeocodingJobTest < ActiveSupport::TestCase
       location_status: "needs_review", precise: false, precision: "street")
     client = Object.new
     client.define_singleton_method(:configured?) { true }
-    client.define_singleton_method(:forward_geocode) { |**| [candidate] }
+    client.define_singleton_method(:forward_geocode) { |**| [ candidate ] }
 
     DriverCustomerGeocodingJob.perform_now(customer.id, locationiq_client: client)
 

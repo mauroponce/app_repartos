@@ -179,7 +179,7 @@ class Stop < ApplicationRecord
     destination = if customer.navigation_coordinates?
       "#{customer.latitude},#{customer.longitude}"
     else
-      [customer.full_address, customer.locality.province_name, "Argentina"].compact_blank.join(", ")
+      [ customer.full_address, customer.locality.province_name, "Argentina" ].compact_blank.join(", ")
     end
     "https://www.google.com/maps/dir/?api=1&destination=#{ERB::Util.url_encode(destination)}"
   end
@@ -188,7 +188,7 @@ class Stop < ApplicationRecord
     if customer.navigation_coordinates?
       "https://waze.com/ul?ll=#{customer.latitude},#{customer.longitude}&navigate=yes"
     else
-      "https://waze.com/ul?q=#{ERB::Util.url_encode([customer.full_address, customer.locality.province_name, 'Argentina'].compact_blank.join(', '))}&navigate=yes"
+      "https://waze.com/ul?q=#{ERB::Util.url_encode([ customer.full_address, customer.locality.province_name, 'Argentina' ].compact_blank.join(', '))}&navigate=yes"
     end
   end
 

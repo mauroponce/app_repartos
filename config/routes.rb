@@ -174,7 +174,6 @@ Rails.application.routes.draw do
         patch :change_status, path: "cambiar-estado"
       end
     end
-
   end
 
   # PWA Repartidores (offline-first)
