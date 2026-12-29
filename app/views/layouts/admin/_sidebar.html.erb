@@ -37,10 +37,6 @@
   </nav>
 
   <div class="rh-sidefoot">
-    <button type="button" class="rh-navitem" data-action="theme#toggle" title="Cambiar tema">
-      <%= lucide_icon("Moon") %><span data-theme-target="label">Cambiar tema</span>
-    </button>
-
     <%= button_to session_path, method: :delete, class: "rh-navitem", form_class: "w-full" do %>
       <%= lucide_icon("LogOut") %><span>Cerrar sesión</span>
     <% end %>

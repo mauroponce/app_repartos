@@ -401,9 +401,9 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_not_includes response.body, "CLIENTE AJENO"
   end
 
-  test "water admin cannot disable profile through forged settings" do
-    patch admin_settings_path, params: { company: { water_enabled: "0" } }
-    assert_response :unprocessable_entity
+  test "water admin cannot disable profile through removed settings" do
+    patch "/admin/configuracion", params: { company: { water_enabled: "0" } }
+    assert_response :not_found
     assert @company.reload.water_enabled?
   end
 

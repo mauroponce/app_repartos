@@ -67,8 +67,5 @@ class IntelligentReportsTest < ApplicationSystemTestCase
     page.driver.browser.manage.window.resize_to(1440, 1000)
     find(".analysis-detail-group summary", text: "Ventas y productos").click
     assert_text "Ventas y cobranzas"
-    click_button "Modo oscuro"
-    assert_selector "html[data-theme=dark]"
-    page.save_screenshot(Rails.root.join("tmp/screenshots/analysis-dark.png"))
   end
 end

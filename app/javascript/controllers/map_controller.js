@@ -1,5 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
-import { createMapLibreMap, buildMapStyle, getPmtilesUrl, maplibregl } from "lib/maplibre_setup"
+import { createMapLibreMap, getPmtilesUrl, maplibregl } from "lib/maplibre_setup"
 
 const STOP_STATUS_LABELS = {
   pending: "Pendiente",
@@ -61,11 +61,6 @@ export default class extends Controller {
     }
 
     this.map.on("load", () => this.renderOverlays(true))
-    this.onThemeChanged = (e) => {
-      this.map.setStyle(buildMapStyle(e.detail.theme))
-      this.map.once("styledata", () => this.renderRouteLines())
-    }
-    window.addEventListener("rutahoy:theme-changed", this.onThemeChanged)
   }
 
   showMapUnavailable() {
@@ -83,10 +78,8 @@ export default class extends Controller {
   teardownMap() {
     this.clearMarkers()
     this.restoreContextNotice()
-    window.removeEventListener("rutahoy:theme-changed", this.onThemeChanged)
     this.map?.remove()
     this.map = null
-    this.onThemeChanged = null
   }
 
   showContextLostNotice() {

@@ -2,7 +2,7 @@
 
 La [visión de producto](product-vision.md) es la referencia principal. Super Admin elige `water_delivery`, depósito y administrador. Las empresas nuevas nacen con el catálogo de productos y envases vacío; administración carga los productos y precios reales. Las empresas de agua existentes conservan los bidones históricos como productos del catálogo y las visitas anteriores mantienen su contrato. El escenario opcional West Water tiene **90 clientes, tres vehículos y tres repartidores**; ver [demo](demo_comercial.md). No hay conversión automática desde reparto general.
 
-Super Admin ajusta los permisos operativos, umbrales, control de carga y horario del informe desde la edición de la empresa. El administrador edita nombre, depósito, productos y precios, y decide si activa el correo y a qué administradores activos se envía. Un cambio de control de carga exige transición coordinada antes de operar: la cola offline puede contener operaciones aún desconocidas para el servidor.
+Super Admin ajusta nombre, depósito, precios históricos, permisos operativos, umbrales, control de carga y activación, destinatarios y horario del informe desde la edición de la empresa. Administración conserva Productos para gestionar el catálogo dinámico; ya no tiene una ruta de Configuración. Un cambio de control de carga exige transición coordinada antes de operar: la cola offline puede contener operaciones aún desconocidas para el servidor.
 
 ## Clientes y apertura
 

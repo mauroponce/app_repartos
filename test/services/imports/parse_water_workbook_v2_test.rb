@@ -62,7 +62,7 @@ class Imports::ParseWaterWorkbookV2Test < ActiveSupport::TestCase
       errors = parse(path).errors
       [ [ "CLIENTES", 2, "Código cliente" ], [ "CLIENTES", 2, "Deuda inicial" ],
         [ "PRODUCTOS", 2, "Precio en ARS" ], [ "PRODUCTOS", 2, "Identidad histórica" ],
-        [ "PRODUCTOS", 3, "Unidad de venta" ], [ "PRODUCTOS", 3, "Activo" ],
+        [ "PRODUCTOS", 3, "Unidad de venta" ],
         [ "TIPOS_DE_ENVASE", 2, "Identidad histórica" ], [ "CONSUMOS_HABITUALES", 2, "Cantidad habitual" ],
         [ "CONSUMOS_HABITUALES", 3, "Código producto" ], [ "CONSUMOS_HABITUALES", 4, "Código cliente" ],
         [ "ENVASES_INICIALES", 3, "Código tipo de envase" ], [ "RECORRIDOS", 2, "Fecha de próxima visita" ],
@@ -149,9 +149,9 @@ class Imports::ParseWaterWorkbookV2Test < ActiveSupport::TestCase
       assert_equal "0007", result.clients.first[:data]["Código cliente"]
       assert_nil result.clients.first[:data]["Nombre"]
       assert_nil result.products.first[:data]["Precio en ARS"]
-      assert_nil result.products.first[:data]["Activo"]
+      assert_equal true, result.products.first[:data]["Activo"]
       assert_equal BigDecimal("0"), result.products[1][:data]["Precio en ARS"]
-      assert_equal false, result.products[1][:data]["Activo"]
+      assert_equal true, result.products[1][:data]["Activo"]
       assert_equal true, result.products[2][:data]["Activo"]
       assert_nil result.routes.first[:data]["Fecha de próxima visita"]
       assert_nil result.usual_consumptions.first[:data]["Cantidad habitual"]
@@ -169,7 +169,7 @@ class Imports::ParseWaterWorkbookV2Test < ActiveSupport::TestCase
     }
     with_sheets(sheets) do |path|
       result = parse(path)
-      assert_equal false, result.products.first[:data]["Activo"]
+      assert_equal true, result.products.first[:data]["Activo"]
       assert_equal true, result.products.second[:data]["Activo"]
       [ [ "CLIENTES", 2, "Nombre", false ], [ "CLIENTES", 2, "Teléfono", true ],
         [ "CLIENTES", 2, "Deuda inicial", false ], [ "CLIENTES", 3, "Código cliente", false ],

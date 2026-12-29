@@ -66,13 +66,13 @@
         <%= link_to label, history_admin_customer_path(@customer, filter: key, listing: @listing_context), class: @history.filter == key ? "btn-primary" : "btn-ghost", aria: { current: (@history.filter == key ? "page" : nil) } %>
       <% end %>
     </nav>
-    <p class="px-4 py-2 text-[11px]" style="color:var(--muted)">Los registros se agrupan por fecha. El orden dentro de un día puede ser aproximado para movimientos históricos sin hora verificable.</p>
     <% current_day = nil %>
     <% @history.events.each do |event| %>
-      <% if current_day != event.date %><% current_day = event.date %><div class="px-4 py-2 text-[12px] font-semibold border-b" style="background:var(--bg);color:var(--muted);border-color:var(--stroke)"><%= es_date(current_day) %></div><% end %>
+      <% if current_day != event.date %><% current_day = event.date %><div class="wa-history-date"><%= I18n.l(current_day, format: "%A, %-d de %B de %Y", locale: :es) %></div><% end %>
       <%= render "history_event", event: event %>
     <% end %>
     <% if @history.events.empty? %><p class="p-8 text-center text-[13px]" style="color:var(--muted)"><%= @history.filter == "all" ? "Todavía no hay movimientos de este cliente." : "No hay movimientos de este tipo." %></p><% end %>
+    <% if @history.events.any? %><p class="px-4 py-2 text-[11px] border-t" style="color:var(--muted);border-color:var(--stroke)">El orden dentro de un día puede ser aproximado para movimientos históricos sin hora verificable.</p><% end %>
     <% if @history.page > 1 || @history.has_more %><nav class="flex items-center justify-between gap-3 p-4 border-t text-[13px]" style="border-color:var(--stroke)" aria-label="Páginas del historial">
       <% if @history.page > 1 %><%= link_to "Anterior", history_admin_customer_path(@customer, filter: @history.filter, page: @history.page - 1, listing: @listing_context), class: "btn-ghost" %><% else %><span></span><% end %>
       <span>Página <%= @history.page %></span>

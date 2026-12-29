@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es-AR" data-theme="light">
+<html lang="es-AR">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -12,11 +12,8 @@
     <%= stylesheet_link_tag "tailwind", "data-turbo-track": "reload" %>
     <%= javascript_importmap_tags %>
     <script>
-      (function() {
-        localStorage.removeItem("rutahoy:offline-context");
-        var saved = localStorage.getItem("rutahoy:theme");
-        if (saved === "dark" || saved === "light") document.documentElement.dataset.theme = saved;
-      })();
+      localStorage.removeItem("rutahoy:offline-context");
+      localStorage.removeItem("rutahoy:theme");
     </script>
   </head>
   <body class="min-h-dvh flex items-center justify-center p-4" style="background:var(--canvas);color:var(--text);">

@@ -47,8 +47,6 @@ class LocalitiesAndOnboardingTest < ActionDispatch::IntegrationTest
     admin = company.admins.first
     admin.update!(password: "password123")
     sign_in_as(admin)
-    get admin_settings_path
-    assert_response :success
     get new_admin_customer_path
     assert_response :success
     assert_select "select#customer_province option", count: 2 # AMBA: CABA + Buenos Aires

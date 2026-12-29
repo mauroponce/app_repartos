@@ -1,6 +1,4 @@
 <%= form_with model: [:admin, @product], data: { turbo_frame: "_top", controller: "product-container" }, class: "flex flex-col flex-1 min-h-0" do |f| %>
-  <%= hidden_field_tag :q, params[:q] if params[:q].present? %>
-  <%= hidden_field_tag :status, params[:status] if params[:status].present? %>
   <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
     <% if @product.errors.any? %><div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber)"><%= @product.errors.full_messages.to_sentence %></div><% end %>
     <label class="rh-field"><span>Nombre del producto</span><%= f.text_field :name, required: true, maxlength: 100, autofocus: true, class: "rh-input" %></label>
@@ -25,10 +23,6 @@
         <%= f.number_field :containers_per_unit, min: 1, step: 1, value: @product.containers_per_unit || 1, class: "rh-input" %>
       </label>
     <% end %>
-    <label class="flex items-center justify-between gap-3 border-t pt-4" style="border-color:var(--stroke)">
-      <span><strong class="block text-[13px]">Producto activo</strong><small style="color:var(--muted)">Disponible para nuevas ventas.</small></span>
-      <%= f.check_box :active, class: "rh-product-switch", role: "switch", aria: { label: "Producto activo" } %>
-    </label>
   </div>
   <div class="px-5 py-3.5 border-t flex justify-end gap-2" style="border-color:var(--stroke)">
     <button type="button" class="btn-ghost" data-action="drawer#close">Cancelar</button>

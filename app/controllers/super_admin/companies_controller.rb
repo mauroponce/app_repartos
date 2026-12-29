@@ -1,6 +1,6 @@
 module SuperAdmin
   class CompaniesController < BaseController
-    before_action :set_company, only: %i[edit update toggle_active impersonate]
+    before_action :set_company, only: %i[edit update geocode_depot toggle_active impersonate]
 
     def index
       @companies = Company.includes(:users).order(created_at: :desc)
@@ -56,7 +56,7 @@ module SuperAdmin
       msg = [
         "Empresa creada.",
         (@created_admin && "Admin: #{@created_admin.email_address}. Entregá la clave por un canal privado."),
-        (located ? "Depósito ubicado (pendiente de confirmar en Configuración)." : "No se pudo ubicar el depósito automáticamente: el admin debe marcarlo en Configuración.")
+        (located ? "Depósito ubicado (pendiente de confirmar en la edición de empresa)." : "No se pudo ubicar el depósito automáticamente: ajustalo en la edición de empresa.")
       ].compact.join(" ")
       redirect_to super_admin_companies_path, notice: msg
     rescue ActiveRecord::RecordInvalid => e
@@ -78,9 +78,13 @@ module SuperAdmin
       @company.assign_attributes(requested)
       address_changed = @company.will_save_change_to_depot_street? || @company.will_save_change_to_depot_street_number? ||
         @company.will_save_change_to_depot_locality_id? || @company.will_save_change_to_province_name?
-      if address_changed
+      old_coordinates = [ @company.attribute_in_database("depot_latitude"), @company.attribute_in_database("depot_longitude") ]
+      new_location_selected = @company.depot_coordinates.present? &&
+        (!old_coordinates.all?(&:present?) || @company.depot_coordinates != old_coordinates.map(&:to_f))
+      if address_changed && !new_location_selected
         @company.assign_attributes(depot_latitude: nil, depot_longitude: nil, depot_location_confirmed: false)
       end
+      @company.depot_location_confirmed = false if @company.depot_coordinates.nil?
 
       if @company.load_control_mode != old_load_control_mode && load_control_change_blocked?
         @company.errors.add(:load_control_mode, "no se puede cambiar con rutas operativas o pendientes de rendición, u operaciones sin conciliar. Coordiná el cambio antes de la próxima jornada.")
@@ -90,13 +94,35 @@ module SuperAdmin
       end
       if saved
         RefreshCommercialOpportunitiesJob.perform_later(@company.id) if !old_suggestions_enabled && @company.commercial_suggestions_enabled?
-        Companies::LocateDepot.call(@company) if address_changed
+        Companies::LocateDepot.call(@company) if address_changed && !new_location_selected
         redirect_to super_admin_companies_path, notice: "Empresa actualizada."
       else
         @provinces = Locality.provinces_list
         @admins = @company.admins.order(:name)
         render :edit, status: :unprocessable_entity
       end
+    end
+
+    def geocode_depot
+      locality = Locality.find_by(id: params[:locality_id])
+      if params[:street].blank? || locality.blank?
+        render json: { error: "Completá calle y localidad del depósito." }, status: :unprocessable_entity
+        return
+      end
+
+      client = Geocoding::LocationiqClient.new
+      unless client.configured?
+        render json: { error: "LOCATIONIQ_API_KEY no configurada. Marcá el punto directo en el mapa." }, status: :service_unavailable
+        return
+      end
+
+      candidates = client.search_address(
+        street: params[:street],
+        street_number: params[:street_number],
+        locality: locality,
+        limit: 5
+      )
+      render json: { candidates: candidates.map(&:to_h), locality_center: locality.coordinates }
     end
 
     def toggle_active
@@ -139,15 +165,17 @@ module SuperAdmin
       if action_name == "create"
         base << :business_type
       else
-        base.concat([ :default_departure_time, :default_service_minutes ])
+        base.concat([ :depot_latitude, :depot_longitude, :depot_location_confirmed,
+          :default_departure_time, :default_service_minutes ])
         if @company.water_delivery?
           base.concat([ :driver_orders_enabled, :driver_spontaneous_sales_enabled,
             :driver_independent_collections_enabled, :driver_customer_creation_enabled,
             :driver_customer_recurrence_enabled, :load_control_mode,
             :commercial_suggestions_enabled, :commercial_min_purchases,
-            :commercial_delay_multiplier, :report_email_frequency, :report_email_hour ])
-          base.concat([ :water_20l_enabled, :water_12l_enabled ]) unless @company.water_catalog_only?
+            :commercial_delay_multiplier, :report_email_enabled, :report_email_frequency, :report_email_hour ])
+          base.concat([ :water_price_20l, :water_price_12l ]) unless @company.water_catalog_only?
           base << { report_email_days: [] }
+          base << { report_email_recipients: [] }
         else
           base.concat([ :water_enabled, :water_price_20l, :water_price_12l ])
         end
@@ -155,6 +183,12 @@ module SuperAdmin
       permitted = params.require(:company).permit(*base)
       if permitted[:report_email_days]
         permitted[:report_email_days] = permitted[:report_email_days].reject(&:blank?).map(&:to_i).uniq
+      end
+      if permitted[:report_email_recipients]
+        permitted[:report_email_recipients] = permitted[:report_email_recipients].reject(&:blank?).map(&:strip).uniq
+      end
+      if permitted.key?(:report_email_enabled) && !ActiveModel::Type::Boolean.new.cast(permitted[:report_email_enabled])
+        permitted.delete(:report_email_recipients)
       end
       permitted
     end

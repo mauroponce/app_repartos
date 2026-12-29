@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_040000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_050000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -594,6 +594,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_040000) do
     t.index ["company_id", "returnable_container_type_id"], name: "index_products_on_company_and_container_type"
     t.index ["company_id"], name: "index_products_on_company_id"
     t.check_constraint "\"position\" >= 0", name: "products_nonnegative_position"
+    t.check_constraint "active = true", name: "products_always_active"
     t.check_constraint "containers_per_unit > 0", name: "products_positive_container_factor"
     t.check_constraint "historical_key IS NULL OR (historical_key::text = ANY (ARRAY['water_20l'::character varying, 'water_12l'::character varying]::text[]))", name: "products_valid_historical_key"
     t.check_constraint "length(TRIM(BOTH FROM name)) > 0", name: "products_name_present"

@@ -2,7 +2,7 @@
 <header class="rh-header"><h1>Oportunidades comerciales</h1></header>
 <div class="rh-page"><div class="rh-page-stack">
   <% unless current_company.commercial_suggestions_enabled? %>
-    <div class="rh-card p-4 text-[13px]">Las sugerencias están desactivadas. <%= link_to "Activarlas en Configuración", admin_settings_path, class: "btn-link" %>.</div>
+    <div class="rh-card p-4 text-[13px]">Las sugerencias están desactivadas. Pedile al equipo de RutaHoy que las active.</div>
   <% end %>
   <p class="text-[13px]" style="color:var(--muted)">Basadas en compras confirmadas. Una posible pérdida es una señal para contactar al cliente, no una certeza. Se actualizan diariamente.</p>
   <div class="rh-card p-4 text-[13px]">Clientes contactados: <strong><%= @contacts %></strong> · Clientes recuperados tras posible pérdida: <strong><%= @recovered %></strong> · Pedidos desde sugerencias: <strong><%= @orders %></strong> · Ventas realizadas: <strong><%= @sales %></strong> · Facturación real atribuida: <strong><%= number_to_currency(@revenue, unit: "$", separator: ",", delimiter: ".") %></strong></div>

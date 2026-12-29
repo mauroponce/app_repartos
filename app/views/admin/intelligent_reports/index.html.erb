@@ -62,7 +62,7 @@
   <details class="analysis-footnote rh-card analysis-pad"><summary>Informe inteligente y alcance de los datos</summary>
     <p><%= @data[:executive] %></p><ul><% @data[:missing].each do |item| %><li><%= item %></li><% end %></ul>
     <% @data[:alerts].each do |alert| %><p><%= alert[:text] %> <%= alert[:action] %></p><% end %>
-    <% if water %><p>Las ventas no equivalen a cobros ni a rentabilidad. La deuda usa los saldos conocidos actualmente y no suma saldos diarios; las correcciones y sincronizaciones tardías actualizan el período original.</p><%= link_to "Configurar informe por correo", admin_settings_path, class: "analysis-link" %><% end %>
+    <% if water %><p>Las ventas no equivalen a cobros ni a rentabilidad. La deuda usa los saldos conocidos actualmente y no suma saldos diarios; las correcciones y sincronizaciones tardías actualizan el período original.</p><p>El equipo de RutaHoy configura el informe por correo.</p><% end %>
     <% if @report.send_attempted_at %><p>Correo: <%= @report.sent_at ? "Enviado" : "Intento pendiente de revisión" %>.</p><% end %>
   </details>
 </div></div>

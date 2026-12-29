@@ -497,7 +497,7 @@ module Admin
       available = current_company.products.where(active: true)
       available = available.where(historical_key: nil) unless stop.catalog_only?
       product = available.lock.find_by(id: id)
-      raise ArgumentError, "Seleccioná un producto activo de esta empresa." unless product
+      raise ArgumentError, "Seleccioná un producto de esta empresa." unless product
       raise ArgumentError, "El producto ya está incluido en la visita." if stop.stop_product_lines.exists?(product_id: product.id)
       stop.customer.association(:customer_products).reset
       price = CustomerProducts::PriceResolver.call(customer: stop.customer, product: product)
@@ -516,7 +516,7 @@ module Admin
         raise ArgumentError, "Indicá una cantidad mayor que cero para el producto."
       end
       product = current_company.products.find_by(id: id, active: true)
-      raise ArgumentError, "Seleccioná un producto activo de esta empresa." unless product
+      raise ArgumentError, "Seleccioná un producto de esta empresa." unless product
       price = CustomerProducts::PriceResolver.call(customer: customer, product: product)
       raise ArgumentError, "El producto no tiene precio configurado." if price.nil?
 

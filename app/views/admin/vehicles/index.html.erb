@@ -45,14 +45,14 @@
                     <%= link_to "Editar", edit_admin_vehicle_path(v),
                           role: "menuitem",
                           data: { turbo_frame: "drawer", action: "click->dropdown#close" },
-                          class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5",
+                          class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5",
                           style: "color:var(--text)" %>
                     <% unless v.status == "active" %>
                       <%= button_to "Marcar disponible",
                             change_status_admin_vehicle_path(v, status: "active"),
                             method: :patch,
                             role: "menuitem",
-                            class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
+                            class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5",
                             style: "color:var(--text)" %>
                     <% end %>
                     <% unless v.status == "inactive" %>
@@ -60,7 +60,7 @@
                             change_status_admin_vehicle_path(v, status: "inactive"),
                             method: :patch,
                             role: "menuitem",
-                            class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
+                            class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5",
                             style: "color:var(--text)" %>
                     <% end %>
                   <% end %>

@@ -1,7 +1,7 @@
 require "application_system_test_case"
 
 class ProductCatalogSystemTest < ApplicationSystemTestCase
-  test "admin manages products, filters and bulk prices in the drawer on desktop and mobile" do
+  test "admin manages products, search and bulk prices in the drawer on desktop and mobile" do
     Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Catálogo sistema")
     Company.create!(name: "Agua sistema", province_name: "Buenos Aires", business_type: "water_delivery",
       water_price_20l: 1000, water_price_12l: 800).then do |company|
@@ -28,30 +28,14 @@ class ProductCatalogSystemTest < ApplicationSystemTestCase
       end
       within "dialog[open]" do
         fill_in "Precio de venta (ARS)", with: "120"
-        uncheck "Producto activo"
-        click_button "Guardar cambios"
-      end
-      assert_no_selector "dialog[open]"
-      assert_not product.reload.active?
-      within "tr", text: "Soda" do
-        assert_text "Inactivo"
-      end
-      find("input[aria-label='Buscar producto']").set("Soda")
-      assert_current_path(/q=Soda/, wait: 20)
-      find("button.rh-cselect-trigger[aria-label='Filtrar por estado']").click
-      find(".rh-cselect-option", text: "Inactivos").click
-      assert_current_path(/status=inactive/, wait: 20)
-      assert_selector "tr", text: "Soda"
-      assert_no_selector "tr", text: "Bidón de agua de 20 L"
-      within "tr", text: "Soda" do
-        click_link "Editar"
-      end
-      within "dialog[open]" do
-        check "Producto activo"
         click_button "Guardar cambios"
       end
       assert_no_selector "dialog[open]"
       assert product.reload.active?
+      find("input[aria-label='Buscar producto']").set("Soda")
+      assert_current_path(/q=Soda/, wait: 20)
+      assert_selector "tr", text: "Soda"
+      assert_no_selector "tr", text: "Bidón de agua de 20 L"
       visit admin_products_path
       click_link "Actualizar precios"
       within "dialog[open]" do

@@ -42,7 +42,7 @@ class CustomerProductsTest < ActiveSupport::TestCase
     assert_equal 1000, CustomerProducts::PriceResolver.call(customer: @customer, product: @water)
   end
 
-  test "rejects invalid duplicate foreign and inactive configurations atomically" do
+  test "rejects invalid duplicate and foreign configurations atomically" do
     configure([ row(@water, 2), row(@soda, 1) ], [])
     [ [ row(@water, -1) ], [ row(@water, 1), row(@water, 2) ], [ row(@water, "1.5") ] ].each do |rows|
       assert_raises(CustomerProducts::UpdateConfiguration::InvalidInput) { configure(rows, []) }
@@ -51,14 +51,13 @@ class CustomerProductsTest < ActiveSupport::TestCase
     assert_raises(CustomerProducts::UpdateConfiguration::InvalidInput) { configure([], [ price(@water, "-1") ]) }
     other = Company.create!(name: "Otra", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 1, water_price_12l: 1)
     assert_raises(CustomerProducts::UpdateConfiguration::InvalidInput) { configure([ row(other.products.first, 1) ], []) }
-    @soda.update!(active: false)
-    assert_raises(CustomerProducts::UpdateConfiguration::InvalidInput) { configure([ row(@soda, 2) ], []) }
     configure([ row(@soda, 1) ], [])
     assert_equal 1, @customer.customer_products.find_by!(product: @soda).usual_quantity
     configure([], [])
     assert_empty @customer.customer_products
     assert_equal 0, @customer.reload.water_usual_20l
-    assert_raises(CustomerProducts::UpdateConfiguration::InvalidInput) { configure([ row(@soda, 1) ], []) }
+    configure([ row(@soda, 1) ], [])
+    assert_equal 1, @customer.customer_products.find_by!(product: @soda).usual_quantity
   end
 
   test "legacy writes and database constraints protect tenant and quantities" do

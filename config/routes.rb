@@ -20,6 +20,7 @@ Rails.application.routes.draw do
       member do
         patch :toggle_active, path: "alternar-estado"
         post :impersonate, path: "ingresar-como"
+        post :geocode_depot, path: "ubicar-deposito"
       end
       resources :admins, path: "administradores", only: %i[create update], controller: "company_admins"
       resources :water_import_locations, path: "ubicaciones-importadas", only: %i[show] do
@@ -48,7 +49,6 @@ Rails.application.routes.draw do
     patch "oportunidades/:id", to: "commercial_opportunities#update", as: :commercial_opportunity
     get "repartos", to: "planning#show", as: :planning
     resources :products, path: "productos", only: %i[index new create edit update] do
-      patch :toggle, on: :member
       collection do
         get :prices, path: "precios"
         post :preview_prices, path: "precios/revisar"
@@ -174,9 +174,6 @@ Rails.application.routes.draw do
       end
     end
 
-    resource :settings, path: "configuracion", only: %i[show update] do
-      post :geocode_depot, path: "ubicar-deposito"
-    end
   end
 
   # PWA Repartidores (offline-first)

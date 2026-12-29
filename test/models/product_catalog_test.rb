@@ -29,11 +29,11 @@ class ProductCatalogTest < ActiveSupport::TestCase
     assert_equal BigDecimal("1234.56"), @company.products.find_by!(historical_key: "water_20l").price
     product = @company.products.find_by!(historical_key: "water_12l")
     assert_nil product.price
-    assert_not product.active?
+    assert product.active?
     assert_equal "water_12l", product.returnable_container_type.historical_key
   end
 
-  test "legacy prices and enabled flags synchronize atomically" do
+  test "legacy prices and availability synchronize atomically" do
     @company.update!(water_price_20l: "987.65", water_12l_enabled: true, water_price_12l: 700)
     assert_equal BigDecimal("987.65"), @company.products.find_by!(historical_key: "water_20l").price
     assert_equal 700, @company.products.find_by!(historical_key: "water_12l").price

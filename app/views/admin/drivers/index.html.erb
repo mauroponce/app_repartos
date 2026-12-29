@@ -48,17 +48,17 @@
                     <%= link_to "Editar", edit_admin_driver_path(driver),
                           role: "menuitem",
                           data: { turbo_frame: "drawer", action: "click->dropdown#close" },
-                          class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5",
+                          class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5",
                           style: "color:var(--text)" %>
                     <%= link_to "Ausencias", admin_driver_absences_path(driver),
                           role: "menuitem",
-                          class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5",
+                          class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5",
                           style: "color:var(--text)" %>
                     <%= button_to (driver.active? ? "Desactivar" : "Reactivar"),
                           toggle_active_admin_driver_path(driver),
                           method: :patch,
                           role: "menuitem",
-                          class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
+                          class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5",
                           style: "color:var(--text)" %>
                   <% end %>
                 </td>

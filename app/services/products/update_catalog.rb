@@ -24,19 +24,11 @@ module Products
     def self.save_product!(company:, product:, attributes:)
       company.with_lock do
         attrs = attributes.to_h.symbolize_keys
-        if product.persisted? && product.active? && attrs.key?(:active) && !ActiveModel::Type::Boolean.new.cast(attrs[:active]) && pending_visits?(company: company, product: product)
-          raise InvalidInput, "No podés desactivar un producto con visitas pendientes."
-        end
+        attrs.delete(:active)
         price = money(attrs.delete(:price), allow_nil: product.historical_key.present?)
         if product.historical_key.present?
           size = product.historical_key.delete_prefix("water_")
-          if attrs.key?(:active) && ActiveModel::Type::Boolean.new.cast(attrs[:active]) != product.active?
-            raise InvalidInput, "Configurá el precio antes de activar el producto." if !product.active? && price.nil?
-            company.update!("water_price_#{size}" => price, "water_#{size}_enabled" => attrs.delete(:active))
-          else
-            attrs.delete(:active)
-            company.update!("water_price_#{size}" => price)
-          end
+          company.update!("water_price_#{size}" => price)
           product.reload
         else
           attrs[:price] = price
@@ -45,15 +37,7 @@ module Products
       end
     end
 
-    def self.pending_visits?(company:, product:)
-      pending = company.stops.where(status: "pending")
-      return true if pending.joins(:stop_product_lines).where(stop_product_lines: { product_id: product.id }).exists?
-      return false if product.historical_key.blank?
-
-      pending.where(product.historical_key == "water_20l" ? "water_planned_20l > 0" : "water_planned_12l > 0").exists?
-    end
-
-    def self.update_prices!(company:, changes:, active_only: false)
+    def self.update_prices!(company:, changes:)
       raise InvalidInput, "Seleccioná al menos un producto." if changes.empty?
 
       company.with_lock do
@@ -63,7 +47,6 @@ module Products
         company_changes = {}
         changes.each do |id, values|
           product = products.fetch(id)
-          raise InvalidInput, "El estado de un producto cambió mientras revisabas. Volvé a intentar." if active_only && !product.active?
           old_price = money(values.fetch(:old_price), allow_nil: true)
           new_price = money(values.fetch(:new_price))
           raise InvalidInput, "Los precios cambiaron mientras revisabas. Volvé a intentar." unless product.price == old_price

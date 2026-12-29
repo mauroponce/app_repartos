@@ -12,6 +12,7 @@ class Product < ApplicationRecord
   normalizes :external_code, with: ->(code) { code.to_s.strip.presence }
   validates :external_code, uniqueness: { scope: :company_id }, allow_nil: true
   validates :name, presence: true, length: { maximum: 100 }
+  validates :active, inclusion: { in: [ true ] }
   validates :sale_unit, inclusion: { in: SALE_UNITS }
   validates :price, presence: true, if: -> { historical_key.blank? }
   validates :price, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
@@ -36,7 +37,7 @@ class Product < ApplicationRecord
 
     size = historical_key.delete_prefix("water_")
     unless company.water_delivery? && price == company.public_send("water_price_#{size}") &&
-        active == company.public_send("water_#{size}_enabled") && sale_unit == "unit" &&
+        sale_unit == "unit" &&
         returnable_container_type&.historical_key == historical_key && containers_per_unit == 1
       errors.add(:base, "Los productos históricos se configuran desde la empresa")
     end

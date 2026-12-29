@@ -7,9 +7,6 @@
     <button type="button" class="btn-icon" data-action="drawer#close" aria-label="Cerrar panel"><%= lucide_icon("X") %></button>
   </div>
   <%= form_with url: update_prices_admin_products_path, method: :patch, data: { turbo_frame: "_top" }, class: "flex flex-col flex-1 min-h-0" do %>
-    <%= hidden_field_tag :active_only, "1" if params[:bulk_percentage].present? %>
-    <%= hidden_field_tag :q, params[:q] if params[:q].present? %>
-    <%= hidden_field_tag :status, params[:status] if params[:status].present? %>
     <div class="flex-1 overflow-y-auto px-5 py-4">
       <% @changes.each do |change| %>
         <div class="py-3 border-b flex items-center justify-between gap-3" style="border-color:var(--stroke)">
@@ -24,7 +21,7 @@
       <% end %>
     </div>
     <div class="px-5 py-3.5 border-t flex justify-end gap-2" style="border-color:var(--stroke)">
-      <%= link_to "Volver", prices_admin_products_path(q: params[:q], status: params[:status]), data: { turbo_frame: "drawer" }, class: "btn-ghost" %>
+      <%= link_to "Volver", prices_admin_products_path, data: { turbo_frame: "drawer" }, class: "btn-ghost" %>
       <%= submit_tag "Confirmar cambios", class: "btn-primary" %>
     </div>
   <% end %>

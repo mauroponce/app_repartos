@@ -41,7 +41,7 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
     assert_empty result.errors
     assert_equal :create, result.container_types.first[:action]
     assert_equal :create, result.products.first[:action]
-    assert_equal false, result.products.first[:effective][:active]
+    assert_equal true, result.products.first[:effective][:active]
     assert_equal 0, result.products.first[:effective][:price]
     assert_equal "E01", result.products.first[:effective][:returnable_container_type_code]
     assert_nil result.products.first[:effective][:returnable_container_type_id]
@@ -54,12 +54,12 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
     result = review(products: [ product("P01", nil, nil, nil, nil, nil, false) ])
     assert_empty result.errors
     item = result.products.first
-    assert_equal :update, item[:action]
+    assert_equal :unchanged, item[:action]
     assert_equal existing.id, item[:record_id]
     assert_equal 1500, item[:effective][:price]
     assert_equal type.id, item[:effective][:returnable_container_type_id]
     assert_equal 6, item[:effective][:containers_per_unit]
-    assert_equal false, item[:effective][:active]
+    assert_equal true, item[:effective][:active]
     assert_equal :unchanged, review(products: [ product("P01", nil, nil, nil, nil, nil, nil) ]).products.first[:action]
   end
 
@@ -247,13 +247,12 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
     assert_equal customer.water_usual_20l, result.consumptions.first[:effective][:usual_quantity]
   end
 
-  test "propaga conflictos y detecta consumos duplicados y productos inactivos" do
+  test "propaga conflictos y detecta consumos duplicados" do
     consumption = row("Código cliente" => "N", "Código producto" => "P", "Cantidad habitual" => 1)
     result = review(clients: [ client("N", nil, nil, nil) ], products: [ product("P", "Inactivo", "unit", 1, nil, nil, false) ], consumptions: [ consumption, consumption ])
     assert_equal [ :conflict, :conflict ], result.consumptions.map { |item| item[:action] }
     assert result.errors.any? { |error| error[:message].include?("referencia") }
     assert result.errors.any? { |error| error[:message].include?("duplicadas") }
-    assert result.errors.any? { |error| error[:message].include?("activo") }
   end
 
   test "distingue aperturas monetarias desconocidas, cero, deuda y crédito" do

@@ -189,16 +189,7 @@ module Imports
         end
         historical(row, sheet)
         amount(row, sheet, "Precio en ARS")
-        raw_active = data["Activo"]
-        if raw_active == true || raw_active == false
-          data["Activo"] = raw_active
-        else
-          active = Locality.normalize_text(raw_active)
-          if raw_active.present? && !%w[si no].include?(active)
-            error(sheet, row[:row_number], "Activo", raw_active, "Usá Sí o No.")
-          end
-          data["Activo"] = { "si" => true, "no" => false }[active]
-        end
+        data["Activo"] = true
         container = reference(row, sheet, "Código tipo de envase", containers, "TIPOS_DE_ENVASE", required: false)
         raw_count = data["Envases por unidad de venta"]
         data["Envases por unidad de venta"] = integer(row, sheet, "Envases por unidad de venta", minimum: 1)

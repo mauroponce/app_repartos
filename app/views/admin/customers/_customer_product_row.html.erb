@@ -1,15 +1,15 @@
 <%
   selected_id = row["product_id"].to_s
-  choices = @catalog_products.select { |product| product.active? || product.id.to_s == selected_id }
+  choices = @catalog_products
   selected = @catalog_products.find { |product| product.id.to_s == selected_id }
 %>
 <div class="flex flex-wrap items-end gap-2" data-customer-products-target="row">
   <label class="rh-field flex-1"><span>Producto</span>
     <select name="usual_products[][product_id]" class="rh-input" required data-action="change->customer-products#updateQuantity">
       <option value="">Seleccionar producto</option>
-      <% choices.each do |product| %><option value="<%= product.id %>" <%= "selected" if product.id.to_s == selected_id %>><%= product.name %><%= " (inactivo)" unless product.active? %></option><% end %>
+      <% choices.each do |product| %><option value="<%= product.id %>" <%= "selected" if product.id.to_s == selected_id %>><%= product.name %></option><% end %>
     </select>
   </label>
-  <label class="rh-field"><span>Cantidad habitual</span><%= number_field_tag "usual_products[][quantity]", row["quantity"], min: 0, step: 1, required: true, class: "rh-input", style: "width:7rem", readonly: selected && !selected.active? %></label>
+  <label class="rh-field"><span>Cantidad habitual</span><%= number_field_tag "usual_products[][quantity]", row["quantity"], min: 0, step: 1, required: true, class: "rh-input", style: "width:7rem" %></label>
   <button type="button" class="btn-ghost" data-action="customer-products#remove" aria-label="Quitar producto">Quitar</button>
 </div>

@@ -20,11 +20,7 @@ export function getGlyphsUrl() {
     "https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf"
 }
 
-export function currentTheme() {
-  return document.documentElement.dataset.theme === "dark" ? "dark" : "light"
-}
-
-export function buildMapStyle(theme = currentTheme()) {
+export function buildMapStyle() {
   const pmtilesUrl = getPmtilesUrl()
   if (!pmtilesUrl) {
     // Estilo base liviano si aún no se configuró PMTILES_URL en .env
@@ -35,21 +31,18 @@ export function buildMapStyle(theme = currentTheme()) {
         {
           id: "background",
           type: "background",
-          paint: { "background-color": theme === "dark" ? "#1e2636" : "#eaeef4" }
+          paint: { "background-color": "#eaeef4" }
         }
       ]
     }
   }
 
-  const flavorName = theme === "dark" ? "dark" : "light"
-  const baseFlavor = namedFlavor(flavorName)
-  const flavor = theme === "dark"
-    ? baseFlavor
-    : {
-        ...baseFlavor,
-        roads_label_minor: "#111827",
-        roads_label_major: "#000000"
-      }
+  const baseFlavor = namedFlavor("light")
+  const flavor = {
+    ...baseFlavor,
+    roads_label_minor: "#111827",
+    roads_label_major: "#000000"
+  }
   const tileUrl = pmtilesUrl.startsWith("pmtiles://") ? pmtilesUrl : `pmtiles://${pmtilesUrl}`
 
   return {

@@ -1,43 +1,61 @@
 <% record = event.record %>
+<% amount_note = nil %>
 <% case event.kind %>
 <% when "visit" %>
-  <% title = record.pending_revisit? ? "Repaso pendiente" : Stop::STATUS_LABELS.fetch(record.status, record.status) %>
-  <% description = [record.closed_by&.name || record.delivery_route&.driver&.name, record.failure_reason.present? ? Stop::FAILURE_REASONS[record.failure_reason] : nil].compact.join(" · ") %>
+  <% title = record.pending_revisit? ? "Repaso pendiente" : { "delivered" => "Entrega realizada", "no_purchase" => "Visita sin compra" }.fetch(record.status) { Stop::STATUS_LABELS.fetch(record.status, record.status) } %>
+  <% description = [record.failure_reason.present? ? Stop::FAILURE_REASONS[record.failure_reason] : nil, record.closed_by&.name || record.delivery_route&.driver&.name].compact.join(" · ") %>
   <% sale = record.water_account_entries.find { |entry| entry.kind == "sale" } %>
   <% amount = sale&.amount %>
   <% tone = "var(--text)" %>
+  <% icon = record.status == "no_purchase" ? "✓" : record.pending_revisit? ? "↻" : "↗" %>
+  <% icon_tone = "visit" %>
+  <% amount_note = amount ? "Venta registrada" : nil %>
 <% when "payment" %>
   <% title = record.method == "cash" ? "Cobro en efectivo" : "Transferencia #{ { 'pending' => 'pendiente', 'confirmed' => 'confirmada', 'rejected' => 'rechazada' }.fetch(record.status) }" %>
-  <% description = record.stop_id ? "Visita ##{record.stop_id}" : "Cobro independiente" %>
+  <% description = record.actor ? "Registrado por #{record.actor.name}" : record.stop_id ? "Visita ##{record.stop_id}" : "Cobro independiente" %>
   <% amount = record.amount %>
   <% tone = record.status == "pending" ? "var(--amber)" : record.status == "confirmed" ? "var(--ok)" : "var(--muted)" %>
+  <% icon = "$" %>
+  <% icon_tone = record.status == "pending" ? "pending" : "payment" %>
+  <% amount_note = { "pending" => "Por confirmar", "confirmed" => "Cobro confirmado", "rejected" => "Cobro rechazado" }.fetch(record.status) %>
 <% when "repass" %>
   <% title = "Visita postergada para repaso" %>
   <% description = [record.user&.name, record.payload["reason"].presence].compact.join(" · ") %>
   <% amount = nil %>
   <% tone = "var(--text)" %>
+  <% icon = "↻" %>
+  <% icon_tone = "visit" %>
 <% when "entry" %>
   <% title = { "opening" => "Saldo inicial", "adjustment" => "Ajuste de cuenta", "reversal" => "Corrección o anulación" }.fetch(record.kind, "Movimiento de cuenta") %>
   <% description = record.reason.presence || "Cuenta corriente" %>
   <% amount = record.amount %>
   <% tone = "var(--text)" %>
+  <% icon = "±" %>
+  <% icon_tone = "other" %>
 <% when "container" %>
   <% title = { "initial" => "Conteo inicial de envases", "balance_correction" => "Corrección de envases" }.fetch(record.kind, "Movimiento de envases") %>
   <% description = [record.returnable_container_type&.name || "Envase #{record.size_liters} L", record.reason.presence].compact.join(" · ") %>
   <% amount = nil %>
   <% tone = "var(--text)" %>
+  <% icon = "▣" %>
+  <% icon_tone = "other" %>
 <% when "incident" %>
   <% title = "Incidencia · #{record.status_label}" %>
   <% description = record.cause_name %>
   <% amount = nil %>
   <% tone = "var(--text)" %>
+  <% icon = "!" %>
+  <% icon_tone = "pending" %>
 <% end %>
-<details class="border-b last:border-b-0 group" style="border-color:var(--stroke)">
-  <summary class="cursor-pointer list-none grid grid-cols-[minmax(0,1fr)_auto] gap-3 items-center px-4 py-3 hover:bg-black/5 dark:hover:bg-white/5">
-    <span class="min-w-0"><strong class="block text-[13px]"><%= title %></strong><span class="block text-[12px] truncate" style="color:var(--muted)"><%= description %></span></span>
-    <% if amount %><span class="font-semibold tabular-nums text-[13px] whitespace-nowrap" style="color:<%= tone %>"><%= event.kind == "payment" ? (record.status == "confirmed" ? "−" : "") : amount.positive? ? "+" : "−" %><%= format_ars(amount.abs) %></span><% end %>
+<% amount_prefix = event.kind == "payment" ? (record.status == "confirmed" ? "− " : "") : (amount&.positive? ? "+ " : "− ") %>
+<details class="wa-history-event">
+  <summary>
+    <span class="wa-history-icon wa-history-icon--<%= icon_tone %>" aria-hidden="true"><%= icon %></span>
+    <span class="wa-history-copy"><strong><%= title %></strong><span><%= description %></span></span>
+    <span class="wa-history-amount" style="color:<%= tone %>"><span><%= amount ? "#{amount_prefix}#{format_ars(amount.abs)}" : "—" %></span><% if amount_note %><small><%= amount_note %></small><% end %></span>
+    <span class="wa-history-chevron" aria-hidden="true">›</span>
   </summary>
-  <div class="px-4 pb-4 pt-1 text-[12px] space-y-1" style="color:var(--muted);background:var(--bg)">
+  <div class="wa-history-details space-y-1">
     <p>Fecha: <%= es_date(event.date) %> · Referencia: #<%= record.id %></p>
     <% case event.kind %>
     <% when "visit" %>

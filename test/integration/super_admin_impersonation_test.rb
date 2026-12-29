@@ -52,13 +52,13 @@ class SuperAdminImpersonationTest < ActionDispatch::IntegrationTest
     assert_includes response.body, @admin.email_address
     assert_includes response.body, "Regresar a Super Admin"
 
-    patch admin_settings_path, params: { company: { name: "Distribuidora Norte Piloto" } }
-    assert_redirected_to admin_settings_path
+    patch "/admin/configuracion", params: { company: { name: "Distribuidora Norte Piloto" } }
+    assert_response :not_found
+    assert_equal "Distribuidora Norte", @company.reload.name
     access = SupportAccess.last
     assert_equal @super_admin.id, access.super_admin_id
     assert_equal @company.id, access.company_id
     assert_equal "Diagnóstico de reparto", access.reason
-    assert access.support_actions.exists?(controller_action: "settings#update")
 
     delete impersonation_path
     assert_redirected_to super_admin_companies_path

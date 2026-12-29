@@ -181,11 +181,11 @@ class CommercialOpportunitiesTest < ActionDispatch::IntegrationTest
     assert_empty response.parsed_body.fetch("products")
   end
 
-  test "producto desactivado no se recomienda aunque aún exista una señal materializada" do
-    @company.update!(water_20l_enabled: false)
+  test "producto existente se recomienda aunque cambie su precio" do
+    @company.update!(water_price_20l: 2000)
     login(@driver)
     get driver_opportunities_path
-    assert_empty response.parsed_body.fetch("commercial_suggestions")
+    assert response.parsed_body.fetch("commercial_suggestions").any?
   end
 
   private

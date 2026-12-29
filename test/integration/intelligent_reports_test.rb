@@ -209,13 +209,15 @@ class IntelligentReportsTest < ActionDispatch::IntegrationTest
   end
 
   test "configuración de correo sólo admite administradores activos" do
-    login(@admin)
-    patch admin_settings_path, params: { company: { report_email_enabled: "1", report_email_recipients: [ @driver.email_address ],
+    @company.update!(depot_street: "Mitre", depot_locality: @customer.locality)
+    super_admin = User.create!(name: "Soporte", email_address: "report-super@test.com", password: "password123", role: "super_admin")
+    login(super_admin)
+    patch super_admin_company_path(@company), params: { company: { report_email_enabled: "1", report_email_recipients: [ @driver.email_address ],
       report_email_days: [ "1" ] } }
     assert_response :unprocessable_entity
-    patch admin_settings_path, params: { company: { report_email_enabled: "1", report_email_recipients: [ @admin.email_address ],
+    patch super_admin_company_path(@company), params: { company: { report_email_enabled: "1", report_email_recipients: [ @admin.email_address ],
       report_email_days: [ "1" ] } }
-    assert_redirected_to admin_settings_path
+    assert_redirected_to super_admin_companies_path
     assert_equal [ @admin.email_address ], @company.reload.report_email_recipients
   end
 

@@ -144,6 +144,7 @@ module Imports
 
     def review_product(row)
       proposed = mapped(row, PRODUCT_FIELDS)
+      proposed[:active] = true
       proposed[:name] = proposed[:name].to_s unless proposed[:name].nil?
       record, identity_error = resolve_identity(@products, proposed)
       item = new_item("PRODUCTOS", row, record, proposed, PRODUCT_FIELDS.values + [ :returnable_container_type_id ])
@@ -177,7 +178,6 @@ module Imports
       elsif value[:price] && (value[:price] < 0 || value[:price] > MAX_PRICE)
         conflict(item, "Precio en ARS", value[:price], "El precio está fuera del rango admitido.")
       end
-      conflict(item, "Activo", nil, "Indicá si el producto está activo.") if value[:active].nil?
       previous_type = record&.returnable_container_type_id
       type_present = container_code.present? || previous_type.present?
       if (container_code.present? && count.nil? && previous_type.nil?) || (count.present? && !type_present)
@@ -195,9 +195,8 @@ module Imports
       suffix = historical.delete_prefix("water_")
       expected_type = linked ? linked[:effective][:historical_key] : record&.returnable_container_type&.historical_key
       expected_price = @company.public_send("water_price_#{suffix}")
-      expected_active = @company.public_send("water_#{suffix}_enabled")
       unless value[:sale_unit] == "unit" && value[:containers_per_unit] == 1 && expected_type == historical &&
-          value[:price] == expected_price && value[:active] == expected_active
+          value[:price] == expected_price
         conflict(item, "Identidad histórica", historical, "El producto histórico debe coincidir con la configuración de la empresa y su envase histórico.")
       end
     end

@@ -79,7 +79,7 @@ class Imports::WaterWorkbookPersistenceTest < ActiveSupport::TestCase
   end
 
   test "rechaza cantidades para formatos deshabilitados" do
-    @company.update!(water_12l_enabled: false)
+    @company.update!(water_price_12l: nil)
     row = client("1", "Casa")
     row[:data]["Bidones habituales 12 L"] = 2
     row[:data]["Envases iniciales 12 L"] = 1

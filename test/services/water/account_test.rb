@@ -188,7 +188,7 @@ class Water::AccountTest < ActiveSupport::TestCase
     @company.reload
 
     @stop.update!(status: "pending", water_delivered_20l: 0)
-    @company.water_20l_enabled = false
+    @company.water_price_20l = nil
     assert_not @company.valid?
     assert_not_empty @company.errors[:water_20l_enabled]
   end

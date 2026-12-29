@@ -26,9 +26,6 @@ module Water
         raise ApplyClosure::Conflict, "El precio de la visita cambió; pedí revisión a administración." unless line.unit_price == price
         delivered = quantity(item["delivered_quantity"])
         pending = quantity(item["pending_quantity"])
-        if product.historical_key.present? && delivered.positive? && !product.active?
-          raise ApplyClosure::Conflict, "El formato histórico no está habilitado para venta."
-        end
         @entries[id] = [ line, delivered, pending ]
       end
       if @lines.values.any? { |line| (line.product.historical_key.blank? || @stop.catalog_only?) && line.operational? }

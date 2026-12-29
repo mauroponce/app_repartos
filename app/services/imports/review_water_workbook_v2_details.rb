@@ -69,9 +69,6 @@ module Imports
         item[:references][:legacy_quantity] = legacy
       end
       finish(item)
-      if product_row && product_row.dig(:effective, :active) == false && item[:action] != :unchanged
-        fail_item(item, "Código producto", refs[:product_code], "El producto debe estar activo para registrar o modificar el consumo.")
-      end
       finish(item)
     end
 

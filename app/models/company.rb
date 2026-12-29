@@ -6,6 +6,7 @@ class Company < ApplicationRecord
 
   before_validation :ensure_buenos_aires_time_zone
   before_validation :activate_water_delivery, if: :new_record?
+  before_validation :sync_water_size_availability
 
   has_many :commercial_opportunities, dependent: :destroy
   has_many :intelligent_reports, dependent: :destroy
@@ -219,6 +220,13 @@ class Company < ApplicationRecord
 
   def ensure_buenos_aires_time_zone
     self.time_zone = BUENOS_AIRES_TIME_ZONE
+  end
+
+  def sync_water_size_availability
+    return unless water_delivery? && !water_catalog_only?
+
+    self.water_20l_enabled = water_price_20l.present?
+    self.water_12l_enabled = water_price_12l.present?
   end
 
   def seed_historical_catalog!

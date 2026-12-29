@@ -1,12 +1,12 @@
 @import "tailwindcss";
 
 /* ============================================================================
-   RutaHoy v2 — Design Tokens (Light / Dark) & Layout Shell
+   RutaHoy v2 — Design Tokens (Claro) & Layout Shell
    Inspirado en la estética limpia y operativa de RutaHoy Flota y Rutas.
    ============================================================================ */
 
-:root,
-html[data-theme="light"] {
+:root {
+  color-scheme: light;
   --brand: #3b82f6;
   --canvas: #f4f7fb;
   --surface: #ffffff;
@@ -29,30 +29,6 @@ html[data-theme="light"] {
   --cardshadow: 0 2px 4px rgba(18, 39, 80, 0.03);
   --panel-width: clamp(320px, 29%, 390px);
   --gutter: 16px;
-}
-
-html[data-theme="dark"] {
-  color-scheme: dark;
-  --brand: #3b82f6;
-  --canvas: #12151c;
-  --surface: #1a1f2b;
-  --secondary: #222939;
-  --stroke: #303a4b;
-  --ctrl: #505d72;
-  --text: #f4f6fb;
-  --muted: #b0b9c9;
-  --link: #85baff;
-  --primary: #609fff;
-  --on: #0b1424;
-  --blue: #1f3555;
-  --ok: #58dfb6;
-  --okbg: #14312c;
-  --amber: #ffbc77;
-  --amberbg: #392b21;
-  --danger: #ff8b94;
-  --dangerbg: #3d1d22;
-  --shadow: 0 5px 20px rgba(8, 11, 19, 0.45);
-  --cardshadow: 0 2px 4px rgba(0, 0, 0, 0.2);
 }
 
 html {
@@ -453,6 +429,134 @@ body.slim .rh-profile {
 
 .wa-stack {
   max-width: 1150px;
+}
+
+.wa-history-date {
+  padding: 9px 20px;
+  background: var(--secondary);
+  border-bottom: 1px solid var(--stroke);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.wa-history-event {
+  border-bottom: 1px solid var(--stroke);
+}
+
+.wa-history-event summary {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto 15px;
+  align-items: center;
+  gap: 13px;
+  min-height: 67px;
+  padding: 12px 20px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.wa-history-event summary::-webkit-details-marker {
+  display: none;
+}
+
+.wa-history-event summary:hover,
+.wa-history-event[open] summary {
+  background: var(--secondary);
+}
+
+.wa-history-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.wa-history-icon--visit {
+  background: var(--blue);
+  color: var(--link);
+}
+
+.wa-history-icon--payment {
+  background: var(--okbg);
+  color: var(--ok);
+}
+
+.wa-history-icon--pending {
+  background: var(--amberbg);
+  color: var(--amber);
+}
+
+.wa-history-icon--other {
+  background: var(--secondary);
+  border: 1px solid var(--stroke);
+  color: var(--muted);
+}
+
+.wa-history-copy {
+  min-width: 0;
+}
+
+.wa-history-copy strong,
+.wa-history-copy > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.wa-history-copy strong {
+  font-size: 13px;
+  line-height: 1.38;
+}
+
+.wa-history-copy > span {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.wa-history-amount {
+  text-align: right;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.wa-history-amount small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.wa-history-chevron {
+  color: var(--muted);
+  font-size: 17px;
+  transition: transform 150ms;
+}
+
+.wa-history-event[open] .wa-history-chevron {
+  transform: rotate(90deg);
+}
+
+.wa-history-details {
+  padding: 0 20px 14px 67px;
+  background: var(--secondary);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@media (max-width: 600px) {
+  .wa-history-date { padding: 8px 14px; }
+  .wa-history-event summary { grid-template-columns: 30px minmax(0, 1fr) auto 10px; gap: 8px; padding: 11px 12px; }
+  .wa-history-icon { width: 30px; height: 30px; }
+  .wa-history-copy > span { font-size: 11px; }
+  .wa-history-amount { font-size: 12px; }
+  .wa-history-amount small { font-size: 10px; }
+  .wa-history-details { padding: 0 14px 12px 49px; }
 }
 
 .wa-breadcrumb {

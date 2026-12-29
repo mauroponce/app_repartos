@@ -17,11 +17,10 @@ class StopProductLineTest < ActiveSupport::TestCase
     @soda = @company.products.create!(name: "Soda", price: 300, sale_unit: "pack")
   end
 
-  test "materialization snapshots active products and excludes additional products from operational totals" do
+  test "materialization snapshots all products and excludes additional products from operational totals" do
     @customer.customer_products.create!(company: @company, product: @soda, usual_quantity: 3, special_price: 250)
-    hidden = @company.products.create!(name: "Inactivo", price: 50, active: true)
+    hidden = @company.products.create!(name: "Otro producto", price: 50)
     @customer.customer_products.create!(company: @company, product: hidden, usual_quantity: 1)
-    hidden.update!(active: false)
     @customer.customer_schedules.create!(company: @company, weekday: Date.current.cwday, interval_weeks: 1, starts_on: Date.current)
     Planning::MaterializeDayStops.new(company: @company, scheduled_date: Date.current).call
     stop = @company.stops.find_by!(customer: @customer)
@@ -30,20 +29,20 @@ class StopProductLineTest < ActiveSupport::TestCase
     assert_equal [ 2, 1000, true ], [ water.planned_quantity, water.unit_price, water.operational ]
     assert_equal [ 3, 300, false ], [ soda.planned_quantity, soda.unit_price, soda.operational ]
     assert_equal 2000, stop.amount_to_collect
-    assert_not stop.stop_product_lines.exists?(product: hidden)
-    @soda.update!(name: "Soda nueva", sale_unit: "crate", price: 500, active: false)
+    assert stop.stop_product_lines.exists?(product: hidden)
+    @soda.update!(name: "Soda nueva", sale_unit: "crate", price: 500)
     assert_equal [ "Soda", "pack", 300 ], [ soda.reload.product_name, soda.sale_unit, soda.unit_price ]
     assert_not soda.update(operational: true)
     assert_not soda.update(delivered_quantity: 1)
   end
 
-  test "inactive historical formats are omitted from new visits" do
-    @company.update!(water_12l_enabled: false)
+  test "historical formats without price are omitted from new visits" do
+    @company.update!(water_price_12l: nil)
     @customer.customer_schedules.create!(company: @company, weekday: Date.current.cwday, interval_weeks: 1, starts_on: Date.current)
     Planning::MaterializeDayStops.new(company: @company, scheduled_date: Date.current).call
     stop = @company.stops.find_by!(customer: @customer)
     assert_not stop.stop_product_lines.joins(:product).exists?(products: { historical_key: "water_12l" })
-    assert_equal 800, stop.water_unit_price_12l
+    assert_nil stop.water_unit_price_12l
     assert_empty StopProductLines::IntegrityAudit.call(company: @company)[:missing]
   end
 

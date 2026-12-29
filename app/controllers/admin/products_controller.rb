@@ -1,18 +1,14 @@
 module Admin
   class ProductsController < BaseController
     before_action :require_water_profile!
-    before_action :set_product, only: %i[edit update toggle]
+    before_action :set_product, only: %i[edit update]
 
     def index
-      @total = current_company.products.count
-      @active_count = current_company.products.where(active: true).count
-      @products = current_company.products.order(active: :desc, name: :asc)
-      @products = @products.where("products.name ILIKE ?", "%#{ActiveRecord::Base.sanitize_sql_like(params[:q].to_s.strip)}%") if params[:q].present?
-      @products = @products.where(active: params[:status] == "active") if %w[active inactive].include?(params[:status])
+      @products = current_company.products.order(Arel.sql("LOWER(products.name) ASC, products.id ASC")).to_a
     end
 
     def new
-      @product = current_company.products.new(active: true, sale_unit: "unit")
+      @product = current_company.products.new(sale_unit: "unit")
       load_containers
       render layout: false if turbo_frame_request?
     end
@@ -31,16 +27,8 @@ module Admin
       persist_product(:edit)
     end
 
-    def toggle
-      Products::UpdateCatalog.save_product!(company: current_company, product: @product,
-        attributes: { price: @product.price, active: !@product.active? })
-      redirect_to index_path, notice: "Estado actualizado."
-    rescue Products::UpdateCatalog::InvalidInput, ActiveRecord::RecordInvalid => e
-      redirect_to index_path, alert: e.message
-    end
-
     def prices
-      @products = current_company.products.where(active: true).where.not(price: nil).order(:name)
+      @products = current_company.products.where.not(price: nil).order(:name)
       render layout: false if turbo_frame_request?
     end
 
@@ -48,12 +36,12 @@ module Admin
       if params[:bulk_percentage].present?
         percentage = Products::UpdateCatalog.percentage(params[:bulk_percentage])
         raise Products::UpdateCatalog::InvalidInput, "Ingresá un porcentaje distinto de cero." if percentage.zero?
-        @changes = current_company.products.where(active: true).where.not(price: nil).order(:name).map do |product|
+        @changes = current_company.products.where.not(price: nil).order(:name).map do |product|
           new_price = (product.price * (1 + percentage / 100)).round(2, BigDecimal::ROUND_HALF_UP)
           raise Products::UpdateCatalog::InvalidInput, "El precio supera el máximo permitido." if new_price > Products::UpdateCatalog::MAX_PRICE
           { product: product, old_price: product.price, new_price: new_price }
         end
-        raise Products::UpdateCatalog::InvalidInput, "No hay productos activos con precio." if @changes.empty?
+        raise Products::UpdateCatalog::InvalidInput, "No hay productos con precio." if @changes.empty?
         return render :preview_prices, layout: !turbo_frame_request?
       end
       selected = Array(params[:product_ids]).map(&:to_s).uniq
@@ -71,15 +59,14 @@ module Admin
       end
       render :preview_prices, layout: !turbo_frame_request?
     rescue Products::UpdateCatalog::InvalidInput => e
-      redirect_to prices_admin_products_path(q: params[:q], status: params[:status]), alert: e.message
+      redirect_to prices_admin_products_path, alert: e.message
     end
 
     def update_prices
-      Products::UpdateCatalog.update_prices!(company: current_company, changes: bulk_price_changes,
-        active_only: params[:active_only] == "1")
+      Products::UpdateCatalog.update_prices!(company: current_company, changes: bulk_price_changes)
       redirect_to index_path, notice: "Precios actualizados."
     rescue Products::UpdateCatalog::InvalidInput, ActiveRecord::RecordInvalid, KeyError => e
-      redirect_to prices_admin_products_path(q: params[:q], status: params[:status]), alert: e.message
+      redirect_to prices_admin_products_path, alert: e.message
     end
 
     private
@@ -118,7 +105,7 @@ module Admin
     end
 
     def product_params
-      params.require(:product).permit(:name, :price, :sale_unit, :returnable_container_type_id, :containers_per_unit, :position, :active)
+      params.require(:product).permit(:name, :price, :sale_unit, :returnable_container_type_id, :containers_per_unit, :position)
     end
 
     def persist_product(template)
@@ -151,7 +138,7 @@ module Admin
     end
 
     def index_path
-      admin_products_path(q: params[:q].presence, status: params[:status].presence)
+      admin_products_path
     end
   end
 end

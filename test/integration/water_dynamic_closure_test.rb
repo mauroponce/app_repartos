@@ -100,7 +100,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
   test "historial y exportación de productos usan cantidades y precios congelados" do
     result = close(base_payload)
     assert_equal "applied", result.operation.status, result.operation.error_message
-    @soda.update!(name: "Soda nueva", price: 9999, active: false)
+    @soda.update!(name: "Soda nueva", price: 9999)
     @customer.update!(name: "  =1+1")
     post session_path, params: { email_address: @admin.email_address, password: "password123" }
 
@@ -140,7 +140,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     only_soda = @company.stops.create!(scheduled_date: Date.current, customer: @customer,
       water_unit_price_20l: 5000, water_unit_price_12l: 3000)
     StopProductLines::PrepareAdditional.call(only_soda)
-    @soda.update!(price: 9000, active: false)
+    @soda.update!(price: 9000)
     post session_path, params: { email_address: @admin.email_address, password: "password123" }
     get admin_planning_path(date: Date.current)
     assert_response :success
@@ -538,7 +538,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_empty @stop.water_account_entries
   end
 
-  test "la API firma el precio especial y conserva la venta tras desactivar producto y empresa" do
+  test "la API firma el precio especial y conserva la venta tras cambiar el precio y deshabilitar la venta dinámica" do
     extra = @company.products.create!(name: "Extra", price: 800)
     @customer.customer_products.create!(company: @company, product: extra, special_price: 700, usual_quantity: 0)
     post session_path, params: { email_address: @driver.email_address, password: "password123" }
@@ -549,7 +549,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     item = snapshot.fetch("products").find { |product| product["id"] == extra.id }
     assert_equal "800.0", item["unit_price"]
     assert item["snapshot_token"].present?
-    extra.update!(price: 999, active: false)
+    extra.update!(price: 999)
     @company.update!(dynamic_delivery_enabled: false)
     payload = base_payload.merge(water_extra_confirmed: true)
     payload[:product_lines] << { product_id: extra.id, delivered_quantity: 1, pending_quantity: 0,
@@ -604,13 +604,13 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_equal "pending", @stop.reload.status
   end
 
-  test "los productos previstos desactivados siguen visibles con sus datos congelados" do
-    @soda.update!(active: false, price: 9999)
+  test "los productos previstos conservan sus datos congelados tras cambiar el precio" do
+    @soda.update!(price: 9999)
     post session_path, params: { email_address: @driver.email_address, password: "password123" }
     get driver_today_path(date: Date.current), as: :json
     item = response.parsed_body.fetch("routes").first.fetch("stops").first.fetch("dynamic_catalog").fetch("products").find { |p| p["id"] == @soda.id }
-    assert_not item["active"]
-    assert_not item["available_for_delivery"]
+    assert item["active"]
+    assert item["available_for_delivery"]
     assert_equal [ 3, "1800.0" ], item.values_at("planned_quantity", "unit_price")
     post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: base_payload }, as: :json
     assert_equal "applied", response.parsed_body["status"], response.parsed_body.to_s

@@ -62,7 +62,7 @@ export default class extends Controller {
       const option = document.createElement("button")
       option.type = "button"
       option.setAttribute("role", "option")
-      option.className = "block w-full px-3 py-2 text-left text-[13px] hover:bg-black/5 dark:hover:bg-white/5"
+      option.className = "block w-full px-3 py-2 text-left text-[13px] hover:bg-black/5"
       const name = document.createElement("strong")
       name.className = "block"
       name.textContent = customer.name

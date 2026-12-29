@@ -10,96 +10,79 @@ class CompanyConfigurationOwnershipTest < ActionDispatch::IntegrationTest
     @admin = @company.users.create!(name: "Admin", email_address: "config-admin@test.com", password: "Password123!", role: "admin")
   end
 
-  test "admin no puede cambiar operaciones ni programación por PATCH directo" do
+  test "admin y soporte impersonado no tienen ruta de configuración" do
     sign_in(@admin)
-    patch admin_settings_path, params: { company: {
-      name: "Agua Sur", driver_orders_enabled: "1", commercial_suggestions_enabled: "1",
-      commercial_min_purchases: 8, load_control_mode: "strict", default_service_minutes: 30,
-      report_email_hour: 4, report_email_days: [ 2 ] } }
-    assert_redirected_to admin_settings_path
-    @company.reload
-    assert_equal "Agua Sur", @company.name
-    assert_not @company.driver_orders_enabled?
-    assert_not @company.commercial_suggestions_enabled?
-    assert_equal 4, @company.commercial_min_purchases
-    assert_equal "off", @company.load_control_mode
-    assert_equal 5, @company.default_service_minutes
-    assert_equal 19, @company.report_email_hour
-    assert_equal [ 1, 2, 3, 4, 5, 6, 7 ], @company.report_email_days
-  end
+    get "/admin/configuracion"
+    assert_response :not_found
+    patch "/admin/configuracion", params: { company: { name: "No permitido", load_control_mode: "strict" } }
+    assert_response :not_found
+    assert_equal "Agua", @company.reload.name
+    get admin_planning_path
+    assert_select "a[href='/admin/configuracion']", count: 0
 
-  test "soporte impersonado conserva los permisos de admin y el aislamiento de empresa" do
-    other = Company.create!(name: "Otra", province_name: "Buenos Aires", business_type: "water_delivery",
-      water_price_20l: 1000, water_price_12l: 800)
+    delete session_path
     sign_in(@super_admin)
     post impersonate_super_admin_company_path(@company), params: { reason: "Revisión de configuración" }
-    assert_redirected_to admin_planning_path
-    patch admin_settings_path, params: { company: {
-      company_id: other.id, name: "Agua editada", load_control_mode: "strict",
-      driver_customer_creation_enabled: "1" } }
-    assert_redirected_to admin_settings_path
-    assert_equal "Agua editada", @company.reload.name
-    assert_equal "off", @company.load_control_mode
-    assert_not @company.driver_customer_creation_enabled?
-    assert_equal "Otra", other.reload.name
+    patch "/admin/configuracion", params: { company: { name: "Tampoco permitido" } }
+    assert_response :not_found
+    assert_equal "Agua", @company.reload.name
   end
 
-  test "cambio de dirección descarta el pin anterior aunque el PATCH lo reenvíe" do
-    sign_in(@admin)
-    patch admin_settings_path, params: { company: {
+  test "super admin conserva el pin anterior sólo si no cambia la dirección" do
+    sign_in(@super_admin)
+    patch super_admin_company_path(@company), params: { company: {
       depot_street: "Belgrano", depot_latitude: "-34.7", depot_longitude: "-58.4",
       depot_location_confirmed: "1" } }
-    assert_redirected_to admin_settings_path
+    assert_redirected_to super_admin_companies_path
     @company.reload
-    assert_nil @company.depot_coordinates
     assert_not @company.depot_location_confirmed?
+
+    patch super_admin_company_path(@company), params: { company: {
+      depot_street: "San Martín", depot_latitude: "-34.71", depot_longitude: "-58.41",
+      depot_location_confirmed: "1" } }
+    assert_redirected_to super_admin_companies_path
+    assert_equal [ -34.71, -58.41 ], @company.reload.depot_coordinates
+    assert @company.depot_location_confirmed?
   end
 
-  test "desactivar correo conserva destinatarios y programación" do
-    @company.update!(report_email_enabled: true, report_email_recipients: [ @admin.email_address ],
-      report_email_frequency: "weekly", report_email_days: [ 3 ], report_email_hour: 17)
-    sign_in(@admin)
-    patch admin_settings_path, params: { company: {
-      report_email_enabled: "0", report_email_recipients: [ "" ],
-      report_email_frequency: "daily", report_email_days: [ 1 ], report_email_hour: 8 } }
-    assert_redirected_to admin_settings_path
-    @company.reload
-    assert_not @company.report_email_enabled?
+  test "super admin activa el correo sólo con administradores activos" do
+    sign_in(@super_admin)
+    patch super_admin_company_path(@company), params: { company: {
+      report_email_enabled: "1", report_email_recipients: [ "ajeno@test.com" ] } }
+    assert_response :unprocessable_entity
+    assert_not @company.reload.report_email_enabled?
+
+    patch super_admin_company_path(@company), params: { company: {
+      report_email_enabled: "1", report_email_recipients: [ @admin.email_address ] } }
+    assert_redirected_to super_admin_companies_path
+    assert_equal [ @admin.email_address ], @company.reload.report_email_recipients
+
+    patch super_admin_company_path(@company), params: { company: {
+      report_email_enabled: "0", report_email_recipients: [ "" ] } }
+    assert_redirected_to super_admin_companies_path
+    assert_not @company.reload.report_email_enabled?
     assert_equal [ @admin.email_address ], @company.report_email_recipients
-    assert_equal "weekly", @company.report_email_frequency
-    assert_equal [ 3 ], @company.report_email_days
-    assert_equal 17, @company.report_email_hour
   end
 
-  test "configuración admin muestra sólo los cuatro bloques permitidos" do
-    sign_in(@admin)
-    get admin_settings_path
+  test "edición super admin muestra depósito, informe y precios históricos cuando aplican" do
+    sign_in(@super_admin)
+    get edit_super_admin_company_path(@company)
     assert_response :success
-    assert_select "h2", text: "Datos de empresa"
-    assert_select "h2", text: "Depósito / punto de salida"
-    assert_select "h2", text: "Productos y precios"
-    assert_select "h2", text: "Informe inteligente"
-    assert_select "input[name='company[load_control_mode]']", count: 0
-    assert_select "input[name='company[default_service_minutes]']", count: 0
     assert_select "[data-location-picker-target='panel'][hidden]"
     assert_select "input[name='company[depot_latitude]'][type='hidden']"
+    assert_select "input[name='company[report_email_enabled]']"
+    assert_select "input[name='company[water_price_20l]']"
   end
 
-  test "reparto general no muestra opciones de agua y mantiene sus precios legados" do
-    general = Company.create!(name: "General", province_name: "Buenos Aires",
-      water_enabled: true, water_price_20l: 1100, water_price_12l: 900)
-    admin = general.users.create!(name: "Admin general", email_address: "config-general@test.com",
-      password: "Password123!", role: "admin")
-    sign_in(admin)
-    get admin_settings_path
-    assert_response :success
-    assert_select "h2", text: "Informe inteligente", count: 0
-    assert_select "input[name='company[water_enabled]']", count: 0
-    assert_select "input[name='company[water_price_20l]']"
-    patch admin_settings_path, params: { company: { water_price_20l: "1200", water_enabled: "0" } }
-    assert_redirected_to admin_settings_path
-    assert general.reload.water_enabled?
-    assert_equal 1200, general.water_price_20l.to_i
+  test "búsqueda del depósito pertenece a Super Admin" do
+    sign_in(@admin)
+    post geocode_depot_super_admin_company_path(@company), params: { locality_id: @locality.id }
+    assert_response :redirect
+    delete session_path
+    sign_in(@super_admin)
+    post geocode_depot_super_admin_company_path(@company), params: { locality_id: @locality.id }
+    assert_response :unprocessable_entity
+    assert_equal "Completá calle y localidad del depósito.", response.parsed_body["error"]
   end
 
   test "super admin cambia operaciones y programa sin activar el correo" do

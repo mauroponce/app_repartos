@@ -11,7 +11,7 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     sign_in(@admin)
   end
 
-  test "create edit toggle and reuse an existing container" do
+  test "create edit and reuse an existing container" do
     container = @company.returnable_container_types.first
     post admin_products_path, params: { product: { name: "Soda", price: "150.50", sale_unit: "pack", position: 3, active: true, returnable_container_type_id: container.id } }
     assert_redirected_to admin_products_path
@@ -21,9 +21,6 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     patch admin_product_path(product), params: { product: { name: "Soda grande", price: "175.25", sale_unit: "crate", position: 1, active: true, returnable_container_type_id: product.returnable_container_type_id } }
     assert_redirected_to admin_products_path
     assert_equal BigDecimal("175.25"), product.reload.price
-    patch toggle_admin_product_path(product)
-    assert_not product.reload.active?
-    patch toggle_admin_product_path(product)
     assert product.reload.active?
     post admin_products_path, params: { product: { name: "Soda chica", price: "100", sale_unit: "unit", position: 0, active: true, returnable_container_type_id: product.returnable_container_type_id } }
     assert_equal 2, product.returnable_container_type.products.where(name: [ "Soda grande", "Soda chica" ]).count
@@ -138,11 +135,15 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     assert_equal BigDecimal("1000.50"), @company.reload.water_price_20l
   end
 
-  test "settings and both historical products share prices" do
-    patch admin_settings_path, params: { company: { water_price_20l: "1350.25", water_price_12l: "900.75" } }
-    assert_redirected_to admin_settings_path
+  test "super admin and both historical products share prices" do
+    @company.update!(depot_street: "Mitre", depot_locality: @locality)
+    super_admin = User.create!(name: "Soporte", email_address: "catalog-super@test.com", password: "password123", role: "super_admin")
+    sign_in(super_admin)
+    patch super_admin_company_path(@company), params: { company: { water_price_20l: "1350.25", water_price_12l: "900.75" } }
+    assert_redirected_to super_admin_companies_path
     assert_equal BigDecimal("1350.25"), @company.products.find_by!(historical_key: "water_20l").price
     assert_equal BigDecimal("900.75"), @company.products.find_by!(historical_key: "water_12l").price
+    sign_in(@admin)
     historical = @company.products.find_by!(historical_key: "water_12l")
     patch admin_product_path(historical), params: { product: { name: historical.name, price: "950.55", position: 1 } }
     assert_redirected_to admin_products_path
@@ -163,8 +164,8 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
   end
 
   test "product filters remain company scoped" do
-    @company.products.create!(name: "Soda", price: 100, active: false)
-    get admin_products_path, params: { q: "Soda", status: "inactive" }
+    @company.products.create!(name: "Soda", price: 100)
+    get admin_products_path, params: { q: "Soda" }
     assert_response :success
     assert_select "td", text: "Soda"
     assert_select "td", text: "Bidón de agua de 20 L", count: 0
@@ -183,9 +184,6 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     historical = @company.products.find_by!(historical_key: "water_20l")
     patch admin_product_path(historical), params: { product: { name: historical.name, price: 1, active: false } }
     assert_redirected_to admin_products_path
-    assert_not historical.reload.active?
-    assert_not @company.reload.water_20l_enabled?
-    patch toggle_admin_product_path(historical)
     assert historical.reload.active?
     assert @company.reload.water_20l_enabled?
     patch admin_product_path(historical), params: { product: { name: historical.name, price: "1000.50", active: true } }
@@ -194,26 +192,26 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
   end
 
   test "drawer forms configure products and returnable containers while preserving filters" do
-    get new_admin_product_path(q: "Soda", status: "active"), headers: { "Turbo-Frame" => "drawer" }
+    get new_admin_product_path(q: "Soda"), headers: { "Turbo-Frame" => "drawer" }
     assert_response :success
     assert_select "turbo-frame#drawer form"
     assert_select "input[name='product[name]']"
     assert_select "input[name='product[price]']"
     assert_select "select[name='product[sale_unit]']"
-    assert_select "input[name='product[active]']"
+    assert_select "input[name='product[active]']", count: 0
     assert_select "input[name='product[position]']", count: 0
     assert_select "input[name='product[containers_per_unit]']"
     assert_select "select[name='product[returnable_container_type_id]']"
     assert_select "input[name='product[new_container_name]']"
-    post admin_products_path, params: { q: "Soda", status: "active", product: { name: "Soda", price: "150", sale_unit: "pack", active: "1" } }
-    assert_redirected_to admin_products_path(q: "Soda", status: "active")
+    post admin_products_path, params: { q: "Soda", product: { name: "Soda", price: "150", sale_unit: "pack" } }
+    assert_redirected_to admin_products_path(q: "Soda")
     product = @company.products.find_by!(name: "Soda")
-    get edit_admin_product_path(product, q: "Soda", status: "active"), headers: { "Turbo-Frame" => "drawer" }
+    get edit_admin_product_path(product, q: "Soda"), headers: { "Turbo-Frame" => "drawer" }
     assert_select "input[name='q'][value='Soda']"
-    patch admin_product_path(product), params: { q: "Soda", status: "active", product: { name: "Soda", price: "175", active: "0" } }
-    assert_redirected_to admin_products_path(q: "Soda", status: "active")
-    assert_not product.reload.active?
-    get admin_products_path(q: "Soda", status: "inactive")
+    patch admin_product_path(product), params: { q: "Soda", product: { name: "Soda", price: "175", active: "0" } }
+    assert_redirected_to admin_products_path(q: "Soda")
+    assert product.reload.active?
+    get admin_products_path(q: "Soda")
     assert_select "td", text: "Soda"
     assert_select "td", text: "Bidón de agua de 20 L", count: 0
   end
@@ -231,31 +229,25 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     assert_equal 0, company.products.count
   end
 
-  test "percentage preview affects active products and keeps past prices" do
+  test "percentage preview affects all priced products and keeps past prices" do
     active = @company.products.create!(name: "Soda", price: 10)
-    inactive = @company.products.create!(name: "Inactivo", price: 20, active: false)
+    other = @company.products.create!(name: "Otra soda", price: 20)
     customer = @company.customers.create!(name: "Cliente", street: "Mitre", locality: @locality)
     stop = @company.stops.create!(customer: customer, scheduled_date: Date.current, water_unit_price_20l: 1000.50)
     post preview_prices_admin_products_path, params: { bulk_percentage: "-10" }, headers: { "Turbo-Frame" => "drawer" }
     assert_response :success
     assert_select "turbo-frame#drawer"
-    assert_select "input[name='active_only'][value='1']"
+    assert_select "input[name='active_only']", count: 0
     assert_select "input[name='changes[#{active.id}][new_price]'][value='9.0']"
-    assert_select "input[name='changes[#{inactive.id}][new_price]']", count: 0
-    active.update!(active: false)
-    patch update_prices_admin_products_path, params: { active_only: "1", changes: {
-      active.id => { old_price: "10", new_price: "9" }
-    } }
-    assert_redirected_to prices_admin_products_path
-    assert_equal 10, active.reload.price
-    active.update!(active: true)
-    patch update_prices_admin_products_path, params: { active_only: "1", changes: {
+    assert_select "input[name='changes[#{other.id}][new_price]'][value='18.0']"
+    patch update_prices_admin_products_path, params: { changes: {
       active.id => { old_price: "10", new_price: "9" },
+      other.id => { old_price: "20", new_price: "18" },
       @company.products.find_by!(historical_key: "water_20l").id => { old_price: "1000.50", new_price: "900.45" }
     } }
     assert_redirected_to admin_products_path
     assert_equal 9, active.reload.price
-    assert_equal 20, inactive.reload.price
+    assert_equal 18, other.reload.price
     assert_equal BigDecimal("1000.50"), stop.reload.water_unit_price_20l
   end
 
@@ -265,8 +257,8 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     sign_in(admin)
     get admin_products_path
     assert_response :not_found
-    get admin_settings_path
-    assert_select "a", text: "Productos y precios", count: 0
+    get "/admin/configuracion"
+    assert_response :not_found
     driver = @company.users.create!(name: "Chofer", email_address: "catalog-driver@test.com", password: "password123", role: "driver")
     sign_in(driver)
     get admin_products_path

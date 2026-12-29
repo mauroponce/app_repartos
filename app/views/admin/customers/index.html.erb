@@ -122,20 +122,20 @@
                     <%= link_to "Editar", edit_admin_customer_path(c),
                           role: "menuitem",
                           data: { turbo_frame: "drawer", action: "click->dropdown#close" },
-                          class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5",
+                          class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5",
                           style: "color:var(--text)" %>
                     <% if current_company.water_delivery? %>
-                      <%= link_to "Historial", history_admin_customer_path(c, listing: request.query_parameters), role: "menuitem", data: { turbo_frame: "_top" }, class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5", style: "color:var(--text)" %>
-                      <%= link_to "Registrar cobro", history_admin_customer_path(c, listing: request.query_parameters, pay: 1), role: "menuitem", data: { turbo_frame: "_top" }, class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5", style: "color:var(--text)" %>
-                      <%= link_to "Gestionar envases", water_balance_admin_customer_path(c), role: "menuitem", data: { turbo_frame: "_top" }, class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5", style: "color:var(--text)" %>
+                      <%= link_to "Historial", history_admin_customer_path(c, listing: request.query_parameters), role: "menuitem", data: { turbo_frame: "_top" }, class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5", style: "color:var(--text)" %>
+                      <%= link_to "Registrar cobro", history_admin_customer_path(c, listing: request.query_parameters, pay: 1), role: "menuitem", data: { turbo_frame: "_top" }, class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5", style: "color:var(--text)" %>
+                      <%= link_to "Gestionar envases", water_balance_admin_customer_path(c), role: "menuitem", data: { turbo_frame: "_top" }, class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5", style: "color:var(--text)" %>
                     <% end %>
-                    <%= link_to "Programar visita", new_admin_stop_path(customer_id: c.id), role: "menuitem", data: { turbo_frame: "drawer" }, class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5 dark:hover:bg-white/5", style: "color:var(--text)" %>
+                    <%= link_to "Programar visita", new_admin_stop_path(customer_id: c.id), role: "menuitem", data: { turbo_frame: "drawer" }, class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5", style: "color:var(--text)" %>
                     <%= button_to (c.active? ? "Desactivar" : "Activar"),
                           toggle_active_admin_customer_path(c),
                           method: :patch,
                           data: { turbo_frame: "_top" },
                           role: "menuitem",
-                          class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5",
+                          class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5",
                           style: "color:var(--text)" %>
                   <% end %>
                 </td>
