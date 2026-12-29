@@ -15,6 +15,15 @@ raise "Cuenta sin apertura conocida" unless company.customers.where(water_accoun
 sales = company.water_account_entries.where(kind: "sale").sum(:amount)
 delivered = company.stop_product_lines.where(operational: true).sum("delivered_quantity * unit_price")
 raise "Ventas no coinciden con productos entregados" unless sales == delivered && sales == 326_500
+entry_totals = company.water_account_entries.group(:kind).sum(:amount)
+raise "Ecuación de cuenta corriente" unless entry_totals.fetch("opening") == 20_000 &&
+  entry_totals.fetch("sale") == 326_500 && entry_totals.fetch("payment") == -134_400 &&
+  entry_totals.values.sum == 212_100
+known_ids = company.customers.where(water_account_opening_known: true).select(:id)
+balances = company.water_account_entries.where(customer_id: known_ids).group(:customer_id).sum(:amount).values
+debt = balances.sum { |balance| [ balance, 0 ].max }
+credit = balances.sum { |balance| [ -balance, 0 ].max }
+raise "Saldos de clientes" unless debt == 214_100 && credit == 2_000 && debt - credit == 212_100
 
 cash = company.water_payments.where(method: "cash", status: "confirmed").sum(:amount)
 pending_transfers = company.water_payments.where(method: "transfer", status: "pending").sum(:amount)
@@ -28,4 +37,4 @@ raise "Operaciones sin revisar" if company.sync_operations.where(status: %w[reje
 raise "IDs de sincronización duplicados" unless company.sync_operations.count == company.sync_operations.distinct.count(:operation_id)
 raise "Envases por conciliar" unless company.water_container_movements.where(applied_to_balance: false).count == 6
 
-puts "Escenario verificado: 100 clientes, 91 visitas, 90 cierres, ventas $#{sales.to_i}, efectivo $#{cash.to_i}, transferencias confirmadas $#{confirmed_transfers.to_i}, pendientes $#{pending_transfers.to_i}, caja -$500, 6 movimientos de envases por conciliar"
+puts "Escenario verificado: 100 clientes, 91 visitas, 90 cierres, ventas $#{sales.to_i}, cobros confirmados $#{(cash + confirmed_transfers).to_i}, deuda $#{debt.to_i}, crédito $#{credit.to_i}, transferencias pendientes $#{pending_transfers.to_i}, caja -$500, 6 movimientos de envases por conciliar"

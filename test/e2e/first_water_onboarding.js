@@ -16,6 +16,7 @@ async function run() {
     await page.locator('input[type="submit"]').click()
     await page.waitForURL(/\/super-admin\//)
     await page.goto(`${base}/super-admin/empresas`)
+    let createdCompany = false
     if (!(await page.locator("body").innerText()).includes("Distribuidora Ficticia Primera Agua")) {
       const companyPage = await page.goto(`${base}/super-admin/empresas/nuevo`)
       assert.equal(companyPage.status(), 200)
@@ -30,6 +31,7 @@ async function run() {
       await page.locator('input[name="admin[password]"]').fill("Password123!")
       await page.getByRole("button", { name: "Crear empresa y administrador" }).click()
       await page.waitForURL(/\/super-admin\/empresas(?:\?.*)?$/)
+      createdCompany = true
     }
     assert.match(await page.locator("body").innerText(), /Distribuidora Ficticia Primera Agua/)
     await page.getByRole("button", { name: "Cerrar sesión" }).click()
@@ -38,7 +40,12 @@ async function run() {
     await page.locator('input[name="password"]').fill("Password123!")
     await page.locator('input[type="submit"]').click()
     await page.waitForURL(/\/admin\//)
+    if (createdCompany) {
+      await page.goto(`${base}/admin/clientes`)
+      assert.match(await page.locator("body").innerText(), /Todavía no cargaste clientes/)
+    }
     await page.goto(`${base}/admin/productos`)
+    if (createdCompany) assert.match(await page.locator("body").innerText(), /Todavía no hay productos disponibles/)
     for (const [ name, price, unit ] of [
       [ "Agua 20 L ficticia", "5000", "unit" ],
       [ "Soda retornable ficticia", "2200", "pack" ],
