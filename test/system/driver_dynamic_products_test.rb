@@ -38,7 +38,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
   test "venta mixta con precios, envases compartidos y cobro parcial" do
     within "dialog[open]" do
       assert_text "Soda"
-      assert_text "$700.0"
+      assert_text "$700"
       find("summary", text: "+ Agregar producto").click
       fill_in "Buscar producto", with: "embotellada"
       assert_no_button "Pack soda"
@@ -52,7 +52,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       fill_in "Efectivo recibido ($)", with: "1000"
       assert_text "Venta: $5.600,00"
       assert page.evaluate_script("document.querySelector('dialog[open]').scrollWidth <= document.querySelector('dialog[open]').clientWidth")
-      page.accept_confirm { click_button "Guardar cierre" }
+      page.accept_confirm { find("[data-driver-pwa-target='closureSubmit']").click }
     end
     assert_no_selector "dialog[open]"
     assert_text "Al día", wait: 20
@@ -108,7 +108,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
         const signature = window.Stimulus.getControllerForElementAndIdentifier(root, 'signature-pad');
         signature.ctx.beginPath(); signature.ctx.moveTo(10, 10); signature.ctx.lineTo(50, 35); signature.ctx.stroke(); signature.hasStrokes = true;
       JS
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     assert_text "Sin confirmar"
@@ -286,7 +286,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       find("[aria-label='Aumentar Pendientes Soda']").click
       find("[data-driver-pwa-target='rescheduleBox'] .rh-cdate-trigger").click
       find(".rh-dp-day[aria-label='#{(Date.current + 1).strftime('%d/%m/%Y')}']").click
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     assert_text "Al día", wait: 20
@@ -300,8 +300,9 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     within "dialog[open]" do
       find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
       find(".rh-cselect-option", text: "No necesitaba agua").click
+      find("[data-driver-pwa-target='waterDetails'] > summary").click
       find("[aria-label='Aumentar Retirados Sifón']").click
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     assert_text "Al día", wait: 20
@@ -314,7 +315,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     within "dialog[open]" do
       fill_in "Transferencia declarada ($)", with: "500"
       assert_text "Transferencias a revisar: $500,00"
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     assert_text "Al día", wait: 20
@@ -328,7 +329,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       find(".rh-cselect-option", text: "Reprogramar").click
       find("[data-driver-pwa-target='rescheduleBox'] .rh-cdate-trigger").click
       find(".rh-dp-day[aria-label='#{(Date.current + 1).strftime('%d/%m/%Y')}']").click
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     assert_text "Al día", wait: 20
@@ -402,7 +403,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
         files.items.add(new File(['%PDF-1.4 jornada'], 'jornada.pdf', { type: 'application/pdf' }));
         document.querySelector('[data-driver-pwa-target=attachmentsInput]').files = files.files;
       JS
-      page.accept_confirm { click_button "Guardar cierre" }
+      page.accept_confirm { find("[data-driver-pwa-target='closureSubmit']").click }
     end
     assert_no_selector "dialog[open]"
     page.refresh
@@ -425,7 +426,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
         files.items.add(new File(['%PDF-1.4 parcial'], 'parcial.pdf', { type: 'application/pdf' }));
         document.querySelector('[data-driver-pwa-target=attachmentsInput]').files = files.files;
       JS
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     previous_window = page.current_window
@@ -454,10 +455,12 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       find(".rh-cselect-option", text: "No necesitaba agua").click
       water_type = @company.returnable_container_types.find_by!(historical_key: "water_20l")
       type_name = water_type.name
+      find("[data-driver-pwa-target='waterDetails'] > summary").click
       find("summary", text: "Envases vacíos retirados").click
       find("[aria-label='Aumentar Retirados #{type_name}']").click
+      find("[data-driver-pwa-target='paymentDetails'] > summary").click
       fill_in "Efectivo recibido ($)", with: "100"
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     show_stop "Cliente saldo a favor"
@@ -466,7 +469,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     end
     within "dialog[open]" do
       assert_text "Saldo a favor anterior"
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     show_stop "Cliente sin consumo"
@@ -478,7 +481,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       click_button "Pack soda"
       find("[aria-label='Aumentar Entregados Pack soda']").click
       find("[aria-label='Aumentar Retirados Sifón']").click
-      page.accept_confirm { click_button "Guardar cierre" }
+      page.accept_confirm { find("[data-driver-pwa-target='closureSubmit']").click }
     end
     assert_no_selector "dialog[open]"
     show_stop "Cliente reprogramado"
@@ -490,7 +493,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       find(".rh-cselect-option", text: "Reprogramar").click
       find("[data-driver-pwa-target='rescheduleBox'] .rh-cdate-trigger").click
       find(".rh-dp-day[aria-label='#{(Date.current + 1).strftime('%d/%m/%Y')}']").click
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     assert_text "Sin confirmar"
@@ -563,11 +566,11 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
       end
       within "dialog[open]" do
         find("summary", text: "Envases vacíos retirados").click
-        assert_text "Variación desde inicio desconocido: +0"
+        assert_text "Cantidad inicial desconocida · cambio registrado: +0"
         assert_no_text "Registrados: 0"
         find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
         find(".rh-cselect-option", text: "No necesitaba agua").click
-        click_button "Guardar cierre"
+        find("[data-driver-pwa-target='closureSubmit']").click
       end
       assert_no_selector "dialog[open]"
       assert_no_text "Sin confirmar", wait: 30
@@ -655,7 +658,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     JS
     assert_equal "ok", refreshed
     within "dialog[open]" do
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     assert_text "Atención", wait: 30
@@ -679,7 +682,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
     open_dynamic_stop(@stop.id)
     within "dialog[open]" do
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     check "Ver realizadas"
@@ -688,7 +691,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     open_dynamic_stop(second.id)
     within "dialog[open]" do
       assert_text "Deuda anterior proyectada"
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     browser.execute_cdp("Network.emulateNetworkConditions", offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1)
@@ -713,7 +716,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     browser.execute_cdp("Network.enable")
     browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
     within "dialog[open]" do
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     browser.execute_cdp("Network.setBlockedURLs", urls: [ "*sincronizar*" ])
@@ -750,7 +753,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
     within "dialog[open]" do
       fill_in "Efectivo recibido ($)", with: "500"
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     page.execute_script <<~JS
@@ -783,7 +786,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     browser.execute_cdp("Network.enable")
     browser.execute_cdp("Network.emulateNetworkConditions", offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0)
     within "dialog[open]" do
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     page.execute_script <<~JS
@@ -832,7 +835,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
         files.items.add(new File(['%PDF-1.4 prueba'], 'evidencia.pdf', { type: 'application/pdf' }));
         document.querySelector('[data-driver-pwa-target=attachmentsInput]').files = files.files;
       JS
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     assert_text "Sin confirmar"

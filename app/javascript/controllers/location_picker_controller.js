@@ -2,7 +2,7 @@ import { Controller } from "@hotwired/stimulus"
 import { createMapLibreMap, maplibregl } from "lib/maplibre_setup"
 
 export default class extends Controller {
-  static targets = ["map", "panel", "street", "streetNumber", "locality", "lat", "lon", "confirmed", "results", "mapWarning"]
+  static targets = ["map", "panel", "street", "streetNumber", "locality", "lat", "lon", "confirmed", "precision", "results", "mapWarning"]
   static values = {
     lookupUrl: String,
     centerLat: { type: Number, default: -34.6037 },
@@ -59,14 +59,20 @@ export default class extends Controller {
       this.map.on("click", (e) => {
         this.placePin(e.lngLat.lat, e.lngLat.lng, true)
       })
+      this.map.on("error", () => this.mapUnavailable())
+      this.map.on("webglcontextlost", () => this.mapUnavailable())
 
       // Asegura resize correcto dentro de <dialog> o bloques colapsables
       requestAnimationFrame(() => this.map?.resize())
     } catch (_error) {
-      this.teardownMap()
-      this.mapFailed = true
-      if (this.hasMapWarningTarget) this.mapWarningTarget.hidden = false
+      this.mapUnavailable()
     }
+  }
+
+  mapUnavailable() {
+    this.teardownMap()
+    this.mapFailed = true
+    if (this.hasMapWarningTarget) this.mapWarningTarget.hidden = false
   }
 
   teardownMap() {
@@ -83,6 +89,7 @@ export default class extends Controller {
   addressChanged() {
     this.latTarget.value = ""
     this.lonTarget.value = ""
+    if (this.hasPrecisionTarget) this.precisionTarget.value = ""
     if (this.hasConfirmedTarget) {
       if (this.confirmedTarget.type === "hidden") this.confirmedTarget.value = "0"
       else this.confirmedTarget.checked = false
@@ -121,7 +128,7 @@ export default class extends Controller {
       const data = await res.json()
       if (searchedAddress !== this.addressKey()) return
       if (!res.ok) {
-        this.renderMessage(data.error || "No se pudo consultar LocationIQ.")
+        this.renderMessage(data.error || "No se pudo buscar el domicilio. Probá de nuevo o marcá el punto en el mapa.")
         return
       }
 
@@ -130,7 +137,7 @@ export default class extends Controller {
       const exact = allCandidates.filter((c) => c.location_status === "confirmed")
       const candidates = exact.length > 0 ? exact : allCandidates
       if (candidates.length === 0) {
-        this.renderMessage("Sin resultados en LocationIQ. Si el mapa está disponible, tocá para ubicar el pin manualmente.")
+        this.renderMessage("No encontramos ese domicilio. Si el mapa está disponible, tocá para ubicar el pin manualmente.")
         if (data.locality_center) {
           this.map?.flyTo({ center: [data.locality_center[1], data.locality_center[0]], zoom: 14 })
         }
@@ -147,9 +154,10 @@ export default class extends Controller {
         btn.innerHTML = `<div class="font-semibold">${this.escape(cand.display_name)}</div><div style="color:var(--muted);">${this.escape(cand.match_detail)}</div>`
         btn.addEventListener("click", () => {
           if (searchedAddress !== this.addressKey()) return
-          this.placePin(cand.latitude, cand.longitude, true)
+          this.placePin(cand.latitude, cand.longitude, false)
+          if (this.hasPrecisionTarget) this.precisionTarget.value = cand.precision || "area"
           this.map?.flyTo({ center: [cand.longitude, cand.latitude], zoom: 16 })
-          this.resultsTarget.innerHTML = `<div class="text-[11.5px] font-medium" style="color:var(--ok);">Domicilio seleccionado. Guardá los cambios para guardar la ubicación.</div>`
+          this.resultsTarget.innerHTML = `<div class="text-[11.5px] font-medium" style="color:var(--amber);">${cand.precise ? "Coincidencia de altura encontrada" : "Ubicación aproximada"}. Revisá el pin y confirmalo manualmente si corresponde.</div>`
         })
         this.resultsTarget.appendChild(btn)
       })
@@ -158,7 +166,7 @@ export default class extends Controller {
       const first = candidates[0]
       this.map?.flyTo({ center: [first.longitude, first.latitude], zoom: 16 })
     } catch (_err) {
-      this.renderMessage("Error de red consultando LocationIQ. Si el mapa está disponible, marcá el punto directamente.")
+      this.renderMessage("No se pudo buscar el domicilio. Si el mapa está disponible, marcá el punto directamente.")
     }
   }
 
@@ -182,6 +190,7 @@ export default class extends Controller {
       if (this.confirmedTarget.type === "hidden") this.confirmedTarget.value = "1"
       else this.confirmedTarget.checked = true
     }
+    if (markManual && this.hasPrecisionTarget) this.precisionTarget.value = "manual"
 
     if (!this.map) return
 
@@ -198,6 +207,7 @@ export default class extends Controller {
           if (this.confirmedTarget.type === "hidden") this.confirmedTarget.value = "1"
           else this.confirmedTarget.checked = true
         }
+        if (this.hasPrecisionTarget) this.precisionTarget.value = "manual"
       })
     } else {
       this.pin.setLngLat([parseFloat(fixedLon), parseFloat(fixedLat)])

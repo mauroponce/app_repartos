@@ -26,7 +26,7 @@ class ContainerAnalysisTest < ActionDispatch::IntegrationTest
       assert_equal 1, report.snapshot.dig("container_positions", "increase_customers")
       get admin_customers_path(containers: "increase", from: from.iso8601, to: to.iso8601)
       assert_response :success
-      assert_includes response.body, "1 clientes"
+      assert_includes response.body, "1 cliente"
       assert_includes response.body, customer.name
       get admin_customers_path(format: :csv, containers: "increase", from: from.iso8601, to: to.iso8601)
       assert_response :success

@@ -167,7 +167,7 @@
         <p>Resultado: <%= Stop::STATUS_LABELS.fetch(correction.before_state["status"], correction.before_state["status"]) %> → <%= Stop::STATUS_LABELS.fetch(correction.after_state["status"], correction.after_state["status"]) %></p>
         <% correction.before_state["products"].each do |id, product| %>
           <p><%= product["name"] %>: <%= product["quantity"] %> → <%= correction.after_state["products"].fetch(id)["quantity"] %></p>
-          <% if product.key?("pending_quantity") %><p><%= product["name"] %> pendientes: <%= product["pending_quantity"] %> → <%= correction.after_state["products"].fetch(id)["pending_quantity"] %></p><% end %>
+          <% if product.key?("pending_quantity") %><p>Pendientes de <%= product["name"] %>: <%= product["pending_quantity"] %> → <%= correction.after_state["products"].fetch(id)["pending_quantity"] %></p><% end %>
         <% end %>
         <% (correction.before_state["returns"].keys | correction.after_state["returns"].keys).each do |id| %>
           <p>Devolución de <%= @container_types[id]&.name || "envase ##{id}" %>: <%= correction.before_state["returns"].fetch(id, 0) %> → <%= correction.after_state["returns"].fetch(id, 0) %></p>

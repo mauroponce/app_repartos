@@ -25,6 +25,11 @@ function centsToMoney(cents) {
   return `${sign}${positive / 100n}.${String(positive % 100n).padStart(2, "0")}`
 }
 
+function displayMoney(value) {
+  const number = Number(value)
+  return Number.isFinite(number) ? number.toLocaleString("es-AR", { maximumFractionDigits: 2 }) : "—"
+}
+
 function waterSaleCents(stop, quantities = stop) {
   return BigInt(quantities.water_delivered_20l || 0) * moneyToCents(stop.water_unit_price_20l || 0) +
     BigInt(quantities.water_delivered_12l || 0) * moneyToCents(stop.water_unit_price_12l || 0)
@@ -33,7 +38,7 @@ function waterSaleCents(stop, quantities = stop) {
 export default class extends Controller {
   static targets = [
     "statusBanner", "avatar", "dateInput", "dateLabel", "datePrevious", "dateNext", "dateToday", "errorBanner", "errorMessage", "loginLink", "pendingBadge", "routesContainer", "driverName", "companyDate",
-    "closeDialog", "closeTitle", "stopId", "statusInput",
+    "closeDialog", "closeTitle", "stopId", "statusInput", "waterDetails", "paymentDetails", "receiverBox", "closureSubmit",
     "failureBox", "failureReason", "partialBox", "pendingPackages", "pendingMerchandise", "rescheduleBox", "rescheduleDate",
     "collectedAmount", "paymentMethod", "collectionException", "collectionExceptionConfirm", "collectionExceptionReason", "receiverName", "driverNotes", "attachmentsInput",
     "waterBox", "waterPending", "waterDelivered20", "waterDelivered12", "waterReturned20", "waterReturned12",
@@ -844,7 +849,7 @@ export default class extends Controller {
   renderOpportunityProducts() {
     this.opportunityProductsTarget.innerHTML = (this.opportunityCatalog?.products || []).map((product) => {
       const price = this.opportunityPrice(product)
-      return `<label class="driver-opportunity-product"><span><strong>${this.esc(product.name)}</strong><small>${price == null ? "Precio sin configurar" : `$${this.esc(price)} · ${this.esc(product.sale_unit)}`}</small></span><input type="number" min="0" step="1" inputmode="numeric" value="0" aria-label="Cantidad de ${this.esc(product.name)}" data-opportunity-product-id="${product.id}" data-action="input->driver-pwa#refreshOpportunityPayment" ${price == null ? "disabled" : ""}></label>`
+      return `<label class="driver-opportunity-product"><span><strong>${this.esc(product.name)}</strong><small>${price == null ? "Precio sin configurar" : `$${displayMoney(price)} · ${this.esc(product.sale_unit)}`}</small></span><input type="number" min="0" step="1" inputmode="numeric" value="0" aria-label="Cantidad de ${this.esc(product.name)}" data-opportunity-product-id="${product.id}" data-action="input->driver-pwa#refreshOpportunityPayment" ${price == null ? "disabled" : ""}></label>`
     }).join("")
   }
 
@@ -1284,6 +1289,10 @@ export default class extends Controller {
     const routes = this.snapshot?.routes || []
     const screen = this.routesContainerTarget
     this.updateIncidentBadge()
+    if (routes.some((route) => route.status === "completed" || (route.stops.length && route.stops.every((stop) => COMPLETED_STATUSES.includes(stop.status))))) {
+      this.renderRoutes()
+      return
+    }
     if (!this.snapshot || !routes.length || this.section === "issues" ||
         (this.section === "map" && !screen.querySelector("[data-driver-map]")) ||
         (this.section === "stops" && !screen.querySelector("[data-driver-stop-groups]"))) {
@@ -1294,7 +1303,7 @@ export default class extends Controller {
     const done = stops.filter((stop) => COMPLETED_STATUSES.includes(stop.status)).length
     const progress = screen.querySelector("[role='progressbar']")
     const count = screen.querySelector(".driver-progress-head span")
-    if (count) count.textContent = `${done} de ${stops.length} con resultado`
+    if (count) count.textContent = `${done} de ${stops.length} resueltas`
     if (progress) {
       progress.setAttribute("aria-valuenow", String(done))
       progress.setAttribute("aria-valuemax", String(stops.length))
@@ -1306,7 +1315,7 @@ export default class extends Controller {
       this.updateMapStops(routes)
     } else {
       const pending = screen.querySelector(".driver-list-tools strong")
-      if (pending) pending.textContent = `${stops.length - done} pendientes`
+      if (pending) pending.textContent = `${stops.length - done} ${stops.length - done === 1 ? "pendiente" : "pendientes"}`
       const revisitButton = screen.querySelector("[data-driver-revisits-toggle]")
       const revisitCount = stops.filter((stop) => stop.status === "pending" && stop.postponed_at).length
       if (revisitButton) {
@@ -1392,7 +1401,7 @@ export default class extends Controller {
     const doneStatuses = COMPLETED_STATUSES
     const allStops = routes.flatMap((route) => route.stops.map((stop, index) => ({ stop, route, index })))
     const done = allStops.filter(({ stop }) => doneStatuses.includes(stop.status)).length
-    const header = `<div class="driver-progress-head"><h1>Mis visitas</h1><span>${done} de ${allStops.length} con resultado</span></div><div class="driver-progress rounded-full" role="progressbar" aria-label="Visitas realizadas" aria-valuenow="${done}" aria-valuemin="0" aria-valuemax="${allStops.length}" style="background:#dfe6ef;"><div class="h-full rounded-full" style="background:#245fd8;width:${allStops.length ? done / allStops.length * 100 : 0}%"></div></div>`
+    const header = `<div class="driver-progress-head"><h1>Mis visitas</h1><span>${done} de ${allStops.length} resueltas</span></div><div class="driver-progress rounded-full" role="progressbar" aria-label="Visitas resueltas" aria-valuenow="${done}" aria-valuemin="0" aria-valuemax="${allStops.length}" style="background:#dfe6ef;"><div class="h-full rounded-full" style="background:#245fd8;width:${allStops.length ? done / allStops.length * 100 : 0}%"></div></div>${routes.filter((route) => route.status === "completed" || (route.stops.length && route.stops.every((stop) => COMPLETED_STATUSES.includes(stop.status)))).map((route) => this.routeCompletionHtml(route)).join("")}`
     if (this.section === "map") {
       this.routesContainerTarget.innerHTML = `<div class="driver-map-screen">${header}${this.snapshot?.load_control_mode !== "off" ? '<button type="button" class="driver-load-access" data-action="driver-pwa#openLoad">Mi carga</button>' : ""}<div class="driver-map" data-driver-map aria-label="Mapa de visitas"></div><button type="button" class="driver-map-center" data-action="driver-pwa#centerMap" aria-label="Centrar mapa">◎</button><div class="driver-map-card" data-driver-map-card></div></div>`
       this.renderMap(routes)
@@ -1400,7 +1409,7 @@ export default class extends Controller {
       return
     }
     const revisitCount = allStops.filter(({ stop }) => stop.status === "pending" && stop.postponed_at).length
-    this.routesContainerTarget.innerHTML = `${header}${opportunityButton}${quickActions}${commercial}${pendingOpportunityCards}<label class="driver-search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" placeholder="Buscar cliente o domicilio" aria-label="Buscar nombre o domicilio" value="${this.esc(this.stopSearch)}" data-action="input->driver-pwa#searchStops"></label><div class="driver-list-tools"><strong>${allStops.length - done} pendientes</strong><button type="button" class="driver-revisits-toggle" data-driver-revisits-toggle data-action="driver-pwa#toggleRevisits" aria-pressed="${!!this.showRevisitsOnly}" ${revisitCount || this.showRevisitsOnly ? "" : "hidden"}>↻ ${revisitCount} ${revisitCount === 1 ? "repaso" : "repasos"}</button><label class="driver-completed-toggle"><input type="checkbox" aria-label="Mostrar realizadas" ${this.showCompleted ? "checked" : ""} data-action="change->driver-pwa#toggleCompleted"><span>Ver realizadas</span></label></div><div data-driver-stop-groups></div>`
+    this.routesContainerTarget.innerHTML = `${header}${opportunityButton}${quickActions}${commercial}${pendingOpportunityCards}<label class="driver-search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" placeholder="Buscar cliente o domicilio" aria-label="Buscar nombre o domicilio" value="${this.esc(this.stopSearch)}" data-action="input->driver-pwa#searchStops"></label><div class="driver-list-tools"><strong>${allStops.length - done} ${allStops.length - done === 1 ? "pendiente" : "pendientes"}</strong><button type="button" class="driver-revisits-toggle" data-driver-revisits-toggle data-action="driver-pwa#toggleRevisits" aria-pressed="${!!this.showRevisitsOnly}" ${revisitCount || this.showRevisitsOnly ? "" : "hidden"}>↻ ${revisitCount} ${revisitCount === 1 ? "repaso" : "repasos"}</button><label class="driver-completed-toggle"><input type="checkbox" aria-label="Mostrar realizadas" ${this.showCompleted ? "checked" : ""} data-action="change->driver-pwa#toggleCompleted"><span>Ver realizadas</span></label></div><div data-driver-stop-groups></div>`
     this.renderStopGroups()
     if (!this.element.querySelector("[data-driver-detail-backdrop]")?.hidden) this.showStopSheet()
   }
@@ -1501,6 +1510,19 @@ export default class extends Controller {
     return pending + `<div class="rh-card p-3 mb-2 text-[12px]" style="background:var(--okbg)"><strong>Cobro sincronizado · ${this.esc(result.name)}</strong><div>Efectivo confirmado: $${this.esc(result.cash)} · Transferencia a confirmar: $${this.esc(result.transfer)}</div></div>`
   }
 
+  routeCompletionHtml(route) {
+    const closed = route.stops.filter((stop) => COMPLETED_STATUSES.includes(stop.status))
+    const sales = closed.filter((stop) => Number(stop.actual_sale || 0) > 0).length
+    const localCash = closed.reduce((sum, stop) => sum + Number(stop.local_dynamic_payload?.payments?.cash || 0), 0) +
+      (this.pendingOpportunities || []).filter((operation) => operation.action_type === "collect_payment" && Number(operation.payload?.delivery_route_id) === Number(route.id) && !["rejected", "applied", "superseded"].includes(operation.sync_state)).reduce((sum, operation) => sum + Number(operation.payload?.payments?.cash || 0), 0)
+    const cash = Number(route.cash_to_render || 0) + localCash
+    const pending = route.pending_sync || closed.some((stop) => stop.pending_sync || stop.sync_error)
+    const syncPending = (this.pendingSyncCount || 0) + (this.rejectedSyncCount || 0)
+    const issues = (this.syncIssues || []).filter((issue) => !issue.resolved_at).length + (this.snapshot?.incidents || []).filter((incident) => ["open", "in_progress"].includes(incident.status)).length
+    const confirmed = route.status === "completed" && !pending
+    return `<section class="rh-card p-4 my-3 space-y-1" role="status" aria-label="Estado del recorrido"><strong>${confirmed ? "Recorrido finalizado" : "Recorrido completado en el teléfono"}</strong><div>${closed.length} ${closed.length === 1 ? "visita resuelta" : "visitas resueltas"} · ${sales} ${sales === 1 ? "venta realizada" : "ventas realizadas"}</div><div>Efectivo a rendir: $${cash.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${pending ? " (provisorio)" : ""}</div>${issues ? `<div style="color:var(--amber);">${issues} ${issues === 1 ? "incidencia pendiente" : "incidencias pendientes"}</div>` : ""}<div>${confirmed ? "Recorrido confirmado por el servidor" : "Recorrido pendiente de confirmar con el servidor"} · ${syncPending ? `${syncPending} ${syncPending === 1 ? "registro sin sincronizar o revisar" : "registros sin sincronizar o revisar"}` : "Sincronización al día"}</div></section>`
+  }
+
   renderStopGroups() {
     const container = this.routesContainerTarget.querySelector("[data-driver-stop-groups]")
     if (!container || !this.snapshot) return
@@ -1569,6 +1591,10 @@ export default class extends Controller {
       const coords = located.map(({ stop }) => [Number(stop.longitude), Number(stop.latitude)])
       this.map = createMapLibreMap(container, { center: coords[0], zoom: 13 })
       const map = this.map
+      let mapLoaded = false
+      map.once("load", () => { mapLoaded = true })
+      map.on("error", () => { if (!mapLoaded) this.mapUnavailable() })
+      map.on("webglcontextlost", () => this.mapUnavailable())
       this.maplibregl = maplibregl
       this.mapMarkerEntries = new Map()
       this.updateMapStops(this.snapshot?.routes || routes)
@@ -1601,8 +1627,15 @@ export default class extends Controller {
         })
       }
     } catch (_error) {
-      if (container.isConnected) container.innerHTML = 'No se pudo cargar el mapa. <button type="button" class="btn-ghost" data-action="driver-pwa#showList">Ver lista</button>'
+      this.mapUnavailable()
     }
+  }
+
+  mapUnavailable() {
+    if (this.section !== "map") return
+    this.destroyMap()
+    this.showList()
+    this.showError("El mapa no está disponible. Tus visitas siguen en la lista y podés abrir la navegación externa.")
   }
 
   locatedStops(routes) {
@@ -1722,6 +1755,7 @@ export default class extends Controller {
          </div>`
       : ""
     const waterContact = waterProfile ? `<div class="driver-water-links">${stop.google_maps_url ? `<a href="${this.esc(stop.google_maps_url)}" target="_blank" rel="noopener" class="btn-ghost">Google Maps</a><a href="${this.esc(stop.waze_url)}" target="_blank" rel="noopener" class="btn-ghost">Waze</a>` : ""}${stop.customer_phone ? `<a href="tel:${this.esc(stop.customer_phone)}" class="btn-ghost">Llamar · ${this.esc(stop.customer_phone)}</a>` : ""}</div>` : ""
+    const locationWarning = stop.location_status === "needs_review" ? '<div class="text-[12px] mt-2" style="color:var(--amber);">Ubicación aproximada. La navegación buscará el domicilio escrito; verificá la altura.</div>' : stop.location_status === "unlocated" ? '<div class="text-[12px] mt-2" style="color:var(--muted);">Sin pin confirmado. La navegación buscará el domicilio escrito.</div>' : ""
 
     const metaParts = []
     if (!waterProfile && stop.remito_number && !stop.deliveries?.length) metaParts.push(`Remito ${this.esc(stop.remito_number)}`)
@@ -1778,6 +1812,7 @@ export default class extends Controller {
         </div>
 
         ${routeCount > 1 ? `<div class="driver-detail-route">Ruta ${this.snapshot.routes.indexOf(route) + 1} · Visita ${idx + 1}</div>` : ""}
+        ${locationWarning}
         ${waterContact}
         ${waterSummary}
         ${commercial ? `<div class="driver-commercial-detail"><strong>Oportunidad</strong><p>${this.esc(commercial.explanation)}</p><small>${this.esc(commercial.suggested_action)}</small>${this.commercialActionsHtml(commercial, { phone: stop.customer_phone, pendingStopId: stop.status === "pending" ? stop.id : null })}</div>` : ""}
@@ -1897,6 +1932,19 @@ export default class extends Controller {
     const st = this.statusInputTarget.value
     const waterProfile = this.isWaterDelivery()
     const isDelivered = st === "delivered"
+    if (waterProfile) {
+      const sale = st === "delivered" || st === "partially_delivered"
+      if (this.hasWaterDetailsTarget) {
+        this.waterDetailsTarget.open = sale
+        this.waterDetailsTarget.querySelector("summary").textContent = sale ? "Productos y envases" : "Retirar envases sin venta (opcional)"
+      }
+      if (this.hasPaymentDetailsTarget) {
+        this.paymentDetailsTarget.open = sale
+        this.paymentDetailsTarget.querySelector("summary").textContent = sale ? "Cobro" : "Cobrar deuda anterior (opcional)"
+      }
+      if (this.hasReceiverBoxTarget) this.receiverBoxTarget.hidden = !sale
+      if (this.hasClosureSubmitTarget) this.closureSubmitTarget.textContent = st === "no_purchase" ? "Confirmar sin compra" : st === "not_delivered" ? "Confirmar visita no realizada" : "Guardar cierre"
+    }
     this.failureBoxTarget.hidden = isDelivered || st === "partially_delivered" || st === "no_purchase"
     this.partialBoxTarget.hidden = waterProfile || st !== "partially_delivered"
     if (waterProfile) this.waterPartialBoxTarget.hidden = this.dynamicMode || st !== "partially_delivered"
@@ -1938,15 +1986,15 @@ export default class extends Controller {
     const hasContainers = deliveredByType.size > 0 || this.dynamicReturns.some((type) => type.returned > 0)
     const quantityControl = (kind, id, value, label) => `<div class="flex items-center gap-2"><button type="button" class="btn-ghost min-h-[44px] min-w-[44px]" aria-label="Disminuir ${this.esc(label)}" data-dynamic-kind="${kind}" data-dynamic-id="${id}" data-delta="-1" data-action="driver-pwa#changeDynamicQuantity">−</button><input type="number" min="0" step="1" inputmode="numeric" class="rh-input text-center" aria-label="${this.esc(label)}" value="${value}" data-dynamic-kind="${kind}" data-dynamic-id="${id}" data-action="input->driver-pwa#inputDynamicQuantity"><button type="button" class="btn-ghost min-h-[44px] min-w-[44px]" aria-label="Aumentar ${this.esc(label)}" data-dynamic-kind="${kind}" data-dynamic-id="${id}" data-delta="1" data-action="driver-pwa#changeDynamicQuantity">+</button></div>`
     this.dynamicWaterTarget.innerHTML = `<div class="space-y-3"><div class="font-bold text-[13px]">Productos entregados</div>
-      ${this.dynamicProducts.map((p) => `<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--stroke)"><div class="font-semibold">${this.esc(p.name)}</div><div class="text-[12px]" style="color:var(--muted)">Previstos: ${p.planned_quantity} · ${p.unit_price == null ? "Precio sin configurar" : `$${this.esc(p.unit_price)} por ${this.esc({ unit: "unidad", pack: "pack", crate: "cajón" }[p.sale_unit] || p.sale_unit)}`}</div>${quantityControl("delivered", p.id, p.delivered, `Entregados ${p.name}`)}${partial ? `<div class="text-[12px]">Pendientes confirmados</div>${quantityControl("pending", p.id, p.pending, `Pendientes ${p.name}`)}` : ""}</div>`).join("")}
-      ${addable.length ? `<details><summary class="btn-ghost min-h-[44px] cursor-pointer">+ Agregar producto</summary><label class="rh-field"><span>Buscar producto</span><input type="search" class="rh-input" data-action="input->driver-pwa#filterDynamicProducts"></label><div>${addable.map((p) => `<button type="button" class="btn-ghost w-full min-h-[44px]" data-dynamic-add="${p.id}" data-search-name="${this.esc(p.name.toLocaleLowerCase())}" data-action="driver-pwa#addDynamicProduct">${this.esc(p.name)} · $${this.esc(p.unit_price)}</button>`).join("")}</div></details>` : ""}
+      ${this.dynamicProducts.map((p) => `<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--stroke)"><div class="font-semibold">${this.esc(p.name)}</div><div class="text-[12px]" style="color:var(--muted)">Previstos: ${p.planned_quantity} · ${p.unit_price == null ? "Precio sin configurar" : `$${displayMoney(p.unit_price)} por ${this.esc({ unit: "unidad", pack: "pack", crate: "cajón" }[p.sale_unit] || p.sale_unit)}`}</div>${quantityControl("delivered", p.id, p.delivered, `Entregados ${p.name}`)}${partial ? `<div class="text-[12px]">Pendientes confirmados</div>${quantityControl("pending", p.id, p.pending, `Pendientes ${p.name}`)}` : ""}</div>`).join("")}
+      ${addable.length ? `<details><summary class="btn-ghost min-h-[44px] cursor-pointer">+ Agregar producto</summary><label class="rh-field"><span>Buscar producto</span><input type="search" class="rh-input" data-action="input->driver-pwa#filterDynamicProducts"></label><div>${addable.map((p) => `<button type="button" class="btn-ghost w-full min-h-[44px]" data-dynamic-add="${p.id}" data-search-name="${this.esc(p.name.toLocaleLowerCase())}" data-action="driver-pwa#addDynamicProduct">${this.esc(p.name)} · $${displayMoney(p.unit_price)}</button>`).join("")}</div></details>` : ""}
       ${this.dynamicReturns.length ? `<details data-container-details ${hasContainers ? "open" : ""}><summary class="font-bold text-[13px] cursor-pointer min-h-[44px] flex items-center">Envases vacíos retirados</summary>
       ${deliveredByType.size ? `<button type="button" class="btn-ghost min-h-[44px] my-2" data-action="driver-pwa#copyDeliveredReturns">Retiré la misma cantidad que entregué</button>` : ""}
       ${this.dynamicReturns.map((type) => {
         const previous = balances.find((balance) => balance.type_id === type.id)
         const next = Number(previous?.quantity || 0) + (deliveredByType.get(type.id) || 0) - type.returned
         const provisional = this.findStop(Number(this.stopIdTarget.value))?.container_projection_provisional ? " · Provisorio" : ""
-        const summary = previous?.opening_known ? `Registrados: ${previous.quantity} → ${next}${next < 0 ? " · Revisar diferencia" : ""}${provisional}` : previous?.historical_unverified ? `Dato histórico por confirmar · Anotá la variación de esta visita${provisional}` : `Variación desde inicio desconocido: ${next >= 0 ? "+" : ""}${next}${provisional}`
+        const summary = previous?.opening_known ? `Registrados: ${previous.quantity} → ${next}${next < 0 ? " · Revisar diferencia" : ""}${provisional}` : previous?.historical_unverified ? `Dato histórico por confirmar · Anotá la variación de esta visita${provisional}` : `Cantidad inicial desconocida · cambio registrado: ${next >= 0 ? "+" : ""}${next}${provisional}`
         return `<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--stroke)"><div class="font-semibold">${this.esc(type.name)}</div>${quantityControl("returned", type.id, type.returned, `Retirados ${type.name}`)}<div class="text-[12px]" style="color:var(--muted)" data-container-summary-id="${type.id}">${summary}</div></div>`
       }).join("")}</details>` : ""}</div>`
   }
@@ -2008,7 +2056,7 @@ export default class extends Controller {
       const previous = stop?.container_balances?.find((balance) => Number(balance.type_id) === type.id)
       const next = Number(previous?.quantity || 0) + (delivered.get(type.id) || 0) - type.returned
       const provisional = stop?.container_projection_provisional ? " · Provisorio" : ""
-      element.textContent = previous?.opening_known ? `Registrados: ${previous.quantity} → ${next}${next < 0 ? " · Revisar diferencia" : ""}${provisional}` : previous?.historical_unverified ? `Dato histórico por confirmar · Anotá la variación de esta visita${provisional}` : `Variación desde inicio desconocido: ${next >= 0 ? "+" : ""}${next}${provisional}`
+      element.textContent = previous?.opening_known ? `Registrados: ${previous.quantity} → ${next}${next < 0 ? " · Revisar diferencia" : ""}${provisional}` : previous?.historical_unverified ? `Dato histórico por confirmar · Anotá la variación de esta visita${provisional}` : `Cantidad inicial desconocida · cambio registrado: ${next >= 0 ? "+" : ""}${next}${provisional}`
     })
   }
 
@@ -2225,7 +2273,7 @@ export default class extends Controller {
       ]
       if (transfer > 0n || moneyToCents(stop.pending_transfers || 0) > 0n) lines.push(`Transferencias a revisar: ${ars(transfer + moneyToCents(stop.pending_transfers || 0))}; no reducen la deuda confirmada.`)
       if (remaining < 0n) lines.push(`Saldo a favor resultante: ${ars(-remaining)}`)
-      lines.push(`Datos actualizados: ${this.snapshot.fetched_at || "sin conexión"}`)
+      lines.push(`Datos actualizados ${this.snapshot.fetched_at ? `a las ${new Date(this.snapshot.fetched_at).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false })}` : "sin conexión"}`)
       this.waterAccountSummaryTarget.textContent = lines.join("\n")
     } catch (_error) {
       this.waterAccountSummaryTarget.textContent = "Revisá los importes para calcular el saldo."
@@ -2942,11 +2990,13 @@ export default class extends Controller {
         resolved_at: entry.resolved_at })) ]
     const rejected = rejectedOps.length + evs.filter((item) => item.sync_state === "rejected").length
     const pending = ops.filter((item) => !["rejected", "superseded"].includes(item.sync_state)).length + evs.filter((item) => item.sync_state !== "rejected").length
+    this.pendingSyncCount = pending
+    this.rejectedSyncCount = rejected
     if (this.hasPendingBadgeTarget) {
       this.pendingBadgeTarget.textContent = rejected > 0 ? `Atención (${rejected})` : pending > 0 ? `Sin confirmar (${pending})` : navigator.onLine ? "Al día" : "Sin conexión"
     }
     this.updateIncidentBadge()
-    if (this.section === "issues") this.renderRoutes()
+    if (this.section === "issues" || this.routesContainerTarget.querySelector("[aria-label='Estado del recorrido']")) this.renderRoutes()
   }
 
   async retryRejectedEvidence(event) {

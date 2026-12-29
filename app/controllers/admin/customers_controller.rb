@@ -214,7 +214,7 @@ module Admin
 
       client = Geocoding::LocationiqClient.new
       unless client.configured?
-        render json: { error: "LOCATIONIQ_API_KEY no configurada. Podés marcar el punto directo en el mapa." }, status: :service_unavailable
+        render json: { error: "La búsqueda de ubicaciones no está disponible. Podés marcar el punto en el mapa." }, status: :service_unavailable
         return
       end
 
@@ -250,7 +250,7 @@ module Admin
     def customer_params
       params.require(:customer).permit(
         :name, :external_code, :phone, :street, :street_number, :address_details, :container_note, :locality_id,
-        :latitude, :longitude,
+        :latitude, :longitude, :location_precision,
         :usual_driver_id,
         :time_window_mode, :preferred_time, :window_start, :window_end,
         *(current_company.water_delivery? ? [] : [ :default_packages_count, :default_weight_kg ]), :notes, :active,
@@ -319,10 +319,12 @@ module Admin
       if current_company.water_delivery?
         if customer.latitude.blank? || customer.longitude.blank?
           customer.location_status = "unlocated"
+          customer.location_precision = nil
           customer.location_manually_confirmed = false
           customer.location_confirmed_at = nil
         elsif selected_manually
           customer.location_status = "confirmed"
+          customer.location_precision = "manual"
           customer.location_manually_confirmed = true
           customer.location_confirmed_at ||= Time.current
         elsif customer.new_record? || customer.will_save_change_to_latitude? || customer.will_save_change_to_longitude?
@@ -335,6 +337,7 @@ module Admin
 
       if customer.latitude.present? && customer.longitude.present? && customer.location_confirmed_for_address
         customer.location_status = "confirmed"
+        customer.location_precision = "manual"
         customer.location_manually_confirmed = true
         customer.location_confirmed_at ||= Time.current
       elsif customer.latitude.present? && customer.longitude.present? && (customer.new_record? || customer.will_save_change_to_latitude? || customer.will_save_change_to_longitude?)
@@ -343,6 +346,7 @@ module Admin
         customer.location_confirmed_at = nil
       elsif customer.latitude.blank? || customer.longitude.blank?
         customer.location_status = "unlocated"
+        customer.location_precision = nil
         customer.location_manually_confirmed = false
         customer.location_confirmed_at = nil
       end

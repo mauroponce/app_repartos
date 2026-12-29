@@ -82,6 +82,21 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     assert_select "a[href='#{admin_planning_path(date: Date.current)}']"
   end
 
+  test "la tabla muestra números consecutivos aunque el repaso haya dejado un salto interno" do
+    route = @company_a.delivery_routes.create!(scheduled_date: Date.current, driver: @driver_a1, status: "in_progress")
+    first = @company_a.stops.create!(customer: @customer_a1, delivery_route: route, scheduled_date: Date.current, position: 1)
+    second = @company_a.stops.create!(customer: @customer_a2, delivery_route: route, scheduled_date: Date.current,
+      position: 3, status: "not_delivered", completed_at: Time.current, closed_by: @driver_a1)
+    sign_in_as(@admin_a)
+
+    get admin_tracking_path(date: Date.current)
+
+    assert_response :success
+    assert_select "#tracking-stop-#{first.id} td:first-child", text: "1"
+    assert_select "#tracking-stop-#{second.id} td:first-child", text: "2"
+    assert_equal 3, second.reload.position
+  end
+
   test "live tracking renders all route statuses, driver progress bar, stop summaries, collections and evidences" do
     today = Date.current
     tz = ActiveSupport::TimeZone[@company_a.time_zone]

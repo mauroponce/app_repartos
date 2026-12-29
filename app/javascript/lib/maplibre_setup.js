@@ -67,6 +67,11 @@ export function buildMapStyle(theme = currentTheme()) {
 }
 
 export function createMapLibreMap(container, { center = [-58.3816, -34.6037], zoom = 12 } = {}) {
+  const probe = document.createElement("canvas")
+  const context = probe.getContext("webgl2") || probe.getContext("webgl")
+  if (!context) {
+    throw new Error("WebGL no está disponible")
+  }
   ensurePmtilesProtocol()
   const map = new maplibregl.Map({
     container,

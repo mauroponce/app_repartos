@@ -109,7 +109,8 @@ module Imports
                 latitude: row.latitude,
                 longitude: row.longitude,
                 status: row.location_status,
-                manual: row.manually_confirmed?
+                manual: row.manually_confirmed?,
+                precision: row.raw_data["_geocode_precision"]
               )
             elsif address_changed
               customer.apply_location!(
@@ -141,6 +142,7 @@ module Imports
               latitude: row.latitude,
               longitude: row.longitude,
               location_status: row.latitude.present? ? row.location_status : "unlocated",
+              location_precision: row.latitude.present? ? (row.manually_confirmed? ? "manual" : row.raw_data["_geocode_precision"]) : nil,
               location_manually_confirmed: row.manually_confirmed? && row.latitude.present?,
               location_confirmed_at: (row.location_status == "confirmed" && row.latitude.present?) ? Time.current : nil
             }

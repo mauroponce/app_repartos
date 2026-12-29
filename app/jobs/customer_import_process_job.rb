@@ -131,7 +131,7 @@ class CustomerImportProcessJob < ApplicationJob
         latitude: nil,
         longitude: nil,
         location_status: "unlocated",
-        geocode_notes: "LOCATIONIQ_API_KEY no configurada"
+        geocode_notes: "La búsqueda de ubicaciones no está disponible"
       )
       return
     end
@@ -146,6 +146,7 @@ class CustomerImportProcessJob < ApplicationJob
         longitude: best.longitude,
         location_status: ambiguous ? "needs_review" : best.location_status,
         manually_confirmed: false,
+        raw_data: row.raw_data.merge("_geocode_precision" => best.precision),
         geocode_notes: ambiguous ? "Varios resultados posibles; revisar pin" : best.match_detail
       )
     else
@@ -153,7 +154,7 @@ class CustomerImportProcessJob < ApplicationJob
         latitude: nil,
         longitude: nil,
         location_status: "unlocated",
-        geocode_notes: "LocationIQ no encontró resultados"
+        geocode_notes: "No encontramos ese domicilio"
       )
     end
   end

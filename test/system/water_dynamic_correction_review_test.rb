@@ -260,7 +260,7 @@ class WaterDynamicCorrectionReviewTest < ApplicationSystemTestCase
 
   test "reportes mantienen el repartidor al exportar productos" do
     visit admin_reports_path(from: Date.current, to: Date.current, driver_id: @driver.id)
-    assert_text "Visitas atendidas"
+    assert_text "Visitas resueltas"
     assert_text "Cobros confirmados en ruta"
     assert_text "Transferencias pendientes"
     assert_text "Ventas por producto"

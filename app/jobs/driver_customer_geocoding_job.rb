@@ -18,7 +18,8 @@ class DriverCustomerGeocodingJob < ApplicationJob
     customer.with_lock do
       next unless customer.location_status == "unlocated" &&
         [ customer.street, customer.street_number, customer.locality_id ] == address
-      customer.apply_location!(latitude: candidate.latitude, longitude: candidate.longitude, status: "confirmed")
+      customer.apply_location!(latitude: candidate.latitude, longitude: candidate.longitude,
+        status: candidate.precise ? "confirmed" : "needs_review", precision: candidate.precision)
     end
   end
 end

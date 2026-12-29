@@ -69,6 +69,8 @@ module IntelligentReports
         items << { key: "debt", label: "Clientes con deuda conocida", count: metrics[:debt_customers], amount: metrics[:debt_end] } if metrics[:debt_customers].positive?
         opportunities = source.opportunities.where(kind: %w[lapsed replenishment]).distinct.count(:customer_id)
         items << { key: "opportunities", label: "Clientes para recuperar", count: opportunities } if opportunities.positive?
+        declining = source.opportunities.where(kind: "decline").distinct.count(:customer_id)
+        items << { key: "decline", label: "Clientes cuyo consumo disminuyó", count: declining } if declining.positive?
       end
       items << { key: "pending", label: "Visitas pendientes y repasos", count: metrics[:pending_visits], note: "Incluye #{metrics[:repasses]} repasos; cada visita se cuenta una sola vez." } if metrics[:pending_visits].positive?
       items << { key: "operations", label: "Operaciones para conciliar", count: metrics[:unresolved_operations] } if metrics[:unresolved_operations].positive?

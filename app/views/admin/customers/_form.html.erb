@@ -124,6 +124,7 @@
         </button>
       </div>
       <div data-location-picker-target="mapWarning" hidden role="alert" class="text-[12px]" style="color:var(--amber);">No se pudo cargar el mapa. Podés buscar y seleccionar un domicilio de la lista.</div>
+      <% if customer.location_status == "needs_review" %><p class="text-[12px]" style="color:var(--amber);">Ubicación aproximada. Revisá el pin antes de usarlo para navegar.</p><% end %>
       <div data-location-picker-target="results" class="space-y-1.5"></div>
 
       <div class="relative rounded-xl overflow-hidden border" style="height:220px;border-color:var(--ctrl);">
@@ -132,6 +133,7 @@
 
       <%= f.hidden_field :latitude, data: { location_picker_target: "lat" } %>
       <%= f.hidden_field :longitude, data: { location_picker_target: "lon" } %>
+      <%= f.hidden_field :location_precision, data: { location_picker_target: "precision" } %>
     </div>
 
     <%# ---- Recurrencia de visita y preferencias horarias por día ---- %>

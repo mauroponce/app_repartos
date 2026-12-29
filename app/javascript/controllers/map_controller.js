@@ -35,14 +35,15 @@ export default class extends Controller {
     } catch (err) {
       console.error(err)
       this.map = null
-      if (this.hasNoticeTarget) {
-        this.noticeTarget.hidden = false
-        this.noticeTarget.textContent = "No se pudo iniciar el mapa: el navegador bloqueó WebGL. Recargá la página; si persiste, reiniciá el navegador o activá la aceleración por hardware."
-      }
+      this.showMapUnavailable()
       return
     }
 
     const map = this.map
+    let mapLoaded = false
+    map.once("load", () => { mapLoaded = true })
+    map.on("error", () => { if (!mapLoaded) this.showMapUnavailable() })
+    map.on("webglcontextlost", () => this.showMapUnavailable())
     map.on("webglcontextlost", () => {
       if (this.map === map) this.showContextLostNotice()
     })
@@ -65,6 +66,13 @@ export default class extends Controller {
       this.map.once("styledata", () => this.renderRouteLines())
     }
     window.addEventListener("rutahoy:theme-changed", this.onThemeChanged)
+  }
+
+  showMapUnavailable() {
+    if (!this.hasNoticeTarget) return
+    this.noticeTarget.hidden = false
+    this.noticeTarget.textContent = "El mapa no está disponible. Usá la lista para planificar, asignar y ordenar las visitas."
+    if (this.hasCanvasTarget) this.canvasTarget.hidden = true
   }
 
   disconnect() {
@@ -170,13 +178,14 @@ export default class extends Controller {
         el.className = `rh-pin is-route${attended ? " is-attended" : ""}`
         el.style.setProperty("--route-color", route.color || "#2362d4")
         if (!isSelected) el.style.opacity = "0.55"
-        el.innerHTML = `<span>${attended ? "✓" : idx + 1}</span>`
+        el.innerHTML = `<span>${attended ? "✓" : stop.number || idx + 1}</span>`
 
         const statusLabel = STOP_STATUS_LABELS[stop.status] || "Pendiente"
         const popupHtml = `
           <div style="font-family:Inter,sans-serif;font-size:12.5px;line-height:1.4;color:#17233b;">
-            <strong>${idx + 1}. ${this.escape(stop.name)}</strong> · <em>${this.escape(statusLabel)}</em><br>
+            <strong>${stop.number || idx + 1}. ${this.escape(stop.name)}</strong> · <em>${this.escape(statusLabel)}</em><br>
             <span>${this.escape(stop.address)}</span><br>
+            ${stop.location_status === "needs_review" ? '<span style="color:#9a5a00;">Ubicación aproximada · revisar pin</span><br>' : ""}
             <span style="color:#56657c;">${this.escape(stop.time_window)}${stop.eta ? ` · ETA ${this.escape(stop.eta)}` : ""}</span>
           </div>
         `
@@ -200,6 +209,7 @@ export default class extends Controller {
         <div style="font-family:Inter,sans-serif;font-size:12.5px;line-height:1.4;color:#17233b;">
           <strong>${this.escape(stop.name)}</strong> (Sin asignar)<br>
           <span>${this.escape(stop.address)}</span><br>
+          ${stop.location_status === "needs_review" ? '<span style="color:#9a5a00;">Ubicación aproximada · revisar pin</span><br>' : ""}
           <span style="color:#56657c;">${this.escape(stop.time_window)}</span>
         </div>
       `

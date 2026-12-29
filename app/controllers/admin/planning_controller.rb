@@ -252,13 +252,15 @@ module Admin
             status: route.status,
             origin_type: route.origin_type,
             return_to_depot: route.return_to_depot,
-            stops: route.stops.map do |stop|
+            stops: route.stops.each_with_index.map do |stop, index|
               next unless stop.customer.located?
               {
                 id: stop.id,
                 position: stop.position,
+                number: index + 1,
                 name: stop.customer.display_name,
                 address: stop.customer.full_address,
+                location_status: stop.customer.location_status,
                 status: stop.status,
                 time_window: stop.effective_time_window_label,
                 eta: stop.estimated_arrival_time,
@@ -275,6 +277,7 @@ module Admin
             id: stop.id,
             name: stop.customer.display_name,
             address: stop.customer.full_address,
+            location_status: stop.customer.location_status,
             time_window: stop.effective_time_window_label,
             usual_driver: stop.planning_usual_driver&.name,
             lat: stop.customer.latitude.to_f,

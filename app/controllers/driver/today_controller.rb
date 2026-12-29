@@ -67,6 +67,9 @@ module Driver
             departure_time: route.departure_time,
             estimated_finish_time: route.estimated_finish_time,
             vehicle: route.vehicle&.display_name,
+            cash_to_render: (current_company.water_delivery? ?
+              route.water_payments.where(method: "cash", source: "driver", status: "confirmed").sum(:amount).to_s("F") :
+              route.stops.select { |stop| stop.payment_method == "cash" }.sum { |stop| stop.collected_amount.to_d }.to_d.to_s("F")),
             **(current_company.water_delivery? && current_company.load_control_mode != "off" ?
               { load: Water::RouteLoad.new(route).summary, load_reconciled: route.route_reconciliation.present? } : {}),
             stops: route.stops.map do |stop|
@@ -85,6 +88,8 @@ module Driver
                 address_details: stop.customer.address_details,
                 latitude: stop.customer.latitude&.to_f,
                 longitude: stop.customer.longitude&.to_f,
+                location_status: stop.customer.location_status,
+                location_precision: stop.customer.location_precision,
                 google_maps_url: stop.google_maps_url,
                 waze_url: stop.waze_url,
                 time_window: stop.effective_time_window_label,

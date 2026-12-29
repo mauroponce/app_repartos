@@ -42,16 +42,11 @@ class IntelligentReportsTest < ApplicationSystemTestCase
     find(".analysis-kpi", text: "Ventas registradas").click
     assert_selector "dialog[open]", text: "Cliente del informe"
     find("button[aria-label='Cerrar detalle']").click
-    within ".analysis-tabs" do
-      click_link "Clientes y oportunidades"
-    end
-    assert_selector ".analysis-tabs a[aria-current=page]", text: "Clientes y oportunidades"
+    find(".analysis-detail-group summary", text: "Clientes y oportunidades").click
     assert_text "Las sugerencias comerciales están desactivadas para esta empresa."
     assert_text "Actividad comercial"
-    within ".analysis-tabs" do
-      click_link "Repartos"
-    end
-    assert_selector ".analysis-tabs a[aria-current=page]", text: "Repartos"
+    find(".analysis-detail-group summary", text: "Resultados por repartidor").click
+    find(".analysis-detail-group summary", text: "Envases retornables").click
     assert_text "Envases en visitas"
     click_link "Mes", exact: true
     assert_current_path(/kind=monthly/)
@@ -67,12 +62,10 @@ class IntelligentReportsTest < ApplicationSystemTestCase
     click_link "Hoy", exact: true
     assert_current_path(/date=#{Date.current}/)
     assert_selector ".analysis-kpi", text: "$2.000"
+    find(".analysis-detail-group summary", text: "Resultados por repartidor").click
     assert_text "Resultado del reparto"
     page.driver.browser.manage.window.resize_to(1440, 1000)
-    within ".analysis-tabs" do
-      click_link "Resumen"
-    end
-    assert_selector ".analysis-tabs a[aria-current=page]", text: "Resumen"
+    find(".analysis-detail-group summary", text: "Ventas y productos").click
     assert_text "Ventas y cobranzas"
     click_button "Modo oscuro"
     assert_selector "html[data-theme=dark]"

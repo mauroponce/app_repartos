@@ -69,7 +69,7 @@ class DailyDeliveryJourneyTest < ApplicationSystemTestCase
       click_button "Guardar cierre"
     end
     assert_no_selector "dialog[open]"
-    assert_text "1 de 1 con resultado"
+    assert_text "1 de 1 resueltas"
     check "Ver realizadas"
     open_driver_visit @customer.name
     assert_text "Cierre registrado"

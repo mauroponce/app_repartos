@@ -41,6 +41,8 @@ class DriverPwaSyncTest < ActionDispatch::IntegrationTest
     assert_response :ok
     assert_equal "delivered", @stop.reload.status
     assert_equal "completed", @route.reload.status
+    get driver_today_path(date: @route.scheduled_date), as: :json
+    assert_equal BigDecimal("15000"), response.parsed_body.dig("routes", 0, "cash_to_render").to_d
 
     # Replay idempotente
     post driver_sync_operations_path, params: {

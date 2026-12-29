@@ -1,8 +1,8 @@
 <% content_for :title, "Analizar" %>
 <% metrics = @data[:metrics]; comparison = @data[:comparison]; water = current_company.water_delivery? %>
-<header class="rh-header"><h1>Analizar</h1><%= link_to "Exportar CSV", analysis_path(format: :csv), class: "btn-ghost", data: { turbo: false } %></header>
+<header class="rh-header"><h1>Resumen del negocio</h1><%= link_to "Exportar CSV", analysis_path(format: :csv), class: "btn-ghost", data: { turbo: false } %></header>
 <div class="rh-page analysis-page"><div class="rh-page-stack">
-  <div class="analysis-heading"><p>Ventas, cobranzas y decisiones para tu reparto.</p><span>Actualizado <%= l(@report.generated_at.in_time_zone(current_company.time_zone), format: :short) %></span></div>
+  <div class="analysis-heading"><p>Ventas, cobranzas y tareas pendientes</p><span>Actualizado <%= l(@report.generated_at.in_time_zone(current_company.time_zone), format: :short) %></span></div>
   <% today = Time.current.in_time_zone(current_company.time_zone).to_date %>
   <% previous = @kind == "monthly" ? @start.prev_month : @start - (@kind == "weekly" ? 7.days : 1.day) %>
   <% following = @kind == "monthly" ? @start.next_month : @start + (@kind == "weekly" ? 7.days : 1.day) %>
@@ -20,32 +20,42 @@
     </div>
     <div class="analysis-period"><strong><%= l(@start) %> – <%= l(@report.period_end) %></strong><% if @data[:preliminary] %><span class="analysis-tag">Preliminar</span><% end %></div>
   </div>
-  <% if @data[:preliminary] %><p class="analysis-notice" role="status">Período abierto o con datos pendientes de cierre o conciliación. El servidor no conoce las operaciones que siguen exclusivamente en un teléfono hasta que se sincronicen.</p><% end %>
-  <nav class="analysis-tabs" aria-label="Secciones de análisis"><% { summary: "Resumen", clients: "Clientes y oportunidades", routes: "Repartos" }.each do |section, label| %><%= link_to label, analysis_path(section: section), aria: { current: (@section == section.to_s ? "page" : nil) } %><% end %></nav>
+  <% if @data[:preliminary] %><p class="analysis-notice" role="status"><strong>Datos preliminares.</strong> Hay registros abiertos o pendientes de conciliación. Las operaciones guardadas solo en un teléfono aparecen después de sincronizar.</p><% end %>
+  <% if @section == "summary" %>
   <div class="analysis-kpis">
-    <% [ ["Ventas registradas", :sales, "sales", water ? analysis_change(metrics[:sales], comparison&.dig(:sales_average)) : "El perfil no registra ventas"],
-          [water ? "Cobros confirmados" : "Cobros registrados", :collections, "collections", analysis_change(metrics[:collections], comparison&.dig(:collections_average))],
-          ["Deuda conocida al cierre", :debt_end, "debt", water ? "Inicio: #{analysis_money(metrics[:debt_start])}" : "El perfil no registra cuenta corriente"] ].each do |label, key, detail, foot| %>
+    <% [ ["Ventas registradas", :sales, "sales", water ? (comparison ? analysis_change(metrics[:sales], comparison[:sales_average]) : "") : "El perfil no registra ventas"],
+          [water ? "Cobros confirmados" : "Cobros registrados", :collections, "collections", comparison ? analysis_change(metrics[:collections], comparison[:collections_average]) : (water ? "No incluye transferencias pendientes" : "")],
+          ["Deuda conocida al cierre", :debt_end, "debt", water ? (metrics[:debt_unknown_customers].to_i.positive? ? "#{pluralize(metrics[:debt_unknown_customers], 'saldo inicial', 'saldos iniciales')} sin confirmar" : "Saldo al cierre de clientes con apertura conocida") : "El perfil no registra cuenta corriente"] ].each do |label, key, detail, foot| %>
       <% card = capture do %><span class="analysis-klabel"><%= label %><span aria-hidden="true">›</span></span><strong class="analysis-kvalue"><%= analysis_money(metrics[key]) %></strong><span class="analysis-kfoot"><%= foot %></span><% if key == :debt_end && comparison %><span class="analysis-kfoot"><%= analysis_change(metrics[:debt_end], comparison[:debt_end]) %></span><% end %><% end %>
       <% if metrics[key].nil? %><article class="rh-card analysis-kpi"><%= card %></article><% else %><%= analysis_detail card, detail, class: "rh-card analysis-kpi" %><% end %>
     <% end %>
     <%= link_to analysis_path(detail: "visits"), class: "rh-card analysis-kpi", data: { turbo_frame: "drawer" } do %>
-      <span class="analysis-klabel">Visitas con resultado <span aria-hidden="true">›</span></span><strong class="analysis-kvalue"><%= metrics[:closed_visits] %> <small>/ <%= metrics[:visits] %></small></strong>
-      <span class="analysis-kfoot"><%= metrics[:pending_visits] %> pendientes · incluye <%= metrics[:repasses] %> repasos</span>
+      <span class="analysis-klabel">Visitas resueltas <span aria-hidden="true">›</span></span><strong class="analysis-kvalue"><%= metrics[:closed_visits] %> <small>/ <%= metrics[:visits] %></small></strong>
+      <span class="analysis-kfoot"><%= pluralize(metrics[:pending_visits], "pendiente", "pendientes") %> · incluye <%= pluralize(metrics[:repasses], "repaso", "repasos") %></span>
       <% if comparison %><span class="analysis-kfoot">Anterior: <%= comparison[:closed_visits] %> / <%= comparison[:visits] %> con resultado</span><% end %>
       <progress max="<%= [metrics[:visits], 1].max %>" value="<%= metrics[:closed_visits] %>" aria-label="Visitas con resultado"></progress>
     <% end %>
   </div>
-  <% if comparison %><p class="analysis-footnote">Comparación con el período completo del <%= l(Date.iso8601(comparison[:from])) %> al <%= l(Date.iso8601(comparison[:to])) %>. Revisá el volumen de visitas y la composición de las rutas al interpretar variaciones.</p><% else %><p class="analysis-footnote">Las comparaciones se muestran cuando ambos períodos están completos, sin pendientes conocidos y con visitas registradas.</p><% end %>
+  <% if comparison %><p class="analysis-footnote">Comparado con el período completo del <%= l(Date.iso8601(comparison[:from])) %> al <%= l(Date.iso8601(comparison[:to])) %>. El volumen y la composición de las rutas pueden variar.</p><% end %>
+  <% end %>
   <% case @section; when "summary" %>
-    <div class="analysis-main-grid"><%= render "chart" %><%= render "attention" %></div>
-    <div class="analysis-even-grid"><%= render "collections" %><%= render "visits" %></div>
-    <% if water %><div class="analysis-even-grid"><%= render "products" %><%= render "commercial" %></div><% end %>
-    <%= render "drivers" %>
+    <%= render "attention" %>
+    <section class="analysis-detail-section" aria-labelledby="analysis-detail-heading">
+      <h2 id="analysis-detail-heading">Consultar en detalle</h2>
+      <div class="analysis-detail-list">
+        <% if water %><details class="rh-card analysis-detail-group"><summary>Ventas y productos <span aria-hidden="true">›</span></summary><div class="analysis-detail-content"><%= render "chart" %><%= render "products" %></div></details><% end %>
+        <details class="rh-card analysis-detail-group"><summary>Cobranzas y cuenta corriente <span aria-hidden="true">›</span></summary><div class="analysis-detail-content"><%= render "collections" %></div></details>
+        <details class="rh-card analysis-detail-group"><summary>Resultados por repartidor <span aria-hidden="true">›</span></summary><div class="analysis-detail-content"><%= render "visits" %><%= render "drivers" %></div></details>
+        <details class="rh-card analysis-detail-group"><summary>Clientes y oportunidades <span aria-hidden="true">›</span></summary><div class="analysis-detail-content"><%= render "commercial" %><%= render "opportunities" %></div></details>
+        <% if water %><details class="rh-card analysis-detail-group"><summary>Envases retornables <span aria-hidden="true">›</span></summary><div class="analysis-detail-content"><%= render "containers" %></div></details><% end %>
+      </div>
+    </section>
   <% when "clients" %>
+    <%= link_to "‹ Volver al resumen", analysis_path(section: "summary"), class: "analysis-link" %>
     <div class="analysis-main-grid"><%= render "commercial" %><%= render "attention" %></div>
     <% if water %><%= render "opportunities" %><%= render "collections" %><% else %><section class="rh-card analysis-pad"><h2>Clientes nuevos</h2><p><%= metrics[:new_customers] %> altas en el período.</p><%= analysis_detail "Consultar clientes", "new_customers" %></section><% end %>
   <% when "routes" %>
+    <%= link_to "‹ Volver al resumen", analysis_path(section: "summary"), class: "analysis-link" %>
     <%= render "visits" %><%= render "drivers" %>
     <% if water %><%= render "containers" %><% end %>
   <% end %>

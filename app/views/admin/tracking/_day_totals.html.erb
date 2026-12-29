@@ -1,6 +1,6 @@
 <% if day_totals[:water_delivery] %>
 <div id="<%= container_id %>" class="grid grid-cols-2 md:grid-cols-5 gap-2">
-  <div class="rh-card p-3"><div class="text-xs" style="color:var(--muted);">Visitas atendidas</div><div class="text-xl font-bold"><%= day_totals[:closed_stops] %>/<%= day_totals[:total_stops] %></div><div class="text-xs"><%= day_totals[:no_purchase_stops] %> sin compra · <%= day_totals[:partially_delivered_stops] %> parciales</div></div>
+  <div class="rh-card p-3"><div class="text-xs" style="color:var(--muted);">Visitas resueltas</div><div class="text-xl font-bold"><%= day_totals[:closed_stops] %>/<%= day_totals[:total_stops] %></div><div class="text-xs"><%= day_totals[:no_purchase_stops] %> sin compra · <%= day_totals[:partially_delivered_stops] %> parciales</div></div>
   <div class="rh-card p-3"><div class="text-xs" style="color:var(--muted);">Productos entregados</div><% if day_totals[:water_products].any? %><details><summary class="cursor-pointer font-semibold">Ver por producto</summary><% day_totals[:water_products].each do |item| %><div class="text-xs"><%= item[:quantity] %> · <%= item[:name] %> (<%= water_product_unit(item[:unit]) %>)</div><% end %></details><% else %><div class="text-xs">Sin entregas</div><% end %></div>
   <div class="rh-card p-3"><div class="text-xs" style="color:var(--muted);">Venta confirmada</div><div class="text-xl font-bold"><%= water_amount(day_totals[:water_sales]) %></div><div class="text-xs">Previsión <%= day_totals[:water_planned_sales].nil? ? "sin precio confirmado" : water_amount(day_totals[:water_planned_sales]) %></div></div>
   <div class="rh-card p-3"><div class="text-xs" style="color:var(--muted);">Efectivo en ruta</div><div class="text-xl font-bold"><%= water_amount(day_totals[:water_cash]) %></div><div class="text-xs">Cobros del repartidor</div></div>
@@ -17,7 +17,7 @@
   <div class="rh-card p-3">
     <div class="text-[12px] font-medium" style="color:var(--muted);">Entregadas</div>
     <div class="text-[20px] font-bold mt-0.5" style="color:var(--ok);"><%= day_totals[:delivered_stops] %></div>
-    <div class="text-[11.5px]" style="color:var(--muted);"><%= day_totals[:pending_stops] %> pendientes</div>
+    <div class="text-[11.5px]" style="color:var(--muted);"><%= pluralize(day_totals[:pending_stops], "pendiente", "pendientes") %></div>
   </div>
 
   <div class="rh-card p-3">

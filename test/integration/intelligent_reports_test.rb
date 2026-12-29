@@ -21,6 +21,36 @@ class IntelligentReportsTest < ActionDispatch::IntegrationTest
     assert_not data[:preliminary]
   end
 
+  test "resumen prioriza indicadores y pendientes y conserva desgloses cerrados" do
+    login(@admin)
+    get admin_intelligent_reports_path(kind: "daily", date: @date)
+    assert_response :success
+    assert_select ".analysis-kpi", 4
+    assert_select ".analysis-attention-card h2", text: "Qué necesita atención"
+    assert_select ".analysis-detail-group:not([open])", 5
+    assert_select ".analysis-detail-group summary", text: /Ventas y productos/
+    assert_select ".analysis-detail-group summary", text: /Cobranzas y cuenta corriente/
+    assert_select "a[href*='.csv']", text: "Exportar CSV"
+  end
+
+  test "atención muestra saldos desconocidos y caída de consumo con enlaces filtrados" do
+    @company.update!(commercial_suggestions_enabled: true)
+    @company.customers.create!(name: "Saldo pendiente", street: "Rivadavia", locality: @customer.locality,
+      water_account_opening_known: false)
+    @company.commercial_opportunities.create!(customer: @customer, key: "consumo-en-baja", kind: "decline",
+      status: "pending", source_signature: "baja-registrada", explanation: "Compró menos",
+      suggested_action: "Consultar", generated_at: @date.noon)
+    login(@admin)
+    get admin_intelligent_reports_path(kind: "daily", date: @date)
+    assert_response :success
+    assert_select "a[href='#{admin_water_accounts_path(filter: 'pending')}']", text: /Saldos iniciales por confirmar/
+    assert_select "a[href*='detail=decline']", text: /Clientes cuyo consumo disminuyó/
+    assert_select ".analysis-kpi", text: /1 saldo inicial sin confirmar/
+    get admin_intelligent_reports_path(kind: "daily", date: @date, detail: "decline"), headers: { "Turbo-Frame" => "drawer" }
+    assert_response :success
+    assert_select "turbo-frame#drawer", text: /Compró menos/
+  end
+
   test "selector inicia en semana y permite consultar un mes completo" do
     login(@admin)
     get admin_intelligent_reports_path
@@ -146,6 +176,7 @@ class IntelligentReportsTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "h2", text: "Movimientos de envases retornables", count: 0
     assert_select "body", text: /El perfil no registra ventas/
+    assert_select ".analysis-attention-card", text: /No hay pendientes conocidos/
     assert_not general.update(report_email_enabled: true, report_email_recipients: [ admin.email_address ])
   end
 

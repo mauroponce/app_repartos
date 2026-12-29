@@ -129,7 +129,7 @@
         </div>
 
         <div class="rh-card p-4">
-          <div class="text-[12px] font-medium" style="color:var(--muted);"><%= current_company.water_delivery? ? "Visitas atendidas" : "Entregadas" %></div>
+          <div class="text-[12px] font-medium" style="color:var(--muted);"><%= current_company.water_delivery? ? "Visitas resueltas" : "Entregadas" %></div>
           <div class="text-[20px] font-bold mt-0.5" style="color:var(--ok);"><%= current_company.water_delivery? ? @period_summary[:attended] : @period_summary[:delivered] %></div>
         </div>
 

@@ -35,7 +35,7 @@ class DriverNavigationTest < ApplicationSystemTestCase
   end
 
   test "muestra la jornada completa, busca y alterna visitas realizadas" do
-    assert_text "1 de 4 con resultado"
+    assert_text "1 de 4 resueltas"
     assert_no_text "Cliente atendido"
     assert_selector ".driver-route-group", count: 2
     check "Ver realizadas"
@@ -480,7 +480,7 @@ class DriverNavigationTest < ApplicationSystemTestCase
       @route.company.stops.create!(customer: customer, delivery_route: @route, scheduled_date: Date.current, position: index + 4)
     end
     page.refresh
-    assert_text "1 de 50 con resultado"
+    assert_text "1 de 50 resueltas"
     [ [ 320, 640 ], [ 375, 840 ], [ 390, 844 ] ].each do |width, height|
       page.driver.browser.execute_cdp("Emulation.setDeviceMetricsOverride", width: width, height: height, deviceScaleFactor: 1, mobile: true)
       assert page.evaluate_script("document.documentElement.scrollWidth <= window.innerWidth"), "Desborde a #{width} × #{height}"

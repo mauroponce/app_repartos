@@ -71,7 +71,7 @@ class DemoWaterTest < ApplicationSystemTestCase
         assert_text "Total pendiente"
         save_screenshot(screenshots.join("cobro-repartidor-mobile.png"))
         find("[data-driver-pwa-target='waterCash']").set("7000")
-        click_button "Guardar cierre"
+        find("[data-driver-pwa-target='closureSubmit']").click
       end
       assert_no_selector "dialog[open]"
       check "Ver realizadas"

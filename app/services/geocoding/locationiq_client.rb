@@ -11,7 +11,7 @@ module Geocoding
     class RateLimitError < StandardError; end
     class TemporaryError < StandardError; end
 
-    Candidate = Struct.new(:display_name, :latitude, :longitude, :location_status, :match_detail, :precise, keyword_init: true)
+    Candidate = Struct.new(:display_name, :latitude, :longitude, :location_status, :match_detail, :precise, :precision, keyword_init: true)
 
     def initialize(api_key: Rutahoy::Config.locationiq_api_key, min_interval: default_min_interval, raise_errors: false)
       @api_key = api_key
@@ -152,7 +152,6 @@ module Geocoding
       found_road = addr["road"].to_s.strip
       found_city_parts = [ addr["suburb"], addr["town"], addr["city"], addr["village"], addr["neighbourhood"], addr["municipality"] ].compact_blank
       norm_expected_loc = Locality.normalize_text(expected_locality)
-      locality_matches = found_city_parts.any? { |p| Locality.normalize_text(p).include?(norm_expected_loc) || norm_expected_loc.include?(Locality.normalize_text(p)) }
       exact_locality = found_city_parts.any? { |p| Locality.normalize_text(p) == norm_expected_loc }
 
       expected_digits = expected_number.to_s.gsub(/\D/, "")
@@ -163,9 +162,10 @@ module Geocoding
       exact_street = expected_road.present? && expected_road == actual_road
 
       match_code = item.dig("matchquality", "matchcode").to_s
-      high_confidence = %w[exact interpolated].include?(match_code) || item.dig("matchquality", "matchlevel").to_s == "house_number"
+      precise = exact_number && exact_street && exact_locality && match_code == "exact" &&
+        expected_number.to_s.strip.match?(/\A\d+\z/) && found_house.match?(/\A\d+\z/)
 
-      status = if exact_number && exact_street && locality_matches && high_confidence
+      status = if precise
         "confirmed"
       else
         "needs_review"
@@ -185,8 +185,8 @@ module Geocoding
         longitude: lon.round(7),
         location_status: status,
         match_detail: detail,
-        precise: exact_number && exact_street && exact_locality && match_code == "exact" &&
-          expected_number.to_s.strip.match?(/\A\d+\z/) && found_house.match?(/\A\d+\z/)
+        precision: precise ? "house_number" : found_road.present? ? "street" : "area",
+        precise: precise
       )
     end
   end

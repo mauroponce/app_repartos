@@ -5,6 +5,7 @@ class Customer < ApplicationRecord
   attr_accessor :location_confirmed_for_address
 
   LOCATION_STATUSES = %w[confirmed needs_review unlocated].freeze
+  LOCATION_PRECISIONS = %w[house_number street area manual].freeze
   LOCATION_STATUS_LABELS = {
     "confirmed" => "Confirmada",
     "needs_review" => "Revisar ubicación",
@@ -33,6 +34,7 @@ class Customer < ApplicationRecord
   validates :street, presence: true, length: { maximum: 140 }
   validates :container_note, length: { maximum: 500 }
   validates :location_status, inclusion: { in: LOCATION_STATUSES }
+  validates :location_precision, inclusion: { in: LOCATION_PRECISIONS }, allow_nil: true
   validates :default_packages_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
   validates :default_weight_kg, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
   validates :water_usual_20l, :water_usual_12l, :water_balance_20l, :water_balance_12l,
@@ -84,6 +86,10 @@ class Customer < ApplicationRecord
     latitude.between?(-90, 90) && longitude.between?(-180, 180)
   end
 
+  def navigation_coordinates?
+    located? && location_status == "confirmed" && (location_precision.nil? || %w[manual house_number].include?(location_precision))
+  end
+
   def water_account_balance
     water_account_entries.sum(:amount)
   end
@@ -97,7 +103,7 @@ class Customer < ApplicationRecord
   end
 
   # Protege coordenadas confirmadas manualmente contra sobrescritura automática.
-  def apply_location!(latitude:, longitude:, status:, manual: false)
+  def apply_location!(latitude:, longitude:, status:, manual: false, precision: nil)
     return false if location_manually_confirmed? && !manual
 
     if latitude.present? && longitude.present?
@@ -105,6 +111,7 @@ class Customer < ApplicationRecord
         latitude: latitude,
         longitude: longitude,
         location_status: manual ? "confirmed" : status,
+        location_precision: manual ? "manual" : precision,
         location_manually_confirmed: manual ? true : false,
         location_confirmed_at: (manual || status == "confirmed") ? Time.current : nil
       )
@@ -113,6 +120,7 @@ class Customer < ApplicationRecord
         latitude: nil,
         longitude: nil,
         location_status: "unlocated",
+        location_precision: nil,
         location_manually_confirmed: false,
         location_confirmed_at: nil
       )
@@ -137,6 +145,7 @@ class Customer < ApplicationRecord
     self.latitude = nil
     self.longitude = nil
     self.location_status = "unlocated"
+    self.location_precision = nil
     self.location_manually_confirmed = false
     self.location_confirmed_at = nil
   end
@@ -147,6 +156,12 @@ class Customer < ApplicationRecord
     end
     if location_manually_confirmed? && (!located? || location_status != "confirmed")
       errors.add(:location_status, "debe estar confirmada con coordenadas válidas")
+    end
+    if location_precision == "manual" && !location_manually_confirmed?
+      errors.add(:location_precision, "requiere confirmar el pin en el mapa")
+    end
+    if location_status == "confirmed" && %w[street area].include?(location_precision)
+      errors.add(:location_precision, "no permite confirmar una ubicación aproximada")
     end
   end
 

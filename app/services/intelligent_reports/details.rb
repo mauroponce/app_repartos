@@ -1,7 +1,7 @@
 module IntelligentReports
   class Details
     PAGE_SIZE = 40
-    KEYS = %w[sales collections debt visits transfers independent pending repasses reconciliations differences opportunities operations new_customers orders spontaneous contacts opportunity_orders opportunity_sales recovered].freeze
+    KEYS = %w[sales collections debt visits transfers independent pending repasses reconciliations differences opportunities decline operations new_customers orders spontaneous contacts opportunity_orders opportunity_sales recovered].freeze
     attr_reader :title, :columns, :total, :page, :rows
 
     def initialize(source:, key:, page: 1, driver_id: nil, driver_filter: false)
@@ -12,7 +12,7 @@ module IntelligentReports
 
     def call
       raise ActiveRecord::RecordNotFound unless KEYS.include?(@key)
-      if %w[contacts opportunity_orders opportunity_sales recovered opportunities].include?(@key) && !@source.company.commercial_suggestions_enabled?
+      if %w[contacts opportunity_orders opportunity_sales recovered opportunities decline].include?(@key) && !@source.company.commercial_suggestions_enabled?
         raise ActiveRecord::RecordNotFound
       end
       if %w[sales debt transfers independent reconciliations differences opportunities orders spontaneous].include?(@key) && !@source.company.water_delivery?
@@ -22,7 +22,7 @@ module IntelligentReports
       when "collections", "transfers", "independent" then payments
       when "debt" then debt
       when "reconciliations", "differences" then reconciliations
-      when "opportunities" then opportunities
+      when "opportunities", "decline" then opportunities
       when "operations" then operations
       when "new_customers" then customers
       when "contacts", "opportunity_orders", "opportunity_sales", "recovered" then outcomes
@@ -107,8 +107,9 @@ module IntelligentReports
     end
 
     def opportunities
-      @title, @columns = "Clientes para recuperar", [ "Cliente", "Motivo", "Acción sugerida" ]
-      @rows = paginate(@source.opportunities.where(kind: %w[lapsed replenishment])).includes(:customer).order(:generated_at, :id).map do |item|
+      @title, @columns = @key == "decline" ? "Clientes cuyo consumo disminuyó" : "Clientes para recuperar", [ "Cliente", "Motivo", "Acción sugerida" ]
+      kinds = @key == "decline" ? %w[decline] : %w[lapsed replenishment]
+      @rows = paginate(@source.opportunities.where(kind: kinds)).includes(:customer).order(:generated_at, :id).map do |item|
         row([ item.customer.display_name, item.explanation, item.suggested_action ], "opportunities", nil)
       end
     end

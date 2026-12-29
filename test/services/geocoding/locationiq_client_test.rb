@@ -10,6 +10,19 @@ class Geocoding::LocationiqClientTest < ActiveSupport::TestCase
     }, expected_street: "Maipú", expected_number: "100", expected_locality: "Banfield")
     assert_equal "needs_review", candidate.location_status
     assert_not candidate.precise
+    assert_equal "street", candidate.precision
+  end
+
+  test "calle sin altura conserva precisión aproximada" do
+    candidate = Geocoding::LocationiqClient.new(api_key: "test").send(:build_candidate, {
+      "lat" => "-34.78", "lon" => "-58.39", "display_name" => "Bynnon, José Mármol",
+      "address" => { "road" => "Bynnon", "town" => "José Mármol" },
+      "matchquality" => { "matchcode" => "exact", "matchlevel" => "street" }
+    }, expected_street: "Bynnon", expected_number: "1800", expected_locality: "José Mármol")
+
+    assert_equal "needs_review", candidate.location_status
+    assert_equal "street", candidate.precision
+    assert_not candidate.precise
   end
 
   test "interpolaciones no se consideran exactas para confirmación masiva" do

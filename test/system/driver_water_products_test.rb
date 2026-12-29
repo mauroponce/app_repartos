@@ -70,7 +70,7 @@ class DriverWaterProductsTest < ApplicationSystemTestCase
       assert_text "Entrega actual: $1.600,00"
       assert_text "Pago recibido en efectivo: $500,00"
       page.save_screenshot(Rails.root.join("tmp", "driver-water-products-mobile.png")) if ENV["RUTAHOY_MOBILE_SCREENSHOT"]
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     assert_text "Al día", wait: 15
@@ -83,9 +83,10 @@ class DriverWaterProductsTest < ApplicationSystemTestCase
     within "dialog[open]" do
       find("[data-driver-pwa-target='statusInput']", visible: :all).sibling(".rh-cselect-trigger").click
       find(".rh-cselect-option", text: "No necesitaba agua").click
+      find("[data-driver-pwa-target='waterDetails'] > summary").click
       find("[data-driver-pwa-target='waterReturned20']").set("1")
       assert_text "20 L: 2 → 1"
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
     assert_text "Al día", wait: 15

@@ -44,6 +44,29 @@ class CustomerTest < ActiveSupport::TestCase
     assert_in_delta(-34.7501, customer.latitude.to_f, 0.0001)
   end
 
+  test "la navegación usa domicilio escrito cuando el pin es aproximado" do
+    customer = @company.customers.create!(name: "Casa", street: "Bynnon", street_number: "1800",
+      locality: @banfield, latitude: -34.74, longitude: -58.39,
+      location_status: "needs_review", location_precision: "street")
+    stop = @company.stops.new(customer: customer, scheduled_date: Date.current)
+
+    assert_includes stop.google_maps_url, "Bynnon"
+    assert_not_includes stop.google_maps_url, "-34.74"
+    assert_includes stop.waze_url, "Bynnon"
+    customer.apply_location!(latitude: -34.75, longitude: -58.4, status: "confirmed", manual: true)
+    assert_includes stop.google_maps_url, "-34.75"
+    assert_equal "manual", customer.reload.location_precision
+  end
+
+  test "no permite declarar una precisión manual o exacta incoherente" do
+    customer = @company.customers.new(name: "Casa", street: "Mitre", locality: @banfield,
+      latitude: -34.74, longitude: -58.39, location_status: "confirmed", location_precision: "street")
+    assert_not customer.valid?
+    customer.location_status = "needs_review"
+    customer.location_precision = "manual"
+    assert_not customer.valid?
+  end
+
   test "rejects locality outside company province" do
     customer = @company.customers.new(name: "Cliente Córdoba", street: "Colón", locality: @cordoba)
     assert_not customer.valid?

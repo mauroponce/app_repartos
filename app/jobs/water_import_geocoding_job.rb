@@ -80,6 +80,6 @@ class WaterImportGeocodingJob < ApplicationJob
   end
 
   def apply_exact_location(customer, entry)
-    customer.apply_location!(latitude: entry.latitude, longitude: entry.longitude, status: "confirmed")
+    customer.apply_location!(latitude: entry.latitude, longitude: entry.longitude, status: "confirmed", precision: "house_number")
   end
 end

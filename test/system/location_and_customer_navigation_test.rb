@@ -13,7 +13,7 @@ class LocationAndCustomerNavigationTest < ApplicationSystemTestCase
     assert_current_path admin_planning_path
   end
 
-  test "buscar y confirmar domicilio sin WebGL" do
+  test "buscar ubicación aproximada sin WebGL conserva advertencia" do
     page.driver.browser.execute_cdp("Page.addScriptToEvaluateOnNewDocument", source: <<~JS)
       const original = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function(type, ...args) {
@@ -24,17 +24,18 @@ class LocationAndCustomerNavigationTest < ApplicationSystemTestCase
     assert_text "No se pudo cargar el mapa"
     page.execute_script <<~JS
       const originalFetch = window.fetch;
-      window.fetch = async (url, ...args) => String(url).includes("buscar-ubicacion") ? ({ ok: true, json: async () => ({ candidates: [{ display_name: 'Mitre 100, Banfield', match_detail: 'Coincidencia aproximada', latitude: -34.74, longitude: -58.40, location_status: 'needs_review' }] }) }) : originalFetch(url, ...args);
+      window.fetch = async (url, ...args) => String(url).includes("buscar-ubicacion") ? ({ ok: true, json: async () => ({ candidates: [{ display_name: 'Mitre 100, Banfield', match_detail: 'Coincidencia aproximada', latitude: -34.74, longitude: -58.40, location_status: 'needs_review', precision: 'street' }] }) }) : originalFetch(url, ...args);
     JS
     click_button "Buscar en el mapa"
     assert_button "Mitre 100, Banfield"
     assert_equal "", find("input[name='customer[latitude]']", visible: :all).value
     click_button "Mitre 100, Banfield"
-    assert_text "Domicilio seleccionado"
-    assert_equal "1", find("input[name='manual_location_selected']", visible: :all).value
+    assert_text "Ubicación aproximada"
+    assert_equal "0", find("input[name='manual_location_selected']", visible: :all).value
     click_button "Guardar cambios"
     assert_text "Cliente actualizado"
-    assert_equal "confirmed", @customer.reload.location_status
+    assert_equal "needs_review", @customer.reload.location_status
+    assert_equal "street", @customer.location_precision
     assert_in_delta(-34.74, @customer.latitude.to_f, 0.000001)
   end
 
@@ -46,7 +47,7 @@ class LocationAndCustomerNavigationTest < ApplicationSystemTestCase
     JS
     click_button "Buscar en el mapa"
     click_button "Mitre 100, Banfield"
-    assert_equal "1", find("input[name='manual_location_selected']", visible: :all).value
+    assert_equal "0", find("input[name='manual_location_selected']", visible: :all).value
     fill_in "customer[street]", with: "Belgrano"
     assert_equal "0", find("input[name='manual_location_selected']", visible: :all).value
     assert_equal "", find("input[name='customer[latitude]']", visible: :all).value
@@ -54,6 +55,34 @@ class LocationAndCustomerNavigationTest < ApplicationSystemTestCase
     assert_text "Cliente actualizado"
     assert_nil @customer.reload.coordinates
     assert_equal "unlocated", @customer.location_status
+  end
+
+  test "planificación muestra la lista cuando falla WebGL" do
+    page.driver.browser.execute_cdp("Page.addScriptToEvaluateOnNewDocument", source: <<~JS)
+      const original = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+        return type.startsWith('webgl') ? null : original.call(this, type, ...args);
+      };
+    JS
+    visit admin_planning_path(tab: "all")
+    assert_text "El mapa no está disponible"
+    assert_link "Todas / Sin Asignar"
+  end
+
+  test "error al iniciar el mapa no bloquea el formulario del cliente" do
+    page.driver.browser.execute_cdp("Page.addScriptToEvaluateOnNewDocument", source: <<~JS)
+      const original = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+        if (type.startsWith('webgl')) throw new Error('Falló el inicio de WebGL');
+        return original.call(this, type, ...args);
+      };
+    JS
+    visit edit_admin_customer_path(@customer)
+    assert_text "No se pudo cargar el mapa"
+    fill_in "customer[street_number]", with: "120"
+    click_button "Guardar cambios"
+    assert_text "Cliente actualizado"
+    assert_equal "120", @customer.reload.street_number
   end
 
   test "cuenta y envases navegan fuera del frame incluso con filtro" do

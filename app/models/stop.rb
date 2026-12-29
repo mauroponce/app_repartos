@@ -176,13 +176,20 @@ class Stop < ApplicationRecord
   end
 
   def google_maps_url
-    return nil unless customer.located?
-    "https://www.google.com/maps/dir/?api=1&destination=#{customer.latitude},#{customer.longitude}"
+    destination = if customer.navigation_coordinates?
+      "#{customer.latitude},#{customer.longitude}"
+    else
+      [customer.full_address, customer.locality.province_name, "Argentina"].compact_blank.join(", ")
+    end
+    "https://www.google.com/maps/dir/?api=1&destination=#{ERB::Util.url_encode(destination)}"
   end
 
   def waze_url
-    return nil unless customer.located?
-    "https://waze.com/ul?ll=#{customer.latitude},#{customer.longitude}&navigate=yes"
+    if customer.navigation_coordinates?
+      "https://waze.com/ul?ll=#{customer.latitude},#{customer.longitude}&navigate=yes"
+    else
+      "https://waze.com/ul?q=#{ERB::Util.url_encode([customer.full_address, customer.locality.province_name, 'Argentina'].compact_blank.join(', '))}&navigate=yes"
+    end
   end
 
   private

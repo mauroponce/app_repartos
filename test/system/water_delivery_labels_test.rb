@@ -27,10 +27,10 @@ class WaterDeliveryLabelsTest < ApplicationSystemTestCase
       find("[data-driver-pwa-target='waterDelivered20']").set("1")
       find("[data-driver-pwa-target='waterPending20']").set("1")
       page.execute_script("const input = document.querySelector('[data-driver-pwa-target=rescheduleDate]'); input.value = arguments[0]; input.dispatchEvent(new Event('change', { bubbles: true }));", (Date.current + 1.day).iso8601)
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
-    assert_text "1 de 2 con resultado"
+    assert_text "1 de 2 resueltas"
     check "Ver realizadas"
     open_driver_visit "Cliente parcial"
     within "article" do
@@ -44,10 +44,10 @@ class WaterDeliveryLabelsTest < ApplicationSystemTestCase
       select = find("[data-driver-pwa-target='statusInput']", visible: :all)
       assert_equal "delivered", select.value
       assert_equal "Entregado", select.sibling(".rh-cselect-trigger").text
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
-    assert_text "2 de 2 con resultado"
+    assert_text "2 de 2 resueltas"
     open_driver_visit "Cliente entregado"
     within "article" do
       assert_text "Entregado"
@@ -84,7 +84,7 @@ class WaterDeliveryLabelsTest < ApplicationSystemTestCase
       assert_equal "No entregado", result.sibling(".rh-cselect-trigger").text
       assert_equal "other", reason.value
       assert_equal "Otro motivo", reason.sibling(".rh-cselect-trigger").text
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_text "Al día", wait: 15
     assert_equal "not_delivered", stop.reload.status
@@ -163,10 +163,10 @@ class WaterDeliveryLabelsTest < ApplicationSystemTestCase
     end
     within "dialog[open]" do
       find("[data-driver-pwa-target='waterCash']").set("5000")
-      click_button "Guardar cierre"
+      find("[data-driver-pwa-target='closureSubmit']").click
     end
     assert_no_selector "dialog[open]"
-    assert_text "3 de 3 con resultado"
+    assert_text "3 de 3 resueltas"
     open_driver_visit "Cliente pendiente"
     within "article" do
       assert_text "Venta guardada en teléfono $5.000"
