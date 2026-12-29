@@ -50,8 +50,8 @@ class WaterDynamicCorrectionReviewTest < ApplicationSystemTestCase
     assert_text "Soda: 2 → 3"
     assert_equal 400, @stop.water_payments.first!.amount
     assert_equal 2700, @customer.reload.water_account_balance
-    visit admin_water_account_path(@customer)
-    assert_text "+$700"
+    visit history_admin_customer_path(@customer)
+    assert_text "+ $700"
     visit admin_tracking_path(date: Date.current)
     within "#tracking-stop-#{@stop.id}" do
       assert_text "Soda"
@@ -194,7 +194,7 @@ class WaterDynamicCorrectionReviewTest < ApplicationSystemTestCase
     form = confirmation_payload
     confirm
     assert_text "Corrección registrada"
-    assert_text "Soda pendientes: 2 → 3"
+    assert_text "Pendientes de Soda: 2 → 3"
     assert_equal 3, @retry.reload.stop_product_lines.find_by!(product: @soda).planned_quantity
     assert_equal 1500, @retry.stop_product_lines.find_by!(product: @soda).unit_price
     assert_equal 400, @partial.water_payments.first!.amount

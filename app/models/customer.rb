@@ -57,7 +57,7 @@ class Customer < ApplicationRecord
     return all if q.blank?
     term = "%#{sanitize_sql_like(q.to_s.strip)}%"
     left_joins(:locality).where(
-      "customers.name ILIKE :q OR customers.external_code ILIKE :q OR CONCAT_WS(' ', customers.street, customers.street_number) ILIKE :q OR localities.name ILIKE :q",
+      "customers.name ILIKE :q OR customers.external_code ILIKE :q OR CONCAT_WS(' ', customers.street, customers.street_number) ILIKE :q OR CONCAT_WS(', ', CONCAT_WS(' ', customers.street, customers.street_number), localities.name) ILIKE :q OR localities.name ILIKE :q",
       q: term
     )
   }

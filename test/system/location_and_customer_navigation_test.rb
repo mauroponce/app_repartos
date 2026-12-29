@@ -87,10 +87,13 @@ class LocationAndCustomerNavigationTest < ApplicationSystemTestCase
 
   test "cuenta y envases navegan fuera del frame incluso con filtro" do
     visit admin_customers_path(q: "Mitre")
-    click_link "Cuenta:", match: :first
-    assert_text "Cuenta corriente"
+    click_link "Por confirmar", match: :first
+    assert_selector "section[aria-label='Cuenta corriente']"
     visit admin_customers_path(q: "Mitre")
-    click_link "Envases:", match: :first
+    within "tr", text: "Cliente Prueba" do
+      find("button[aria-label='Acciones']").click
+      click_link "Gestionar envases"
+    end
     assert_text "Envases"
   end
 end

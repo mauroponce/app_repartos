@@ -41,8 +41,9 @@ class WaterDynamicAdminTest < ApplicationSystemTestCase
     assert_text "Pack agua: 1 (pack)"
     assert_text "Efectivo esperado"
     page.save_screenshot(Rails.root.join("tmp/5b-rendicion.png")) if ENV["CAPTURE_5B"] == "1"
-    visit admin_water_account_path(customer)
-    find("summary", text: "Ver productos y precios").click
+    visit history_admin_customer_path(customer)
+    assert_text "Entrega realizada"
+    find(".wa-history-event", text: "Entrega realizada").find("summary").click
     assert_text "Pack agua (pack) · $700,00"
     assert_no_text "Pack renombrado"
     assert_text "Transferencia"

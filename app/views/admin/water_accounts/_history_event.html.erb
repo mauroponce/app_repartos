@@ -62,7 +62,7 @@
       <p>Resultado: <%= title %><%= " · Reprogramada para #{es_date(record.rescheduled_to_date)}" if record.rescheduled_to_date %></p>
       <% if record.notes.present? || record.driver_notes.present? %><p>Observaciones: <%= [record.notes, record.driver_notes].compact.join(" · ") %></p><% end %>
       <% if sale %><% details = Water::OriginalSaleDetails.for(sale) %>
-        <% if details.present? %><p>Productos: <% details.each do |line| %><span class="block"><%= line[:quantity] %> × <%= line[:name] %> · <%= format_ars(line[:price]) %></span><% end %></p><% else %><p>Detalle original de productos no disponible.</p><% end %>
+        <% if details.present? %><p>Productos: <% details.each do |line| %><span class="block"><%= line[:quantity] %> × <%= line[:name] %> (<%= water_product_unit(line[:unit]) %>) · <%= number_to_currency(line[:price], unit: "$", separator: ",", delimiter: ".", precision: 2) %></span><% end %></p><% else %><p>Detalle original de productos no disponible.</p><% end %>
       <% end %>
       <% if record.water_container_movements.any? %><p>Envases: <% record.water_container_movements.each do |movement| %><span class="block"><%= movement.returnable_container_type&.name || "Envase #{movement.size_liters} L" %>: <%= movement.delta.positive? ? "+" : "" %><%= movement.delta %><%= " · Pendiente de conciliación" unless movement.applied_to_balance? %><%= " · Cantidad inicial desconocida" unless @container_balances[movement.returnable_container_type_id]&.opening_known? %></span><% end %></p><% end %>
       <% if record.water_account_entries.any? { |entry| %w[adjustment reversal].include?(entry.kind) } %><p>Esta visita tiene correcciones contables. Consultalas en Otros.</p><% end %>

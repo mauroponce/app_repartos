@@ -21,14 +21,8 @@ class DriverSync::ReceiptResolutionConcurrencyTest < ActiveSupport::TestCase
   teardown do
     # Esta clase usa conexiones reales y exclusivamente la base aislada exigida por test_helper.
     connection = ActiveRecord::Base.connection
-    connection.transaction do
-      connection.disable_referential_integrity do
-        connection.tables.each do |table|
-          next if %w[ar_internal_metadata schema_migrations].include?(table)
-          connection.execute("DELETE FROM #{connection.quote_table_name(table)}")
-        end
-      end
-    end
+    tables = connection.tables - %w[ar_internal_metadata schema_migrations]
+    connection.execute("TRUNCATE TABLE #{tables.map { |table| connection.quote_table_name(table) }.join(', ')} RESTART IDENTITY CASCADE")
   end
 
   test "recepción y resolución concurrentes convergen en ambos órdenes y sus reintentos" do

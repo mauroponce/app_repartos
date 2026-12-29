@@ -1,5 +1,7 @@
 require "securerandom"
 
+return if Rails.env.test?
+
 abort "db:seed solo está habilitado en development." unless Rails.env.development?
 
 puts "Cargando catálogo oficial de localidades de Argentina (Georef AR)..."

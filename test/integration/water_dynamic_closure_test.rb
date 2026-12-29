@@ -88,9 +88,9 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Pack descartable"
     assert_includes response.body, "21.410,55"
 
-    get admin_water_account_path(@customer)
+    get history_admin_customer_path(@customer)
     assert_response :success
-    assert_includes response.body, "Ver productos y precios"
+    assert_includes response.body, "Productos:"
     assert_includes response.body, "Pack descartable"
     assert_includes response.body, "1.800,00"
     assert_includes response.body, "10,55"

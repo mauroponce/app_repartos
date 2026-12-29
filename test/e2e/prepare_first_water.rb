@@ -2,7 +2,7 @@ database = ActiveRecord::Base.connection_db_config.database
 raise "Usá una base de test aislada" unless Rails.env.test? && database.match?(/\Arutahoy_test_[a-z0-9_]+\z/)
 
 company = Company.find_by!(name: "Distribuidora Ficticia Primera Agua")
-raise "El escenario ya fue cargado" if company.customers.exists?
+raise "Importá primero los 100 clientes desde Super Admin" unless company.customers.count == 100 && company.customer_schedules.count.zero?
 raise "Valores iniciales inesperados" unless company.water_delivery? && company.water_catalog_only? &&
   company.load_control_mode == "off" && company.default_departure_time == "08:00" &&
   company.default_service_minutes == 5 && company.driver_orders_enabled? &&
@@ -10,7 +10,8 @@ raise "Valores iniciales inesperados" unless company.water_delivery? && company.
   company.driver_customer_creation_enabled? && !company.driver_customer_recurrence_enabled?
 
 admin = company.admins.find_by!(email_address: "admin-primera-agua@test.local")
-localities = Locality.where(province_code: "AR-B", name: %w[Morón Haedo Castelar Ituzaingó]).order(:name).to_a
+localities_by_name = Locality.where(province_code: "AR-B", name: %w[Morón Haedo Castelar Ituzaingó]).index_by(&:name)
+localities = %w[Morón Haedo Castelar Ituzaingó].map { |name| localities_by_name[name] }
 raise "Faltan localidades" unless localities.size == 4
 products = company.products.order(:id).to_a
 raise "Faltan productos creados desde la interfaz" unless products.size == 3
@@ -30,10 +31,10 @@ Company.transaction do
   today = Time.current.in_time_zone(company.time_zone).to_date
   100.times do |i|
     locality = localities[i % localities.size]
-    customer = company.customers.create!(name: "Cliente ficticio #{format('%03d', i + 1)}",
-      external_code: "FIC-#{format('%03d', i + 1)}", street: "Calle ficticia #{i % 12 + 1}",
-      street_number: (100 + i).to_s, locality: locality,
-      latitude: locality.latitude.to_f + (i % 10) * 0.0001,
+    customer = company.customers.find_by!(external_code: "FIC-#{format('%03d', i + 1)}")
+    raise "Cliente importado inesperado" unless customer.name == "Cliente ficticio #{format('%03d', i + 1)}" &&
+      customer.street == "Calle ficticia #{i % 12 + 1}" && customer.locality == locality
+    customer.update!(latitude: locality.latitude.to_f + (i % 10) * 0.0001,
       longitude: locality.longitude.to_f + (i % 10) * 0.0001,
       location_status: "needs_review", location_precision: "area",
       usual_driver: drivers[i % 2], water_account_opening_known: i % 10 != 0)
