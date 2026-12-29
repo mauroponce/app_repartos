@@ -113,6 +113,10 @@ else
   bin/rails assets:precompile >/dev/null
 fi
 
+has_container_types=$(psql -X -qAt -d rutahoy_production -c "SELECT to_regclass('public.returnable_container_types') IS NOT NULL")
+if [[ $has_container_types == t ]]; then
+  bin/rails containers:preflight
+fi
 backup=$(bash "$release/scripts/backup.sh")
 echo "Backup previo: $backup"
 migration_started=true

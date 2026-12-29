@@ -19,7 +19,7 @@ Producción: Ubuntu Server **24.04 o 26.04 LTS** x86_64, Ruby 3.4.13, Rails 8.1.
 4. Tras la activación, comprobar `rutahoy.com`, `www.rutahoy.com`, `app.rutahoy.com`, correo y TLS. Si falla un servicio, corregir la zona Cloudflare; como recuperación, volver a los autoritativos originales `dns1.registrar-servers.com` y `dns2.registrar-servers.com` en Namecheap, conservando allí los registros y las reglas originales de correo. Considerar TTL y cachés de los resolvers.
 5. Conectar `tiles.rutahoy.com` únicamente a `rutahoy-tiles` mediante la API actual `/domains/custom`. La Cache Rule se limita a `/amba.pmtiles`, con TTL de borde de 24 horas; al reemplazar ese objeto, purgar esa URL de caché. Verificar certificado HTTPS, `Range: bytes=0-15` con respuesta **206** y `Content-Range`, CORS desde `https://app.rutahoy.com` y `CF-Cache-Status` tras solicitudes repetidas. `PMTILES_URL` local y del VPS ya apunta al dominio propio; se probó la carga desde el origen HTTPS y se deshabilitó `r2.dev`. Evidencias y backups siguen privados, sin dominios públicos.
 
-El cambio DNS y de mapas está completado. [Estado verificado](primer_piloto_operativo.md#dns-y-mapas-27122026-activos). El primer deploy requiere autorización separada.
+El cambio DNS y de mapas está completado. [Estado verificado](primer_piloto_operativo.md#dns-y-mapas-27122026-activos). Las actualizaciones de la aplicación requieren autorización separada.
 
 ## 2. Instalación inicial
 
@@ -131,7 +131,16 @@ Antes de incorporar los cambios de jornadas y repasos sobre datos reales, restau
 
 ### Ensayo aislado de restauración y actualización
 
-Con un `pg_dump -Fc` real de la base principal, ejecutar desde este checkout `bash scripts/rehearse_restore_upgrade.sh /ruta/al/backup.dump rutahoy_test_ensayo_<identificador>`. El nombre debe ser nuevo: el script se niega a restaurar sobre una base existente. Restaura en PostgreSQL local, corre las migraciones con el código actual y compara conteos de clientes, visitas, recurrencias, precios, saldos, envases, cobranzas, rendiciones, entregas y metadatos de evidencias. Conserva la base de ensayo para inspección; no modifica producción. Si el dump precede a `20261229030000` y contiene aperturas sin conteo inicial verificable, usar `CONTAINER_REVIEW_BACKFILL=1` delante del comando: compara intactos cantidades, movimientos, importes y referencias, y verifica por ID que sólo la certeza/revisión de esas aperturas cambió según la migración. Revisar el informe privado antes de aprobar; sin esa opción, cualquier cambio de estado detiene el ensayo.
+Con un `pg_dump -Fc` real de la base principal, ejecutar desde este checkout `bash scripts/rehearse_restore_upgrade.sh /ruta/al/backup.dump rutahoy_test_ensayo_<identificador>`. El nombre debe ser nuevo: el script se niega a restaurar sobre una base existente. Restaura en PostgreSQL local, ejecuta `containers:preflight` antes de migrar si la tabla de tipos de envase ya existe y detiene el ensayo ante nombres normalizados duplicados, indicando empresa e IDs; los esquemas anteriores sin esa tabla omiten el control. Luego corre las migraciones y compara todas las tablas de datos presentes en el respaldo, excepto `schema_migrations` y `ar_internal_metadata`. Conserva la base de ensayo para inspección; no modifica producción. Si el dump precede a `20261229030000` y contiene aperturas sin conteo inicial verificable, usar `CONTAINER_REVIEW_BACKFILL=1` delante del comando: compara intactos cantidades, movimientos, importes y referencias, y verifica por ID que sólo la certeza/revisión de esas aperturas cambió según la migración. Si además precede a `20261228120000`, usar `CATALOG_TIMESTAMP_REFRESH=1`: excluye de la huella únicamente `customer_products.updated_at` de las filas de agua que esa migración actualiza por conflicto; sus demás campos y los timestamps de otras filas siguen comparándose. Revisar el informe privado antes de aprobar; sin esas opciones, cualquier cambio de estado detiene el ensayo.
+
+El dump del VPS con PostgreSQL 18 no se restaura con `pg_restore` 16. Para ensayarlo sin tocar la base local habitual, usar el [override aislado](../ops/compose.rehearsal.pg18.yml) y un nombre de proyecto Compose exclusivo; no publica puertos:
+
+```bash
+COMPOSE_PROJECT_NAME=rutahoy_piloto_pg18 COMPOSE_FILE=compose.yml:ops/compose.rehearsal.pg18.yml docker compose up -d --build db web
+COMPOSE_PROJECT_NAME=rutahoy_piloto_pg18 COMPOSE_FILE=compose.yml:ops/compose.rehearsal.pg18.yml CONTAINER_REVIEW_BACKFILL=1 CATALOG_TIMESTAMP_REFRESH=1 bash scripts/rehearse_restore_upgrade.sh tmp/backup_autorizado.dump rutahoy_test_ensayo_nombre_nuevo
+```
+
+Al terminar, detener ese proyecto con `docker compose stop db web` usando las mismas dos variables Compose; conservar su volumen y los informes hasta revisar el resultado. No ejecutar `down -v`.
 
 Antes de autorizar un despliegue, comparar además muestras y sumas por empresa de saldos y pagos, recorridos históricos, precios congelados de visitas y movimientos de envases. Abrir evidencias de prueba contra una copia autorizada de R2: el dump sólo conserva metadatos, no los bytes de los archivos. Probar con una copia cuyo `schema_migrations` **no** incluya `20261226121200` y con otra donde sí figure. En la primera, los horarios `time` no nulos deben transformarse a texto `HH:MM` sin pérdida. En la segunda, Rails omite la migración; si se ejecutó la versión anterior que eliminaba y recreaba la columna, los horarios anteriores ya no pueden reconstruirse desde esa base. Compararlos con un backup previo y restaurarlos explícitamente en una copia antes de continuar. Si no hay backup real ni copia de R2, la conservación de datos y archivos reales queda pendiente de verificar.
 
@@ -377,7 +386,7 @@ Preparar en el equipo del operador dos buckets **nuevos, privados y vacíos**, u
 
 ## 12. Habilitación operativa del primer piloto
 
-La instalación inicial de infraestructura en `rutahoy_production` está autorizada por el responsable para el VPS actual de Ubuntu 26.04 y 1 GB de RAM. El despliegue de la aplicación requiere autorización separada, con SHA, ventana y recuperación definidos.
+La instalación inicial y el primer despliegue en `rutahoy_production` se completaron el 27/12/2026. Cada actualización requiere autorización separada, con SHA, ventana y recuperación definidos.
 
 ### Elegir instalación nueva o actualización
 

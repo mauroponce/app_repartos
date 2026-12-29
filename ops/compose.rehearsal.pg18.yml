@@ -1,0 +1,9 @@
+services:
+  db:
+    image: postgres:18.7-alpine
+    ports: !reset []
+    volumes: !override
+      - pgdata:/var/lib/postgresql
+  web:
+    command: sleep infinity
+    ports: !reset []

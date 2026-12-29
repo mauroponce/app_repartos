@@ -12,7 +12,8 @@ report_dir=$(mktemp -d tmp/restore-rehearsal.XXXXXX)
 docker compose exec -T db createdb -U rutahoy "$rehearsal_db"
 docker compose exec -T db pg_restore -U rutahoy -d "$rehearsal_db" --no-owner --no-acl --single-transaction --exit-on-error < "$backup_file"
 # DATABASE_URL heredado se neutraliza y se comprueba la conexión efectiva dentro del mismo proceso que migra.
-runner=(docker compose exec -T -e RAILS_ENV=test -e RUTAHOY_TEST_DATABASE="$rehearsal_db" -e CONTAINER_REVIEW_BACKFILL="${CONTAINER_REVIEW_BACKFILL:-0}" web env -u DATABASE_URL bin/rails runner)
+runner=(docker compose exec -T -e RAILS_ENV=test -e RUTAHOY_TEST_DATABASE="$rehearsal_db" -e CONTAINER_REVIEW_BACKFILL="${CONTAINER_REVIEW_BACKFILL:-0}" -e CATALOG_TIMESTAMP_REFRESH="${CATALOG_TIMESTAMP_REFRESH:-0}" web env -u DATABASE_URL bin/rails runner)
+"${runner[@]}" 'expected = ENV.fetch("RUTAHOY_TEST_DATABASE"); actual = ActiveRecord::Base.connection.select_value("SELECT current_database()"); abort "Conexión insegura" unless Rails.env.test? && expected.match?(/\Arutahoy_test_[a-z0-9_]+\z/) && actual == expected; if ActiveRecord::Base.connection.data_source_exists?("returnable_container_types"); Rails.application.load_tasks; Rake::Task["containers:preflight"].invoke; else; puts "Preflight de envases omitido: el esquema anterior no tiene returnable_container_types"; end'
 if [[ "${CONTAINER_REVIEW_BACKFILL:-0}" == 1 ]]; then
   "${runner[@]}" scripts/verify_container_review_backfill.rb > "$report_dir/container_review_before.json"
 fi
