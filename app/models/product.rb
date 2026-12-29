@@ -6,13 +6,15 @@ class Product < ApplicationRecord
   has_many :stop_product_lines, dependent: :restrict_with_error
   has_many :customer_products, dependent: :restrict_with_error
 
+  scope :available, -> { where(active: true) }
+
   belongs_to :company
   belongs_to :returnable_container_type, optional: true
 
   normalizes :external_code, with: ->(code) { code.to_s.strip.presence }
   validates :external_code, uniqueness: { scope: :company_id }, allow_nil: true
   validates :name, presence: true, length: { maximum: 100 }
-  validates :active, inclusion: { in: [ true ] }
+  validates :active, inclusion: { in: [ true, false ] }
   validates :sale_unit, inclusion: { in: SALE_UNITS }
   validates :price, presence: true, if: -> { historical_key.blank? }
   validates :price, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true

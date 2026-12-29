@@ -26,6 +26,38 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     assert_equal 2, product.returnable_container_type.products.where(name: [ "Soda grande", "Soda chica" ]).count
   end
 
+  test "retirar producto lo oculta para nuevas ventas y conserva la visita planificada" do
+    product = @company.products.create!(name: "Soda", price: 150)
+    customer = @company.customers.create!(name: "Cliente", street: "Mitre", locality: @locality)
+    driver = @company.users.create!(name: "Repartidor", email_address: "retired-driver@test.com", password: "password123", role: "driver")
+    route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "published")
+    stop = @company.stops.create!(customer: customer, scheduled_date: Date.current, delivery_route: route)
+    stop.stop_product_lines.create!(company: @company, product: product, product_name: product.name,
+      sale_unit: product.sale_unit, planned_quantity: 2, unit_price: 150, operational: false)
+
+    patch toggle_active_admin_product_path(product)
+    assert_redirected_to admin_products_path(filter: "retired")
+    assert_not product.reload.active?
+    assert product.retired_at.present?
+    get admin_products_path
+    assert_select "td", text: /Soda/, count: 0
+    get admin_products_path(filter: "retired")
+    assert_select "td", text: /Soda/
+    assert_equal 150, stop.stop_product_lines.first.unit_price
+    snapshot = DriverSync::CatalogSnapshot.new(company: @company, stops: [ stop ], actor: driver).for_stop(stop)
+    planned = snapshot.fetch(:products).find { |item| item[:id] == product.id }
+    assert_equal false, planned[:active]
+    assert_equal true, planned[:available_for_delivery]
+    assert_raises(CustomerProducts::UpdateConfiguration::InvalidInput) do
+      CustomerProducts::UpdateConfiguration.call(customer: customer,
+        usual_rows: [ { product_id: product.id, quantity: 1 } ], price_rows: [])
+    end
+    patch toggle_active_admin_product_path(product)
+    assert product.reload.active?
+    assert_nil product.retired_at
+    assert_not product.destroy
+  end
+
   test "historical prices update company and preserve existing visits while new planning uses price" do
     customer = @company.customers.create!(name: "Cliente", street: "Mitre", locality: @locality, water_usual_20l: 1)
     old_stop = @company.stops.create!(customer: customer, scheduled_date: Date.current, water_unit_price_20l: 1000.50)
@@ -224,7 +256,7 @@ class ProductCatalogManagementTest < ActionDispatch::IntegrationTest
     sign_in(admin)
     get admin_products_path
     assert_response :success
-    assert_select "h3", text: "Todavía no hay productos"
+    assert_select "h3", text: "Todavía no hay productos disponibles"
     assert_select "a", text: "Agregar producto"
     assert_equal 0, company.products.count
   end

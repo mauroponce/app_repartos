@@ -35,7 +35,7 @@ Los importes son ARS no negativos, máximo 9999999999,99 y hasta dos decimales: 
 | Precio en ARS | Necesario para crear productos no históricos; opcional para históricos. |
 | Código tipo de envase | Referencia opcional a TIPOS_DE_ENVASE. |
 | Envases por unidad de venta | Entero positivo si se informa. |
-| Activo | `Sí` o `No`, o booleano nativo de Excel `TRUE` o `FALSE`, si se informa; necesario para crear. Los booleanos se rechazan en las demás columnas. |
+| Activo | `Sí` o `No`, o booleano nativo de Excel `TRUE` o `FALSE`, si se informa. Debe coincidir con la disponibilidad vigente; el retiro y la reactivación se hacen desde Productos. Los booleanos se rechazan en las demás columnas. |
 | Identidad histórica | Opcional: `water_20l` o `water_12l`, única por identidad. |
 
 Un producto nuevo con tipo y cantidad es retornable; si ambos están vacíos es descartable. Una configuración parcial queda sujeta a revisión contra la empresa y debe bloquearse si no puede resolverse. En un producto existente, ambos campos vacíos conservan la configuración; cuando se informa alguno, la revisión valida la configuración efectiva. No se puede eliminar la configuración con celdas vacías: el cambio de retornable a descartable debe realizarse por el circuito administrativo.

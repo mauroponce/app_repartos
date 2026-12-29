@@ -104,8 +104,9 @@ module DriverSync
         id = positive_integer(item["product_id"])
         raise InvalidOpportunity, "No repitas productos." if ids.include?(id)
         ids << id
-        product = @company.products.find_by(id: id, active: true)
-        raise InvalidOpportunity, "El producto ya no está disponible." unless product
+        product = @company.products.find_by(id: id)
+        available_when_recorded = product&.retired_at && @recorded_at && @recorded_at.to_i < product.retired_at.to_i
+        raise InvalidOpportunity, "El producto ya no está disponible." unless product && (product.active? || available_when_recorded)
         quantity = positive_integer(item["quantity"])
         price = product.price
         raise InvalidOpportunity, "El producto no tiene precio confirmado." if price.nil?

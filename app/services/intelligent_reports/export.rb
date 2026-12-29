@@ -22,7 +22,7 @@ module IntelligentReports
           counts.merge!(buyers: "Clientes que compraron", no_purchase: "Visitas sin compra", spontaneous_sales: "Ventas espontáneas",
             future_orders: "Pedidos futuros registrados", debt_unknown_customers: "Clientes con apertura desconocida",
             unreconciled_routes: "Rendiciones pendientes", cash_difference_count: "Rendiciones con diferencia de efectivo")
-          counts[:load_differences] = "Rendiciones con diferencias de carga" if @source.company.load_control_mode != "off"
+          counts[:load_differences] = "Rendiciones con diferencias de carga documentadas"
         end
         if @source.company.commercial_suggestions_enabled?
           counts.merge!(opportunity_contacts: "Clientes contactados o con resultado", opportunity_orders: "Pedidos desde oportunidades",

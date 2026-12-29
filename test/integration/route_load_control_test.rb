@@ -94,6 +94,29 @@ class RouteLoadControlTest < ActionDispatch::IntegrationTest
     assert_equal date, sale.stop.scheduled_date
   end
 
+  test "venta offline registrada antes del retiro conserva el producto y un pedido nuevo lo rechaza" do
+    @company.update!(load_control_mode: "off")
+    product = @company.products.create!(name: "Soda", price: 200)
+    customer = @company.customers.create!(name: "Otro", street: "Paz", locality: @customer.locality,
+      water_account_opening_known: true)
+    recorded_at = Time.current - 1.minute
+    product.update!(active: false, retired_at: Time.current)
+    payload = { customer_id: customer.id, scheduled_date: Date.current.iso8601, delivery_route_id: @route.id,
+      products: [ { product_id: product.id, quantity: 1, unit_price: "200" } ],
+      container_returns: [], payments: {} }
+    result = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "create_sale", client_recorded_at: recorded_at.iso8601,
+      payload: payload }).call.operation
+    assert_equal "applied", result.status, result.error_message
+    assert_equal 200, result.stop.stop_product_lines.find_by!(product: product).unit_price
+    fresh_customer = @company.customers.create!(name: "Tercero", street: "Paz", locality: @customer.locality,
+      water_account_opening_known: true)
+    rejected = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "create_sale", client_recorded_at: Time.current.iso8601,
+      payload: payload.merge(customer_id: fresh_customer.id) }).call.operation
+    assert_equal "rejected", rejected.status
+  end
+
   test "administración registra mermas y rindes físicos sin alterar ventas" do
     login(@admin)
     post record_load_admin_delivery_route_path(@route), params: { kind: "initial", origin: "Depósito",

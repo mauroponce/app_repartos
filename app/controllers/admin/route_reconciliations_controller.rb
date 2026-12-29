@@ -16,8 +16,9 @@ module Admin
 
     def show
       @stops = @route.stops.where.not(status: "skipped").includes(:customer, :stop_product_lines).ordered
+      @reconciliation = @route.route_reconciliation
       if current_company.water_delivery?
-        @load_summary = Water::RouteLoad.new(@route).summary if current_company.load_control_mode != "off"
+        @load_summary = Water::RouteLoad.new(@route).summary if !@reconciliation && current_company.load_control_mode != "off"
         @load_movements = @route.route_load_movements.includes(:actor, :product, :returnable_container_type).order(occurred_at: :desc, id: :desc) if @load_summary
         @load_warnings = current_company.sync_operations.where(delivery_route: @route, status: "applied")
           .where("jsonb_array_length(load_warnings) > 0").order(created_at: :desc) if @load_summary
@@ -43,61 +44,62 @@ module Admin
         @delivered_balance = @stops.sum { |stop| stop.water_delivered_balance }
       end
       @can_confirm = (@stops.any? || @route_payments&.any?) && @stops.all?(&:closed?)
-      @reconciliation = @route.route_reconciliation
     end
 
     def create
-      @route.with_lock do
-        raise ArgumentError, "La ruta ya tiene una rendición confirmada." if @route.route_reconciliation
-        stops = @route.stops.where.not(status: "skipped").to_a
-        payments = current_company.water_payments.where(delivery_route: @route)
-        if (stops.empty? && !payments.exists?) || stops.any? { |stop| !stop.closed? }
-          raise ArgumentError, "Cerrá y sincronizá todas las visitas antes de rendir."
-        end
-
-        counted = BigDecimal(params[:counted_cash].to_s)
-        raise ArgumentError, "Indicá el efectivo contado." if counted.negative?
-        expected = if current_company.water_delivery?
-          payments.where(method: "cash", source: "driver", status: "confirmed").sum(:amount)
-        else
-          stops.select { |stop| stop.payment_method == "cash" }.sum { |stop| stop.collected_amount.to_d }
-        end
-        difference = counted - expected
-        reason = params[:reason].to_s.strip
-        raise ArgumentError, "Indicá un motivo para la diferencia de efectivo." if difference != 0 && reason.blank?
-
-        load_snapshot = {}
-        if current_company.water_delivery? && current_company.load_control_mode != "off"
-          confirmed = Water::RouteLoad.new(@route).summary.as_json
-          product_counts = params.fetch(:product_counts, ActionController::Parameters.new).to_unsafe_h
-          container_counts = params.fetch(:container_counts, ActionController::Parameters.new).to_unsafe_h
-          counted_products = confirmed.fetch("products").to_h do |row|
-            [ row.fetch("id").to_s, parse_count!(product_counts[row.fetch("id").to_s]) ]
+      current_company.with_lock do
+        @route.with_lock do
+          raise ArgumentError, "La ruta ya tiene una rendición confirmada." if @route.route_reconciliation
+          stops = @route.stops.where.not(status: "skipped").to_a
+          payments = current_company.water_payments.where(delivery_route: @route)
+          if (stops.empty? && !payments.exists?) || stops.any? { |stop| !stop.closed? }
+            raise ArgumentError, "Cerrá y sincronizá todas las visitas antes de rendir."
           end
-          counted_containers = confirmed.fetch("containers").to_h do |row|
-            [ row.fetch("id").to_s, parse_count!(container_counts[row.fetch("id").to_s]) ]
-          end
-          differences = confirmed.fetch("products").filter_map do |row|
-            delta = counted_products.fetch(row.fetch("id").to_s) - row.fetch("available")
-            { "item" => row.fetch("name"), "difference" => delta } unless delta.zero?
-          end + confirmed.fetch("containers").filter_map do |row|
-            delta = counted_containers.fetch(row.fetch("id").to_s) - row.fetch("expected")
-            { "item" => row.fetch("name"), "difference" => delta } unless delta.zero?
-          end
-          load_reason = params[:load_reason].to_s.strip
-          raise ArgumentError, "Indicá un motivo para la diferencia de mercadería o envases." if differences.any? && load_reason.blank?
-          load_snapshot = { confirmed: confirmed, counted_products: counted_products,
-            counted_containers: counted_containers, differences: differences, reason: load_reason.presence }
-        end
 
-        @route.create_route_reconciliation!(company: current_company, confirmed_by: current_user,
-          expected_cash: expected, counted_cash: counted, difference: difference,
-          collected_total: current_company.water_delivery? ?
-            payments.where(source: "driver", status: "confirmed").sum(:amount) :
-            stops.sum { |stop| stop.collected_amount.to_d },
-          collections_snapshot: RouteReconciliation.snapshot_for(stops, route: @route),
-          load_snapshot: load_snapshot,
-          reason: reason.presence, confirmed_at: Time.current)
+          counted = BigDecimal(params[:counted_cash].to_s)
+          raise ArgumentError, "Indicá el efectivo contado." if counted.negative?
+          expected = if current_company.water_delivery?
+            payments.where(method: "cash", source: "driver", status: "confirmed").sum(:amount)
+          else
+            stops.select { |stop| stop.payment_method == "cash" }.sum { |stop| stop.collected_amount.to_d }
+          end
+          difference = counted - expected
+          reason = params[:reason].to_s.strip
+          raise ArgumentError, "Indicá un motivo para la diferencia de efectivo." if difference != 0 && reason.blank?
+
+          load_snapshot = {}
+          if current_company.water_delivery? && current_company.load_control_mode != "off"
+            confirmed = Water::RouteLoad.new(@route).summary.as_json
+            product_counts = params.fetch(:product_counts, ActionController::Parameters.new).to_unsafe_h
+            container_counts = params.fetch(:container_counts, ActionController::Parameters.new).to_unsafe_h
+            counted_products = confirmed.fetch("products").to_h do |row|
+              [ row.fetch("id").to_s, parse_count!(product_counts[row.fetch("id").to_s]) ]
+            end
+            counted_containers = confirmed.fetch("containers").to_h do |row|
+              [ row.fetch("id").to_s, parse_count!(container_counts[row.fetch("id").to_s]) ]
+            end
+            differences = confirmed.fetch("products").filter_map do |row|
+              delta = counted_products.fetch(row.fetch("id").to_s) - row.fetch("available")
+              { "item" => row.fetch("name"), "difference" => delta } unless delta.zero?
+            end + confirmed.fetch("containers").filter_map do |row|
+              delta = counted_containers.fetch(row.fetch("id").to_s) - row.fetch("expected")
+              { "item" => row.fetch("name"), "difference" => delta } unless delta.zero?
+            end
+            load_reason = params[:load_reason].to_s.strip
+            raise ArgumentError, "Indicá un motivo para la diferencia de mercadería o envases." if differences.any? && load_reason.blank?
+            load_snapshot = { confirmed: confirmed, counted_products: counted_products,
+              counted_containers: counted_containers, differences: differences, reason: load_reason.presence }
+          end
+
+          @route.create_route_reconciliation!(company: current_company, confirmed_by: current_user,
+            expected_cash: expected, counted_cash: counted, difference: difference,
+            collected_total: current_company.water_delivery? ?
+              payments.where(source: "driver", status: "confirmed").sum(:amount) :
+              stops.sum { |stop| stop.collected_amount.to_d },
+            collections_snapshot: RouteReconciliation.snapshot_for(stops, route: @route),
+            load_snapshot: load_snapshot,
+            reason: reason.presence, confirmed_at: Time.current)
+        end
       end
       DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: @route)
       if params[:return_to_tracking] == "1"

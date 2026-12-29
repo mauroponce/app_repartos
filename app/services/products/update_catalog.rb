@@ -41,7 +41,7 @@ module Products
       raise InvalidInput, "Seleccioná al menos un producto." if changes.empty?
 
       company.with_lock do
-        products = company.products.where(id: changes.keys).order(:id).lock.index_by { |p| p.id.to_s }
+        products = company.products.available.where(id: changes.keys).order(:id).lock.index_by { |p| p.id.to_s }
         raise ActiveRecord::RecordNotFound unless products.size == changes.size
 
         company_changes = {}

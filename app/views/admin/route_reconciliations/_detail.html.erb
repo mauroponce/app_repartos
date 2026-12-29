@@ -29,6 +29,8 @@
           <% @reconciliation.load_snapshot.fetch("confirmed", {}).fetch("products", []).each do |row| %><div><%= row["name"] %> · esperado <%= row["available"] %> · recibido <%= @reconciliation.load_snapshot.fetch("counted_products", {})[row["id"].to_s] %></div><% end %>
           <% @reconciliation.load_snapshot.fetch("confirmed", {}).fetch("containers", []).each do |row| %><div><%= row["name"] %> (vacíos) · esperado <%= row["expected"] %> · recibido <%= @reconciliation.load_snapshot.fetch("counted_containers", {})[row["id"].to_s] %></div><% end %>
         </details>
+      <% elsif current_company.water_delivery? %>
+        <div>Esta jornada no tiene un conteo de carga registrado.</div>
       <% end %>
     </div>
   <% elsif @can_confirm %>

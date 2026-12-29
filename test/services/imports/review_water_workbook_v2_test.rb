@@ -36,8 +36,8 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
     assert result.errors.any? { |error| error[:column] == "Nombre" }
   end
 
-  test "resuelve envase nuevo en el lote, precio cero y falso explícitos" do
-    result = review(containers: [ container("E01", "Sifón") ], products: [ product("P01", "Soda", "pack", 0, "E01", 6, false) ])
+  test "resuelve envase nuevo en el lote y precio cero" do
+    result = review(containers: [ container("E01", "Sifón") ], products: [ product("P01", "Soda", "pack", 0, "E01", 6, true) ])
     assert_empty result.errors
     assert_equal :create, result.container_types.first[:action]
     assert_equal :create, result.products.first[:action]
@@ -51,7 +51,7 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
     type = @company.returnable_container_types.create!(name: "Sifón", external_code: "E01")
     existing = @company.products.create!(name: "Soda", external_code: "P01", sale_unit: "pack", price: 1500,
       active: true, returnable_container_type: type, containers_per_unit: 6)
-    result = review(products: [ product("P01", nil, nil, nil, nil, nil, false) ])
+    result = review(products: [ product("P01", nil, nil, nil, nil, nil, nil) ])
     assert_empty result.errors
     item = result.products.first
     assert_equal :unchanged, item[:action]
@@ -61,6 +61,10 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
     assert_equal 6, item[:effective][:containers_per_unit]
     assert_equal true, item[:effective][:active]
     assert_equal :unchanged, review(products: [ product("P01", nil, nil, nil, nil, nil, nil) ]).products.first[:action]
+    assert_equal :conflict, review(products: [ product("P01", nil, nil, nil, nil, nil, false) ]).products.first[:action]
+    existing.update!(active: false, retired_at: Time.current)
+    assert_equal :conflict, review(products: [ product("P01", nil, nil, nil, nil, nil, true) ]).products.first[:action]
+    assert_equal false, review(products: [ product("P01", nil, nil, nil, nil, nil, nil) ]).products.first[:effective][:active]
   end
 
   test "bloquea precio faltante, envases parciales e identidad no resuelta" do

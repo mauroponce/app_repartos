@@ -1,4 +1,6 @@
 <%= form_with model: [:admin, @product], data: { turbo_frame: "_top", controller: "product-container" }, class: "flex flex-col flex-1 min-h-0" do |f| %>
+  <%= hidden_field_tag :q, params[:q] if params[:q].present? %>
+  <%= hidden_field_tag :filter, params[:filter] if params[:filter].present? %>
   <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
     <% if @product.errors.any? %><div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber)"><%= @product.errors.full_messages.to_sentence %></div><% end %>
     <label class="rh-field"><span>Nombre del producto</span><%= f.text_field :name, required: true, maxlength: 100, autofocus: true, class: "rh-input" %></label>

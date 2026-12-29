@@ -62,7 +62,24 @@ class CustomerHistoryTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "section[aria-label='Historial del cliente'] details", count: 2
     assert_select "body", text: /Visita postergada para repaso/
-    assert_select "body", text: /Visitado sin compra/
+    assert_select "body", text: /Visita sin compra/
+  end
+
+  test "historial usa el día argentino para timestamps UTC y conserva la fecha operativa" do
+    before_midnight = Time.utc(2026, 12, 11, 2, 59)
+    after_midnight = Time.utc(2026, 12, 11, 3, 0)
+    visit = @company.stops.create!(customer: @customer, scheduled_date: Date.new(2026, 12, 10), status: "no_purchase", completed_at: after_midnight)
+    payment = @customer.water_payments.create!(company: @company, actor: @admin, amount: 10, method: "cash", status: "confirmed", source: "office", received_at: before_midnight)
+    entry = @customer.water_account_entries.create!(company: @company, actor: @admin, kind: "adjustment", amount: 5, reason: "Corrección")
+    entry.update_columns(created_at: after_midnight)
+    repass = @company.sync_operations.create!(user: @admin, operation_id: SecureRandom.uuid, action: "postpone_stop",
+      stop: visit, status: "applied", client_recorded_at: before_midnight, processed_at: after_midnight)
+
+    events = Water::CustomerHistory.new(customer: @customer, filter: "all", page: 1).call.events
+    assert_equal [ [ "entry", Date.new(2026, 12, 11) ], [ "visit", Date.new(2026, 12, 10) ] ], events.first(2).map { |event| [ event.kind, event.date ] }
+    assert_equal [ "payment", "repass" ], events.last(2).map(&:kind).sort
+    assert events.last(2).all? { |event| event.date == Date.new(2026, 12, 10) }
+    assert_equal [ repass.id, payment.id ].sort, events.select { |event| %w[repass payment].include?(event.kind) }.map { |event| event.record.id }.sort
   end
 
   test "venta y cobro de la misma visita aparecen una vez cada uno y conservan el saldo" do
@@ -74,8 +91,8 @@ class CustomerHistoryTest < ActionDispatch::IntegrationTest
     get history_admin_customer_path(@customer)
     assert_response :success
     assert_select "section[aria-label='Historial del cliente'] details", count: 2
-    assert_select "body", text: /\+\$100/
-    assert_select "body", text: /−\$40/
+    assert_select "body", text: /\+\s*\$100/
+    assert_select "body", text: /−\s*\$40/
     assert_equal 60, @customer.water_account_balance
   end
 

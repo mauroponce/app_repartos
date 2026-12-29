@@ -73,24 +73,29 @@ module SuperAdmin
       return head :unprocessable_entity if params.fetch(:company, {}).key?(:business_type)
 
       requested = company_params
-      old_suggestions_enabled = @company.commercial_suggestions_enabled?
-      old_load_control_mode = @company.load_control_mode
-      @company.assign_attributes(requested)
-      address_changed = @company.will_save_change_to_depot_street? || @company.will_save_change_to_depot_street_number? ||
-        @company.will_save_change_to_depot_locality_id? || @company.will_save_change_to_province_name?
-      old_coordinates = [ @company.attribute_in_database("depot_latitude"), @company.attribute_in_database("depot_longitude") ]
-      new_location_selected = @company.depot_coordinates.present? &&
-        (!old_coordinates.all?(&:present?) || @company.depot_coordinates != old_coordinates.map(&:to_f))
-      if address_changed && !new_location_selected
-        @company.assign_attributes(depot_latitude: nil, depot_longitude: nil, depot_location_confirmed: false)
-      end
-      @company.depot_location_confirmed = false if @company.depot_coordinates.nil?
+      old_suggestions_enabled = false
+      address_changed = false
+      new_location_selected = false
+      saved = false
+      @company.with_lock do
+        old_suggestions_enabled = @company.commercial_suggestions_enabled?
+        old_load_control_mode = @company.load_control_mode
+        @company.assign_attributes(requested)
+        address_changed = @company.will_save_change_to_depot_street? || @company.will_save_change_to_depot_street_number? ||
+          @company.will_save_change_to_depot_locality_id? || @company.will_save_change_to_province_name?
+        old_coordinates = [ @company.attribute_in_database("depot_latitude"), @company.attribute_in_database("depot_longitude") ]
+        new_location_selected = @company.depot_coordinates.present? &&
+          (!old_coordinates.all?(&:present?) || @company.depot_coordinates != old_coordinates.map(&:to_f))
+        if address_changed && !new_location_selected
+          @company.assign_attributes(depot_latitude: nil, depot_longitude: nil, depot_location_confirmed: false)
+        end
+        @company.depot_location_confirmed = false if @company.depot_coordinates.nil?
 
-      if @company.load_control_mode != old_load_control_mode && load_control_change_blocked?
-        @company.errors.add(:load_control_mode, "no se puede cambiar con rutas operativas o pendientes de rendición, u operaciones sin conciliar. Coordiná el cambio antes de la próxima jornada.")
-        saved = false
-      else
-        saved = @company.save(context: :onboarding)
+        if @company.load_control_mode != old_load_control_mode && load_control_change_blocked?
+          @company.errors.add(:load_control_mode, "no se puede cambiar con rutas operativas o pendientes de rendición, u operaciones sin conciliar. Coordiná el cambio antes de la próxima jornada.")
+        else
+          saved = @company.save(context: :onboarding)
+        end
       end
       if saved
         RefreshCommercialOpportunitiesJob.perform_later(@company.id) if !old_suggestions_enabled && @company.commercial_suggestions_enabled?

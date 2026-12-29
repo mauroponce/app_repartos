@@ -1,0 +1,10 @@
+# Distribuidora ficticia: recorrido aislado
+
+Usar únicamente una base de test nueva con nombre `rutahoy_test_*`. Nunca ejecutar estos archivos en development o producción. Los datos son ficticios.
+
+1. Preparar la base con `RAILS_ENV=test RUTAHOY_TEST_DATABASE=rutahoy_test_firstwater_YYYYMMDD bin/rails db:prepare` y ejecutar `bootstrap_first_water.rb` con `bin/rails runner` en ese entorno.
+2. Iniciar Rails con esa misma base. Definir `RUTAHOY_E2E_BASE_URL` y, si hace falta, `RUTAHOY_E2E_CHROME` para los scripts de Playwright.
+3. Ejecutar `first_water_onboarding.js` y luego `prepare_first_water.rb` con `bin/rails runner`.
+4. Ejecutar, en orden: `first_water_planning.js`, `first_water_driver_offline.js`, `execute_first_water.rb`, `first_water_finish_routes.js`, `first_water_reconciliation.js`, `first_water_resolve_sync.js`, `first_water_transfer.js`, `first_water_analysis.js`, `first_water_retire_product.js`, `verify_first_water.rb`.
+
+Los archivos Ruby de este escenario cargan clientes, recorridos y la mayoría de los cierres mediante modelos y servicios. Por eso el recorrido automatizado **no valida** la importación V2 desde la interfaz ni todas las acciones de la PWA. Un cobro ficticio incompatible con un saldo a favor se rechaza de manera intencional y después se concilia desde Administración.

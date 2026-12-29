@@ -67,8 +67,6 @@ module IntelligentReports
 
     def differences
       scope = reconciliations.where.not(difference: 0)
-      return scope if company.load_control_mode == "off"
-
       scope.or(reconciliations.where("load_snapshot->'differences' IS NOT NULL AND load_snapshot->'differences' NOT IN ('[]'::jsonb, '{}'::jsonb, 'null'::jsonb)"))
     end
 

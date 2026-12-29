@@ -13,6 +13,7 @@ module CustomerProducts
         products = customer.company.products.where(id: ids).order(:id).lock.index_by { |p| p.id.to_s }
         raise InvalidInput, "Seleccioná productos de la empresa." unless products.size == ids.size
         existing = customer.customer_products.includes(:product).index_by { |entry| entry.product_id.to_s }
+        raise InvalidInput, "El producto ya no está disponible para nuevas configuraciones." if products.any? { |id, product| !product.active? && !existing.key?(id) }
         legacy = {}
         customer.company.products.where(historical_key: Product::HISTORICAL_KEYS).each do |product|
           legacy["water_usual_#{product.historical_key.delete_prefix('water_')}"] = usual[product.id.to_s] || 0

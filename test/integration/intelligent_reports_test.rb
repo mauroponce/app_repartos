@@ -503,7 +503,7 @@ class IntelligentReportsTest < ActionDispatch::IntegrationTest
     assert_equal 1250, details.rows.first[:cells].last[:money]
   end
 
-  test "diferencias de carga sólo aparecen con el control habilitado y no se presentan como rendición pendiente" do
+  test "diferencias de carga documentadas permanecen tras desactivar el control" do
     stop = recorded_sale
     @company.update!(load_control_mode: "informative")
     @company.route_reconciliations.create!(delivery_route: stop.delivery_route, confirmed_by: @admin,
@@ -516,8 +516,23 @@ class IntelligentReportsTest < ActionDispatch::IntegrationTest
     assert_not data[:attention].any? { |item| item[:key] == "reconciliations" }
     @company.update!(load_control_mode: "off")
     data = build_report
-    assert_equal 0, data.dig(:metrics, :load_differences)
-    assert_not data[:attention].any? { |item| item[:key] == "differences" }
+    assert_equal 1, data.dig(:metrics, :load_differences)
+    assert data[:attention].any? { |item| item[:key] == "differences" }
+    assert_equal 1, IntelligentReports::Source.new(company: @company, from: @date, to: @date).differences.count
+  end
+
+  test "rendición sin control no inventa conteo al habilitarlo después" do
+    stop = recorded_sale
+    @company.route_reconciliations.create!(delivery_route: stop.delivery_route, confirmed_by: @admin,
+      expected_cash: 0, counted_cash: 0, difference: 0, collected_total: 0, confirmed_at: Time.current,
+      load_snapshot: {})
+    @company.update!(load_control_mode: "informative")
+    login(@admin)
+    get reconciliation_admin_delivery_route_path(stop.delivery_route)
+    assert_response :success
+    assert_select "body", text: /Esta jornada no tiene un conteo de carga registrado/
+    assert_select "body", text: /Carga de la ruta/, count: 0
+    assert_equal 0, build_report.dig(:metrics, :load_differences)
   end
 
   private

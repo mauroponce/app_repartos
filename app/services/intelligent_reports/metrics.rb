@@ -65,9 +65,7 @@ module IntelligentReports
         unreconciled_routes: @source.unreconciled_routes.count,
         cash_differences: @source.reconciliations.sum(:difference),
         cash_difference_count: @source.reconciliations.where.not(difference: 0).count)
-      if @company.load_control_mode != "off"
-        metrics[:load_differences] = @source.reconciliations.where("load_snapshot->'differences' IS NOT NULL AND load_snapshot->'differences' NOT IN ('[]'::jsonb, '{}'::jsonb, 'null'::jsonb)").count
-      end
+      metrics[:load_differences] = @source.reconciliations.where("load_snapshot->'differences' IS NOT NULL AND load_snapshot->'differences' NOT IN ('[]'::jsonb, '{}'::jsonb, 'null'::jsonb)").count
     end
   end
 end
