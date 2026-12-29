@@ -11,4 +11,6 @@ Para validar varios cierres móviles offline sin alterar los totales del escenar
 
 En esa segunda base, ejecutá después `first_water_additional_mobile.js` y `verify_first_water_additional_mobile.rb`. Verifican una entrega parcial con visita pendiente, un repaso, una reprogramación y dos visitas sin compra.
 
+Finalmente, en la misma base ejecutá `first_water_mobile_commerce.js` y `verify_first_water_mobile_commerce.rb`. Verifican desde la PWA un pedido futuro, una venta espontánea, un cobro independiente y el alta de un cliente.
+
 La importación V2 de los 100 clientes se confirma desde Super Admin. Los archivos Ruby todavía completan repartidores, vehículos, recurrencias, aperturas y la mayoría de los cierres mediante modelos y servicios. Por eso el recorrido automatizado aún no valida todas las acciones de la PWA. Un cobro ficticio incompatible con un saldo a favor se rechaza de manera intencional y después se concilia desde Administración.
