@@ -23,7 +23,7 @@ module DriverSync
             StopProductLines::SignedProductSnapshot.issue(stop: stop, product: product, actor: @actor, price: price, visit_version: version)
           end
           { id: product.id, active: product.active?, snapshot_token: token, historical_key: product.historical_key, name: line&.product_name || product.name, sale_unit: line&.sale_unit || product.sale_unit,
-            unit_price: price&.to_s("F"), available_for_delivery: price.present? && (line.present? || product.active? && (dynamic || product.historical_key.present?)),
+            unit_price: price&.to_s("F"), available_for_delivery: price.present? && (product.historical_key.present? || dynamic && product.active? || line.present? && !product.active?),
             planned_quantity: line&.planned_quantity || 0, delivered_quantity: line&.delivered_quantity || 0,
             pending_quantity: line&.pending_quantity || 0,
             container_snapshot_known: line ? line.container_snapshot_known? : true,

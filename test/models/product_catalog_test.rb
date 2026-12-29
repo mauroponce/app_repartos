@@ -80,7 +80,8 @@ class ProductCatalogTest < ActiveSupport::TestCase
     product = @company.products.find_by!(historical_key: "water_20l")
     assert_not product.update(price: 1)
     product.reload
-    assert_not product.update(active: false)
+    assert product.update(active: false)
+    assert_not product.active?
     product.reload
     assert_not product.update(historical_key: nil)
     assert_not product.destroy
