@@ -13,17 +13,19 @@ async function run() {
     await page.locator('input[name="password"]').fill("Password123!")
     await page.locator('input[type="submit"]').click()
     await page.waitForURL(/\/admin\//)
-    await page.goto(`${base}/admin/repartos/tabla`)
-    const routes = await page.locator('tr[id^="reconciliation-route-"]').evaluateAll(rows => rows.map(row => ({
-      href: row.querySelector('a[href*="/rendicion"]')?.getAttribute("href"),
-      cash: Number(row.querySelector("td:nth-child(3)").textContent.replace(/[^\d,]/g, "").replace(",", "."))
-    })))
+    await page.goto(`${base}/admin/repartos`)
+    const routes = await page.locator('.rh-control-selector a.rh-control-route').evaluateAll(rows => rows
+      .filter(row => row.textContent.includes("Rendición pendiente"))
+      .map(row => row.href))
     assert.equal(routes.length, 2)
-    for (const [ index, route ] of routes.entries()) {
-      assert(route.href && Number.isFinite(route.cash))
-      await page.goto(new URL(route.href, base).href)
+    for (const [ index, routeUrl ] of routes.entries()) {
+      await page.goto(routeUrl)
+      const detailUrl = await page.getByRole("link", { name: "Rendir", exact: true }).getAttribute("href")
+      await page.goto(new URL(detailUrl, base).href)
       const form = page.locator('form[action*="/rendicion"]:has(input[name="counted_cash"])')
-      await form.locator('input[name="counted_cash"]').fill(String(index === 0 ? route.cash - 500 : route.cash))
+      const cash = Number(await form.getAttribute("data-reconciliation-expected-value"))
+      assert(Number.isFinite(cash))
+      await form.locator('input[name="counted_cash"]').fill(String(index === 0 ? cash - 500 : cash))
       if (index === 0) await form.locator('textarea[name="reason"]').fill("Diferencia de caja ficticia para prueba")
       await form.getByRole("button", { name: "Confirmar rendición" }).click()
       await page.getByText("Rendición confirmada.").waitFor()

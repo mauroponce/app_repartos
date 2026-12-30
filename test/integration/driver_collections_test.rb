@@ -241,6 +241,7 @@ class DriverCollectionsTest < ActionDispatch::IntegrationTest
 
   test "administración consulta origen y confirma la rendición sin visitas" do
     collect(cash: "700")
+    @route.update!(status: "completed")
     admin = @company.admins.first
     post session_path, params: { email_address: admin.email_address, password: "password123" }
     get reconciliation_admin_delivery_route_path(@route)

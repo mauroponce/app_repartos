@@ -204,11 +204,7 @@ module SuperAdmin
 
     def load_control_change_blocked?
       routes = @company.delivery_routes.where(status: %w[published in_progress])
-      worked = @company.stops.select(:delivery_route_id)
-      paid = @company.water_payments.select(:delivery_route_id)
-      pending_reconciliations = @company.delivery_routes.where(status: "completed")
-        .where(id: worked).or(@company.delivery_routes.where(status: "completed", id: paid))
-        .where.not(id: @company.route_reconciliations.select(:delivery_route_id))
+      pending_reconciliations = @company.delivery_routes.requiring_manual_reconciliation
       unresolved_operations = @company.sync_operations.where(status: %w[conflict rejected], resolved_at: nil)
       routes.exists? || pending_reconciliations.exists? || unresolved_operations.exists?
     end

@@ -127,6 +127,7 @@ class RouteLoadControlTest < ActionDispatch::IntegrationTest
     assert_response :redirect
     assert_equal 2, product_row[:available]
     @stop.update!(status: "no_purchase", completed_at: Time.current, closed_by: @driver)
+    @route.update!(status: "completed")
     post confirm_reconciliation_admin_delivery_route_path(@route), params: { counted_cash: 0,
       product_counts: { @water.id.to_s => 1 } }
     assert_nil @route.reload.route_reconciliation

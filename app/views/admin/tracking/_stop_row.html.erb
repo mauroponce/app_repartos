@@ -8,14 +8,18 @@
   <% if @assign_target_options.present? %><td><% if stop.status == "pending" && (route.editable? || route.status == "in_progress") %><input type="checkbox" value="<%= stop.id %>" data-planning-bulk-target="checkbox" data-action="change->planning-bulk#toggle" aria-label="Seleccionar <%= stop.customer.display_name %>"><% end %></td><% end %>
   <td class="whitespace-nowrap">
     <span class="rh-index-badge" style="background:<%= stop.status == 'delivered' ? 'var(--ok)' : route.driver_color %>"><%= position %></span>
+    <% if @selected_route&.id == route.id && route.editable? && stop.status == "pending" %>
+      <span class="rh-order-controls" hidden>
+        <%= button_to "↑", move_admin_stop_path(stop, direction: "up"), method: :patch, form: { data: { action: "submit->repartos#visitAction" } }, disabled: position == 1 || route_stops[position - 2].status != "pending", class: "rh-order-btn", title: "Subir visita" %>
+        <%= button_to "↓", move_admin_stop_path(stop, direction: "down"), method: :patch, form: { data: { action: "submit->repartos#visitAction" } }, disabled: position == route_stops.size || route_stops[position].status != "pending", class: "rh-order-btn", title: "Bajar visita" %>
+      </span>
+    <% end %>
   </td>
   <td class="whitespace-nowrap">
     <% if closed_time.present? %>
-      Real <%= closed_time %>
-    <% elsif stop.estimated_arrival_time.present? %>
-      ETA <%= stop.estimated_arrival_time %>
+      Cierre <%= closed_time %>
     <% elsif stop.time_window_mode != "any" %>
-      <%= stop.effective_time_window_label %>
+      Preferencia: <%= stop.effective_time_window_label %>
     <% else %>
       <span style="color:var(--muted);">—</span>
     <% end %>
@@ -26,7 +30,7 @@
     <% if stop.customer.location_status == "needs_review" %><div class="text-[11px]" style="color:var(--amber);">Ubicación aproximada · navegación por domicilio escrito</div><% end %>
   </td>
   <td class="whitespace-nowrap"><%= render "admin/planning/assignment_field", stop: stop, route: route %></td>
-  <td class="whitespace-nowrap"><%= stop_status_badge(stop.status) %><% if stop.pending_revisit? %><div class="text-[11px]" style="color:var(--amber);">Volver más tarde<%= " · #{stop.postponement_time}" if stop.postponement_time.present? %></div><% end %><% if @assign_target_options.present? && stop.status == "pending" && route.editable? %><%= button_to "Omitir", skip_admin_stop_path(stop), method: :patch, class: "btn-link text-[11px]" %><% end %></td>
+  <td class="whitespace-nowrap"><%= stop_status_badge(stop.status) %><% if stop.pending_revisit? %><div class="text-[11px]" style="color:var(--amber);">Volver más tarde<%= " · #{stop.postponement_time}" if stop.postponement_time.present? %></div><% end %></td>
   <% if stop.company.water_delivery? %>
     <% delivered = water_operational_lines(stop, :delivered_quantity) %>
     <% planned = water_operational_lines(stop, :planned_quantity) %>
@@ -46,4 +50,5 @@
     <td><%= stop.merchandise_summary.presence || (stop.packages_count.present? ? "#{stop.packages_count} bultos" : "—") %></td>
     <td><%= stop.collected_amount.present? ? format_ars(stop.collected_amount) : "—" %></td>
   <% end %>
+  <% unless @assign_target_options.nil? %><td><%= render "admin/planning/stop_actions", stop: stop, route: route %></td><% end %>
 </tr>

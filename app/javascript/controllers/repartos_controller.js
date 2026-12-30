@@ -1,10 +1,14 @@
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
-  static targets = ["row", "search", "status", "count", "empty", "mapSection", "mapToggle", "tableSection", "clearButton", "reconciliationsDialog"]
+  static targets = ["row", "search", "status", "count", "empty", "mapSection", "mapToggle", "tableToggle", "tableSection", "clearButton", "finishOrdering"]
 
   connect() {
     this.map = this.application.getControllerForElementAndIdentifier(this.element, "map")
+    this.mutationVersion = 0
+    this.refreshSequence = 0
+    this.mutationBusy = false
+    this.ordering = false
     if (new URLSearchParams(window.location.search).get("view") === "map") this.showMap()
     else this.showTable()
     this.navigate = event => this.retainFilters(event)
@@ -22,13 +26,9 @@ export default class extends Controller {
   }
 
   retainFilters(event) {
+    if (event.target.closest?.("[popovertarget]")) this.positionMenu(event)
     const link = event.target.closest("a[href]")
     if (!link || link.origin !== window.location.origin || link.pathname !== window.location.pathname) return
-    if (link.hash === "#tracking-reconciliations") {
-      event.preventDefault()
-      this.showReconciliations()
-      return
-    }
     const url = new URL(link.href)
     if (this.mapSectionTarget.hidden) url.searchParams.delete("view")
     else url.searchParams.set("view", "map")
@@ -105,16 +105,11 @@ export default class extends Controller {
     }
   }
 
-  toggleMap() {
-    if (this.mapSectionTarget.hidden) this.showMap()
-    else this.showTable()
-  }
-
   showMap() {
     this.mapSectionTarget.hidden = false
     this.tableSectionTarget.hidden = true
-    this.mapToggleTarget.textContent = "Ver tabla"
     this.mapToggleTarget.setAttribute("aria-pressed", "true")
+    this.tableToggleTarget.setAttribute("aria-pressed", "false")
     this.updateViewUrl("map")
     this.updateSelectorLinks("map")
     requestAnimationFrame(() => this.map?.map?.resize())
@@ -123,10 +118,49 @@ export default class extends Controller {
   showTable() {
     this.mapSectionTarget.hidden = true
     this.tableSectionTarget.hidden = false
-    this.mapToggleTarget.textContent = "Ver mapa"
     this.mapToggleTarget.setAttribute("aria-pressed", "false")
+    this.tableToggleTarget.setAttribute("aria-pressed", "true")
     this.updateViewUrl("")
     this.updateSelectorLinks("")
+  }
+
+  startOrdering() {
+    if (this.searchTarget.value || this.statusTarget.value) this.clear()
+    this.showTable()
+    this.ordering = true
+    this.renderOrdering()
+    document.getElementById("route-actions")?.hidePopover()
+  }
+
+  finishOrdering() {
+    this.ordering = false
+    this.renderOrdering()
+  }
+
+  renderOrdering() {
+    this.finishOrderingTarget.hidden = !this.ordering
+    this.element.querySelectorAll(".rh-order-controls").forEach((controls) => { controls.hidden = !this.ordering })
+  }
+
+  showTransfer() {
+    const transfer = this.element.querySelector("#repartos-transfer")
+    if (transfer) transfer.hidden = false
+    document.getElementById("route-actions")?.hidePopover()
+  }
+
+  hideTransfer() {
+    const transfer = this.element.querySelector("#repartos-transfer")
+    if (transfer) transfer.hidden = true
+  }
+
+  positionMenu(event) {
+    const button = event.target.closest("[popovertarget]")
+    const menu = document.getElementById(button?.getAttribute("popovertarget"))
+    if (!menu) return
+    const rect = button.getBoundingClientRect()
+    const width = 210
+    menu.style.left = `${Math.max(8, Math.min(rect.right - width, innerWidth - width - 8))}px`
+    menu.style.top = `${rect.bottom + 240 > innerHeight ? Math.max(8, rect.top - 240) : rect.bottom + 4}px`
   }
 
   updateViewUrl(view) {
@@ -143,15 +177,6 @@ export default class extends Controller {
       else url.searchParams.delete("view")
       link.href = url.toString()
     }
-  }
-
-  showReconciliations() {
-    this.reconciliationsDialogTarget.querySelector("#tracking-reconciliations").open = true
-    if (!this.reconciliationsDialogTarget.open) this.reconciliationsDialogTarget.showModal()
-  }
-
-  closeReconciliations() {
-    this.reconciliationsDialogTarget.close()
   }
 
   openStop(event) {
@@ -174,7 +199,10 @@ export default class extends Controller {
     const form = event.currentTarget
     const select = form.querySelector('[name="assign_target"]')
     if (!select || select.value === select.dataset.original || form.dataset.busy) return
+    if (this.mutationBusy) { this.notify("Esperá a que termine la operación anterior.", true); return false }
+    this.mutationBusy = true
     form.dataset.busy = "true"
+    this.mutationVersion++
     this.request?.abort()
     clearTimeout(this.timer)
     const data = new FormData(form)
@@ -198,13 +226,16 @@ export default class extends Controller {
         this.notify(alert, true)
         return false
       }
+      this.map?.closeStopPopup()
       this.updateFromDocument(doc, true)
       const selectedRoute = this.map?.payloadValue?.selected_route_id
-      const destinationUrl = selectedRoute && target && target !== `route:${selectedRoute}` ? new URL(window.location.href) : null
+      const destinationUrl = target && target !== `route:${selectedRoute}` ? new URL(window.location.href) : null
       if (destinationUrl) {
         destinationUrl.searchParams.set("selection", target)
         destinationUrl.searchParams.delete("route_id")
+        destinationUrl.searchParams.delete("tab")
         destinationUrl.searchParams.delete("visit_status")
+        destinationUrl.searchParams.delete("search")
       }
       this.notify(doc.querySelector('.rh-toast[role="status"]')?.textContent?.trim() || `Visita asignada a ${destination}.`, false, destinationUrl)
       return true
@@ -216,6 +247,7 @@ export default class extends Controller {
     } finally {
       select.disabled = false
       delete form.dataset.busy
+      this.mutationBusy = false
     }
   }
 
@@ -223,7 +255,10 @@ export default class extends Controller {
     event.preventDefault()
     const form = event.currentTarget
     if (form.dataset.busy) return
+    if (this.mutationBusy) return this.notify("Esperá a que termine la operación anterior.", true)
+    this.mutationBusy = true
     form.dataset.busy = "true"
+    this.mutationVersion++
     this.request?.abort()
     clearTimeout(this.timer)
     const data = new FormData(form)
@@ -243,6 +278,7 @@ export default class extends Controller {
         this.notify(alert, true)
         return
       }
+      this.map?.closeStopPopup()
       this.updateFromDocument(doc, true, false)
       this.notify(doc.querySelector('.rh-toast[role="status"]')?.textContent?.trim())
     } catch (error) {
@@ -250,6 +286,7 @@ export default class extends Controller {
     } finally {
       form.querySelectorAll("select, button").forEach((control) => { control.disabled = false })
       delete form.dataset.busy
+      this.mutationBusy = false
     }
   }
 
@@ -257,7 +294,10 @@ export default class extends Controller {
     event.preventDefault()
     const form = event.currentTarget
     if (form.dataset.busy) return
+    if (this.mutationBusy) return this.notify("Esperá a que termine la operación anterior.", true)
+    this.mutationBusy = true
     form.dataset.busy = "true"
+    this.mutationVersion++
     this.request?.abort()
     clearTimeout(this.timer)
     try {
@@ -271,12 +311,14 @@ export default class extends Controller {
       if (alert) return this.notify(alert, true)
       const current = await fetch(window.location.href, { headers: { Accept: "text/html" } })
       if (!current.ok) throw new Error("La visita cambió, pero no se pudo actualizar la jornada. Recargá la página.")
+      this.map?.closeStopPopup()
       this.updateFromDocument(new DOMParser().parseFromString(await current.text(), "text/html"), true)
-      this.notify(result.querySelector('.rh-toast[role="status"]')?.textContent?.trim() || "Visita omitida.")
+      this.notify(result.querySelector('.rh-toast[role="status"]')?.textContent?.trim() || "Jornada actualizada.")
     } catch (error) {
       this.notify(error.message, true)
     } finally {
       delete form.dataset.busy
+      this.mutationBusy = false
     }
   }
 
@@ -294,10 +336,11 @@ export default class extends Controller {
       link.href = destinationUrl
       link.textContent = " Ver recorrido →"
       link.className = "btn-link"
+      link.dataset.resetFilter = "true"
       toast.append(link)
     }
     container.append(toast)
-    setTimeout(() => toast.remove(), 5000)
+    setTimeout(() => toast.remove(), destinationUrl ? 12000 : 6500)
   }
 
   stream(event) {
@@ -307,12 +350,21 @@ export default class extends Controller {
   }
 
   async refresh() {
+    if (this.mutationBusy) {
+      clearTimeout(this.timer)
+      this.timer = setTimeout(() => this.refresh(), 1200)
+      return
+    }
     this.request?.abort()
-    this.request = new AbortController()
+    const request = new AbortController()
+    this.request = request
+    const version = this.mutationVersion
+    const sequence = ++this.refreshSequence
     try {
-      const response = await fetch(window.location.href, { signal: this.request.signal, headers: { Accept: "text/html" } })
+      const response = await fetch(window.location.href, { signal: request.signal, headers: { Accept: "text/html" } })
       if (!response.ok) return
       const doc = new DOMParser().parseFromString(await response.text(), "text/html")
+      if (sequence !== this.refreshSequence || version !== this.mutationVersion || request.signal.aborted) return
       this.updateFromDocument(doc)
     } catch (error) {
       if (error.name !== "AbortError") console.error("No se pudieron actualizar las visitas", error)
@@ -320,55 +372,42 @@ export default class extends Controller {
   }
 
   updateFromDocument(doc, force = false, preserveSelection = true) {
-      if (!force && (this.element.querySelector("select:focus, input:focus, textarea:focus") || this.element.querySelector('form[data-busy="true"]'))) {
-        clearTimeout(this.timer)
-        this.timer = setTimeout(() => this.refresh(), 1000)
-        return
+    if (!force && (document.querySelector("#rh-drawer[open]") || document.activeElement?.closest(".rh-control-header form, #repartos-transfer") ||
+      this.element.querySelector("select:focus, input:focus, textarea:focus") ||
+      this.element.querySelector('form[data-busy="true"], [popover]:popover-open') || document.querySelector("#day-actions:popover-open") || this.map?.popupPinned)) {
+      clearTimeout(this.timer)
+      this.timer = setTimeout(() => this.refresh(), 1200)
+      return
+    }
+    const nextRows = doc.getElementById("tracking-stops")
+    if (!nextRows) return
+    if (force) { this.refreshSequence++; this.request?.abort() }
+    const selectedIds = preserveSelection ? new Set([...this.element.querySelectorAll('[data-planning-bulk-target="checkbox"]:checked')].map((checkbox) => checkbox.value)) : new Set()
+    this.element.querySelector("#tracking-stops")?.replaceWith(nextRows)
+    nextRows.querySelectorAll('[data-planning-bulk-target="checkbox"]').forEach((checkbox) => { checkbox.checked = selectedIds.has(checkbox.value) })
+
+    for (const selector of ["#repartos-indicators", ".rh-control-attention", ".rh-control-header", ".rh-pane-top",
+      ".rh-control-selector", ".rh-control-context", ".rh-map-legend", "#repartos-issues",
+      "#repartos-skipped", "#repartos-transfer", ".rh-control-table thead", ".rh-bulk-bar"]) {
+      const current = document.querySelector(selector)
+      const next = doc.querySelector(selector)
+      if (current && next) {
+        if (current instanceof HTMLDetailsElement) next.open = current.open
+        if (selector === "#repartos-transfer") next.hidden = current.hidden
+        current.replaceWith(next)
+      } else if (current && !next) current.remove()
+      else if (!current && next) {
+        if (selector === ".rh-control-attention") document.querySelector("#repartos-indicators")?.after(next)
+        else if (selector === "#repartos-issues") this.element.querySelector(".rh-control-main")?.prepend(next)
+        else if (selector === ".rh-bulk-bar") this.tableSectionTarget.querySelector(".rh-control-filters")?.after(next)
+        else if (selector === "#repartos-skipped" || selector === "#repartos-transfer") this.element.querySelector(".rh-control-main")?.append(next)
       }
-      const nextRows = doc.getElementById("tracking-stops")
-      if (!nextRows) return
-      const selectedIds = preserveSelection ? new Set([...this.element.querySelectorAll('[data-planning-bulk-target="checkbox"]:checked')].map((checkbox) => checkbox.value)) : new Set()
-      document.getElementById("tracking-stops").replaceWith(nextRows)
-      nextRows.querySelectorAll('[data-planning-bulk-target="checkbox"]').forEach((checkbox) => { checkbox.checked = selectedIds.has(checkbox.value) })
-      const payload = doc.querySelector("[data-map-payload-value]")?.getAttribute("data-map-payload-value")
-      if (payload && this.map) {
-        this.map.payloadValue = JSON.parse(payload)
-        if (this.map.map?.isStyleLoaded()) this.map.renderOverlays(false)
-      }
-      const indicators = doc.getElementById("repartos-indicators")
-      if (indicators) document.getElementById("repartos-indicators")?.replaceWith(indicators)
-      for (const selector of [".rh-map-legend", ".rh-control-pane-footer", "#repartos-order", "#repartos-skipped", "#repartos-issues", ".rh-control-attention"]) {
-        const current = document.querySelector(selector)
-        const next = doc.querySelector(selector)
-        if (current && next) {
-          if (current instanceof HTMLDetailsElement) next.open = current.open
-          current.replaceWith(next)
-        } else if (current && !next) current.remove()
-        else if (!current && next) {
-          if (selector === ".rh-control-attention") document.getElementById("repartos-indicators")?.after(next)
-          else if (selector === "#repartos-issues") this.element.querySelector(".rh-control-main")?.prepend(next)
-          else if (selector === "#repartos-order" || selector === "#repartos-skipped") this.element.querySelector(".rh-reconciliations-dialog")?.before(next)
-        }
-      }
-      const context = doc.querySelector(".rh-control-context")
-      if (context) {
-        this.element.querySelector(".rh-control-context")?.replaceWith(context)
-        this.mapToggleTarget.textContent = this.mapSectionTarget.hidden ? "Ver mapa" : "Ver tabla"
-        this.mapToggleTarget.setAttribute("aria-pressed", this.mapSectionTarget.hidden ? "false" : "true")
-      }
-      const selector = this.element.querySelector(".rh-control-selector")
-      const nextSelector = doc.querySelector(".rh-control-selector")
-      if (selector && nextSelector) {
-        const currentLinks = selector.querySelectorAll("a")
-        const nextLinks = nextSelector.querySelectorAll("a")
-        if (currentLinks.length === nextLinks.length) {
-          currentLinks.forEach((link, index) => {
-            link.innerHTML = nextLinks[index].innerHTML
-            link.className = nextLinks[index].className
-            link.href = nextLinks[index].href
-          })
-        }
-      }
-      this.applyFilters(false)
+    }
+
+    const payload = doc.querySelector("[data-map-payload-value]")?.getAttribute("data-map-payload-value")
+    if (payload && this.map) this.map.setPayload(JSON.parse(payload))
+    this.applyFilters(false)
+    this.mapSectionTarget.hidden ? this.showTable() : this.showMap()
+    this.renderOrdering()
   }
 }

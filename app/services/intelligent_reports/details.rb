@@ -15,7 +15,7 @@ module IntelligentReports
       if %w[contacts opportunity_orders opportunity_sales recovered opportunities decline].include?(@key) && !@source.company.commercial_suggestions_enabled?
         raise ActiveRecord::RecordNotFound
       end
-      if %w[sales debt transfers independent reconciliations differences opportunities orders spontaneous].include?(@key) && !@source.company.water_delivery?
+      if %w[sales debt transfers independent opportunities orders spontaneous].include?(@key) && !@source.company.water_delivery?
         raise ActiveRecord::RecordNotFound
       end
       case @key

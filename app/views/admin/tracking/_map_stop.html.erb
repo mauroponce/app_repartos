@@ -23,15 +23,11 @@
           <span class="w-2 h-2 rounded-full inline-block" style="background:<%= route.driver_color %>;"></span>
           <%= route.driver&.name || "Sin repartidor asignado" %>
         </span>
-        <span class="text-[11px]" style="color:var(--muted);">
-          <% if stop.estimated_arrival_time.present? %>
-            ETA <%= stop.estimated_arrival_time %>
-          <% elsif stop.time_window_mode != "any" %>
-            <%= stop.effective_time_window_label %>
-          <% else %>
-            Sin horario
-          <% end %>
-        </span>
+        <% if stop.completed_at.present? %>
+          <span class="text-[11px]" style="color:var(--muted);">Cierre <%= stop.completed_at.in_time_zone(Company::BUENOS_AIRES_TIME_ZONE).strftime("%H:%M") %></span>
+        <% elsif stop.time_window_mode != "any" %>
+          <span class="text-[11px]" style="color:var(--muted);">Preferencia: <%= stop.effective_time_window_label %></span>
+        <% end %>
         <%= stop_status_badge(stop.status) %><% if stop.pending_revisit? %><span class="pill pill-amber">Volver más tarde</span><% end %>
       </div>
       <div class="mt-2 space-y-1 text-[11.5px]"><%= render "admin/tracking/visit_detail", route: route, stop: stop %></div>

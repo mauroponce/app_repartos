@@ -1818,7 +1818,7 @@ export default class extends Controller {
         ${waterSummary}
         ${commercial ? `<div class="driver-commercial-detail"><strong>Oportunidad</strong><p>${this.esc(commercial.explanation)}</p><small>${this.esc(commercial.suggested_action)}</small>${this.commercialActionsHtml(commercial, { phone: stop.customer_phone, pendingStopId: stop.status === "pending" ? stop.id : null })}</div>` : ""}
         <div class="mt-2 text-[12.5px] space-y-1" style="color:var(--muted);">
-          ${stop.time_window && stop.time_window !== "Sin horario" ? `<div>Horario: <strong>${this.esc(stop.time_window)}</strong>${stop.estimated_arrival_time ? ` · ETA ${this.esc(stop.estimated_arrival_time)}` : ""}</div>` : ""}
+          ${stop.time_window && stop.time_window !== "Sin horario" ? `<div>Horario preferido: <strong>${this.esc(stop.time_window)}</strong></div>` : ""}
           ${!waterProfile && metaParts.length ? `<div>${metaParts.join(" · ")}</div>` : ""}
           ${waterProfile && isClosed && metaParts.length ? `<div>${metaParts.join(" · ")}</div>` : ""}
           ${!waterProfile && stop.deliveries?.length ? `<div>${stop.deliveries.map(delivery => `Remito ${this.esc(delivery.remito_number || "s/n")}${delivery.external_code ? ` · ${this.esc(delivery.external_code)}` : ""} · ${delivery.packages_count} bultos${delivery.notes ? ` · ${this.esc(delivery.notes)}` : ""}`).join("<br>")}</div>` : ""}

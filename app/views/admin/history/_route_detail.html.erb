@@ -40,7 +40,7 @@
 
     <div class="pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-[12.5px]" style="border-color:var(--stroke);">
       <div>
-        <span><%= current_company.water_delivery? ? "Cobros confirmados en ruta: " : "Cobranza rendida: " %></span>
+        <span><%= current_company.water_delivery? ? "Cobros confirmados en ruta: " : "Cobros registrados: " %></span>
         <strong style="color:var(--ok);"><%= format_ars(summary[:collected_total]) %></strong>
         <% if summary[:amount_to_collect].positive? %>
           <span style="color:var(--muted);"> (previsión: <%= format_ars(summary[:amount_to_collect]) %>)</span>
@@ -57,6 +57,9 @@
         </div>
       <% end %>
     </div>
+    <% if route.route_reconciliation %>
+      <%= link_to "Ver rendición confirmada y auditoría", reconciliation_admin_delivery_route_path(route), class: "btn-link text-[12.5px]" %>
+    <% end %>
   </div>
 
   <%# ---- Listado de solo lectura de visitas y resultados ---- %>

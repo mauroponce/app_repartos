@@ -4,7 +4,8 @@
   <td><%= stop.effective_time_window_label %></td>
   <td><%= link_to stop.customer.display_name, admin_stop_path(stop), data: { turbo_frame: "drawer", stop_detail_link: true }, class: "font-semibold hover:underline" %><div class="text-xs" style="color:var(--muted);"><%= stop.customer.full_address %></div></td>
   <td><%= render "admin/planning/assignment_field", stop: stop, route: nil %></td>
-  <td><span class="pill pill-amber">Pendiente</span><% if @assign_target_options %><%= button_to "Omitir", skip_admin_stop_path(stop), method: :patch, class: "btn-link text-[11px]" %><% end %></td>
+  <td><span class="pill pill-amber">Pendiente</span></td>
   <td><% if stop.company.water_delivery? %><%= render "admin/planning/water_delivery_summary", stop: stop %><% else %><%= stop.merchandise_summary.presence || "—" %><% end %></td>
   <td>—</td>
+  <td><%= render "admin/planning/stop_actions", stop: stop, route: nil %></td>
 </tr>

@@ -5,6 +5,8 @@ module Admin
 
     def new
       @date = parse_scheduled_date(params[:date])
+      @selected_driver_id = params[:driver_id].presence
+      @assign_target = params[:assign_target].presence || (params[:delivery_route_id].present? ? "route:#{params[:delivery_route_id]}" : ("driver:#{@selected_driver_id}" if @selected_driver_id))
       @stop = current_company.stops.new(
         scheduled_date: @date,
         delivery_route_id: params[:delivery_route_id],
@@ -23,6 +25,10 @@ module Admin
       @stop = current_company.stops.new(stop_params)
       customer = scoped_customer(@stop.customer_id)
       route = scoped_delivery_route(@stop.delivery_route_id)
+      if route && (!route.editable? || route.scheduled_date != @stop.scheduled_date || (route.driver && !route.driver.active?) ||
+          current_company.driver_absences.covering_date(@stop.scheduled_date).where(driver_id: route.driver_id).exists?)
+        route = nil
+      end
       initial_product = initial_catalog_product(customer)
 
       if customer && params.dig(:stop, :time_window_mode).blank?
@@ -44,7 +50,17 @@ module Admin
 
       saved = false
       Stop.transaction do
+        if params[:assign_target].present? && route.nil? && @stop.valid? && customer
+          route = resolve_target_route(@stop.scheduled_date)
+          unless route
+            @stop.errors.add(:base, "La ruta o el repartidor ya no está disponible para esta jornada.")
+            raise ActiveRecord::Rollback
+          end
+          @stop.position = (route.stops.maximum(:position) || 0) + 1
+        end
+        @stop.delivery_route = route if route
         saved = save_with_scoped_associations(@stop, customer:, route:)
+        raise ActiveRecord::Rollback if !saved && params[:assign_target].present?
         if saved && current_company.water_delivery?
           StopProductLines::PrepareAdditional.call(@stop)
           if initial_product
@@ -72,8 +88,8 @@ module Admin
         @routes = current_company.delivery_routes.for_date(@date).active.includes(:driver)
         render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
       end
-    rescue ArgumentError => e
-      @stop.errors.add(:base, e.message)
+    rescue ArgumentError, ActiveRecord::RecordInvalid => e
+      @stop.errors.add(:base, e.is_a?(ActiveRecord::RecordInvalid) ? e.record.errors.full_messages.to_sentence : e.message)
       @date = @stop.scheduled_date || Date.current
       @customers = current_company.customers.active.includes(:locality).order(:name)
       @routes = current_company.delivery_routes.for_date(@date).active.includes(:driver)
@@ -88,12 +104,13 @@ module Admin
     def show
       @route = @stop.delivery_route
       routes = current_company.delivery_routes.for_date(@stop.scheduled_date).active.includes(:driver).order(:id).to_a
-      @assign_target_options = routes.select(&:editable?).map { |route| [ route.display_name, "route:#{route.id}" ] }
+      absent_ids = current_company.driver_absences.covering_date(@stop.scheduled_date).pluck(:driver_id)
+      @assign_target_options = routes.select { |route| route.editable? && (route.driver.nil? || route.driver.active?) && !absent_ids.include?(route.driver_id) }.map { |route| [ route.display_name, "route:#{route.id}" ] }
       assigned_driver_ids = routes.filter_map(&:driver_id).to_set
-      @assign_target_options += current_company.active_drivers.order(:name).reject { |driver| assigned_driver_ids.include?(driver.id) }
+      @assign_target_options += current_company.active_drivers.order(:name).reject { |driver| assigned_driver_ids.include?(driver.id) || absent_ids.include?(driver.id) }
         .map { |driver| [ driver.name, "driver:#{driver.id}" ] }
       if @stop.pending_revisit?
-        @revisit_routes = routes.select { |route| route.status.in?(%w[published in_progress]) }
+        @revisit_routes = routes.select { |route| route.driver&.active? && route.status.in?(%w[published in_progress]) && !absent_ids.include?(route.driver_id) }
         @revisit_history = current_company.sync_operations.where(action: "postpone_stop", status: "applied", stop_id: @stop.id)
           .includes(:user).order(:processed_at, :id).group_by(&:stop_id)
       end
@@ -126,6 +143,13 @@ module Admin
         new_route = scoped_delivery_route(@stop.delivery_route_id)
 
         if new_route.present? && new_route != old_route
+          new_route.lock!
+          unless new_route.scheduled_date == @stop.scheduled_date &&
+              (new_route.editable? || (@stop.pending_revisit? && new_route.status == "in_progress")) &&
+              (new_route.driver.nil? || new_route.driver.active?) &&
+              !current_company.driver_absences.covering_date(@stop.scheduled_date).where(driver_id: new_route.driver_id).exists?
+            raise ArgumentError, "La ruta de destino ya no admite esta visita."
+          end
           @stop.position = (new_route.stops.maximum(:position) || 0) + 1
           @stop.status = "pending" if @stop.status == "skipped"
         end
@@ -181,6 +205,7 @@ module Admin
       end
       if new_route.nil? && (params[:assign_target].to_s.start_with?("route:", "driver:") || params[:delivery_route_id].present?)
         redirect_to planning_return_path || admin_planning_path(date: @stop.scheduled_date, route_id: old_route&.id),
+          status: :see_other,
           alert: "La ruta de destino no está disponible para esta fecha."
         return
       end
@@ -195,9 +220,10 @@ module Admin
         admin_planning_path(date: @stop.scheduled_date, tab: tab, route_id: target_route_id)
       )
       redirect_to destination,
+        status: :see_other,
         notice: new_route ? "Visita asignada a #{new_route.display_name}." : "Visita sin asignar."
     rescue ActiveRecord::RecordInvalid => e
-      redirect_to planning_return_path || admin_planning_path(date: @stop.scheduled_date), alert: e.record.errors.full_messages.to_sentence
+      redirect_to planning_return_path || admin_planning_path(date: @stop.scheduled_date), status: :see_other, alert: e.record.errors.full_messages.to_sentence
     end
 
     def bulk_assign
@@ -207,12 +233,14 @@ module Admin
       missing_ids = stop_ids - stops.map(&:id)
       if missing_ids.any?
         redirect_to planning_return_path || admin_planning_path(date: date, tab: "all"),
+          status: :see_other,
           alert: "No se asignó ninguna visita. Las visitas #{missing_ids.join(', ')} ya no están disponibles para esta jornada."
         return
       end
 
       if stops.empty?
         redirect_to planning_return_path || admin_planning_path(date: date, tab: "all"),
+          status: :see_other,
           alert: "Seleccioná al menos una parada y un repartidor de destino."
         return
       end
@@ -248,9 +276,10 @@ module Admin
       DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: target_route)
 
       redirect_to planning_return_path || admin_planning_path(date: date, tab: "all"),
+        status: :see_other,
         notice: "Se asignaron #{stops.size} parada(s) a #{target_route.display_name}."
     rescue ActiveRecord::RecordInvalid => e
-      redirect_to planning_return_path || admin_planning_path(date: date, tab: "all"), alert: e.record.errors.full_messages.to_sentence
+      redirect_to planning_return_path || admin_planning_path(date: date, tab: "all"), status: :see_other, alert: e.record.errors.full_messages.to_sentence
     end
 
     def move
@@ -260,14 +289,17 @@ module Admin
         return reject_closed_stop if @stop.closed?
         route = @stop.delivery_route
         if route
-          ordered = route.stops.ordered.to_a
+          ordered = route.stops.where.not(status: "skipped").ordered.to_a
           ordered.sort_by(&:id).each(&:lock!)
           route.lock!
-          return reject_closed_stop if @stop.reload.closed?
-          ordered = route.stops.ordered.to_a
+          unless route.editable? && @stop.reload.status == "pending"
+            redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: route.id), status: :see_other, alert: "La visita o la ruta ya no admite cambios de orden."
+            return
+          end
+          ordered = route.stops.where.not(status: "skipped").ordered.to_a
           idx = ordered.index { |stop| stop.id == @stop.id }
           target = params[:direction] == "up" ? idx - 1 : idx + 1 if idx
-          if target&.between?(0, ordered.size - 1) && !ordered[target].reload.closed?
+          if target&.between?(0, ordered.size - 1) && ordered[target].reload.status == "pending"
             ordered[idx], ordered[target] = ordered[target], ordered[idx]
             ordered.each_with_index { |stop, i| stop.update_column(:position, i + 1) }
           end
@@ -275,7 +307,7 @@ module Admin
       end
       route&.recalculate_estimates!
       DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: route)
-      redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: route&.id)
+      redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: route&.id), status: :see_other
     end
 
     def skip
@@ -285,11 +317,16 @@ module Admin
         return reject_closed_stop if @stop.closed?
         old_route = @stop.delivery_route
         old_route&.lock!
+        unless @stop.status == "pending" && (old_route.nil? || old_route.editable?)
+          redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: old_route&.id), status: :see_other, alert: "La visita o la ruta ya no permite omitirla."
+          return
+        end
         @stop.update!(delivery_route: nil, position: 0, status: "skipped")
       end
       old_route&.recalculate_estimates!
       DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: old_route)
       redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: old_route&.id),
+        status: :see_other,
         notice: "Visita omitida para esta fecha."
     end
 
@@ -297,9 +334,13 @@ module Admin
       ActiveRecord::Base.transaction do
         @stop.lock!
         return reject_closed_stop if @stop.closed?
+        unless @stop.status == "skipped"
+          redirect_to admin_planning_path(date: @stop.scheduled_date), status: :see_other, alert: "La visita ya no está omitida."
+          return
+        end
         @stop.update!(status: "pending")
       end
-      redirect_to admin_planning_path(date: @stop.scheduled_date), notice: "Visita recuperada a pendientes."
+      redirect_to admin_planning_path(date: @stop.scheduled_date), status: :see_other, notice: "Visita recuperada a pendientes."
     end
 
     def destroy
@@ -608,12 +649,12 @@ module Admin
       target = params[:assign_target].to_s
       if target.start_with?("route:")
         route = current_company.delivery_routes.find_by(id: target.delete_prefix("route:"))
-        allowed = route&.editable? || (params[:from_tracking] == "1" && @stop.pending_revisit? && route&.status == "in_progress")
-        return route if allowed && route.scheduled_date == date
+        allowed = route&.editable? || (params[:from_tracking] == "1" && @stop&.pending_revisit? && route&.status == "in_progress")
+        return route if allowed && route.scheduled_date == date && (route.driver.nil? || route.driver.active?) && !current_company.driver_absences.covering_date(date).where(driver_id: route.driver_id).exists?
         return nil
       elsif target.start_with?("driver:")
         driver = current_company.drivers.find_by(id: target.delete_prefix("driver:"))
-        return nil unless driver
+        return nil unless driver&.active? && !current_company.driver_absences.covering_date(date).where(driver_id: driver.id).exists?
         routes = current_company.delivery_routes.for_date(date).where(driver_id: driver.id)
         routes = current_company.water_delivery? ? routes.active : routes.where(status: %w[draft published])
         existing = routes.order(:id).first
@@ -631,7 +672,7 @@ module Admin
         )
       elsif params[:delivery_route_id].present?
         route = current_company.delivery_routes.find_by(id: params[:delivery_route_id])
-        return route if route&.editable? && route.scheduled_date == date
+        return route if route&.editable? && route.scheduled_date == date && (route.driver.nil? || route.driver.active?) && !current_company.driver_absences.covering_date(date).where(driver_id: route.driver_id).exists?
       end
 
       nil
@@ -660,6 +701,7 @@ module Admin
 
     def reject_closed_stop
       redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: @stop.delivery_route_id),
+        status: :see_other,
         alert: "La entrega ya está cerrada. Usá una corrección administrativa con motivo."
     end
 

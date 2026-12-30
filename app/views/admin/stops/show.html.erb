@@ -25,7 +25,8 @@
 
     <dl class="rh-visit-drawer-facts">
       <% unless @stop.status == "pending" && (@route.nil? || @route.editable? || @route.status == "in_progress") %><div><dt>Repartidor</dt><dd><%= @route&.driver&.name || "Sin asignar" %></dd></div><% end %>
-      <% if @stop.estimated_arrival_time.present? %><div><dt>Horario estimado</dt><dd><%= @stop.estimated_arrival_time %></dd></div><% end %>
+      <% if @stop.time_window_mode != "any" %><div><dt>Horario preferido</dt><dd><%= @stop.effective_time_window_label %></dd></div><% end %>
+      <% if @stop.completed_at.present? %><div><dt>Cierre real</dt><dd><%= @stop.completed_at.in_time_zone(Company::BUENOS_AIRES_TIME_ZONE).strftime("%H:%M") %></dd></div><% end %>
       <% if planned_label != "—" %><div><dt>Previsto</dt><dd><%= planned_label %></dd></div><% end %>
       <% if @stop.closed? || payment_total.positive? %><div><dt>Cobrado</dt><dd><%= format_ars(payment_total) %></dd></div><% end %>
     </dl>
@@ -43,13 +44,15 @@
         <%= button_tag "Confirmar asignación", class: "btn-primary", data: { assignment_target: "button" }, hidden: true %>
       <% end %>
     <% end %>
-    <%= link_to "Reportar incidencia", new_admin_incident_path(date: @stop.scheduled_date, delivery_route_id: @route&.id, stop_id: @route ? @stop.id : nil, return_to: "planning"), data: { turbo_frame: "drawer" }, class: "btn-ghost" %>
+    <% if @route&.status.in?(%w[published in_progress completed]) %><%= link_to "Reportar incidencia", new_admin_incident_path(date: @stop.scheduled_date, delivery_route_id: @route.id, stop_id: @stop.id, return_to: "planning"), data: { turbo_frame: "drawer" }, class: "btn-ghost" %><% end %>
+    <% if (incident = @stop.incidents.to_a.find(&:can_reschedule?)) %><%= link_to "Reprogramar", reschedule_form_admin_incident_path(incident), data: { turbo_frame: "drawer" }, class: "btn-link" %><% end %>
 
     <div class="flex gap-3 flex-wrap text-[12px]">
       <% if @stop.closed? %>
         <%= link_to "Corregir cierre", correction_admin_stop_path(@stop), data: { turbo_frame: "_top" }, class: "btn-link" %>
       <% else %>
         <%= link_to "Editar parada", edit_admin_stop_path(@stop), data: { turbo_frame: "drawer" }, class: "btn-link" %>
+        <% if @stop.status == "pending" && (@route.nil? || @route.editable?) %><%= button_to "Omitir visita", skip_admin_stop_path(@stop), method: :patch, form: { data: { turbo_frame: "_top" } }, class: "btn-link" %><% end %>
       <% end %>
     </div>
 

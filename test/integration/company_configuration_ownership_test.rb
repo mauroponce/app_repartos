@@ -131,7 +131,7 @@ class CompanyConfigurationOwnershipTest < ActionDispatch::IntegrationTest
     assert_select "body", text: /no se puede cambiar con rutas operativas/
   end
 
-  test "control de carga distingue cierre con rendición pendiente de ruta vacía" do
+  test "control de carga distingue ruta sin control físico de rendición pendiente" do
     empty_route = @company.delivery_routes.create!(scheduled_date: Date.current - 1.day, status: "completed")
     sign_in(@super_admin)
     patch super_admin_company_path(@company), params: { company: { load_control_mode: "informative" } }
@@ -142,8 +142,16 @@ class CompanyConfigurationOwnershipTest < ActionDispatch::IntegrationTest
     @company.stops.create!(customer: customer, delivery_route: empty_route,
       scheduled_date: empty_route.scheduled_date, status: "no_purchase")
     patch super_admin_company_path(@company), params: { company: { load_control_mode: "strict" } }
+    assert_redirected_to super_admin_companies_path
+    assert_equal "strict", @company.reload.load_control_mode
+
+    driver = @company.users.create!(name: "Repartidor", email_address: "config-driver@test.com", password: "Password123!", role: "driver")
+    empty_route.update!(driver: driver)
+    @company.water_payments.create!(customer: customer, delivery_route: empty_route, actor: driver,
+      amount: 100, method: "cash", status: "confirmed", source: "driver", received_at: Time.current)
+    patch super_admin_company_path(@company), params: { company: { load_control_mode: "off" } }
     assert_response :unprocessable_entity
-    assert_equal "informative", @company.reload.load_control_mode
+    assert_equal "strict", @company.reload.load_control_mode
   end
 
   test "alta de agua dinámica usa defaults propios sin contaminar reparto general" do

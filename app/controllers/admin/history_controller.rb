@@ -63,7 +63,7 @@ module Admin
       @page = [ params[:page].to_i, 1 ].max
       @total_pages = [ (routes_count / 100.0).ceil, 1 ].max
       @routes = filtered_scope
-        .includes(:driver, :vehicle, :water_payments, stops: [ { customer: :locality }, :water_payments, { stop_product_lines: :product }, { stop_evidences: { file_attachment: :blob } } ])
+        .includes(:driver, :vehicle, :route_reconciliation, :water_payments, stops: [ { customer: :locality }, :water_payments, { stop_product_lines: :product }, { stop_evidences: { file_attachment: :blob } } ])
         .order(scheduled_date: :desc, departure_time: :desc, id: :desc)
         .limit(100).offset((@page - 1) * 100).to_a
 

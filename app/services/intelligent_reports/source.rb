@@ -71,10 +71,7 @@ module IntelligentReports
     end
 
     def unreconciled_routes
-      worked = company.stops.where(delivery_route_id: routes.select(:id)).select(:delivery_route_id)
-      paid = company.water_payments.where(delivery_route_id: routes.select(:id)).select(:delivery_route_id)
-      routes.where(status: "completed").where(id: worked).or(routes.where(status: "completed").where(id: paid))
-        .where.not(id: reconciliations.select(:delivery_route_id))
+      routes.merge(DeliveryRoute.requiring_manual_reconciliation)
     end
 
     def debt_balances_at(cutoff, date)

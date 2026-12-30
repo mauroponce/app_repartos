@@ -20,7 +20,10 @@ module IntelligentReports
         sales: nil, debt_start: nil, debt_end: nil, debt_unknown_customers: nil,
         buyers: nil, transfers_pending: nil, independent_collections: nil,
         prior_debt_collections: nil, credit_sales: nil, products: {},
-        unreconciled_routes: 0, cash_differences: 0, cash_difference_count: 0, load_differences: 0,
+        unreconciled_routes: @source.unreconciled_routes.count,
+        cash_differences: @source.reconciliations.sum(:difference),
+        cash_difference_count: @source.reconciliations.where.not(difference: 0).count,
+        load_differences: 0,
         spontaneous_sales: nil, future_orders: nil, opportunity_contacts: nil,
         opportunity_orders: nil, recovered_customers: nil, recommendation_sales: nil, opportunity_revenue: nil,
         incidents: @company.incidents.where(scheduled_date: @source.from..@source.to, status: %w[open in_progress]).count
@@ -62,9 +65,7 @@ module IntelligentReports
         debt_unknown_customers: @company.customers.where(water_account_opening_known: false, active: true).count,
         spontaneous_sales: @source.spontaneous_operations.where(stop_id: @source.closed.select(:id)).distinct.count(:stop_id),
         future_orders: @source.operations.where(action: "create_order", status: "applied").count,
-        unreconciled_routes: @source.unreconciled_routes.count,
-        cash_differences: @source.reconciliations.sum(:difference),
-        cash_difference_count: @source.reconciliations.where.not(difference: 0).count)
+        cash_differences: @source.reconciliations.sum(:difference))
       metrics[:load_differences] = @source.reconciliations.where("load_snapshot->'differences' IS NOT NULL AND load_snapshot->'differences' NOT IN ('[]'::jsonb, '{}'::jsonb, 'null'::jsonb)").count
     end
   end

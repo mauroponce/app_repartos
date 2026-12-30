@@ -33,10 +33,20 @@
   </div>
 
   <div class="flex items-center gap-2 flex-wrap">
+    <% preselected_route = @panel_tab == "driver" && @selected_route && @assign_target_options.any? { |_, value| value == "route:#{@selected_route.id}" } ? @selected_route : nil %>
+    <% preselected_driver = @panel_tab == "driver" && @selected_route.nil? && @selected_driver && @assign_target_options.any? { |_, value| value == "driver:#{@selected_driver.id}" } ? @selected_driver : nil %>
+    <%= link_to "+ Parada puntual", new_admin_stop_path(date: @date, delivery_route_id: preselected_route&.id, driver_id: preselected_driver&.id), data: { turbo_frame: "drawer" }, class: "btn-primary" %>
     <%= link_to admin_incidents_path(date: @date.iso8601), class: "btn-ghost" do %>
       <%= lucide_icon("CircleAlert", size: 15) %> Incidencias
       <% if @day_open_incidents_count.positive? %><span class="pill pill-danger"><%= @day_open_incidents_count %></span><% end %>
     <% end %>
+    <div class="rh-more-actions"><button type="button" class="btn-icon" popovertarget="day-actions" aria-label="Más acciones de la jornada"><%= lucide_icon("Ellipsis", size: 18) %></button><div id="day-actions" popover="auto" class="rh-more-actions-menu rh-card">
+      <%= link_to "Importar entregas", new_admin_delivery_import_path, class: "btn-link" %>
+      <%= link_to "Bandeja (#{@total_deliveries_count})", admin_deliveries_path(date: @date), class: "btn-link" %>
+      <%= link_to "Reportar incidencia", new_admin_incident_path(date: @date.iso8601, return_to: "planning"), data: { turbo_frame: "drawer" }, class: "btn-link" %>
+      <%= link_to "Agregar repartidor", new_admin_driver_path, data: { turbo_frame: "drawer" }, class: "btn-link" %>
+      <%= link_to "Reporte por período", admin_reports_path, class: "btn-link" %>
+    </div></div>
   </div>
 </header>
 
@@ -48,20 +58,22 @@
   <%= link_to admin_planning_path(date: @date, tab: "all", visit_status: "unassigned"), class: "rh-indicator-card", data: { filter_action: true } do %><small>Sin asignar</small><strong class="is-amber"><%= @unassigned_stops.size %></strong><small>Requieren asignación</small><% end %>
   <% if current_company.water_delivery? %>
     <div class="rh-indicator-card"><small>Venta confirmada</small><strong class="is-green"><%= water_amount(@global_day_totals[:water_sales] || 0) %></strong><small>De visitas cerradas</small></div>
-    <a href="#tracking-reconciliations" class="rh-indicator-card"><small>Efectivo en ruta</small><strong><%= water_amount(@global_day_totals[:water_cash] || 0) %></strong><small>Ver rendición</small></a>
+    <div class="rh-indicator-card"><small>Efectivo registrado</small><strong><%= water_amount(@global_day_totals[:water_cash] || 0) %></strong><small>De cobros confirmados</small></div>
   <% else %>
     <div class="rh-indicator-card"><small>Bultos previstos</small><strong><%= @total_packages_count %></strong><small>Total de la jornada</small></div>
-    <a href="#tracking-reconciliations" class="rh-indicator-card"><small>Entregas importadas</small><strong><%= @total_deliveries_count %></strong><small>Ver rendición</small></a>
+    <div class="rh-indicator-card"><small>Entregas importadas</small><strong><%= @total_deliveries_count %></strong><small>De la jornada</small></div>
   <% end %>
 </div>
-<% pending_reconciliations = @routes.count { |route| route.status == 'completed' && route.route_reconciliation.nil? } %>
-<% if @unassigned_stops.any? || @publishable_routes_count.positive? || @day_open_incidents_count.positive? || pending_reconciliations.positive? || @pending_day_transfers || @absences.any? || @blocked_routes.any? || @pending_location_routes&.any? || @pending_sync_operations_count.positive? %>
+<% pending_reconciliations = @routes.select { |route| route.reconciliation_status == :pending } %>
+<% reconciliation_reviews = @routes.select { |route| route.route_reconciliation && route.reconciliation_status == :review } %>
+<% if @unassigned_stops.any? || @publishable_routes_count.positive? || @day_open_incidents_count.positive? || pending_reconciliations.any? || reconciliation_reviews.any? || @pending_day_transfers || @absences.any? || @blocked_routes.any? || @pending_location_routes&.any? || @pending_sync_operations_count.positive? %>
   <div class="rh-control-attention">
     <strong>● Requiere atención</strong>
     <% if @unassigned_stops.any? %><%= link_to "#{@unassigned_stops.size} visitas sin asignar →", admin_planning_path(date: @date, visit_status: 'unassigned'), class: "btn-link" %><% end %>
     <% if @publishable_routes_count.positive? %><%= link_to "#{@publishable_routes_count} rutas para publicar →", admin_planning_path(date: @date, tab: 'all'), class: "btn-link" %><% end %>
     <% if @day_open_incidents_count.positive? %><%= link_to "#{@day_open_incidents_count} incidencias abiertas", admin_incidents_path(date: @date), class: "btn-link" %><% end %>
-    <% if pending_reconciliations.positive? %><%= link_to "#{pending_reconciliations} rendiciones pendientes", '#tracking-reconciliations', class: "btn-link" %><% end %>
+    <% if pending_reconciliations.any? %><%= link_to "#{pending_reconciliations.size} #{pending_reconciliations.one? ? 'rendición pendiente' : 'rendiciones pendientes'} →", admin_planning_path(date: @date, selection: "route:#{pending_reconciliations.first.id}"), class: "btn-link", data: { reset_filter: true } %><% end %>
+    <% if reconciliation_reviews.any? %><%= link_to "#{reconciliation_reviews.size} #{reconciliation_reviews.one? ? 'rendición para revisar' : 'rendiciones para revisar'} →", admin_planning_path(date: @date, selection: "route:#{reconciliation_reviews.first.id}"), class: "btn-link", data: { reset_filter: true } %><% end %>
     <% if @pending_day_transfers %><%= link_to "Transferencias a revisar", admin_water_accounts_path(filter: 'transfers'), class: "btn-link" %><% end %>
     <% if @absences.any? %><%= link_to "#{@absences.size} ausencias", admin_driver_absences_path(@absences.first.driver, date: @date), class: "btn-link" %><% end %>
     <% if @blocked_routes.any? || @pending_location_routes&.any? || @pending_sync_operations_count.positive? %><%= link_to "Avisos de planificación →", admin_planning_path(date: @date, issues: 'open'), class: "btn-link" %><% end %>
@@ -87,83 +99,71 @@
       <% end %>
       <% @driver_entries.each do |entry| %>
         <% route, driver = entry.values_at(:route, :driver) %>
+        <% idle_route = route&.empty_draft_without_operations? %>
         <% stops = route ? route.stops.reject { |stop| stop.status == 'skipped' } : [] %>
         <% selected = @panel_tab == 'driver' && (route ? @selected_route&.id == route.id : @selected_route.nil? && @selected_driver&.id == driver&.id) %>
         <%= link_to admin_planning_path(date: @date, selection: (route ? "route:#{route.id}" : "driver:#{driver.id}"), search: params[:search], visit_status: params[:visit_status]), class: "rh-control-route #{'is-active' if selected}", aria: { current: (selected ? 'page' : nil) } do %>
-          <span class="rh-control-route-heading"><strong><span class="rh-control-dot" style="background:<%= route ? route.driver_color : driver.color %>"></span><%= entry[:label] %></strong><b class="rh-control-route-status"><%= route ? DeliveryRoute::STATUS_LABELS[route.status] : 'Sin ruta' %></b></span>
+          <span class="rh-control-route-heading"><strong><span class="rh-control-dot" style="background:<%= route ? route.driver_color : driver.color %>"></span><%= entry[:label] %></strong><b class="rh-control-route-status"><%= route && !idle_route ? DeliveryRoute::STATUS_LABELS[route.status] : 'Sin ruta' %></b></span>
           <small><%= stops.count(&:closed?) %>/<%= stops.size %> resueltas <span><%= stops.count { |stop| stop.status == 'pending' } %> pendientes</span></small>
           <% if stops.any? %><span class="rh-control-progress"><span style="width:<%= (100 * stops.count(&:closed?) / stops.size) %>%;background:<%= route.driver_color %>"></span></span><% end %>
-          <% if route %><small><%= route.estimated_distance_km ? "#{route.estimated_distance_km.round(1)} km est." : 'Distancia sin estimar' %> · Fin est. <%= route.estimated_finish_time || route.departure_time %></small><% end %>
+          <% if pending_reconciliations.include?(route) %><small style="color:var(--amber);">Rendición pendiente<% if route.expected_cash.positive? %> · Efectivo <%= current_company.water_delivery? ? water_amount(route.expected_cash) : format_ars(route.expected_cash) %><% end %></small><% end %>
+          <% if reconciliation_reviews.include?(route) %><small style="color:var(--amber);">Rendición para revisar</small><% elsif route&.route_reconciliation %><small>Rendida<%= " · Diferencia documentada" if route.route_reconciliation.difference.to_d != 0 || route.route_reconciliation.load_snapshot.fetch("differences", []).any? %></small><% end %>
+          <% if route && !idle_route %>
+            <small><%= route.estimated_distance_km ? "#{route.estimated_distance_km.round(1)} km previstos" : 'Distancia sin estimar' %>
+              <% if route.status == "draft" && route.estimated_duration_minutes.to_i >= 15 %>
+                <% rounded_minutes = (route.estimated_duration_minutes.to_i / 30.0).round * 30 %>
+                · Duración aprox. <%= rounded_minutes / 60 %> h <%= "#{rounded_minutes % 60} min" if rounded_minutes % 60 > 0 %>
+              <% end %>
+            </small>
+          <% end %>
           <% if driver && @absences.any? { |a| a.driver_id == driver.id } %><small style="color:var(--amber)">Ausente</small><% end %>
         <% end %>
       <% end %>
     </nav>
-    <div class="rh-control-pane-footer">
-      <strong>Rendición del día</strong>
-      <button type="button" class="btn-link" data-action="click->repartos#showReconciliations">Ver rendiciones ›</button>
-      <small><%= pending_reconciliations %> pendientes · <%= @routes.count { |route| route.status == 'completed' } %> rutas finalizadas</small>
-    </div>
   </div>
 
   <div class="rh-control-main">
     <% if @blocked_routes.any? || @pending_location_routes&.any? || @pending_sync_operations_count.positive? %>
-    <details id="repartos-issues" class="rh-control-issues" <%= 'open' if params[:issues] == 'open' %>><summary>Avisos de planificación</summary>
-<% if @blocked_routes.any? %>
-  <details class="mx-5 mt-3 rh-card p-3 text-[12.5px]" style="background:var(--amberbg);color:var(--amber);" aria-label="Rutas bloqueadas">
-    <summary class="cursor-pointer font-semibold"><%= @blocked_routes.size %> <%= @blocked_routes.size == 1 ? "ruta bloqueada" : "rutas bloqueadas" %></summary>
-    <% @blocked_routes.each do |route, errors| %>
-      <div><%= route.display_name %>: <%= errors.join(" · ") %> · <%= link_to "Ver ruta", admin_planning_path(date: @date, route_id: route.id), class: "btn-link" %></div>
-    <% end %>
-  </details>
-<% end %>
-
-<% if @pending_location_routes&.any? %>
-  <details class="mx-5 mt-3 rh-card p-3 text-[12.5px]" style="background:var(--amberbg);color:var(--amber);" aria-label="Ubicaciones pendientes de publicación">
-    <summary class="cursor-pointer font-semibold">Ubicaciones que impiden publicar (<%= @pending_location_routes.sum { |_, stops| stops.size } %>)</summary>
-    <% @pending_location_routes.each do |route, stops| %>
-      <% stops.each do |stop| %>
-        <div><%= route.display_name %> · <%= stop.customer.display_name %> · <%= stop.customer.full_address %> — <%= stop.customer.located? ? "ubicación sin confirmar" : "sin coordenadas" %>
-          <%= link_to "Editar y confirmar ubicación", edit_admin_customer_path(stop.customer, planning_route_id: route.id), data: { turbo_frame: "_top" }, class: "btn-link" %>
-        </div>
-      <% end %>
-    <% end %>
-  </details>
-<% end %>
-
-<% if @pending_sync_operations_count.positive? %>
-  <details class="mx-5 mt-3 rh-card p-3 text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
-    <summary class="cursor-pointer font-semibold">Operaciones para revisar (<%= @pending_sync_operations_count %>)</summary>
-    <%= link_to "Ver todas", admin_sync_operations_path, class: "btn-link" %>
-    <% @rejected_sync_operations.each do |op| %>
-      <div><%= op.user.name %> · <%= sync_action_label(op.action) %> · <%= op.error_message %> · <%= link_to "Resolver", admin_sync_operation_path(op), class: "btn-link" %></div>
-    <% end %>
-  </details>
-<% end %>
-    </details>
+      <div id="repartos-issues" class="rh-control-issues">
+        <% @blocked_routes.each do |route, errors| %>
+          <div class="rh-planning-issue"><strong><%= route.display_name %>:</strong> <%= errors.join(" · ") %> <%= link_to "Ver ruta →", admin_planning_path(date: @date, route_id: route.id), class: "btn-link" %></div>
+        <% end %>
+        <% @pending_location_routes&.each do |route, stops| %>
+          <% stops.each do |stop| %>
+            <div class="rh-planning-issue"><strong><%= route.display_name %> · <%= stop.customer.display_name %>:</strong> ubicación sin confirmar <%= link_to "Revisar ubicación →", edit_admin_customer_path(stop.customer, planning_route_id: route.id), data: { turbo_frame: "_top" }, class: "btn-link" %></div>
+          <% end %>
+        <% end %>
+        <% if @pending_sync_operations_count.positive? %>
+          <div class="rh-planning-issue"><strong><%= @pending_sync_operations_count %> operaciones para revisar</strong> <%= link_to "Ver sincronización →", admin_sync_operations_path, class: "btn-link" %></div>
+        <% end %>
+      </div>
     <% end %>
     <div class="rh-control-context">
       <% unassigned_selected = @panel_tab == 'all' && params[:visit_status] == 'unassigned' %>
-      <div><strong><%= unassigned_selected ? 'Sin Asignar' : (@panel_tab == 'all' ? 'Todos los repartidores' : (@selected_route&.display_name || @selected_driver&.name || 'Repartidor')) %></strong>
-        <span><%= unassigned_selected ? 'Paradas sin un repartidor asignado' : (@panel_tab == 'all' ? 'Seleccioná un repartidor para trabajar sobre su recorrido' : (@selected_route ? "#{DeliveryRoute::STATUS_LABELS[@selected_route.status]} · #{@selected_route.stops.count(&:closed?)} resueltas" : 'Sin ruta para esta jornada')) %></span>
+      <% selected_reconciliation_status = @selected_route&.reconciliation_status %>
+      <div><strong><%= unassigned_selected ? 'Sin Asignar' : (@panel_tab == 'all' ? 'Todos los repartidores' : (@selected_route&.empty_draft_without_operations? ? @selected_driver&.name : (@selected_route&.display_name || @selected_driver&.name || 'Repartidor'))) %></strong>
+        <span><%= unassigned_selected ? 'Paradas sin un repartidor asignado' : (@panel_tab == 'all' ? 'Seleccioná un repartidor para trabajar sobre su recorrido' : (@selected_route && !@selected_route.empty_draft_without_operations? ? "#{DeliveryRoute::STATUS_LABELS[@selected_route.status]} · #{@selected_route.stops.count(&:closed?)} resueltas#{' · No requiere rendición' if selected_reconciliation_status == :not_required}" : 'Sin ruta para esta jornada')) %></span>
       </div>
-      <div class="flex flex-wrap gap-2">
+      <div class="rh-context-actions">
+        <% operational_stops = @selected_route&.stops&.reject { |stop| stop.status == "skipped" } || [] %>
         <% if @panel_tab == "all" && @unassigned_stops.any? %><%= button_to "Armar rutas automáticamente", admin_auto_plan_path(date: @date), method: :post, class: "btn-primary" %><% end %>
         <% if @panel_tab == "all" && @publishable_routes_count.positive? && !unassigned_selected %><%= button_to "Publicar rutas pendientes (#{@publishable_routes_count})", admin_publish_all_planning_path(date: @date), method: :post, class: "btn-primary" %><% end %>
-        <% if @panel_tab == 'driver' && @selected_route&.status == 'draft' && @publication_errors.fetch(@selected_route, []).empty? %><%= button_to "Publicar ruta", publish_admin_delivery_route_path(@selected_route), method: :post, class: "btn-primary" %><% end %>
-        <% if @panel_tab == 'driver' && @selected_route&.editable? %><%= button_to "Optimizar", optimize_admin_delivery_route_path(@selected_route), method: :post, class: "btn-ghost" %><% end %>
-        <% if @panel_tab == 'driver' && @selected_route&.status == 'completed' %><%= link_to "Ver rendición", reconciliation_admin_delivery_route_path(@selected_route, return_to_tracking: 1), data: { turbo_frame: "drawer" }, class: "btn-ghost" %><% end %>
-        <% if @panel_tab == 'driver' && @selected_driver %><%= link_to "Ausencias y reemplazos", admin_driver_absences_path(@selected_driver, date: @date), class: "btn-ghost" %><% end %>
-        <details class="rh-more-actions"><summary class="btn-ghost cursor-pointer">Más acciones</summary><div class="rh-more-actions-menu rh-card">
-          <% if @selected_route&.editable? %><a href="#repartos-order" class="btn-link">Transferir y ordenar recorrido</a><% end %>
-          <% if @selected_route %><%= link_to "Historial de ruta", events_admin_delivery_route_path(@selected_route), class: "btn-link" %><% end %>
-          <%= link_to "Importar entregas", new_admin_delivery_import_path, class: "btn-link" %>
-          <%= link_to "Bandeja (#{@total_deliveries_count})", admin_deliveries_path(date: @date), class: "btn-link" %>
-          <%= link_to "Reportar incidencia", new_admin_incident_path(date: @date.iso8601, return_to: "planning", driver_id: @selected_driver&.id), data: { turbo_frame: "drawer" }, class: "btn-link" %>
-          <%= link_to "Agregar repartidor", new_admin_driver_path, data: { turbo_frame: "drawer" }, class: "btn-link" %>
-          <%= link_to "Reporte por período", admin_reports_path, class: "btn-link" %>
-        </div></details>
-        <% if @panel_tab == "all" || @selected_route.nil? || @selected_route.editable? || @selected_route.status == "in_progress" %><%= link_to "Agregar visita", new_admin_stop_path(date: @date, delivery_route_id: (@panel_tab == "driver" ? @selected_route&.id : nil)), data: { turbo_frame: "drawer" }, class: "btn-ghost" %><% end %>
-        <button type="button" class="btn-ghost" data-action="click->repartos#toggleMap" data-repartos-target="mapToggle" aria-pressed="false">Ver mapa</button>
+        <% if @panel_tab == "driver" && @selected_route&.status == "draft" && @publication_errors.fetch(@selected_route, ["Vacía"]).empty? %><%= button_to "Publicar ruta", publish_admin_delivery_route_path(@selected_route), method: :post, class: "btn-primary" %><% end %>
+        <% if @panel_tab == "driver" && @selected_route&.editable? && operational_stops.count { |stop| stop.status == "pending" && stop.customer.located? } >= 2 %><%= button_to "Optimizar", optimize_admin_delivery_route_path(@selected_route), method: :post, class: "btn-ghost" %><% end %>
+        <% if @panel_tab == "driver" && selected_reconciliation_status.in?([:pending, :review]) %><%= link_to(selected_reconciliation_status == :pending ? "Rendir" : "Revisar rendición", reconciliation_admin_delivery_route_path(@selected_route, return_to_planning: 1, view: params[:view]), data: { turbo_frame: "drawer" }, class: "btn-primary") %><% end %>
+        <% if @panel_tab == "driver" && (@selected_route && !@selected_route.empty_draft_without_operations? || @selected_driver) %>
+          <div class="rh-more-actions"><button type="button" class="btn-icon" popovertarget="route-actions" aria-label="Más acciones del recorrido"><%= lucide_icon("Ellipsis", size: 18) %></button><div id="route-actions" popover="auto" class="rh-more-actions-menu rh-card">
+            <% if @selected_route&.editable? && operational_stops.count { |stop| stop.status == "pending" } >= 2 %><button type="button" class="btn-link" data-action="click->repartos#startOrdering">Ordenar visitas</button><% end %>
+            <% if @selected_route&.editable? && !@selected_route.empty_draft_without_operations? %><button type="button" class="btn-link" data-action="click->repartos#showTransfer">Transferir recorrido</button><% end %>
+            <% if @selected_driver %><%= link_to "Ausencias y reemplazos", admin_driver_absences_path(@selected_driver, date: @date), class: "btn-link" %><% end %>
+            <% if @selected_route %><%= link_to "Historial de ruta", events_admin_delivery_route_path(@selected_route), class: "btn-link" %><% end %>
+            <% if @selected_route&.route_reconciliation && selected_reconciliation_status != :review %><%= link_to "Ver rendición", reconciliation_admin_delivery_route_path(@selected_route, return_to_planning: 1, view: params[:view]), data: { turbo_frame: "drawer" }, class: "btn-link" %><% end %>
+          </div></div>
+        <% end %>
+        <div class="rh-view-switch" role="group" aria-label="Visualización">
+          <button type="button" data-action="click->repartos#showMap" data-repartos-target="mapToggle" data-view="map">Mapa</button>
+          <button type="button" data-action="click->repartos#showTable" data-repartos-target="tableToggle" data-view="table">Tabla</button>
+        </div>
       </div>
     </div>
   <div class="rh-map-space rh-control-map" data-repartos-target="mapSection" hidden>
@@ -186,7 +186,7 @@
         <% end %>
 
         <% @routes.each do |route| %>
-          <% if @panel_tab == "all" || @selected_route&.id == route.id %>
+          <% if !route.empty_draft_without_operations? && (@panel_tab == "all" || @selected_route&.id == route.id) %>
             <% chip_active = @panel_tab == "driver" && @selected_route&.id == route.id %>
             <span class="rh-legend-chip #{'is-active' if chip_active}">
               <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:<%= route.driver_color %>;"></span>
@@ -205,6 +205,7 @@
       <%= select_tag :visit_status, options_for_select([["Todos los estados", ""], ["Pendientes", "pending"], ["Visitas resueltas", "closed"], ["Sin asignar", "unassigned"]] + Stop::STATUS_LABELS.except("skipped", "pending").map { |key, label| [label, key] }, params[:visit_status]), aria: { label: "Estado de visita" }, class: "rh-input", data: { repartos_target: "status", action: "change->repartos#filter" } %>
       <button type="button" class="btn-link" data-action="click->repartos#clear" data-repartos-target="clearButton" <%= 'hidden' if params[:search].blank? && params[:visit_status].blank? %>>Limpiar</button>
       <span class="rh-tracking-count" data-repartos-target="count"></span>
+      <button type="button" class="btn-link" data-repartos-target="finishOrdering" data-action="click->repartos#finishOrdering" hidden>Terminar de ordenar</button>
     </div>
     <% if @assign_target_options.any? %>
       <div class="rh-bulk-bar mx-3 mb-2" data-planning-bulk-target="bar" hidden>
@@ -218,7 +219,7 @@
       </div>
     <% end %>
     <div class="overflow-x-auto"><table class="rh-table min-w-[850px]">
-      <thead><tr><% if @assign_target_options.any? %><th><input type="checkbox" data-planning-bulk-target="all" data-action="change->planning-bulk#toggleAll" aria-label="Seleccionar visitas visibles"></th><% end %><th>Orden</th><th>Horario</th><th>Cliente y domicilio</th><th>Repartidor</th><th>Estado</th><th><%= current_company.water_delivery? ? 'Productos' : 'Mercadería' %></th><th>Cobrado</th></tr></thead>
+      <thead><tr><% if @assign_target_options.any? %><th><input type="checkbox" data-planning-bulk-target="all" data-action="change->planning-bulk#toggleAll" aria-label="Seleccionar visitas visibles"></th><% end %><th>Orden</th><th>Horario</th><th>Cliente y domicilio</th><th>Repartidor</th><th>Estado</th><th><%= current_company.water_delivery? ? 'Productos' : 'Mercadería' %></th><th>Cobrado</th><th aria-label="Acciones"></th></tr></thead>
       <tbody id="tracking-stops">
         <% @stop_rows.each do |route, stop| %><%= render "admin/tracking/stop_row", route: route, stop: stop %><% end %>
         <% @visible_unassigned_stops.each do |stop| %><%= render "admin/planning/unassigned_table_row", stop: stop %><% end %>
@@ -226,37 +227,21 @@
     </table></div>
     <p class="p-4 text-center text-[13px]" data-repartos-target="empty" hidden>No hay visitas que coincidan con los filtros.</p>
   </section>
-  <% if @panel_tab == "driver" && @selected_route %>
-    <details id="repartos-order" class="rh-card p-3 mx-3 mb-3 text-[12px]"><summary class="cursor-pointer font-semibold">Orden de visita</summary>
-      <% if @selected_route.editable? %>
-        <%= form_with model: @selected_route, url: admin_delivery_route_path(@selected_route), method: :patch, class: "flex flex-wrap items-end gap-2 mt-3" do |form| %>
-          <label class="rh-field m-0">Transferir recorrido a
-            <%= form.collection_select :driver_id, @drivers, :id, :name, { include_blank: "Sin repartidor" }, { class: "rh-select" } %>
-          </label>
-          <%= form.submit "Guardar transferencia", class: "btn-ghost" %>
-        <% end %>
+  <% if @panel_tab == "driver" && @selected_route&.editable? %>
+    <div id="repartos-transfer" class="rh-card rh-inset-card p-3 mb-3 text-[12px]" hidden>
+      <%= form_with model: @selected_route, url: admin_delivery_route_path(@selected_route), method: :patch, class: "flex flex-wrap items-end gap-2" do |form| %>
+        <label class="rh-field m-0">Transferir recorrido a
+          <%= form.collection_select :driver_id, @drivers, :id, :name, { include_blank: "Sin repartidor" }, { class: "rh-select" } %>
+        </label>
+        <%= form.submit "Guardar transferencia", class: "btn-primary" %>
+        <button type="button" class="btn-link" data-action="click->repartos#hideTransfer">Cancelar</button>
       <% end %>
-      <% ordered_stops = @selected_route.stops.reject { |stop| stop.status == "skipped" } %>
-      <% ordered_stops.each_with_index do |stop, index| %>
-        <div class="flex items-center gap-2 py-2 border-b" style="border-color:var(--stroke)">
-          <span class="rh-index-badge" style="background:<%= @selected_route.driver_color %>"><%= index + 1 %></span>
-          <span class="flex-1 min-w-0 truncate"><%= stop.customer.display_name %> · <%= stop.customer.full_address %></span>
-          <% if @selected_route.editable? && stop.status == "pending" %>
-            <%= button_to "↑", move_admin_stop_path(stop, direction: "up"), method: :patch, disabled: index.zero?, class: "rh-order-btn", title: "Subir" %>
-            <%= button_to "↓", move_admin_stop_path(stop, direction: "down"), method: :patch, disabled: index == ordered_stops.size - 1, class: "rh-order-btn", title: "Bajar" %>
-          <% end %>
-        </div>
-      <% end %>
-    </details>
+    </div>
   <% end %>
   <% if @skipped_stops.any? %>
-    <details id="repartos-skipped" class="rh-card p-3 mx-3 mb-3 text-[12px]"><summary class="cursor-pointer font-semibold">Visitas omitidas hoy (<%= @skipped_stops.size %>)</summary>
-      <% @skipped_stops.each do |stop| %><div class="flex justify-between gap-2 mt-2"><span><%= stop.customer.display_name %></span><%= button_to "Recuperar", restore_admin_stop_path(stop), method: :patch, class: "btn-link" %></div><% end %>
+    <details id="repartos-skipped" class="rh-card rh-inset-card p-3 mb-3 text-[12px]"><summary class="cursor-pointer font-semibold">Visitas omitidas hoy (<%= @skipped_stops.size %>)</summary>
+      <% @skipped_stops.each do |stop| %><div class="flex justify-between gap-2 mt-2"><span><%= stop.customer.display_name %></span><%= button_to "Recuperar", restore_admin_stop_path(stop), method: :patch, form: { data: { action: "submit->repartos#visitAction" } }, class: "btn-link" %></div><% end %>
     </details>
   <% end %>
-  <dialog class="rh-reconciliations-dialog" data-repartos-target="reconciliationsDialog">
-    <div class="rh-reconciliations-dialog-head"><strong>Rendición del día</strong><button type="button" class="btn-ghost" data-action="click->repartos#closeReconciliations" aria-label="Cerrar rendiciones">Cerrar</button></div>
-  <%= render "admin/tracking/reconciliations", routes: @routes, context: { date: @date } %>
-  </dialog>
   </div>
 </section>

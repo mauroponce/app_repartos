@@ -31,6 +31,51 @@ class DeliveryRoute < ApplicationRecord
   scope :for_date, ->(date) { where(scheduled_date: date) }
   scope :active, -> { where.not(status: "cancelled") }
   scope :visible_to_driver, -> { where(status: %w[published in_progress completed]) }
+  scope :requiring_manual_reconciliation, -> {
+    joins(:company).where(status: "completed")
+      .where.not(id: RouteReconciliation.select(:delivery_route_id))
+      .where(<<~SQL.squish)
+        ((companies.business_type = 'water_delivery' AND (
+          EXISTS (SELECT 1 FROM water_payments payments WHERE payments.delivery_route_id = delivery_routes.id
+            AND payments.source = 'driver' AND payments.method = 'cash' AND payments.status = 'confirmed' AND payments.amount > 0)
+          OR EXISTS (SELECT 1 FROM route_load_movements movements WHERE movements.delivery_route_id = delivery_routes.id)
+          OR (companies.load_control_mode <> 'off' AND (
+            EXISTS (SELECT 1 FROM stop_product_lines lines JOIN stops ON stops.id = lines.stop_id
+              WHERE stops.delivery_route_id = delivery_routes.id AND stops.status <> 'skipped' AND lines.delivered_quantity > 0)
+            OR EXISTS (SELECT 1 FROM stops WHERE stops.delivery_route_id = delivery_routes.id AND stops.status <> 'skipped'
+              AND (stops.water_returned_20l > 0 OR stops.water_returned_12l > 0))
+            OR EXISTS (SELECT 1 FROM sync_operations operations JOIN stops ON stops.id = operations.stop_id
+              WHERE stops.delivery_route_id = delivery_routes.id AND stops.status <> 'skipped'
+                AND operations.status = 'applied' AND operations.action IN ('close_stop', 'create_sale')
+                AND operations.payload->'container_returns' IS NOT NULL
+                AND operations.payload->'container_returns' NOT IN ('[]'::jsonb, '{}'::jsonb, 'null'::jsonb))
+            OR EXISTS (SELECT 1 FROM water_closure_corrections corrections JOIN stops ON stops.id = corrections.stop_id
+              WHERE stops.delivery_route_id = delivery_routes.id AND stops.status <> 'skipped'
+                AND corrections.after_state->'returns' IS NOT NULL
+                AND corrections.after_state->'returns' NOT IN ('[]'::jsonb, '{}'::jsonb, 'null'::jsonb))
+          ))
+        )) OR (companies.business_type = 'general_delivery' AND
+          EXISTS (SELECT 1 FROM stops WHERE stops.delivery_route_id = delivery_routes.id
+            AND stops.status <> 'skipped' AND stops.payment_method = 'cash' AND stops.collected_amount > 0)))
+      SQL
+  }
+
+  def expected_cash
+    if company.water_delivery?
+      water_payments.select { |payment| payment.source == "driver" && payment.method == "cash" && payment.status == "confirmed" }.sum(&:amount)
+    else
+      stops.reject { |stop| stop.status == "skipped" }.select { |stop| stop.payment_method == "cash" }.sum { |stop| stop.collected_amount.to_d }
+    end
+  end
+
+  def reconciliation_status
+    if (reconciliation = route_reconciliation)
+      return reconciliation.needs_review? ? :review : :reconciled
+    end
+    return :not_ready unless status == "completed"
+
+    self.class.requiring_manual_reconciliation.where(id: id).exists? ? :pending : :not_required
+  end
 
   def self.build_day_totals(routes)
     operational_stops = routes.flat_map(&:stops).reject { |stop| stop.status == "skipped" }
@@ -116,6 +161,12 @@ class DeliveryRoute < ApplicationRecord
 
   def editable?
     %w[draft published].include?(status)
+  end
+
+  def empty_draft_without_operations?
+    status == "draft" && stops.empty? && name.blank? && published_at.nil? && started_at.nil? && completed_at.nil? &&
+      !route_reconciliation && route_load_movements.empty? && water_payments.empty? && incidents.empty? &&
+      sync_operations.empty? && delivery_route_events.all? { |event| event.kind == "created" }
   end
 
   def publication_errors

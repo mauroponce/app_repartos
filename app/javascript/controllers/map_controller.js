@@ -110,7 +110,12 @@ export default class extends Controller {
 
   showStops(ids) {
     this.visibleStopIds = new Set(ids.map(Number))
-    if (this.map?.isStyleLoaded()) this.renderOverlays(false)
+    if (this.map?.isStyleLoaded() && !this.popupPinned) this.renderOverlays(false)
+  }
+
+  setPayload(payload) {
+    this.payloadValue = payload
+    if (this.map?.isStyleLoaded() && !this.popupPinned) this.renderOverlays(false)
   }
 
   highlightRoute(event) {
@@ -147,6 +152,7 @@ export default class extends Controller {
   }
 
   renderOverlays(fit = false) {
+    if (this.popupPinned) return
     this.clearMarkers()
     this.renderRouteLines()
 
@@ -183,7 +189,7 @@ export default class extends Controller {
         const m = new maplibregl.Marker({ element: el, anchor: "bottom" })
           .setLngLat([stop.lon, stop.lat])
           .addTo(this.map)
-        this.attachStopPopup(el, stop, this.stopPopupHtml(stop, route.name, stop.number || idx + 1))
+        this.attachStopPopup(el, stop, route.name, stop.number || idx + 1)
         this.markers.push(m)
         bounds.extend([stop.lon, stop.lat])
         hasPoints = true
@@ -199,7 +205,7 @@ export default class extends Controller {
       const m = new maplibregl.Marker({ element: el, anchor: "bottom" })
         .setLngLat([stop.lon, stop.lat])
         .addTo(this.map)
-      this.attachStopPopup(el, stop, this.stopPopupHtml(stop, "Sin asignar"))
+      this.attachStopPopup(el, stop, "Sin asignar")
       this.markers.push(m)
       bounds.extend([stop.lon, stop.lat])
       hasPoints = true
@@ -273,13 +279,13 @@ export default class extends Controller {
     this.markers = []
   }
 
-  stopPopupHtml(stop, routeName, number) {
+  stopPopupHtml(stop, routeName, number, interactive = true) {
     const details = stop.details || {}
     const assignment = stop.assignment || {}
     const status = STOP_STATUS_LABELS[stop.status] || "Sin asignar"
     const row = (label, value) => value ? `<div class="rh-stop-popup-row"><span>${label}</span><strong>${this.escape(value)}</strong></div>` : ""
     const options = [{ label: "Sin asignar", value: "" }, ...(assignment.targets || [])]
-    const assignmentField = assignment.editable ? `
+    const assignmentField = interactive && assignment.editable ? `
       <form action="${this.escape(assignment.url)}" data-action="submit->repartos#assign" class="mt-2">
         ${assignment.from_tracking ? '<input type="hidden" name="from_tracking" value="1">' : ""}
         <label class="text-[12px] font-semibold">Repartidor
@@ -295,44 +301,46 @@ export default class extends Controller {
         <div class="rh-stop-popup-heading"><strong>${number ? `${number}. ` : ""}${this.escape(stop.name)}</strong><span>${this.escape(status)}</span></div>
         <div class="rh-stop-popup-address">${this.escape(stop.address)}</div>
         ${assignmentField}
-        ${row("Horario preferido", stop.time_window)}
-        ${row("Llegada estimada", stop.eta)}
-        ${row("Productos / mercadería", details.merchandise)}
-        ${row("Remito", details.remito)}
-        ${row("Motivo", details.failure_reason)}
-        ${row("Nota", details.notes)}
+        ${interactive ? row("Horario preferido", stop.time_window) : ""}
+        ${interactive ? row("Productos / mercadería", details.merchandise) : ""}
+        ${interactive ? row("Remito", details.remito) : ""}
+        ${interactive ? row("Motivo", details.failure_reason) : ""}
+        ${interactive ? row("Nota", details.notes) : ""}
         ${stop.location_status === "needs_review" ? '<div class="rh-stop-popup-warning">Ubicación aproximada · revisar pin</div>' : ""}
-        ${assignment.editable ? `<a href="${this.escape(assignment.edit_url)}" data-turbo-frame="drawer" class="btn-link">Editar visita</a>` : ""}
-        ${assignment.editable ? `<form action="${this.escape(assignment.skip_url)}" data-action="submit->repartos#visitAction"><button type="submit" class="btn-link">Omitir visita</button></form>` : ""}
+        ${interactive && stop.status === "pending" ? `<a href="${this.escape(assignment.edit_url)}" data-turbo-frame="drawer" class="btn-link">Editar visita</a>` : ""}
+        ${interactive && assignment.incident_url ? `<a href="${this.escape(assignment.incident_url)}" data-turbo-frame="drawer" class="btn-link">Reportar incidencia</a>` : ""}
+        ${interactive && assignment.reschedule_url ? `<a href="${this.escape(assignment.reschedule_url)}" data-turbo-frame="drawer" class="btn-link">Reprogramar</a>` : ""}
+        ${interactive && assignment.can_skip ? `<form action="${this.escape(assignment.skip_url)}" data-action="submit->repartos#visitAction"><button type="submit" class="btn-link">Omitir visita</button></form>` : ""}
+        ${interactive && !["pending", "skipped"].includes(stop.status) ? `<a href="${this.escape(assignment.correction_url)}" data-turbo-frame="_top" class="btn-link">Corregir cierre</a>` : ""}
       </div>
     `
   }
 
-  attachStopPopup(element, stop, html) {
+  attachStopPopup(element, stop, routeName, number) {
     element.tabIndex = 0
     element.setAttribute("role", "button")
     element.setAttribute("aria-label", `Ver detalle de ${stop.name}`)
     element.addEventListener("pointerenter", (event) => {
-      if (event.pointerType === "mouse") this.openStopPopup(stop, html, false)
+      if (event.pointerType === "mouse") this.openStopPopup(stop, this.stopPopupHtml(stop, routeName, number, false), false)
     })
     element.addEventListener("pointerleave", (event) => {
       if (event.pointerType === "mouse" && !this.popupPinned && this.activeStopId === stop.id) this.closeStopPopup()
     })
     element.addEventListener("click", (event) => {
       event.stopPropagation()
-      this.openStopPopup(stop, html, true)
+      this.openStopPopup(stop, this.stopPopupHtml(stop, routeName, number, true), true)
     })
     element.addEventListener("keydown", (event) => {
       if (!["Enter", " "].includes(event.key)) return
       event.preventDefault()
-      this.openStopPopup(stop, html, true)
+      this.openStopPopup(stop, this.stopPopupHtml(stop, routeName, number, true), true)
     })
   }
 
   openStopPopup(stop, html, pinned) {
     if (this.activeStopId === stop.id && this.popupPinned && !pinned) return
     this.closeStopPopup()
-    const popup = new maplibregl.Popup({ offset: 22, closeButton: pinned, closeOnClick: pinned, className: `rh-stop-popup${pinned ? "" : " is-preview"}` })
+    const popup = new maplibregl.Popup({ offset: 22, closeButton: pinned, closeOnClick: false, className: `rh-stop-popup${pinned ? "" : " is-preview"}` })
       .setLngLat([stop.lon, stop.lat])
       .setHTML(html)
       .addTo(this.map)
@@ -341,9 +349,11 @@ export default class extends Controller {
     this.popupPinned = pinned
     popup.on("close", () => {
       if (this.stopPopup === popup) {
+        const wasPinned = this.popupPinned
         this.stopPopup = null
         this.activeStopId = null
         this.popupPinned = false
+        if (wasPinned) requestAnimationFrame(() => { if (!this.popupPinned && this.map?.isStyleLoaded()) this.renderOverlays(false) })
       }
     })
   }

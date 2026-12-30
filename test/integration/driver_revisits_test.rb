@@ -81,8 +81,10 @@ class DriverRevisitsTest < ActionDispatch::IntegrationTest
     assert_equal "rejected", process_revisit(@first).operation.status
     assert_equal "Reposición", @first.reload.postponement_reason
     get admin_tracking_path(date: Date.current)
+    assert_response :see_other
+    follow_redirect!
     assert_response :success
-    assert_includes response.body, "Repasos: 1"
+    assert_includes response.body, "Volver más tarde"
   end
 
   test "reparto general conserva dos remitos y sus intentos al repasar" do

@@ -10,15 +10,20 @@ module Admin
       elsif params[:from].present? || params[:to].present?
         redirect_to admin_reports_path(filters)
       else
-        redirect_to admin_tracking_path(filters)
+        redirect_to admin_planning_path(filters)
       end
     end
 
     def show
       @stops = @route.stops.where.not(status: "skipped").includes(:customer, :stop_product_lines).ordered
       @reconciliation = @route.route_reconciliation
+      @reconciliation_status = @route.reconciliation_status
       if current_company.water_delivery?
-        @load_summary = Water::RouteLoad.new(@route).summary if !@reconciliation && current_company.load_control_mode != "off"
+        if !@reconciliation && (current_company.load_control_mode != "off" || @route.route_load_movements.exists?)
+          load = Water::RouteLoad.new(@route)
+          @load_summary = load.summary
+          @physical_summary = @load_summary.merge(products: Water::RouteLoad.physical_products(@load_summary.fetch(:products)))
+        end
         @load_movements = @route.route_load_movements.includes(:actor, :product, :returnable_container_type).order(occurred_at: :desc, id: :desc) if @load_summary
         @load_warnings = current_company.sync_operations.where(delivery_route: @route, status: "applied")
           .where("jsonb_array_length(load_warnings) > 0").order(created_at: :desc) if @load_summary
@@ -34,22 +39,23 @@ module Admin
           "office" => @route_payments.select { |p| p.source == "office" && p.status == "confirmed" }.sum(&:amount)
         }
         @collected_total = @totals.fetch("cash") + @totals.fetch("transfer_confirmed")
-        @expected_cash = @totals.fetch("cash")
       else
         @totals = Stop::PAYMENT_METHODS.keys.index_with do |method|
           @stops.select { |stop| stop.payment_method == method }.sum { |stop| stop.collected_amount.to_d }
         end
         @collected_total = @stops.sum { |stop| stop.collected_amount.to_d }
-        @expected_cash = @totals.fetch("cash")
         @delivered_balance = @stops.sum { |stop| stop.water_delivered_balance }
       end
-      @can_confirm = (@stops.any? || @route_payments&.any?) && @stops.all?(&:closed?)
+      @expected_cash = @route.expected_cash
+      @can_confirm = @reconciliation_status == :pending && @stops.all?(&:closed?)
     end
 
     def create
       current_company.with_lock do
         @route.with_lock do
           raise ArgumentError, "La ruta ya tiene una rendición confirmada." if @route.route_reconciliation
+          raise ArgumentError, "Finalizá la ruta antes de rendir." unless @route.status == "completed"
+          raise ArgumentError, "Esta ruta no requiere una rendición manual." unless @route.reconciliation_status == :pending
           stops = @route.stops.where.not(status: "skipped").to_a
           payments = current_company.water_payments.where(delivery_route: @route)
           if (stops.empty? && !payments.exists?) || stops.any? { |stop| !stop.closed? }
@@ -58,18 +64,14 @@ module Admin
 
           counted = BigDecimal(params[:counted_cash].to_s)
           raise ArgumentError, "Indicá el efectivo contado." if counted.negative?
-          expected = if current_company.water_delivery?
-            payments.where(method: "cash", source: "driver", status: "confirmed").sum(:amount)
-          else
-            stops.select { |stop| stop.payment_method == "cash" }.sum { |stop| stop.collected_amount.to_d }
-          end
+          expected = @route.expected_cash
           difference = counted - expected
           reason = params[:reason].to_s.strip
           raise ArgumentError, "Indicá un motivo para la diferencia de efectivo." if difference != 0 && reason.blank?
 
           load_snapshot = {}
-          if current_company.water_delivery? && current_company.load_control_mode != "off"
-            confirmed = Water::RouteLoad.new(@route).summary.as_json
+          if current_company.water_delivery? && (current_company.load_control_mode != "off" || @route.route_load_movements.exists?)
+            confirmed = Water::RouteLoad.new(@route).physical_summary.as_json
             product_counts = params.fetch(:product_counts, ActionController::Parameters.new).to_unsafe_h
             container_counts = params.fetch(:container_counts, ActionController::Parameters.new).to_unsafe_h
             counted_products = confirmed.fetch("products").to_h do |row|
@@ -102,13 +104,15 @@ module Admin
         end
       end
       DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: @route)
-      if params[:return_to_tracking] == "1"
+      if params[:return_to_planning] == "1"
+        redirect_to admin_planning_path(date: @route.scheduled_date, selection: "route:#{@route.id}", view: params[:view]), notice: "Rendición confirmada."
+      elsif params[:return_to_tracking] == "1"
         redirect_to admin_tracking_path(params.permit(:date, :driver_id, :search, :visit_status).to_h), notice: "Rendición confirmada."
       else
         redirect_to reconciliation_admin_delivery_route_path(@route), notice: "Rendición confirmada."
       end
     rescue ArgumentError, ActiveRecord::RecordInvalid => e
-      redirect_to reconciliation_admin_delivery_route_path(@route, params.permit(:date, :driver_id, :search, :visit_status, :return_to_tracking).to_h), alert: e.message
+      redirect_to reconciliation_admin_delivery_route_path(@route, params.permit(:date, :driver_id, :search, :visit_status, :view, :return_to_tracking, :return_to_planning).to_h), alert: e.message
     end
 
     private

@@ -63,15 +63,15 @@ module IntelligentReports
       items = []
       if @company.water_delivery?
         items << { key: "transfers", label: "Transferencias por confirmar", count: metrics[:pending_transfer_count], amount: metrics[:transfers_pending] } if metrics[:pending_transfer_count].positive?
-        items << { key: "reconciliations", label: "Rendiciones pendientes", count: metrics[:unreconciled_routes] } if metrics[:unreconciled_routes].positive?
-        count = source.differences.count
-        items << { key: "differences", label: "Rendiciones con diferencias registradas", count: count } if count.positive?
         items << { key: "debt", label: "Clientes con deuda conocida", count: metrics[:debt_customers], amount: metrics[:debt_end] } if metrics[:debt_customers].positive?
         opportunities = source.opportunities.where(kind: %w[lapsed replenishment]).distinct.count(:customer_id)
         items << { key: "opportunities", label: "Clientes para recuperar", count: opportunities } if opportunities.positive?
         declining = source.opportunities.where(kind: "decline").distinct.count(:customer_id)
         items << { key: "decline", label: "Clientes cuyo consumo disminuyó", count: declining } if declining.positive?
       end
+      items << { key: "reconciliations", label: "Rendiciones pendientes", count: metrics[:unreconciled_routes] } if metrics[:unreconciled_routes].positive?
+      count = source.differences.count
+      items << { key: "differences", label: "Rendiciones con diferencias registradas", count: count } if count.positive?
       items << { key: "pending", label: "Visitas pendientes y repasos", count: metrics[:pending_visits], note: "Incluye #{metrics[:repasses]} repasos; cada visita se cuenta una sola vez." } if metrics[:pending_visits].positive?
       items << { key: "operations", label: "Operaciones para conciliar", count: metrics[:unresolved_operations] } if metrics[:unresolved_operations].positive?
       items

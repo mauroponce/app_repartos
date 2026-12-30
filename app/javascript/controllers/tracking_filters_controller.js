@@ -65,13 +65,6 @@ export default class extends Controller {
         if (current && replacement) current.replaceWith(replacement)
       }
       for (const id of openRows) document.getElementById(id)?.querySelector("details")?.setAttribute("open", "")
-      const current = document.getElementById("tracking-reconciliations")
-      const replacement = doc.getElementById("tracking-reconciliations")
-      if (current && replacement) {
-        replacement.open = current.open
-        current.replaceWith(replacement)
-      }
-
     } catch (error) {
       if (error.name !== "AbortError") console.error("No se pudo actualizar la tabla de visitas", error)
     }

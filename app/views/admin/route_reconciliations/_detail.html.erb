@@ -1,18 +1,18 @@
 <% show_amount = ->(value) { current_company.water_delivery? ? water_amount(value) : format_ars(value) } %>
 <% content_for :title, "Rendición de #{@route.display_name}" %>
-<header class="rh-header"><h1>Rendición · <%= @route.display_name %></h1><%= link_to "Volver a Repartos", admin_tracking_path(date: @route.scheduled_date), class: "btn-ghost" %></header>
+<header class="rh-header"><h1>Rendición · <%= @route.display_name %></h1><%= link_to "Volver al recorrido", admin_planning_path(date: @route.scheduled_date, selection: "route:#{@route.id}", view: params[:view]), class: "btn-ghost" %></header>
 <div class="rh-page"><div class="rh-page-stack max-w-4xl">
   <div class="rh-card p-4 space-y-1 text-[13px]">
     <div><strong>Fecha:</strong> <%= short_es_date(@route.scheduled_date) %> · <strong>Repartidor:</strong> <%= @route.driver&.name || "Sin asignar" %></div>
     <% if current_company.water_delivery? %>
       <div><strong>Ventas reales:</strong> <%= show_amount.call(@sales_total) %> · <strong>Cobros confirmados en ruta:</strong> <%= show_amount.call(@collected_total) %></div>
-      <div>Transferencias a revisar: <%= show_amount.call(@totals["transfer_pending"]) %> · Pagos previos en oficina vinculados a visitas: <%= show_amount.call(@totals["office"]) %> (fuera de esta caja)</div>
-      <div>Los cobros pueden incluir deuda anterior o anticipos; no se asignan automáticamente a una venta.</div>
+      <% if @totals["transfer_pending"].positive? %><div>Transferencias a revisar por separado: <%= show_amount.call(@totals["transfer_pending"]) %></div><% end %>
+      <details><summary>Ver desglose de cobros</summary><div>Pagos previos en oficina vinculados a visitas: <%= show_amount.call(@totals["office"]) %> (fuera de esta caja). Los cobros pueden incluir deuda anterior o anticipos.</div></details>
     <% else %>
       <div><strong>Total cobrado:</strong> <%= show_amount.call(@collected_total) %> · <strong>Saldo de agua entregada:</strong> <%= show_amount.call(@delivered_balance) %></div>
     <% end %>
-    <div><strong>Efectivo esperado:</strong> <%= show_amount.call(@expected_cash) %></div>
-    <div class="flex flex-wrap gap-2"><% @totals.each do |method, total| %><span class="pill pill-grey"><%= { "cash" => "Efectivo", "transfer_confirmed" => "Transferencias confirmadas", "transfer_pending" => "Transferencias a revisar", "office" => "Oficina" }.fetch(method, Stop::PAYMENT_METHODS[method]) %>: <%= show_amount.call(total) %></span><% end %></div>
+    <% unless @can_confirm && @expected_cash.positive? %><div><strong>Efectivo esperado:</strong> <%= show_amount.call(@expected_cash) %></div><% end %>
+    <details><summary>Ver importes por medio de pago</summary><div class="flex flex-wrap gap-2 mt-2"><% @totals.each do |method, total| %><span class="pill pill-grey"><%= { "cash" => "Efectivo", "transfer_confirmed" => "Transferencias confirmadas", "transfer_pending" => "Transferencias a revisar", "office" => "Oficina" }.fetch(method, Stop::PAYMENT_METHODS[method]) %>: <%= show_amount.call(total) %></span><% end %></div></details>
     <% if current_company.water_delivery? %><%= link_to "Exportar visitas y cobros (CSV)", admin_export_water_visits_path(from: @route.scheduled_date, to: @route.scheduled_date, delivery_route_id: @route.id, format: :csv), class: "btn-link" %> · <%= link_to "Exportar productos (CSV)", admin_export_water_products_path(from: @route.scheduled_date, to: @route.scheduled_date, delivery_route_id: @route.id, format: :csv), class: "btn-link" %><% else %><%= link_to "Exportar visitas y cobros (CSV)", export_admin_deliveries_path(from: @route.scheduled_date, to: @route.scheduled_date, delivery_route_id: @route.id, view: "visits"), class: "btn-link" %><% end %>
   </div>
   <% if @reconciliation %>
@@ -34,29 +34,39 @@
       <% end %>
     </div>
   <% elsif @can_confirm %>
-    <%= form_with url: confirm_reconciliation_admin_delivery_route_path(@route), method: :post, data: { turbo_frame: "_top" }, class: "rh-card p-4 space-y-3" do |f| %>
+    <%= form_with url: confirm_reconciliation_admin_delivery_route_path(@route), method: :post, data: { turbo_frame: "_top", controller: "reconciliation", reconciliation_expected_value: @expected_cash.to_s }, class: "rh-card p-4 space-y-3" do |f| %>
       <% if params[:return_to_tracking] == "1" %>
         <%= hidden_field_tag :return_to_tracking, "1" %>
         <% %w[date driver_id search visit_status].each do |key| %><%= hidden_field_tag key, params[key] if params[key].present? %><% end %>
       <% end %>
-      <h2 class="font-bold">Confirmar efectivo</h2>
-      <label class="rh-field"><span>Efectivo contado (ARS)</span><%= f.number_field :counted_cash, min: 0, step: 0.01, required: true, class: "rh-input" %></label>
-      <label class="rh-field"><span>Motivo si hay diferencia</span><%= f.text_area :reason, class: "rh-textarea" %></label>
-      <% if @load_summary %>
-        <h3 class="font-bold">Mercadería recibida</h3>
-        <% @load_summary[:products].each do |row| %>
+      <% if params[:return_to_planning] == "1" %><%= hidden_field_tag :return_to_planning, "1" %><%= hidden_field_tag :view, params[:view] if params[:view].present? %><% end %>
+      <h2 class="font-bold"><%= @expected_cash.positive? ? "Confirmar efectivo recibido" : "Conciliar carga recibida" %></h2>
+      <% if @expected_cash.positive? %>
+        <div class="text-[13px]">Efectivo esperado: <strong><%= show_amount.call(@expected_cash) %></strong></div>
+        <label class="rh-field"><span>Efectivo recibido (ARS)</span><%= f.number_field :counted_cash, min: 0, step: 0.01, required: true, class: "rh-input", data: { reconciliation_target: "counted", action: "input->reconciliation#update" } %></label>
+        <button type="button" class="btn-link" data-action="click->reconciliation#match">Usar importe esperado</button>
+        <div data-reconciliation-target="difference" aria-live="polite" class="text-[13px]"></div>
+        <label class="rh-field" data-reconciliation-target="reason" hidden><span>Motivo de la diferencia</span><%= f.text_area :reason, class: "rh-textarea" %></label>
+      <% else %>
+        <%= hidden_field_tag :counted_cash, "0" %>
+      <% end %>
+      <% if @physical_summary && (@physical_summary[:products].any? || @physical_summary[:containers].any?) %>
+        <% if @physical_summary[:products].any? %><h3 class="font-bold">Mercadería recibida</h3><% end %>
+        <% @physical_summary[:products].each do |row| %>
           <label class="rh-field"><span><%= row[:name] %> · esperado <%= row[:available] %></span><%= number_field_tag "product_counts[#{row[:id]}]", [row[:available], 0].max, min: 0, required: true, class: "rh-input" %></label>
         <% end %>
-        <h3 class="font-bold">Envases vacíos recibidos</h3>
-        <% @load_summary[:containers].each do |row| %>
+        <% if @physical_summary[:containers].any? %><h3 class="font-bold">Envases vacíos recibidos</h3><% end %>
+        <% @physical_summary[:containers].each do |row| %>
           <label class="rh-field"><span><%= row[:name] %> · esperado <%= row[:expected] %></span><%= number_field_tag "container_counts[#{row[:id]}]", [row[:expected], 0].max, min: 0, required: true, class: "rh-input" %></label>
         <% end %>
         <label class="rh-field"><span>Motivo si hay diferencia física</span><%= text_area_tag :load_reason, nil, class: "rh-textarea" %></label>
       <% end %>
       <%= f.submit "Confirmar rendición", class: "btn-primary" %>
     <% end %>
+  <% elsif @reconciliation_status == :not_required %>
+    <div class="rh-card p-4 text-[13px]">No requiere rendición: no hay efectivo ni carga física para verificar.</div>
   <% else %>
-    <div class="rh-card p-4 text-[13px]" style="color:var(--amber);">Cerrá y sincronizá todas las visitas de esta ruta antes de rendir.</div>
+    <div class="rh-card p-4 text-[13px]" style="color:var(--amber);">Finalizá la ruta y sincronizá todas las visitas antes de rendir.</div>
   <% end %>
   <% if current_company.water_delivery? %>
   <% if @load_summary %>

@@ -61,6 +61,18 @@ module Water
       { products: products, containers: containers }
     end
 
+    def physical_summary
+      data = summary
+      data.merge(products: self.class.physical_products(data.fetch(:products)))
+    end
+
+    def self.physical_products(rows)
+      rows.select do |row|
+        values = row.deep_stringify_keys
+        %w[initial replenished recovered_products adjusted returned lost delivered].any? { |key| values.fetch(key, 0).to_i != 0 }
+      end
+    end
+
     def shortages_for(quantities)
       available = summary.fetch(:products).index_by { |row| row[:id] }
       quantities.filter_map do |product_id, quantity|

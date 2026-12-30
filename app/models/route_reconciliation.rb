@@ -18,7 +18,9 @@ class RouteReconciliation < ApplicationRecord
   def self.load_quantities(summary)
     data = summary.deep_stringify_keys
     %w[products containers].to_h do |kind|
-      [ kind, data.fetch(kind, []).map { |row| row.except("name", "unit", "suggested") }.sort_by { |row| row.fetch("id") } ]
+      rows = data.fetch(kind, [])
+      rows = Water::RouteLoad.physical_products(rows) if kind == "products"
+      [ kind, rows.map { |row| row.except("name", "unit", "suggested") }.sort_by { |row| row.fetch("id") } ]
     end
   end
 

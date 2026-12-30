@@ -1,0 +1,12 @@
+<% menu_id = "stop-actions-#{stop.id}" %>
+<button type="button" class="btn-icon rh-row-more" popovertarget="<%= menu_id %>" aria-label="Acciones de <%= stop.customer.display_name %>"><%= lucide_icon("Ellipsis", size: 17) %></button>
+<div id="<%= menu_id %>" popover="auto" class="rh-row-menu rh-card">
+  <%= link_to "Ver detalle", admin_stop_path(stop), data: { turbo_frame: "drawer" }, class: "btn-link" %>
+  <% unless stop.closed? %><%= link_to "Editar visita", edit_admin_stop_path(stop), data: { turbo_frame: "drawer" }, class: "btn-link" %><% end %>
+  <% if route&.status.in?(%w[published in_progress completed]) %><%= link_to "Reportar incidencia", new_admin_incident_path(date: stop.scheduled_date, delivery_route_id: route.id, stop_id: stop.id, return_to: "planning"), data: { turbo_frame: "drawer" }, class: "btn-link" %><% end %>
+  <% if (incident = stop.incidents.to_a.find(&:can_reschedule?)) %><%= link_to "Reprogramar", reschedule_form_admin_incident_path(incident), data: { turbo_frame: "drawer" }, class: "btn-link" %><% end %>
+  <% if stop.status == "pending" && (route.nil? || route.editable?) %>
+    <%= button_to "Omitir", skip_admin_stop_path(stop), method: :patch, form: { data: { action: "submit->repartos#visitAction" } }, class: "btn-link" %>
+  <% end %>
+  <% if stop.closed? %><%= link_to "Corregir cierre", correction_admin_stop_path(stop), data: { turbo_frame: "_top" }, class: "btn-link" %><% end %>
+</div>

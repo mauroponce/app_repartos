@@ -17,7 +17,7 @@ module Admin
       @unassigned_stops = current_company.stops
         .for_date(@date)
         .unassigned
-        .includes(:company, :deliveries, :stop_product_lines, :water_usual_driver, :sync_operations, :water_closure_corrections, customer: [ :locality, :usual_driver ])
+        .includes(:company, :deliveries, :stop_product_lines, :water_usual_driver, :sync_operations, :water_closure_corrections, :incidents, customer: [ :locality, :usual_driver ])
         .order(:id)
         .to_a
 
@@ -91,7 +91,7 @@ module Admin
           [ route, stops.uniq(&:customer_id) ] if stops.any?
         end
       end
-      @publication_errors = Planning::PublicationReadiness.new(@routes.select { |route| route.status == "draft" }).errors_by_route
+      @publication_errors = Planning::PublicationReadiness.new(@routes.select { |route| route.status == "draft" && !route.empty_draft_without_operations? }).errors_by_route
       @publishable_routes_count = @publication_errors.count { |_, errors| errors.empty? }
       @blocked_routes = @publication_errors.select { |_, errors| errors.any? }
 
@@ -104,7 +104,7 @@ module Admin
       @stop_rows = @visible_routes.flat_map do |route|
         route.stops.reject { |stop| stop.status == "skipped" }.map { |stop| [ route, stop ] }
       end.sort_by { |route, stop| [ route.departure_time.to_s, stop.position, stop.id ] }
-      @revisit_routes = @routes.select { |route| route.driver_id.present? && route.status.in?(%w[published in_progress]) }
+      @revisit_routes = @routes.select { |route| route.driver&.active? && route.status.in?(%w[published in_progress]) && @absences.none? { |absence| absence.driver_id == route.driver_id } }
       @revisit_history = current_company.sync_operations.where(action: "postpone_stop", status: "applied", stop_id: @stop_rows.map { |_, stop| stop.id })
         .includes(:user).order(:processed_at, :id).group_by(&:stop_id)
       @day_open_incidents_count = current_company.incidents.active_cases.where(scheduled_date: @date).count
@@ -146,7 +146,7 @@ module Admin
       published_count = 0
       blocked_count = 0
       current_company.with_lock do
-        draft_routes = current_company.delivery_routes.for_date(date).where(status: "draft").includes(:stops).to_a
+        draft_routes = current_company.delivery_routes.for_date(date).where(status: "draft").includes(:stops, :delivery_route_events, :route_load_movements, :water_payments, :incidents, :sync_operations, :route_reconciliation).to_a.reject(&:empty_draft_without_operations?)
         errors = Planning::PublicationReadiness.new(draft_routes).errors_by_route
         ready = draft_routes.select { |route| errors[route].empty? }
         blocked_count = draft_routes.size - ready.size
@@ -202,7 +202,7 @@ module Admin
       current_company.delivery_routes
         .for_date(@date)
         .active
-        .includes(:company, :driver, :vehicle, :route_reconciliation, :water_payments,
+        .includes(:company, :driver, :vehicle, :route_reconciliation, :water_payments, :route_load_movements, :delivery_route_events, :sync_operations, :incidents,
           stops: [ :company, { customer: :locality }, :closed_by, :incidents, :water_payments,
             :water_account_entries, { stop_product_lines: :product }, :sync_operations,
             :water_closure_corrections, { stop_evidences: { file_attachment: :blob } }, :deliveries ])
@@ -226,7 +226,7 @@ module Admin
     end
 
     def build_assign_target_options
-      editable_routes = @routes.select(&:editable?)
+      editable_routes = @routes.select { |route| route.editable? && (route.driver.nil? || route.driver.active?) && !@absences.any? { |absence| absence.driver_id == route.driver_id } }
       options = editable_routes.map do |route|
         label = route.driver ? route.driver.name : route.display_name
         [ label, "route:#{route.id}" ]
@@ -234,7 +234,7 @@ module Admin
 
       routed_driver_ids = @routes.filter_map(&:driver_id).to_set
       @active_drivers.each do |driver|
-        next if routed_driver_ids.include?(driver.id)
+        next if routed_driver_ids.include?(driver.id) || @absences.any? { |absence| absence.driver_id == driver.id }
         options << [ driver.name, "driver:#{driver.id}" ]
       end
       options
@@ -324,6 +324,7 @@ module Admin
 
     def map_assignment(stop, route)
       editable = stop.status == "pending" && (route.nil? || route.editable? || route.status == "in_progress")
+      reschedule_incident = stop.incidents.to_a.find(&:can_reschedule?)
       revisit_targets = stop.pending_revisit? ? @revisit_routes.map { |candidate| { label: candidate.display_name, value: "route:#{candidate.id}", color: candidate.driver_color } } : []
       current_target = route ? [ { label: route.display_name, value: "route:#{route.id}", color: route.driver_color } ] : []
       {
@@ -331,11 +332,15 @@ module Admin
         driver: route&.driver&.name || "Sin asignar",
         color: route&.driver_color,
         editable: editable,
+        can_skip: stop.status == "pending" && (route.nil? || route.editable?),
         targets: editable ? (@assign_targets + revisit_targets + current_target).uniq { |target| target[:value] } : [],
         from_tracking: stop.pending_revisit?,
         url: assign_admin_stop_path(stop),
         edit_url: edit_admin_stop_path(stop),
-        skip_url: skip_admin_stop_path(stop)
+        skip_url: skip_admin_stop_path(stop),
+        incident_url: (new_admin_incident_path(date: stop.scheduled_date, delivery_route_id: route.id, stop_id: stop.id, return_to: "planning") if route&.status.in?(%w[published in_progress completed])),
+        reschedule_url: (reschedule_form_admin_incident_path(reschedule_incident) if reschedule_incident),
+        correction_url: correction_admin_stop_path(stop)
       }
     end
   end

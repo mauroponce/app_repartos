@@ -187,7 +187,6 @@
 <% else %>
   <div class="rh-tracking-width rh-tracking-content" data-controller="tracking-filters" data-action="turbo:before-stream-render@document->tracking-filters#stream">
     <div class="rh-tracking-stack">
-      <%= render "admin/tracking/reconciliations", routes: @routes, context: { date: @date, driver_id: @driver_id, search: @search, visit_status: @visit_status } %>
       <%= form_with url: admin_tracking_path, method: :get, class: "rh-tracking-filters", data: { tracking_filters_target: "form", action: "submit->tracking-filters#submit" } do %>
         <%= hidden_field_tag :date, @date %><%= hidden_field_tag :driver_id, @driver_id if @driver_id %>
         <%= search_field_tag :search, @search, placeholder: "Buscar cliente o domicilio", aria: { label: "Buscar cliente o domicilio" }, class: "rh-input", data: { action: "input->tracking-filters#search" } %>

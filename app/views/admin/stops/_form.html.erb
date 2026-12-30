@@ -23,10 +23,16 @@
     <% end %>
 
     <label class="rh-field">
-      <span>Ruta asignada (opcional)</span>
-      <%= f.select :delivery_route_id,
-            options_from_collection_for_select(@routes, :id, :display_name, stop.delivery_route_id),
-            { include_blank: "Dejar sin asignar" }, class: "rh-select" %>
+      <span>Repartidor (opcional)</span>
+      <% if stop.new_record? %>
+        <% absent_ids = current_company.driver_absences.covering_date(stop.scheduled_date || @date).pluck(:driver_id) %>
+        <% targets = @routes.select { |route| route.editable? && (route.driver.nil? || route.driver.active?) && !absent_ids.include?(route.driver_id) }.map { |route| [route.driver&.name || route.display_name, "route:#{route.id}"] } %>
+        <% assigned_driver_ids = @routes.filter_map(&:driver_id) %>
+        <% targets += current_company.active_drivers.order(:name).reject { |driver| assigned_driver_ids.include?(driver.id) || absent_ids.include?(driver.id) }.map { |driver| [driver.name, "driver:#{driver.id}"] } %>
+        <%= select_tag :assign_target, options_for_select([["Dejar sin asignar", ""]] + targets, @assign_target || params[:assign_target]), class: "rh-select" %>
+      <% else %>
+        <%= f.select :delivery_route_id, options_from_collection_for_select(@routes, :id, :display_name, stop.delivery_route_id), { include_blank: "Dejar sin asignar" }, class: "rh-select" %>
+      <% end %>
     </label>
 
     <div class="pt-3 border-t space-y-3" style="border-color:var(--stroke);">
