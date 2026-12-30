@@ -7,10 +7,19 @@
     <meta name="driver-csrf-required" content="<%= protect_against_forgery? %>">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
-    <title>RutaHoy · Repartidor</title>
+    <title><%= brand_title("Repartidor") %></title>
     <%= csrf_meta_tags unless @offline_shell %>
     <%= csp_meta_tag unless @offline_shell %>
-    <link rel="manifest" href="<%= pwa_manifest_path %>">
+    <% unless @offline_shell %><link rel="manifest" href="<%= pwa_manifest_path(company_id: current_company.id) %>" crossorigin="use-credentials"><% end %>
+    <meta name="apple-mobile-web-app-title" content="<%= brand_identity.short_name %>">
+    <meta name="application-name" content="<%= brand_identity.name %>">
+    <% if brand_identity.custom_logo? %>
+      <link rel="icon" href="<%= brand_identity.logo_url(:favicon) %>" type="image/png">
+      <link rel="apple-touch-icon" href="<%= brand_identity.logo_url(:apple) %>">
+    <% else %>
+      <link rel="icon" href="/favicon.ico" type="image/x-icon">
+      <link rel="apple-touch-icon" href="/icon.png">
+    <% end %>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -51,6 +60,10 @@
           root.dataset.driverPwaOperationalDateValue = context.operationalDate || '';
           root.dataset.driverPwaTimeZoneValue = context.timeZone || '';
           root.dataset.driverPwaTodayUrlValue = '/repartidor/hoy.json?date=' + encodeURIComponent(context.date);
+          const companyName = context.companyName || 'RutaHoy';
+          root.querySelector('[data-driver-brand-name]').textContent = companyName;
+          document.title = 'Repartidor · ' + companyName;
+          document.querySelector('meta[name="apple-mobile-web-app-title"]').content = context.shortName || companyName;
           root.dataset.offlineShell = 'true';
           const water = context.businessType === 'water_delivery';
           root.querySelectorAll('[data-offline-water-only]').forEach((item) => {

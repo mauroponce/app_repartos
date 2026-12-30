@@ -50,6 +50,8 @@ export default class extends Controller {
   ]
   static values = {
     companyId: Number,
+    companyName: String,
+    shortName: String,
     userId: Number,
     businessType: String,
     date: String,
@@ -63,6 +65,8 @@ export default class extends Controller {
   }
 
   async connect() {
+    const connectionGeneration = this.connectionGeneration = (this.connectionGeneration || 0) + 1
+    const currentConnection = () => this.active && this.connectionGeneration === connectionGeneration
     this.active = true
     try {
       OfflineDB.setIdentity(this.companyIdValue, this.userIdValue)
@@ -85,8 +89,10 @@ export default class extends Controller {
     this.routePositionId = this.loadRoutePosition()
     this.syncing = false
     this.opportunityCatalog = await OfflineDB.loadOpportunityCatalog()
+    if (!currentConnection()) return
     if (this.opportunityCatalog && !this.opportunityIdentityMatches(this.opportunityCatalog)) this.opportunityCatalog = null
     await this.mergeLocalCustomers()
+    if (!currentConnection()) return
     this.opportunityCustomer = null
     this.collectionCustomer = null
     this.collectionResult = null
@@ -119,7 +125,13 @@ export default class extends Controller {
         if (!context || context.companyId !== this.companyIdValue || context.userId !== this.userIdValue) this.lockForAccountChange()
       } catch (_) { this.lockForAccountChange() }
     }
-    this.beforePageCache = () => this.lockForAccountChange()
+    this.beforePageCache = () => {
+      this.lockForAccountChange()
+      this.destroyMap()
+      this.backToStops()
+      this.closeAddMenu()
+      this.element.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close())
+    }
     window.addEventListener("pageshow", this.onPageShow)
     document.addEventListener("turbo:before-cache", this.beforePageCache)
     this.onVisible = () => {
@@ -141,20 +153,26 @@ export default class extends Controller {
     window.addEventListener("offline", this.onOffline)
 
     this.updateNetworkStatus()
-    if (await OfflineDB.legacyPendingCount() > 0) {
+    const legacyPendingCount = await OfflineDB.legacyPendingCount()
+    if (!currentConnection()) return
+    if (legacyPendingCount > 0) {
       this.accountChanged = true
       this.routesContainerTarget.innerHTML = "<div class='rh-card p-6'>Hay cierres de una versión anterior sin dueño verificable. Contactá a soporte antes de seguir usando este navegador.</div>"
       this.showError("No se borraron las operaciones anteriores. Soporte debe conciliarlas antes de continuar.")
       return
     }
     await this.loadRoutes()
+    if (!currentConnection()) return
     if (navigator.onLine) await this.loadOpportunityCatalog()
+    if (!currentConnection()) return
     await this.updatePendingBadge()
+    if (!currentConnection()) return
     if (navigator.onLine) this.syncNow()
   }
 
   disconnect() {
     this.active = false
+    this.connectionGeneration = (this.connectionGeneration || 0) + 1
     this.dismissUndoVisit()
     this.loadGeneration++
     this.destroyMap()
@@ -228,6 +246,7 @@ export default class extends Controller {
     if (this.accountChanged) return
     try {
       localStorage.setItem("rutahoy:offline-context", JSON.stringify({ companyId: this.companyIdValue,
+        companyName: this.companyNameValue, shortName: this.shortNameValue,
         userId: this.userIdValue, businessType: this.businessTypeValue, date, operationalDate: this.operationalDateValue, timeZone: this.timeZoneValue }))
     } catch (_error) {
       this.showError("No se pudo guardar la jornada para reabrirla sin conexión.")
@@ -1771,7 +1790,7 @@ export default class extends Controller {
       const issueCount = activeIncidents.length + this.syncIssues.filter((issue) => !issue.resolved_at).length
       const load = !this.snapshot?.visit_only && this.snapshot?.load_control_mode !== "off" && this.snapshot?.load_control_mode != null
       const provider = localStorage.getItem("rutahoy:navigation-provider") || "google"
-      this.routesContainerTarget.innerHTML = `<h1 class="driver-menu-title">Más</h1><p class="text-[12px] mb-3" style="color:var(--muted)">Perfil · ${this.esc(this.snapshot?.driver_name || this.driverNameTarget.textContent)}</p><div class="driver-menu-list">${load ? '<button type="button" data-action="driver-pwa#openLoad">Mi carga<span>›</span></button>' : ""}<button type="button" data-section="issues" data-action="driver-pwa#openMenuSection">Incidencias${issueCount ? `<b>${issueCount}</b>` : ""}<span>›</span></button>${!this.snapshot?.visit_only && (this.opportunityCatalog?.commercial_suggestions?.length || this.pendingOpportunities?.length) ? '<button type="button" data-section="commercial" data-action="driver-pwa#openMenuSection">Oportunidades y registros<span>›</span></button>' : ""}<button type="button" data-action="driver-pwa#showHistory">Historial de visitas<span>›</span></button><button type="button" data-action="driver-pwa#syncNow">Sincronizar ahora<span>›</span></button><label>Preferencia de navegación<select aria-label="Aplicación de navegación" data-action="change->driver-pwa#setNavigationProvider"><option value="google" ${provider === "google" ? "selected" : ""}>Google Maps</option><option value="waze" ${provider === "waze" ? "selected" : ""}>Waze</option></select></label><button type="button" data-action="click->driver-pwa#logout">Cerrar sesión<span>›</span></button></div>`
+      this.routesContainerTarget.innerHTML = `<h1 class="driver-menu-title">Más</h1><p class="text-[12px] mb-3" style="color:var(--muted)">Perfil · ${this.esc(this.snapshot?.driver_name || this.driverNameTarget.textContent)}</p><div class="driver-menu-list">${load ? '<button type="button" data-action="driver-pwa#openLoad">Mi carga<span>›</span></button>' : ""}<button type="button" data-section="issues" data-action="driver-pwa#openMenuSection">Incidencias${issueCount ? `<b>${issueCount}</b>` : ""}<span>›</span></button>${!this.snapshot?.visit_only && (this.opportunityCatalog?.commercial_suggestions?.length || this.pendingOpportunities?.length) ? '<button type="button" data-section="commercial" data-action="driver-pwa#openMenuSection">Oportunidades y registros<span>›</span></button>' : ""}<button type="button" data-action="driver-pwa#showHistory">Historial de visitas<span>›</span></button><button type="button" data-action="driver-pwa#syncNow">Sincronizar ahora<span>›</span></button><label>Preferencia de navegación<select aria-label="Aplicación de navegación" data-action="change->driver-pwa#setNavigationProvider"><option value="google" ${provider === "google" ? "selected" : ""}>Google Maps</option><option value="waze" ${provider === "waze" ? "selected" : ""}>Waze</option></select></label><button type="button" data-action="click->driver-pwa#logout">Cerrar sesión<span>›</span></button></div><p class="text-[11px] mt-4" style="color:var(--muted)">Desarrollado por RutaHoy</p>`
       return
     }
     if (this.section === "commercial") {
@@ -3691,6 +3710,12 @@ export default class extends Controller {
     this.snapshot = null
     if (this.hasDriverNameTarget) this.driverNameTarget.textContent = ""
     if (this.hasCompanyDateTarget) this.companyDateTarget.textContent = ""
+    const brand = this.element.querySelector("[data-driver-brand-name]")
+    if (brand) brand.textContent = ""
+    const logo = this.element.querySelector(".driver-brand img")
+    if (logo) logo.src = "/icon.png"
+    document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach((link) => { link.href = "/icon.png" })
+    document.title = "Repartidor · RutaHoy"
     if (this.hasCloseDialogTarget && this.closeDialogTarget.open) this.closeDialogTarget.close()
     this.closeDialogTarget.querySelector("form")?.reset()
     if (this.hasDynamicWaterTarget) this.dynamicWaterTarget.innerHTML = ""

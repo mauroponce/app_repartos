@@ -11,12 +11,22 @@ export default class extends Controller {
   }
 
   connect() {
+    this.handleBeforeCache = () => {
+      this.lookupRequest?.abort()
+      this.lookupRequest = null
+      this.teardownMap()
+    }
+    document.addEventListener("turbo:before-cache", this.handleBeforeCache)
+    if (document.documentElement.hasAttribute("data-turbo-preview")) return
     if (!this.lazyValue) {
       this.ensureMap()
     }
   }
 
   disconnect() {
+    document.removeEventListener("turbo:before-cache", this.handleBeforeCache)
+    this.lookupRequest?.abort()
+    this.lookupRequest = null
     this.teardownMap()
   }
 
@@ -87,6 +97,8 @@ export default class extends Controller {
   }
 
   addressChanged() {
+    this.lookupRequest?.abort()
+    this.lookupRequest = null
     this.latTarget.value = ""
     this.lonTarget.value = ""
     if (this.hasPrecisionTarget) this.precisionTarget.value = ""
@@ -101,6 +113,8 @@ export default class extends Controller {
   }
 
   async search() {
+    this.lookupRequest?.abort()
+    this.lookupRequest = null
     this.ensureMap()
     const street = this.streetTarget.value.trim()
     const streetNumber = this.hasStreetNumberTarget ? this.streetNumberTarget.value.trim() : ""
@@ -112,6 +126,8 @@ export default class extends Controller {
     }
 
     const searchedAddress = this.addressKey()
+    const request = new AbortController()
+    this.lookupRequest = request
     this.resultsTarget.innerHTML = ""
 
     try {
@@ -123,11 +139,13 @@ export default class extends Controller {
           "X-CSRF-Token": csrf,
           Accept: "application/json"
         },
+        signal: request.signal,
         body: JSON.stringify({ street, street_number: streetNumber, locality_id: localityId })
       })
 
       const data = await res.json()
-      if (searchedAddress !== this.addressKey()) return
+      if (request.signal.aborted || this.lookupRequest !== request || !this.element.isConnected ||
+        searchedAddress !== this.addressKey()) return
       if (!res.ok) {
         this.renderMessage(data.error || "No se pudo buscar el domicilio. Probá de nuevo o marcá el punto en el mapa.")
         return
@@ -166,8 +184,12 @@ export default class extends Controller {
       // Mostrar el primer resultado sin modificar las coordenadas guardadas.
       const first = candidates[0]
       this.map?.flyTo({ center: [first.longitude, first.latitude], zoom: 16 })
-    } catch (_err) {
-      this.renderMessage("No se pudo buscar el domicilio. Si el mapa está disponible, marcá el punto directamente.")
+    } catch (error) {
+      if (error.name !== "AbortError" && this.lookupRequest === request && this.element.isConnected) {
+        this.renderMessage("No se pudo buscar el domicilio. Si el mapa está disponible, marcá el punto directamente.")
+      }
+    } finally {
+      if (this.lookupRequest === request) this.lookupRequest = null
     }
   }
 

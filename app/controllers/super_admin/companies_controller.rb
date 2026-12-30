@@ -76,6 +76,15 @@ module SuperAdmin
     def update
       return head :unprocessable_entity if params.fetch(:company, {}).key?(:business_type)
 
+      logo_upload = params.dig(:company, :logo)
+      logo_error = Companies::LogoUpload.validate(logo_upload)
+      if logo_error
+        @company.errors.add(:logo, logo_error)
+        @provinces = Locality.provinces_list
+        @admins = @company.admins.order(:name)
+        return render :edit, status: :unprocessable_entity
+      end
+
       requested = company_params
       old_suggestions_enabled = false
       address_changed = false
@@ -103,6 +112,11 @@ module SuperAdmin
         end
       end
       if saved
+        if logo_upload.present?
+          @company.with_lock { Companies::LogoUpload.attach!(@company, logo_upload) }
+        elsif params.dig(:company, :remove_logo) == "1"
+          @company.with_lock { @company.logo.purge_later if @company.logo.attached? }
+        end
         RefreshCommercialOpportunitiesJob.perform_later(@company.id) if !old_suggestions_enabled && @company.commercial_suggestions_enabled?
         Companies::LocateDepot.call(@company) if address_changed && !new_location_selected
         redirect_to super_admin_companies_path, notice: "Empresa actualizada."
@@ -175,7 +189,7 @@ module SuperAdmin
       if action_name == "create"
         base << :business_type
       else
-        base.concat([ :depot_latitude, :depot_longitude, :depot_location_confirmed,
+        base.concat([ :driver_app_short_name, :depot_latitude, :depot_longitude, :depot_location_confirmed,
           :default_departure_time, :default_service_minutes ])
         if @company.water_delivery?
           base.concat([ :driver_visit_only, :driver_operation_mode, :driver_orders_enabled, :driver_spontaneous_sales_enabled,

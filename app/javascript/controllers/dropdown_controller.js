@@ -6,6 +6,7 @@ export default class extends Controller {
   connect() {
     this.boundClose = this.closeOnOutsideClick.bind(this)
     this.boundKeydown = this.closeOnEscape.bind(this)
+    this.close()
     document.addEventListener("click", this.boundClose)
     document.addEventListener("keydown", this.boundKeydown)
   }

@@ -1812,7 +1812,11 @@ a.rh-legend-chip:hover {
   letter-spacing: -0.025em;
   color: var(--text);
   text-decoration: none;
+  min-width: 0;
+  max-width: min(230px, 28vw);
 }
+
+.moduleLine-brand .rh-brand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .modTabs {
   display: flex;
@@ -1927,7 +1931,8 @@ a.rh-legend-chip:hover {
     gap: 2px;
   }
 
-  .moduleLine-brand span { display: none; }
+  .moduleLine-brand { max-width: 100px; }
+  .moduleLine-brand .rh-brand-name { display: inline; font-size: 12px; }
   .moduleLine-user-button { max-width: 126px; gap: 4px; padding-inline: 4px; font-size: 12px; }
   .moduleLine-user-button .rh-avatar { display: none; }
   .modTab { padding-inline: 7px; }
@@ -3164,7 +3169,7 @@ a.rh-indicator-card:hover { background: color-mix(in srgb, var(--brand) 4%, var(
 .rh-more-actions-menu { position: absolute; z-index: 20; right: 0; top: 100%; min-width: 190px; padding: 8px; display: grid; gap: 3px; box-shadow: var(--shadow); }
 .rh-more-actions-menu .btn-link { justify-content: flex-start; }
 .rh-more-actions-menu[popover] { position: fixed; inset: auto; margin: 0; width: max-content; max-width: min(250px, 95vw); box-shadow: var(--shadow); }
-.rh-more-actions-menu[popover]:not(:popover-open), .rh-row-menu:not(:popover-open) { display: none; }
+.rh-more-actions-menu[popover]:not(:popover-open), .rh-row-menu[popover]:not(:popover-open) { display: none; }
 .rh-inset-card { width: auto; margin-inline: 12px; }
 .rh-planning-issue { overflow-wrap: anywhere; }
 .rh-context-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }

@@ -1,6 +1,8 @@
 <div class="max-w-lg mx-auto"
      data-controller="driver-pwa"
      data-driver-pwa-company-id-value="<%= current_company.id %>"
+     data-driver-pwa-company-name-value="<%= brand_identity.name unless @offline_shell %>"
+     data-driver-pwa-short-name-value="<%= brand_identity.short_name unless @offline_shell %>"
      data-driver-pwa-user-id-value="<%= current_user.id %>"
      data-driver-pwa-business-type-value="<%= current_company.business_type %>"
      data-driver-pwa-date-value="<%= @date.iso8601 %>"
@@ -14,7 +16,7 @@
 
   <header class="sticky top-0 z-10 px-4 py-3 border-b flex items-center justify-between gap-2"
           style="background:var(--surface);border-color:var(--stroke);">
-    <div class="driver-brand"><img src="/icon.png" alt=""><strong>RutaHoy</strong></div>
+    <div class="driver-brand min-w-0"><img src="<%= brand_identity.logo_url %>" alt=""><strong data-driver-brand-name class="truncate max-w-[42vw]" title="<%= brand_identity.name unless @offline_shell %>"><%= brand_identity.name unless @offline_shell %></strong></div>
     <div class="hidden"><span data-driver-pwa-target="driverName"><%= current_user.name %></span><span data-driver-pwa-target="companyDate"><%= short_es_date(@date) %> · <%= current_company.name %></span></div>
     <div class="flex items-center gap-1.5">
       <button type="button" class="driver-sync" data-action="driver-pwa#syncNow">

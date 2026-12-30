@@ -19,6 +19,14 @@ export default class extends Controller {
   connect() {
     this.confirmed = false
     this.checking = false
+    if (this.hasDialogTarget && this.dialogTarget.open) this.dialogTarget.close()
+    if (this.hasSubmitButtonTarget) this.submitButtonTarget.disabled = false
+  }
+
+  disconnect() {
+    this.checkRequest?.abort()
+    this.checkRequest = null
+    this.checking = false
   }
 
   async checkBeforeSubmit(event) {
@@ -39,6 +47,8 @@ export default class extends Controller {
     this.checking = true
     if (this.hasSubmitButtonTarget) this.submitButtonTarget.disabled = true
 
+    const request = new AbortController()
+    this.checkRequest = request
     try {
       const url = new URL(this.checkUrlValue, window.location.origin)
       url.searchParams.set("replacement_driver_id", replacementId)
@@ -47,15 +57,18 @@ export default class extends Controller {
 
       const response = await fetch(url.toString(), {
         headers: { Accept: "application/json" },
-        credentials: "same-origin"
+        credentials: "same-origin",
+        signal: request.signal
       })
 
+      if (this.checkRequest !== request || !this.element.isConnected) return
       if (!response.ok) {
         this.submitConfirmed()
         return
       }
 
       const data = await response.json()
+      if (this.checkRequest !== request || !this.element.isConnected) return
       const conflicts = Array.isArray(data.conflicts) ? data.conflicts : []
 
       if (conflicts.length === 0) {
@@ -65,11 +78,16 @@ export default class extends Controller {
 
       this.renderConflicts(data.driver_name, conflicts)
       this.dialogTarget.showModal()
-    } catch (_error) {
-      this.submitConfirmed()
+    } catch (error) {
+      if (error.name !== "AbortError" && this.checkRequest === request && this.element.isConnected) {
+        this.submitConfirmed()
+      }
     } finally {
-      this.checking = false
-      if (this.hasSubmitButtonTarget) this.submitButtonTarget.disabled = false
+      if (this.checkRequest === request) {
+        this.checkRequest = null
+        this.checking = false
+        if (this.hasSubmitButtonTarget) this.submitButtonTarget.disabled = false
+      }
     }
   }
 

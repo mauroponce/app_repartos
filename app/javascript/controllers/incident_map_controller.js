@@ -10,6 +10,11 @@ export default class extends Controller {
   }
 
   connect() {
+    this.handleBeforeCache = () => {
+      this.map?.remove()
+      this.map = null
+    }
+    document.addEventListener("turbo:before-cache", this.handleBeforeCache)
     if (document.documentElement.hasAttribute("data-turbo-preview")) return
     if (!Number.isFinite(this.latValue) || !Number.isFinite(this.lonValue)) return
 
@@ -39,6 +44,7 @@ export default class extends Controller {
   }
 
   disconnect() {
+    document.removeEventListener("turbo:before-cache", this.handleBeforeCache)
     this.map?.remove()
     this.map = null
   }

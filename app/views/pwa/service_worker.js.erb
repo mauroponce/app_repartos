@@ -12,8 +12,8 @@ self.addEventListener("install", (event) => {
     const imports = Object.values(JSON.parse(match[1]).imports)
     const styles = [...html.matchAll(/<link[^>]+href="([^"]+)"[^>]*>/g)]
       .map((item) => item[1]).filter((url) => url.startsWith("/assets/"))
-    const urls = [...new Set([...imports, ...styles, "/manifest", "/icon.png"])]
-    if (!urls.every((url) => url.startsWith("/assets/") || url === "/manifest" || url === "/icon.png")) {
+    const urls = [...new Set([...imports, ...styles, "/icon.png"])]
+    if (!urls.every((url) => url.startsWith("/assets/") || url === "/icon.png")) {
       throw new Error("Recurso externo en la aplicación offline")
     }
     const cache = await caches.open(CACHE_VERSION)
@@ -42,7 +42,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return
   if (request.mode === "navigate" && url.pathname === "/repartidor/hoy") {
     event.respondWith(fetch(request, { cache: "no-store" }).catch(async () => (await caches.open(CACHE_VERSION)).match(SHELL)))
-  } else if (url.pathname.startsWith("/assets/") || url.pathname === "/icon.png" || url.pathname === "/manifest") {
+  } else if (url.pathname.startsWith("/assets/") || url.pathname === "/icon.png") {
     event.respondWith((async () => (await (await caches.open(CACHE_VERSION)).match(request)) || fetch(request))())
   }
 })

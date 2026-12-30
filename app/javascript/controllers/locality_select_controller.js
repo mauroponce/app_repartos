@@ -5,22 +5,39 @@ export default class extends Controller {
   static targets = ["province", "locality"]
   static values = { url: String, blank: { type: String, default: "Elegir localidad…" } }
 
+  connect() {
+    this.localityTarget.disabled = false
+  }
+
+  disconnect() {
+    this.request?.abort()
+    this.request = null
+  }
+
   async reload() {
+    this.request?.abort()
+    const request = new AbortController()
+    this.request = request
     const province = this.provinceTarget.value
     const previous = this.localityTarget.value
     this.localityTarget.disabled = true
 
     try {
       const res = await fetch(`${this.urlValue}?province=${encodeURIComponent(province)}`, {
-        headers: { Accept: "application/json" }
+        headers: { Accept: "application/json" },
+        signal: request.signal
       })
       if (!res.ok) throw new Error(res.statusText)
       const localities = await res.json()
+      if (this.request !== request || !this.element.isConnected || province !== this.provinceTarget.value) return
       this.render(localities, previous)
-    } catch (_err) {
-      this.render([], "")
+    } catch (error) {
+      if (error.name !== "AbortError" && this.request === request && this.element.isConnected) this.render([], "")
     } finally {
-      this.localityTarget.disabled = false
+      if (this.request === request && this.element.isConnected) {
+        this.localityTarget.disabled = false
+        this.request = null
+      }
     }
   }
 

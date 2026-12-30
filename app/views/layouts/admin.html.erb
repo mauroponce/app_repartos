@@ -3,16 +3,21 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-    <title><%= content_for?(:title) ? "#{yield(:title)} · RutaHoy" : "RutaHoy" %></title>
+    <title><%= brand_title(content_for?(:title) ? yield(:title) : nil) %></title>
     <%= csrf_meta_tags %>
     <%= csp_meta_tag %>
     <meta name="rutahoy-pmtiles-url" content="<%= Rutahoy::Config.pmtiles_url.to_s %>">
     <meta name="rutahoy-glyphs-url" content="<%= Rutahoy::Config.protomaps_glyphs_url.to_s %>">
 
-    <link rel="icon" href="/icon.png" type="image/png">
-    <link rel="icon" href="/icon.svg" type="image/svg+xml">
-    <link rel="icon" href="/favicon.ico" type="image/x-icon">
-    <link rel="apple-touch-icon" href="/icon.png">
+    <% if brand_identity.custom_logo? %>
+      <link rel="icon" href="<%= brand_identity.logo_url(:favicon) %>" type="image/png">
+      <link rel="apple-touch-icon" href="<%= brand_identity.logo_url(:apple) %>">
+    <% else %>
+      <link rel="icon" href="/icon.png" type="image/png">
+      <link rel="icon" href="/icon.svg" type="image/svg+xml">
+      <link rel="icon" href="/favicon.ico" type="image/x-icon">
+      <link rel="apple-touch-icon" href="/icon.png">
+    <% end %>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

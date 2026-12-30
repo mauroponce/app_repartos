@@ -1,4 +1,5 @@
 class Company < ApplicationRecord
+  has_one_attached :logo
   BUENOS_AIRES_TIME_ZONE = "America/Argentina/Buenos_Aires".freeze
   BUSINESS_TYPES = %w[general_delivery water_delivery].freeze
   DRIVER_OPERATION_MODES = %w[sale_only operation].freeze
@@ -46,6 +47,7 @@ class Company < ApplicationRecord
   after_update :sync_historical_catalog!, if: :water_delivery?
 
   validates :name, :province_name, :time_zone, presence: true
+  validates :driver_app_short_name, length: { maximum: 16 }, allow_blank: true
   validates :business_type, inclusion: { in: BUSINESS_TYPES }
   validates :water_catalog_only, inclusion: { in: [ false ] }, unless: :water_delivery?
   validates :dynamic_delivery_enabled, inclusion: { in: [ true ] }, if: :water_catalog_only?

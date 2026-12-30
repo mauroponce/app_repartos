@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_150000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_153000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -117,6 +117,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_150000) do
     t.text "support_summary"
     t.boolean "driver_visit_only", default: false, null: false
     t.string "driver_operation_mode", default: "operation", null: false
+    t.string "driver_app_short_name"
     t.index ["demo"], name: "index_companies_on_single_demo", unique: true, where: "(demo = true)"
     t.index ["depot_locality_id"], name: "index_companies_on_depot_locality_id"
     t.check_constraint "NOT commercial_suggestions_enabled OR business_type::text = 'water_delivery'::text", name: "companies_commercial_suggestions_water_only"

@@ -6,19 +6,13 @@
     <%= hidden_field_tag :from_tracking, "1" if stop.pending_revisit? %>
     <% targets = @assign_targets + (stop.pending_revisit? ? @revisit_routes.map { |candidate| { label: candidate.display_name, value: "route:#{candidate.id}", color: candidate.driver_color } } : []) + (route ? [{ label: route.display_name, value: current, color: route.driver_color }] : []) %>
     <label class="sr-only" for="assignment-<%= stop.id %>">Repartidor de <%= stop.customer.display_name %></label>
-    <span class="inline-flex items-center gap-1">
-    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:<%= route&.driver_color || 'var(--muted)' %>;"></span>
     <%= select_tag :assign_target, options_for_select([["Sin asignar", ""]] + targets.uniq { |target| target[:value] }.map { |target| [target[:label], target[:value], { style: "color:#{target[:color] || 'inherit'}" }] }, current),
           id: "assignment-#{stop.id}", data: { action: "change->repartos#assignChanged", original: current },
           class: "rh-select text-[12px] min-h-[32px] py-1 max-w-[190px]" %>
-    </span>
     <% if local_assigns[:confirm] %>
       <button type="submit" class="btn-primary text-[11px] min-h-[28px]" hidden>Confirmar asignación</button>
     <% end %>
   <% end %>
 <% else %>
-  <span class="inline-flex items-center gap-1.5">
-    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:<%= route&.driver_color || 'var(--muted)' %>;"></span>
-    <%= route&.driver&.name || "Sin asignar" %>
-  </span>
+  <%= route&.driver&.name || "Sin asignar" %>
 <% end %>

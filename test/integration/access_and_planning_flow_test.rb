@@ -13,17 +13,109 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     @customer_b = @company_b.customers.create!(name: "Cliente Secreto B", street: "Laprida", locality: @loc)
   end
 
-  test "there is no public signup route and PWA manifest/SW respond" do
+  test "there is no public signup or company manifest" do
     get "/signup"
     assert_response :not_found
 
     get pwa_manifest_path
-    assert_response :success
-    assert_includes response.body, "RutaHoy Repartidores"
+    assert_response :unauthorized
 
     get pwa_service_worker_path
     assert_response :success
     assert_includes response.body, "rutahoy-shell"
+
+    get pwa_offline_shell_path
+    assert_response :success
+    assert_select "link[rel='manifest']", false
+  end
+
+  test "brand titles and driver manifest follow the authenticated company" do
+    sign_in_as(@admin_a)
+    get admin_planning_path
+    assert_response :success
+    assert_select "title", text: /Empresa A/
+    assert_select ".moduleLine-brand .rh-brand-name", text: "Empresa A"
+
+    get pwa_manifest_path
+    assert_response :forbidden
+
+    @company_a.update!(driver_app_short_name: "Aguas A")
+    sign_in_as(@driver_a)
+    get driver_today_path
+    assert_response :success
+    assert_select "title", text: "Repartidor · Empresa A"
+    assert_select "meta[name='apple-mobile-web-app-title'][content='Aguas A']"
+    get pwa_manifest_path
+    assert_response :success
+    manifest = JSON.parse(response.body)
+    assert_equal "Empresa A", manifest.fetch("name")
+    assert_equal "Aguas A", manifest.fetch("short_name")
+    assert_equal "/repartidor/hoy", manifest.fetch("id")
+    assert_equal "private, no-store", response.headers["Cache-Control"]
+    refute_includes response.body, "Empresa B"
+  end
+
+  test "super admin uploads and removes a company logo without exposing it to another company" do
+    @company_a.update_columns(depot_street: "Laprida", depot_locality_id: @loc.id)
+    image = Vips::Image.black(64, 64).new_from_image([ 20, 80, 170 ]).pngsave_buffer
+    file = Tempfile.new([ "logo", ".png" ])
+    file.binmode
+    file.write(image)
+    file.rewind
+
+    sign_in_as(@super_admin)
+    patch super_admin_company_path(@company_a), params: { company: { name: @company_a.name,
+      logo: Rack::Test::UploadedFile.new(file.path, "image/png") } }
+    assert_redirected_to super_admin_companies_path
+    assert @company_a.reload.logo.attached?
+    assert_match %r{\Acompany-logos/#{@company_a.id}/}, @company_a.logo.blob.key
+
+    sign_in_as(@driver_a)
+    logo_url = brand_logo_path(company_id: @company_a.id, size: :icon_192, v: @company_a.logo.blob.key)
+    get logo_url
+    assert_response :success
+    assert_equal "image/png", response.media_type
+    assert_equal 192, Vips::Image.new_from_buffer(response.body, "").width
+    get pwa_manifest_path(company_id: @company_a.id)
+    icons = JSON.parse(response.body).fetch("icons")
+    assert_equal 4, icons.size
+    assert_equal 2, icons.count { |icon| icon.fetch("purpose") == "maskable" }
+    assert icons.all? { |icon| icon.fetch("src").include?("v=") }
+    get pwa_manifest_path(company_id: @company_b.id)
+    assert_response :not_found
+    get brand_logo_path(company_id: @company_a.id, size: :icon_192, v: "stale")
+    assert_response :not_found
+
+    @driver_b = @company_b.users.create!(name: "Repartidor B", email_address: "driver_b@rutahoy.test", password: "password123", role: "driver")
+    sign_in_as(@driver_b)
+    get brand_logo_path(company_id: @company_b.id, size: :icon_192, v: @company_a.logo.blob.key)
+    assert_response :not_found
+    get pwa_manifest_path
+    assert_equal "Empresa B", JSON.parse(response.body).fetch("name")
+
+    patch super_admin_company_path(@company_a), params: { company: { name: "Intrusión" } }
+    assert_equal "Empresa A", @company_a.reload.name
+
+    sign_in_as(@super_admin)
+    patch super_admin_company_path(@company_a), params: { company: { name: @company_a.name, remove_logo: "1" } }
+    assert_redirected_to super_admin_companies_path
+    refute @company_a.reload.logo.attached?
+  ensure
+    file&.close!
+  end
+
+  test "super admin rejects an invalid logo without changing company data" do
+    file = Tempfile.new([ "logo", ".png" ])
+    file.write("no es una imagen")
+    file.rewind
+    sign_in_as(@super_admin)
+    patch super_admin_company_path(@company_a), params: { company: { name: "Otro nombre",
+      logo: Rack::Test::UploadedFile.new(file.path, "image/png") } }
+    assert_response :unprocessable_entity
+    assert_equal "Empresa A", @company_a.reload.name
+    refute @company_a.logo.attached?
+  ensure
+    file&.close!
   end
 
   test "super_admin can create a new company and initial admin" do

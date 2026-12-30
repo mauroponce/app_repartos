@@ -1,10 +1,10 @@
 <aside class="rh-side">
   <div class="rh-branding">
     <%= link_to (current_user.super_admin? ? super_admin_companies_path : admin_planning_path), class: "flex items-center gap-2 no-underline" do %>
-      <svg xmlns="http://www.w3.org/2000/svg" width="28" height="24" viewBox="-1 -1 122 102" aria-hidden="true">
+      <% if brand_identity.custom_logo? %><img src="<%= brand_identity.logo_url %>" alt="" class="w-7 h-6 object-contain shrink-0"><% else %><svg xmlns="http://www.w3.org/2000/svg" width="28" height="24" viewBox="-1 -1 122 102" aria-hidden="true">
         <path fill="var(--brand)" fill-rule="evenodd" d="M0 20Q0 14 5.5 12L36 1Q40 -0.45 44 1L76 12.5Q80 14 84 12.5L111.5 2.6Q120 -0.46 120 8.5V80Q120 86 114.5 88L84 99Q80 100.45 76 99L44 87.5Q40 86 36 87.5L8.5 97.4Q0 100.46 0 91.5ZM28.405 58.161L35.389 51.176A19.55 19.55 0 0 1 49.213 45.45H70.787A10.45 10.45 0 0 0 78.176 42.389L85.161 35.405A11.7 11.7 0 1 1 91.595 41.839L84.611 48.824A19.55 19.55 0 0 1 70.787 54.55H49.213A10.45 10.45 0 0 0 41.824 57.611L34.839 64.595A11.7 11.7 0 1 1 28.405 58.161Z" />
-      </svg>
-      <span class="rh-brand-wordmark font-bold text-[17px] tracking-tight" style="color:var(--text)">RutaHoy</span>
+      </svg><% end %>
+      <span class="rh-brand-wordmark font-bold text-[17px] tracking-tight truncate max-w-40" style="color:var(--text)" title="<%= brand_identity.name %>"><%= brand_identity.name %></span>
     <% end %>
     <button type="button" class="btn-icon" data-sidebar-target="toggleBtn" data-action="sidebar#toggle" title="Contraer menú" aria-label="Contraer menú">
       <%= lucide_icon("PanelLeftClose", size: 17) %>

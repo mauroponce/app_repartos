@@ -17,9 +17,9 @@ export default class extends Controller {
   static values = { payload: Object }
 
   connect() {
+    this.markers = []
     if (document.documentElement.hasAttribute("data-turbo-preview") || this.map) return
 
-    this.markers = []
     this.hoveredRouteId = null
     this.handleBeforeCache = () => this.teardownMap()
     document.addEventListener("turbo:before-cache", this.handleBeforeCache)
@@ -71,7 +71,7 @@ export default class extends Controller {
   }
 
   disconnect() {
-    document.removeEventListener("turbo:before-cache", this.handleBeforeCache)
+    if (this.handleBeforeCache) document.removeEventListener("turbo:before-cache", this.handleBeforeCache)
     this.teardownMap()
   }
 

@@ -3,6 +3,7 @@ Rails.application.routes.draw do
 
   # PWA endpoints
   get "manifest" => "pwa#manifest", as: :pwa_manifest, defaults: { format: :json }
+  get "brand/:company_id/logo/:size" => "brand_logos#show", as: :brand_logo
   get "service-worker" => "pwa#service_worker", as: :pwa_service_worker, defaults: { format: :js }
   get "repartidor/offline" => "pwa#offline_shell", as: :pwa_offline_shell
 
