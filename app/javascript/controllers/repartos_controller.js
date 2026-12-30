@@ -1,7 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
-  static targets = ["row", "search", "status", "count", "empty", "mapSection", "mapToggle", "tableToggle", "tableSection", "clearButton", "finishOrdering"]
+  static targets = ["row", "search", "status", "count", "empty", "zeroState", "filterPanel", "tableContent", "viewSwitch", "mapSection", "mapToggle", "tableToggle", "tableSection", "clearButton", "finishOrdering"]
 
   connect() {
     this.map = this.application.getControllerForElementAndIdentifier(this.element, "map")
@@ -30,7 +30,7 @@ export default class extends Controller {
     const link = event.target.closest("a[href]")
     if (!link || link.origin !== window.location.origin || link.pathname !== window.location.pathname) return
     const url = new URL(link.href)
-    if (this.mapSectionTarget.hidden) url.searchParams.delete("view")
+    if (this.view !== "map") url.searchParams.delete("view")
     else url.searchParams.set("view", "map")
     if (link.dataset.resetFilter || link.dataset.filterAction) {
       link.href = url.toString()
@@ -56,7 +56,7 @@ export default class extends Controller {
   retainDateFilters(event) {
     const form = event.target
     if (!(form instanceof HTMLFormElement) || form.method.toLowerCase() !== "get" || new URL(form.action).pathname !== window.location.pathname || !form.querySelector('input[name="date"]')) return
-    for (const [key, value] of [["search", this.searchTarget.value.trim()], ["visit_status", this.statusTarget.value], ["view", this.mapSectionTarget.hidden ? "" : "map"]]) {
+    for (const [key, value] of [["search", this.searchTarget.value.trim()], ["visit_status", this.statusTarget.value], ["view", this.view === "map" ? "map" : ""]]) {
       let input = form.querySelector(`input[name="${key}"]`)
       if (key === "view" && !value) {
         input?.remove()
@@ -90,11 +90,25 @@ export default class extends Controller {
       row.hidden = !matchesStatus || !row.dataset.search.includes(query)
       if (!row.hidden) ids.push(Number(row.dataset.stopId))
     }
-    this.countTarget.textContent = `${ids.length} de ${this.rowTargets.length} ${this.rowTargets.length === 1 ? "visita" : "visitas"}`
-    this.emptyTarget.hidden = ids.length > 0
+    const hasVisits = this.rowTargets.length > 0
+    this.countTarget.textContent = hasVisits ? `${ids.length} de ${this.rowTargets.length} ${this.rowTargets.length === 1 ? "visita" : "visitas"}` : ""
+    this.filterPanelTarget.hidden = !hasVisits
+    this.tableContentTarget.hidden = !hasVisits || ids.length === 0
+    this.viewSwitchTarget.hidden = !hasVisits
+    this.zeroStateTarget.hidden = hasVisits
+    this.emptyTarget.hidden = !hasVisits || ids.length > 0
     this.clearButtonTarget.hidden = !query && !status
     this.map?.showStops(ids)
     this.application.getControllerForElementAndIdentifier(this.tableSectionTarget, "planning-bulk")?.toggle()
+    if (this.view === "map") {
+      const hasVisibleVisits = ids.length > 0
+      this.mapSectionTarget.hidden = !hasVisibleVisits
+      this.tableSectionTarget.hidden = hasVisibleVisits
+      if (hasVisibleVisits) requestAnimationFrame(() => this.map?.map?.resize())
+    } else {
+      this.mapSectionTarget.hidden = true
+      this.tableSectionTarget.hidden = false
+    }
     if (updateUrl) {
       const url = new URL(window.location.href)
       for (const [key, value] of [["search", this.searchTarget.value.trim()], ["visit_status", status]]) {
@@ -106,8 +120,10 @@ export default class extends Controller {
   }
 
   showMap() {
-    this.mapSectionTarget.hidden = false
-    this.tableSectionTarget.hidden = true
+    this.view = "map"
+    const hasVisibleVisits = this.rowTargets.some(row => !row.hidden)
+    this.mapSectionTarget.hidden = !hasVisibleVisits
+    this.tableSectionTarget.hidden = hasVisibleVisits
     this.mapToggleTarget.setAttribute("aria-pressed", "true")
     this.tableToggleTarget.setAttribute("aria-pressed", "false")
     this.updateViewUrl("map")
@@ -116,6 +132,7 @@ export default class extends Controller {
   }
 
   showTable() {
+    this.view = "table"
     this.mapSectionTarget.hidden = true
     this.tableSectionTarget.hidden = false
     this.mapToggleTarget.setAttribute("aria-pressed", "false")
@@ -390,7 +407,7 @@ export default class extends Controller {
     nextRows.querySelectorAll('[data-planning-bulk-target="checkbox"]').forEach((checkbox) => { checkbox.checked = selectedIds.has(checkbox.value) })
 
     for (const selector of ["#repartos-indicators", ".rh-control-attention", ".rh-control-header", ".rh-pane-top",
-      ".rh-control-selector", ".rh-control-context", ".rh-map-legend", "#repartos-issues",
+      ".rh-control-selector", ".rh-control-context", ".rh-control-zero", ".rh-map-legend", "#repartos-issues",
       "#repartos-skipped", "#repartos-transfer", ".rh-control-table thead", ".rh-bulk-bar"]) {
       const current = document.querySelector(selector)
       const next = doc.querySelector(selector)
@@ -419,7 +436,7 @@ export default class extends Controller {
     const payload = doc.querySelector("[data-map-payload-value]")?.getAttribute("data-map-payload-value")
     if (payload && this.map) this.map.setPayload(JSON.parse(payload))
     this.applyFilters(false)
-    this.mapSectionTarget.hidden ? this.showTable() : this.showMap()
+    this.view === "map" ? this.showMap() : this.showTable()
     this.renderOrdering()
   }
 }

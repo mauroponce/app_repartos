@@ -1,6 +1,6 @@
 module IntelligentReports
   class Source
-    CLOSED_STATUSES = %w[delivered partially_delivered no_purchase not_delivered rescheduled].freeze
+    CLOSED_STATUSES = %w[visited delivered partially_delivered no_purchase not_delivered rescheduled].freeze
     attr_reader :company, :from, :to, :range
 
     def initialize(company:, from:, to:)

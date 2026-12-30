@@ -21,9 +21,9 @@
         <%= lucide_icon("RefreshCw", size: 14) %>
         <span data-driver-pwa-target="pendingBadge">Comprobando…</span>
       </button>
-      <%= button_to session_path, method: :delete, authenticity_token: !@offline_shell, class: "driver-avatar", title: "Cerrar sesión", aria: { label: "Cerrar sesión" }, form: { data: { action: "submit->driver-pwa#beforeLogout" } } do %>
+      <button type="button" class="driver-avatar" title="Perfil y más opciones" aria-label="Perfil y más opciones" data-action="driver-pwa#showMore">
         <span data-driver-pwa-target="avatar"><%= current_user.name.to_s.split.first(2).map { |part| part[0] }.join.upcase %></span>
-      <% end %>
+      </button>
     </div>
   </header>
 
@@ -136,10 +136,15 @@
             <label class="rh-field"><span>Localidad</span><select class="rh-select" required data-driver-pwa-target="newCustomerLocality" data-action="change->driver-pwa#showNewCustomerMatches"></select></label>
           </div>
           <label class="rh-field"><span>Teléfono (opcional)</span><input type="tel" class="rh-input" autocomplete="tel" data-driver-pwa-target="newCustomerPhone" data-action="input->driver-pwa#showNewCustomerMatches"></label>
-          <label class="rh-field"><span>Piso, departamento o referencia (opcional)</span><input class="rh-input" data-driver-pwa-target="newCustomerDetails"></label>
-          <label class="rh-field"><span>Observaciones (opcional)</span><textarea rows="2" class="rh-textarea" data-driver-pwa-target="newCustomerNotes"></textarea></label>
-          <div class="grid grid-cols-2 gap-2"><button type="button" class="btn-ghost min-h-[42px]" data-action="driver-pwa#geocodeNewCustomer">Buscar en el mapa</button><button type="button" class="btn-ghost min-h-[42px]" data-action="driver-pwa#locateNewCustomer">Usar mi ubicación</button></div>
-          <div class="text-[12px]" style="color:var(--muted);" data-driver-pwa-target="newCustomerLocationStatus">Podés guardar sin ubicación.</div>
+          <details class="driver-optional-fields">
+            <summary>Más datos del cliente</summary>
+            <div class="space-y-3 mt-3">
+              <label class="rh-field"><span>Piso, departamento o referencia (opcional)</span><input class="rh-input" data-driver-pwa-target="newCustomerDetails"></label>
+              <label class="rh-field"><span>Observaciones (opcional)</span><textarea rows="2" class="rh-textarea" data-driver-pwa-target="newCustomerNotes"></textarea></label>
+              <div class="grid grid-cols-2 gap-2"><button type="button" class="btn-ghost min-h-[42px]" data-action="driver-pwa#geocodeNewCustomer">Buscar en el mapa</button><button type="button" class="btn-ghost min-h-[42px]" data-action="driver-pwa#locateNewCustomer">Usar mi ubicación</button></div>
+              <div class="text-[12px]" style="color:var(--muted);" data-driver-pwa-target="newCustomerLocationStatus">Podés guardar sin ubicación.</div>
+            </div>
+          </details>
           <div data-driver-pwa-target="newCustomerMatches" class="driver-opportunity-customers" aria-live="polite"></div>
         </div>
         <div data-driver-pwa-target="newCustomerNext" hidden class="space-y-3">
@@ -182,13 +187,16 @@
 
   <nav aria-label="Navegación del repartidor" class="fixed bottom-0 left-0 right-0 z-20 border-t flex justify-center" style="background:var(--surface);border-color:var(--stroke);padding-bottom:env(safe-area-inset-bottom);">
     <div class="flex w-full max-w-lg p-1 gap-1">
-      <% [["stops", "Lista", "List"], ["map", "Mapa", "Map"], ["issues", "Incidencias", "CircleAlert"]].each do |section, label, icon| %>
+      <% [["stops", "Visitas", "List"], ["map", "Mapa", "Map"], ["add", "Agregar", "Plus"], ["more", "Más", "Menu"]].each do |section, label, icon| %>
         <button type="button" data-action="driver-pwa#selectSection" data-section="<%= section %>" class="driver-nav flex-1 rounded-lg py-1 text-[11px] font-semibold flex flex-col items-center gap-0.5" aria-pressed="false">
           <%= lucide_icon(icon, size: 19) %><span><%= label %></span><b class="driver-incident-count" hidden></b>
         </button>
       <% end %>
     </div>
   </nav>
+
+  <%= button_to "Cerrar sesión", session_path, method: :delete, authenticity_token: !@offline_shell,
+    form: { id: "driver-logout-form", hidden: true, data: { action: "submit->driver-pwa#beforeLogout" } } %>
 
   <%# ---- Modal de cierre de parada (offline-first) ---- %>
   <dialog data-driver-pwa-target="closeDialog"

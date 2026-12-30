@@ -82,6 +82,7 @@ module Driver
                 customer_id: stop.customer_id,
                 position: stop.position,
                 status: stop.status,
+                visit_version: stop.updated_at.iso8601(6),
                 postponed_at: stop.postponed_at&.iso8601,
                 postponement_reason: stop.postponement_reason,
                 postponement_time: stop.postponement_time,

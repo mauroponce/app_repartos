@@ -102,7 +102,7 @@ module Admin
           "transfer" => grouped.fetch([ "transfer", "confirmed" ], 0.to_d),
           "transfer_pending" => grouped.fetch([ "transfer", "pending" ], 0.to_d)
         }
-        summary[:attended] = counts.fetch("delivered", 0) + counts.fetch("partially_delivered", 0) + counts.fetch("no_purchase", 0)
+        summary[:attended] = counts.fetch("visited", 0) + counts.fetch("delivered", 0) + counts.fetch("partially_delivered", 0) + counts.fetch("no_purchase", 0)
         summary[:pending_transfers] = by_method["transfer_pending"]
         summary[:sales_total] = Water::ProductSales.new(company: current_company, stops: stops).total
         summary[:collected_total] = by_method["cash"] + by_method["transfer"]

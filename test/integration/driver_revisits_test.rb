@@ -102,6 +102,7 @@ class DriverRevisitsTest < ActionDispatch::IntegrationTest
       operation_id: SecureRandom.uuid, action: "postpone_stop", payload: { stop_id: stop.id }
     }).call
     assert_equal "applied", result.operation.status
+    assert_equal "in_progress", route.reload.status
     assert_equal 2, stop.reload.delivery_attempts.count
     assert_equal 2, stop.deliveries.count
     assert_equal "pending", stop.status

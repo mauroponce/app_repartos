@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_110100) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_120300) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -895,6 +895,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_110100) do
     t.bigint "returnable_container_type_id"
     t.integer "containers_per_unit"
     t.boolean "container_snapshot_known", default: false, null: false
+    t.boolean "requested", default: false, null: false
     t.index ["company_id", "product_id"], name: "index_stop_product_lines_on_company_id_and_product_id"
     t.index ["company_id", "stop_id", "product_id"], name: "index_stop_product_lines_unique", unique: true
     t.index ["company_id"], name: "index_stop_product_lines_on_company_id"
@@ -962,7 +963,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_110100) do
     t.boolean "catalog_only", default: false, null: false
     t.boolean "assignment_locked", default: false, null: false
     t.boolean "time_window_locked", default: false, null: false
+    t.uuid "creation_key"
     t.index ["closed_by_id"], name: "index_stops_on_closed_by_id"
+    t.index ["company_id", "creation_key"], name: "index_stops_on_company_id_and_creation_key", unique: true, where: "(creation_key IS NOT NULL)"
     t.index ["company_id", "id"], name: "index_stops_on_company_id_and_id", unique: true
     t.index ["company_id", "scheduled_date", "customer_schedule_id"], name: "index_stops_unique_daily_schedule", unique: true, where: "(customer_schedule_id IS NOT NULL)"
     t.index ["company_id", "scheduled_date", "delivery_route_id"], name: "idx_on_company_id_scheduled_date_delivery_route_id_31b4899cef"
@@ -977,7 +980,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_110100) do
     t.check_constraint "failure_reason IS NULL OR (failure_reason::text = ANY (ARRAY['absent'::character varying::text, 'closed'::character varying::text, 'rejected'::character varying::text, 'address_not_found'::character varying::text, 'other'::character varying::text]))", name: "stops_valid_failure_reason"
     t.check_constraint "payment_method IS NULL OR (payment_method::text = ANY (ARRAY['cash'::character varying::text, 'transfer'::character varying::text, 'check'::character varying::text, 'other'::character varying::text]))", name: "stops_valid_payment_method"
     t.check_constraint "postponement_count >= 0", name: "stops_nonnegative_postponement_count"
-    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'delivered'::character varying, 'no_purchase'::character varying, 'partially_delivered'::character varying, 'not_delivered'::character varying, 'rescheduled'::character varying, 'skipped'::character varying]::text[])", name: "stops_valid_status"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'visited'::character varying, 'delivered'::character varying, 'no_purchase'::character varying, 'partially_delivered'::character varying, 'not_delivered'::character varying, 'rescheduled'::character varying, 'skipped'::character varying]::text[])", name: "stops_valid_status"
     t.check_constraint "time_window_mode::text = ANY (ARRAY['any'::character varying::text, 'morning'::character varying::text, 'afternoon'::character varying::text, 'preferred'::character varying::text, 'window'::character varying::text])", name: "stops_valid_time_window_mode"
     t.check_constraint "water_plan_source::text = ANY (ARRAY['manual'::character varying, 'automatic'::character varying]::text[])", name: "stops_valid_water_plan_source"
     t.check_constraint "water_planned_20l >= 0 AND water_planned_12l >= 0 AND water_delivered_20l >= 0 AND water_delivered_12l >= 0 AND water_returned_20l >= 0 AND water_returned_12l >= 0 AND water_pending_20l_count >= 0 AND water_pending_12l_count >= 0 AND (water_unit_price_20l IS NULL OR water_unit_price_20l >= 0::numeric) AND (water_unit_price_12l IS NULL OR water_unit_price_12l >= 0::numeric)", name: "stops_valid_water_quantities"
@@ -1121,7 +1124,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_110100) do
     t.index ["resolved_by_id"], name: "index_sync_operations_on_resolved_by_id"
     t.index ["stop_id"], name: "index_sync_operations_on_stop_id"
     t.index ["user_id"], name: "index_sync_operations_on_user_id"
-    t.check_constraint "action::text = ANY (ARRAY['close_stop'::character varying, 'postpone_stop'::character varying, 'start_route'::character varying, 'finish_route'::character varying, 'create_order'::character varying, 'create_sale'::character varying, 'collect_payment'::character varying, 'create_customer'::character varying, 'create_schedule'::character varying, 'replenish_load'::character varying, 'mark_commercial_opportunity'::character varying]::text[])", name: "sync_operations_valid_action"
+    t.check_constraint "action::text = ANY (ARRAY['close_stop'::character varying, 'confirm_visit'::character varying, 'reopen_visit'::character varying, 'postpone_stop'::character varying, 'start_route'::character varying, 'finish_route'::character varying, 'create_order'::character varying, 'create_sale'::character varying, 'collect_payment'::character varying, 'create_customer'::character varying, 'create_schedule'::character varying, 'replenish_load'::character varying, 'mark_commercial_opportunity'::character varying]::text[])", name: "sync_operations_valid_action"
     t.check_constraint "status::text = ANY (ARRAY['applied'::character varying::text, 'conflict'::character varying::text, 'rejected'::character varying::text])", name: "sync_operations_valid_status"
   end
 

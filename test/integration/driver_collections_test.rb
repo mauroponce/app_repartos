@@ -17,6 +17,7 @@ class DriverCollectionsTest < ActionDispatch::IntegrationTest
   test "cobra sin visita ni venta y suma efectivo a la rendición" do
     result = collect(cash: "2000")
     assert_equal "applied", result.operation.status, result.operation.error_message
+    assert_equal "in_progress", @route.reload.status
     payment = @customer.water_payments.sole
     assert_nil payment.stop_id
     assert_equal @route.id, payment.delivery_route_id

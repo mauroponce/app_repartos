@@ -50,6 +50,11 @@ module DriverSync
             actor: @user, source: "driver", delivery_route: route, sync_operation: @sync_operation,
             reference: @payload["reference"].to_s.strip.presence).call
         end
+        if route.status == "published"
+          route.update!(status: "in_progress", started_at: @sync_operation.client_recorded_at || Time.current)
+          route.record_event!(kind: "started", description: "Recorrido iniciado por #{@user.name}",
+            actor: @user, occurred_at: route.started_at)
+        end
       end
     rescue ArgumentError, TypeError
       raise InvalidCollection, "Ingresá importes válidos con hasta dos decimales."

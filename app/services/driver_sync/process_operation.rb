@@ -13,7 +13,7 @@ module DriverSync
     def call
       op_id = @params["operation_id"].to_s.strip
       raise ArgumentError, "operation_id es obligatorio" if op_id.blank?
-      requires_uuid = %w[postpone_stop create_order create_sale collect_payment create_customer create_schedule replenish_load mark_commercial_opportunity].include?(@params["action"].to_s) ||
+      requires_uuid = %w[confirm_visit reopen_visit postpone_stop create_order create_sale collect_payment create_customer create_schedule replenish_load mark_commercial_opportunity].include?(@params["action"].to_s) ||
         (@params["payload"].is_a?(Hash) && @params["payload"]["payload_version"] == 3)
       if requires_uuid && !op_id.match?(/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i)
         raise ArgumentError, "operation_id debe ser un UUID válido"
@@ -51,6 +51,10 @@ module DriverSync
           end
         when "postpone_stop"
           apply_postpone_stop(sync_op, payload, client_time)
+        when "confirm_visit"
+          apply_confirm_visit(sync_op, payload, client_time)
+        when "reopen_visit"
+          apply_reopen_visit(sync_op, payload)
         when "create_order", "create_sale"
           apply_opportunity(sync_op, payload, action, client_time)
         when "collect_payment"
@@ -126,6 +130,80 @@ module DriverSync
 
     private
 
+    def apply_confirm_visit(sync_op, payload, client_time)
+      stop = @company.stops.find_by(id: payload["stop_id"])
+      unless stop
+        sync_op.status = "rejected"
+        sync_op.error_message = "La visita ya no está disponible."
+        return
+      end
+
+      stop.lock!
+      route = stop.delivery_route
+      sync_op.stop = stop
+      sync_op.delivery_route = route
+      unless route && route.driver_id == @user.id
+        sync_op.status = "rejected"
+        sync_op.error_message = "La visita fue reasignada. Actualizá la jornada."
+        return
+      end
+      route.lock!
+      return if reject_future_route(sync_op, route)
+      unless route.status.in?(%w[published in_progress]) && stop.status == "pending" && stop.postponed_at.nil?
+        sync_op.status = "conflict"
+        sync_op.error_message = "La visita cambió o tiene un repaso pendiente. Actualizá la jornada."
+        return
+      end
+      unless payload["visit_version"].to_s == stop.updated_at.iso8601(6)
+        sync_op.status = "conflict"
+        sync_op.error_message = "La visita cambió desde que la descargaste. Revisala antes de confirmar."
+        return
+      end
+
+      event_time = client_time || Time.current
+      stop.update!(status: "visited", completed_at: event_time, closed_by: @user)
+      if route.status == "published"
+        route.update!(status: "in_progress", started_at: event_time)
+        route.record_event!(kind: "started", description: "Recorrido iniciado por #{@user.name}", actor: @user, occurred_at: event_time)
+      end
+      if route.stops.where(status: "pending").none?
+        route.update!(status: "completed", completed_at: event_time)
+        route.record_event!(kind: "completed", description: "Todas las visitas resueltas por #{@user.name}", actor: @user, occurred_at: event_time)
+      end
+      sync_op.status = "applied"
+    end
+
+    def apply_reopen_visit(sync_op, payload)
+      stop = @company.stops.find_by(id: payload["stop_id"])
+      unless stop
+        sync_op.status = "rejected"
+        sync_op.error_message = "La visita ya no está disponible."
+        return
+      end
+      stop.lock!
+      route = stop.delivery_route
+      sync_op.stop = stop
+      sync_op.delivery_route = route
+      unless route && route.driver_id == @user.id && stop.closed_by_id == @user.id
+        sync_op.status = "rejected"
+        sync_op.error_message = "La visita ya no está asignada a tu recorrido."
+        return
+      end
+      route.lock!
+      if stop.status != "visited" || route.status == "cancelled" || route.route_reconciliation.present? ||
+          payload["visit_version"].to_s != stop.updated_at.iso8601(6)
+        sync_op.status = "conflict"
+        sync_op.error_message = "La visita cambió o el recorrido ya fue rendido. Pedí la corrección a administración."
+        return
+      end
+      stop.update!(status: "pending", completed_at: nil, closed_by: nil)
+      if route.status == "completed"
+        route.update!(status: "in_progress", completed_at: nil)
+        route.record_event!(kind: "stop_corrected", description: "Visita reabierta por #{@user.name}", actor: @user)
+      end
+      sync_op.status = "applied"
+    end
+
     def apply_postpone_stop(sync_op, payload, client_time)
       stop = @company.stops.find_by(id: payload["stop_id"])
       unless stop
@@ -175,6 +253,11 @@ module DriverSync
       stop.update_columns(position: next_position, postponed_at: client_time || Time.current,
         postponement_reason: reason, postponement_time: suggested.presence,
         postponement_count: stop.postponement_count + 1)
+      if route.status == "published"
+        event_time = client_time || Time.current
+        route.update!(status: "in_progress", started_at: event_time)
+        route.record_event!(kind: "started", description: "Recorrido iniciado por #{@user.name}", actor: @user, occurred_at: event_time)
+      end
       sync_op.status = "applied"
     end
 

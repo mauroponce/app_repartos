@@ -1,6 +1,6 @@
 <% catalog_only_visit = stop.new_record? ? current_company.water_catalog_only? : stop.catalog_only? %>
-<%= form_with model: [ :admin, stop ], data: { turbo_frame: "_top", controller: (current_company.water_enabled? ? "water-stop" : nil) }, class: "flex flex-col flex-1 min-h-0" do |f| %>
-  <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+<%= form_with model: [ :admin, stop ], data: { turbo_frame: "_top", controller: "visit-form", visit_form_url_value: suggestions_admin_stops_path, visit_form_preferred_target_value: @preferred_target, visit_form_manual_target_value: stop.errors.any? && params.key?(:assign_target) }, class: "flex flex-col flex-1 min-h-0" do |f| %>
+  <div class="flex-1 overflow-y-auto px-5 py-4 space-y-3">
     <% if stop.errors.any? %>
       <div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
         <%= stop.errors.full_messages.to_sentence %>
@@ -8,56 +8,77 @@
     <% end %>
 
     <% if stop.new_record? %>
-      <label class="rh-field">
-        <span>Cliente</span>
-        <%= f.select :customer_id,
-              options_for_select(@customers.map { |c| [ "#{c.display_name} — #{c.full_address}", c.id, { data: { water_20l: c.water_usual_20l, water_12l: c.water_usual_12l } } ] }, stop.customer_id),
-              { include_blank: "Seleccionar cliente…" }, required: true, class: "rh-select",
-              data: { action: "change->water-stop#customerChanged", water_stop_target: "customer" } %>
-      </label>
+      <%= hidden_field_tag :creation_key, @creation_key %>
+      <%= hidden_field_tag :return_to, params[:return_to] if params[:return_to].present? %>
+      <div class="relative rh-field">
+        <label for="visit-customer-search">Cliente</label>
+        <%= f.hidden_field :customer_id, data: { visit_form_target: "customerId" } %>
+        <input id="visit-customer-search" type="search" class="rh-input" autocomplete="off" placeholder="Buscar nombre, domicilio o teléfono" value="<%= @selected_customer&.display_name %>" data-visit-form-target="search" data-action="input->visit-form#search keydown->visit-form#searchKeydown" aria-autocomplete="list" aria-controls="visit-customer-options" aria-expanded="false" required>
+        <div id="visit-customer-options" class="hidden absolute z-30 left-0 right-0 mt-1 max-h-56 overflow-y-auto rh-card shadow-lg" role="listbox" data-visit-form-target="results"></div>
+        <span class="text-[12px]" style="color:var(--muted);" data-visit-form-target="address"><%= @selected_customer&.full_address %></span>
+      </div>
 
       <label class="rh-field">
         <span>Fecha</span>
-        <%= f.date_field :scheduled_date, required: true, class: "rh-input" %>
+        <%= f.date_field :scheduled_date, required: true, class: "rh-input", data: { visit_form_target: "date", action: "change->visit-form#refresh" } %>
       </label>
     <% end %>
 
     <label class="rh-field">
-      <span>Repartidor (opcional)</span>
+      <span>Repartidor sugerido</span>
       <% if stop.new_record? %>
-        <% absent_ids = current_company.driver_absences.covering_date(stop.scheduled_date || @date).pluck(:driver_id) %>
-        <% targets = @routes.select { |route| (route.editable? || route.status == "in_progress") && (route.driver.nil? || route.driver.active?) && !absent_ids.include?(route.driver_id) }.map { |route| [route.driver&.name || route.display_name, "route:#{route.id}"] } %>
-        <% assigned_driver_ids = @routes.filter_map(&:driver_id) %>
-        <% targets += current_company.active_drivers.order(:name).reject { |driver| assigned_driver_ids.include?(driver.id) || absent_ids.include?(driver.id) }.map { |driver| [driver.name, "driver:#{driver.id}"] } %>
-        <%= select_tag :assign_target, options_for_select([["Dejar sin asignar", ""]] + targets, @assign_target || params[:assign_target]), class: "rh-select" %>
+        <%= select_tag :assign_target, options_for_select([["Dejar sin asignar", ""]] + @visit_defaults.targets, @assign_target), class: "rh-select", data: { visit_form_target: "target", action: "change->visit-form#targetChanged" } %>
+        <span class="text-[12px]" style="color:var(--muted);" data-visit-form-target="targetHint"><%= "Habitual" if @visit_defaults.usual_target?(@assign_target) %></span>
       <% else %>
         <%= f.select :delivery_route_id, options_from_collection_for_select(@routes, :id, :display_name, stop.delivery_route_id), { include_blank: "Dejar sin asignar" }, class: "rh-select" %>
       <% end %>
     </label>
 
-    <div class="pt-3 border-t space-y-3" style="border-color:var(--stroke);">
-      <div class="text-[12px] font-bold uppercase tracking-wider" style="color:var(--muted);"><%= catalog_only_visit ? "Productos de la visita" : current_company.water_delivery? ? "Bidones de la visita" : "Mercadería y cobranza (opcional)" %></div>
+    <% if stop.new_record? %>
+      <div class="text-[12px] <%= 'hidden' unless @duplicate_stop %>" style="color:var(--amber);" data-visit-form-target="duplicate">
+        Ya hay una visita para esta fecha. <a href="<%= admin_stop_path(@duplicate_stop) if @duplicate_stop %>" data-turbo-frame="drawer" class="underline" data-visit-form-target="duplicateLink">Abrir visita</a>
+        <label class="block mt-1"><%= check_box_tag :allow_additional_visit, "1", params[:allow_additional_visit] == "1", data: { visit_form_target: "additional" } %> Agregar otra visita igualmente</label>
+      </div>
+    <% end %>
+
+    <details class="pt-2 border-t" style="border-color:var(--stroke);" data-visit-form-target="productDetails" data-action="toggle->visit-form#productDetailsChanged" <%= 'open' if stop.persisted? || params[:new_products].present? || params.dig(:stop, :water_demand_confirmed) == '1' %>>
+      <summary class="cursor-pointer text-[13px] font-semibold py-1"><%= current_company.water_delivery? ? "+ Agregar pedido" : "+ Agregar mercadería" %></summary>
+      <div class="space-y-3 pt-2">
 
       <% if catalog_only_visit %>
         <div class="rh-card p-3 space-y-2">
-          <div class="font-semibold text-[13px]">Productos previstos</div>
-          <p class="text-[12px]" style="color:var(--muted);">Se cargan los consumos habituales del cliente. Podés sumar un producto para esta visita.</p>
-          <% if stop.new_record? %>
-            <label class="rh-field"><span>Producto adicional</span><%= select_tag :new_product_id, options_from_collection_for_select(current_company.products.where(active: true).order(:position, :name), :id, :name, params[:new_product_id]), include_blank: "Ninguno", class: "rh-select" %></label>
-            <label class="rh-field"><span>Cantidad</span><%= number_field_tag :new_product_quantity, params[:new_product_quantity] || 1, min: 1, step: 1, class: "rh-input" %></label>
-          <% end %>
+          <p class="text-[12px]" style="color:var(--muted);">El consumo habitual se usa como previsión. Agregá sólo productos solicitados para esta visita.</p>
         </div>
       <% elsif current_company.water_enabled? %>
         <div class="rh-card p-3 space-y-2">
           <div class="font-semibold text-[13px]">Bidones previstos</div>
           <div class="grid grid-cols-2 gap-3">
-            <% if current_company.water_sizes.include?(20) %><label class="rh-field"><span>20 L · <%= stop.new_record? && current_company.water_delivery? ? "precio según cliente" : "#{format_ars(stop.water_unit_price_20l || current_company.water_price_20l)} c/u" %></span><%= f.number_field :water_planned_20l, min: 0, step: 1, class: "rh-input", data: { water_stop_target: "planned20" } %></label><% end %>
-            <% if current_company.water_sizes.include?(12) %><label class="rh-field"><span>12 L · <%= stop.new_record? && current_company.water_delivery? ? "precio según cliente" : "#{format_ars(stop.water_unit_price_12l || current_company.water_price_12l)} c/u" %></span><%= f.number_field :water_planned_12l, min: 0, step: 1, class: "rh-input", data: { water_stop_target: "planned12" } %></label><% end %>
+            <% if current_company.water_sizes.include?(20) %><label class="rh-field"><span>20 L · <%= stop.new_record? && current_company.water_delivery? ? "precio según cliente" : "#{format_ars(stop.water_unit_price_20l || current_company.water_price_20l)} c/u" %></span><%= f.number_field :water_planned_20l, min: 0, step: 1, class: "rh-input", data: { visit_form_target: "planned20" } %></label><% end %>
+            <% if current_company.water_sizes.include?(12) %><label class="rh-field"><span>12 L · <%= stop.new_record? && current_company.water_delivery? ? "precio según cliente" : "#{format_ars(stop.water_unit_price_12l || current_company.water_price_12l)} c/u" %></span><%= f.number_field :water_planned_12l, min: 0, step: 1, class: "rh-input", data: { visit_form_target: "planned12" } %></label><% end %>
           </div>
           <% if current_company.water_delivery? %>
-            <p class="text-[12px]" style="color:var(--muted);">Esta cantidad es una previsión. La venta se registra cuando se entregan los bidones.</p>
+            <p class="text-[12px]" style="color:var(--muted);">Estas cantidades son una previsión. La venta se registra al entregar.</p>
             <label class="text-[12px]"><%= f.check_box :water_demand_confirmed %> El cliente confirmó esta cantidad para la visita</label>
           <% end %>
+        </div>
+      <% end %>
+
+      <% if stop.new_record? && current_company.water_delivery? && current_company.dynamic_delivery_enabled? %>
+        <% products = current_company.products.where(active: true) %>
+        <% products = products.where(historical_key: nil) unless catalog_only_visit %>
+        <div class="rh-card p-3 space-y-2">
+          <div data-visit-form-target="productRows" class="space-y-2">
+            <% product_entries = params[:new_products].is_a?(Array) ? params[:new_products].first(10).select { |entry| entry.is_a?(Hash) || entry.is_a?(ActionController::Parameters) } : [] %>
+            <% (product_entries.presence || [{}]).each do |entry| %>
+              <div class="flex flex-wrap gap-2 items-end" data-product-row>
+                <label class="rh-field flex-1 min-w-[150px]"><span>Producto solicitado</span><%= select_tag "new_products[][product_id]", options_from_collection_for_select(products.order(:position, :name), :id, :name, entry[:product_id]), include_blank: "Seleccionar…", class: "rh-select", data: { action: "change->visit-form#productChanged" } %></label>
+                <label class="rh-field w-20"><span>Cantidad</span><%= number_field_tag "new_products[][quantity]", entry[:quantity], min: 1, max: 2147483647, step: 1, class: "rh-input", disabled: entry[:product_id].blank? %></label>
+                <button type="button" class="btn-icon" aria-label="Quitar producto" data-action="visit-form#removeProduct">×</button>
+                <span class="hidden w-full text-[12px]" style="color:var(--muted);" data-product-price></span>
+              </div>
+            <% end %>
+          </div>
+          <button type="button" class="btn-link text-[12px]" data-action="visit-form#addProduct">+ Otro producto</button>
         </div>
       <% end %>
 
@@ -70,7 +91,7 @@
           <div class="rh-card p-3 space-y-2">
             <div class="font-semibold text-[13px]">Otros productos previstos</div>
             <% prepared.each do |line| %>
-              <label class="rh-field"><span><%= line.product_name %> · <%= water_product_unit(line.sale_unit) %> · <%= line.unit_price.nil? ? "precio sin configurar" : number_to_currency(line.unit_price, unit: "$", separator: ",", delimiter: ".", precision: 2) %></span><%= number_field_tag "product_quantities[#{line.id}]", line.planned_quantity, min: 0, max: 2147483647, step: 1, class: "rh-input" %></label>
+              <label class="rh-field"><span><%= line.product_name %> · <%= line.requested? ? 'Pedido' : 'Previsión' %> · <%= water_product_unit(line.sale_unit) %> · <%= line.unit_price.nil? ? "precio sin configurar" : number_to_currency(line.unit_price, unit: "$", separator: ",", delimiter: ".", precision: 2) %></span><%= number_field_tag "product_quantities[#{line.id}]", line.planned_quantity, min: 0, max: 2147483647, step: 1, class: "rh-input" %></label>
             <% end %>
           </div>
         <% end %>
@@ -116,37 +137,35 @@
         </label>
       </div>
       <% end %>
-    </div>
+      </div>
+    </details>
 
-    <div class="pt-3 border-t space-y-3" style="border-color:var(--stroke);">
-      <div class="text-[12px] font-bold uppercase tracking-wider" style="color:var(--muted);">Ventana horaria</div>
+    <details class="pt-2 border-t" style="border-color:var(--stroke);" <%= 'open' if stop.persisted? && stop.time_window_mode != 'any' || params.dig(:stop, :time_window_mode).present? %>>
+      <summary class="cursor-pointer text-[13px] font-semibold py-1">Preferencia horaria <span class="font-normal text-[12px]" style="color:var(--muted);" data-visit-form-target="timeLabel"><%= stop.new_record? ? @visit_defaults.time_label : stop.effective_time_window_label %></span></summary>
+      <div class="space-y-2 pt-2">
       <label class="rh-field">
         <span>Preferencia</span>
-        <%= f.select :time_window_mode,
-              TimeWindowable::TIME_WINDOW_LABELS.map { |k, v| [ v, k ] },
-              (stop.new_record? ? { include_blank: "Usar horario del cliente" } : {}),
-              class: "rh-select" %>
+        <% if stop.new_record? %>
+          <%= select_tag "stop[time_window_mode]", options_for_select([["Usar preferencia habitual", ""]] + TimeWindowable::TIME_WINDOW_LABELS.map { |k, v| [ v, k ] }, params.dig(:stop, :time_window_mode).to_s), class: "rh-select", data: { visit_form_target: "mode", action: "change->visit-form#modeChanged" } %>
+        <% else %>
+          <%= f.select :time_window_mode, TimeWindowable::TIME_WINDOW_LABELS.map { |k, v| [ v, k ] }, {}, class: "rh-select", data: { visit_form_target: "mode", action: "change->visit-form#modeChanged" } %>
+        <% end %>
       </label>
-      <div class="grid grid-cols-3 gap-2">
-        <label class="rh-field">
-          <span>Hora pref.</span>
-          <%= f.time_field :preferred_time, value: stop.preferred_time&.strftime("%H:%M"), class: "rh-input" %>
-        </label>
-        <label class="rh-field">
-          <span>Desde</span>
-          <%= f.time_field :window_start, value: stop.window_start&.strftime("%H:%M"), class: "rh-input" %>
-        </label>
-        <label class="rh-field">
-          <span>Hasta</span>
-          <%= f.time_field :window_end, value: stop.window_end&.strftime("%H:%M"), class: "rh-input" %>
-        </label>
+      <label class="rh-field" data-time-mode="preferred">
+        <span>Hora preferida</span>
+        <%= f.time_field :preferred_time, value: stop.preferred_time&.strftime("%H:%M"), class: "rh-input" %>
+      </label>
+      <div class="grid grid-cols-2 gap-2" data-time-mode="window">
+        <label class="rh-field"><span>Desde</span><%= f.time_field :window_start, value: stop.window_start&.strftime("%H:%M"), class: "rh-input" %></label>
+        <label class="rh-field"><span>Hasta</span><%= f.time_field :window_end, value: stop.window_end&.strftime("%H:%M"), class: "rh-input" %></label>
       </div>
-    </div>
+      </div>
+    </details>
 
-    <label class="rh-field">
-      <span>Notas operativas</span>
-      <%= f.text_area :notes, rows: 2, placeholder: "Ej. Tocar timbre del portón lateral", class: "rh-textarea" %>
-    </label>
+    <details class="pt-2 border-t" style="border-color:var(--stroke);" <%= 'open' if stop.notes.present? %>>
+      <summary class="cursor-pointer text-[13px] font-semibold py-1">+ Agregar observación</summary>
+      <label class="rh-field pt-2"><span>Indicación para esta visita</span><%= f.text_area :notes, rows: 2, placeholder: "Ej. Hoy tocar el timbre del portón lateral", class: "rh-textarea" %></label>
+    </details>
   </div>
 
   <div class="px-5 py-3.5 border-t flex items-center justify-between gap-2" style="border-color:var(--stroke);">
@@ -159,7 +178,7 @@
     <% end %>
     <div class="flex gap-2">
       <button type="button" class="btn-ghost" data-action="drawer#close">Cancelar</button>
-      <%= f.submit "Guardar parada", class: "btn-primary" %>
+      <%= f.submit(stop.new_record? ? "Agregar visita" : "Guardar cambios", class: "btn-primary", data: { visit_form_target: "submit" }) %>
     </div>
   </div>
 <% end %>

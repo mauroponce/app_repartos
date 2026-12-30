@@ -1,6 +1,9 @@
 <% summary = Water::OperationalProductSummary.new([ stop ]) %>
-<% quantities = summary.planned.map { |item| "#{item[:quantity]} #{item[:name]} (#{water_product_unit(item[:unit])})" } %>
-<% if quantities.any? %>
-  <span><strong>Previsto:</strong> <%= quantities.join(" · ") %></span>
-  <% unless stop.closed? %><span class="block"><strong>Previsión:</strong> <%= summary.planned_value.nil? ? "importe desconocido" : format_ars(summary.planned_value) %></span><% end %>
+<% lines = stop.stop_product_lines.select { |line| line.planned_quantity.positive? && (line.operational? || stop.dynamic_delivery_required?) } %>
+<% requested, forecast = lines.partition { |line| line.requested? || stop.water_demand_confirmed? && !stop.catalog_only? && line.product.historical_key.present? } %>
+<% if lines.any? %>
+  <% { "Pedido" => requested, "Previsto" => forecast }.each do |label, group| %>
+    <% if group.any? %><span><strong><%= label %>:</strong> <%= group.map { |line| "#{line.planned_quantity} #{line.product_name} (#{water_product_unit(line.sale_unit)})" }.join(" · ") %></span><% end %>
+  <% end %>
+  <% unless stop.closed? %><span class="block"><strong>Valor estimado:</strong> <%= summary.planned_value.nil? ? "importe desconocido" : format_ars(summary.planned_value) %></span><% end %>
 <% end %>

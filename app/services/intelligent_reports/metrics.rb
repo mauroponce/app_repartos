@@ -13,7 +13,7 @@ module IntelligentReports
         repasses: @source.planned.where(status: "pending").where.not(postponed_at: nil).count,
         no_purchase: counts.fetch("no_purchase", 0),
         failed: counts.fetch("not_delivered", 0) + counts.fetch("rescheduled", 0),
-        served: @source.closed.where(status: %w[delivered partially_delivered no_purchase]).distinct.count(:customer_id),
+        served: @source.closed.where(status: %w[visited delivered partially_delivered no_purchase]).distinct.count(:customer_id),
         pending_routes: @source.routes.where.not(status: "completed").count,
         unresolved_operations: @source.unresolved_operations.count,
         new_customers: new_customers.count,

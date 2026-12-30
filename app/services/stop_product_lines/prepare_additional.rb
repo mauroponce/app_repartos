@@ -6,6 +6,7 @@ module StopProductLines
       stop.customer.customer_products.includes(:product).each do |entry|
         product = entry.product
         next if product.historical_key.present? && !stop.catalog_only? || !product.active? || entry.usual_quantity.nil?
+        next if stop.stop_product_lines.exists?(product_id: product.id)
 
         stop.stop_product_lines.create!(company: stop.company, product: product, product_name: product.name,
           sale_unit: product.sale_unit, planned_quantity: entry.usual_quantity,

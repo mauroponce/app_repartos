@@ -76,11 +76,8 @@ module Admin
       pending_operations = pending_operations.or(current_company.sync_operations.where(id:
         SyncOperationEvidence.where(company: current_company).pending_receipts.select(:sync_operation_id)))
       @pending_sync_operations_count = pending_operations.count
-      @rejected_sync_operations = pending_operations.includes(:user, :stop).order(created_at: :desc).limit(5)
+      @rejected_sync_operations = pending_operations.includes(:user, stop: :customer).order(created_at: :desc).limit(5)
       @driver_entries = build_driver_entries
-      @current_selection_value = if @panel_tab == "driver"
-        @selected_route ? "route:#{@selected_route.id}" : (@selected_driver ? "driver:#{@selected_driver.id}" : nil)
-      end
       @assign_target_options = build_assign_target_options
       @assign_targets = @assign_target_options.map do |label, value|
         driver = value.start_with?("route:") ? @routes.find { |route| route.id == value.delete_prefix("route:").to_i }&.driver :
@@ -105,13 +102,14 @@ module Admin
 
       @visible_routes = @panel_tab == "driver" ? (@selected_route ? [ @selected_route ] : []) : @routes
       @visible_unassigned_stops = @panel_tab == "all" ? @unassigned_stops : []
-      @day_totals = DeliveryRoute.build_day_totals(@visible_routes)
+      @day_totals = DeliveryRoute.build_day_totals(@routes)
+      @route_totals = DeliveryRoute.build_day_totals(@visible_routes) if @panel_tab == "driver" && @selected_route
       @pending_day_transfers_count = if current_company.water_delivery?
         @routes.flat_map(&:water_payments).count { |payment| payment.source == "driver" && payment.method == "transfer" && payment.status == "pending" }
       else
         0
       end
-      @independent_collections_amount = @visible_routes.flat_map(&:water_payments).sum do |payment|
+      @independent_collections_amount = @routes.flat_map(&:water_payments).sum do |payment|
         payment.source == "driver" && payment.stop_id.nil? && payment.status == "confirmed" ? payment.amount : 0
       end if current_company.water_delivery?
       @stop_rows = @visible_routes.flat_map do |route|

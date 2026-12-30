@@ -5,44 +5,82 @@ module Admin
 
     def new
       @date = parse_scheduled_date(params[:date])
-      @selected_driver_id = params[:driver_id].presence
-      @assign_target = params[:assign_target].presence || (params[:delivery_route_id].present? ? "route:#{params[:delivery_route_id]}" : ("driver:#{@selected_driver_id}" if @selected_driver_id))
+      @preferred_target = params[:assign_target].presence || (params[:delivery_route_id].present? ? "route:#{params[:delivery_route_id]}" : ("driver:#{params[:driver_id]}" if params[:driver_id].present?))
       @stop = current_company.stops.new(
         scheduled_date: @date,
-        delivery_route_id: params[:delivery_route_id],
         customer_id: params[:customer_id]
       )
-      if current_company.water_enabled? && !current_company.water_catalog_only? && (customer = current_company.customers.find_by(id: @stop.customer_id))
-        @stop.water_planned_20l = customer.water_usual_20l if current_company.water_sizes.include?(20)
-        @stop.water_planned_12l = customer.water_usual_12l if current_company.water_sizes.include?(12)
-      end
-      @customers = current_company.customers.active.includes(:locality).order(:name)
-      @routes = current_company.delivery_routes.for_date(@date).active.includes(:driver)
+      @creation_key = SecureRandom.uuid
+      prepare_new_form
       render layout: false if turbo_frame_request?
     end
 
+    def suggestions
+      date = parse_scheduled_date(params[:date])
+      if params[:customer_id].present?
+        customer = current_company.customers.active.includes(:locality).find_by(id: params[:customer_id])
+        return render json: { error: "Elegí un cliente activo." }, status: :not_found unless customer
+
+        if params[:product_id].present?
+          product = current_company.products.where(active: true).find_by(id: params[:product_id])
+          product = nil if product&.historical_key.present? && !current_company.water_catalog_only?
+          return render json: { error: "Elegí un producto válido." }, status: :not_found unless product
+
+          price = CustomerProducts::PriceResolver.call(customer: customer, product: product)
+          return render json: { price: (view_context.number_to_currency(price, unit: "$", separator: ",", delimiter: ".", precision: 2) if price) }
+        end
+
+        defaults = Planning::VisitDefaults.new(company: current_company, customer: customer, date: date, preferred_target: params[:preferred_target])
+        existing = current_company.stops.for_date(date).where(customer_id: customer.id).where.not(status: "skipped").order(:id).first
+        suggested_target = defaults.suggested_target
+        render json: { customer: { id: customer.id, name: customer.display_name, address: customer.full_address,
+          usual_20l: customer.water_usual_20l, usual_12l: customer.water_usual_12l },
+          target: suggested_target, usual_target: (suggested_target if defaults.usual_target?(suggested_target)), targets: defaults.targets, time_label: defaults.time_label,
+          existing_url: (admin_stop_path(existing) if existing), existing_label: (existing&.closed? ? "Ya hay una visita registrada para esta fecha." : "Ya hay una visita programada para esta fecha.") }
+      else
+        query = params[:q].to_s.strip
+        customers = query.length >= 2 ? current_company.customers.active.search(query).includes(:locality).order(:name, :id).limit(8) : []
+        render json: customers.map { |customer| { id: customer.id, name: customer.display_name, address: customer.full_address } }
+      end
+    end
+
     def create
+      submitted_key = params[:creation_key].to_s
+      valid_key = submitted_key.match?(/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i)
+      if valid_key && (prior_stop = current_company.stops.find_by(creation_key: submitted_key))
+        redirect_to planning_return_path || admin_planning_path(date: prior_stop.scheduled_date, route_id: prior_stop.delivery_route_id), notice: "Visita agregada."
+        return
+      end
       @stop = current_company.stops.new(stop_params)
-      @stop.assignment_locked = true if @stop.delivery_route_id.present? || params[:assign_target].present?
+      @creation_key = valid_key ? submitted_key : SecureRandom.uuid
+      @stop.creation_key = @creation_key
+      @stop.assignment_locked = true if params.key?(:assign_target) || @stop.delivery_route_id.present?
       customer = scoped_customer(@stop.customer_id)
       route = scoped_delivery_route(@stop.delivery_route_id)
-      if route && (!(route.editable? || route.status == "in_progress") || route.scheduled_date != @stop.scheduled_date || (route.driver && !route.driver.active?) ||
+      if route && (!(route.editable? || route.status == "in_progress") || route.scheduled_date != @stop.scheduled_date || (route.driver && (!route.driver.active? || !route.driver.works_on?(@stop.scheduled_date))) ||
           current_company.driver_absences.covering_date(@stop.scheduled_date).where(driver_id: route.driver_id).exists?)
         route = nil
       end
-      initial_product = initial_catalog_product(customer)
+      initial_products = initial_catalog_products(customer)
 
       if customer && params.dig(:stop, :time_window_mode).blank?
-        day_schedule = @stop.scheduled_date ? customer.customer_schedules.active.find_by(weekday: @stop.scheduled_date.cwday) : nil
-        source = day_schedule || customer
-        @stop.time_window_mode = (day_schedule ? day_schedule.effective_time_window_mode : customer.time_window_mode).presence || "any"
-        @stop.preferred_time ||= (day_schedule ? day_schedule.effective_preferred_time : source.preferred_time) if @stop.time_window_mode == "preferred"
-        @stop.window_start ||= (day_schedule ? day_schedule.effective_window_start : source.window_start) if @stop.time_window_mode == "window"
-        @stop.window_end ||= (day_schedule ? day_schedule.effective_window_end : source.window_end) if @stop.time_window_mode == "window"
+        defaults = Planning::VisitDefaults.new(company: current_company, customer: customer, date: @stop.scheduled_date)
+        @stop.time_window_mode = defaults.time_mode
+        @stop.preferred_time = defaults.time_values[:preferred_time] if @stop.time_window_mode == "preferred"
+        if @stop.time_window_mode == "window"
+          @stop.window_start = defaults.time_values[:window_start]
+          @stop.window_end = defaults.time_values[:window_end]
+        end
       elsif @stop.time_window_mode.blank?
         @stop.time_window_mode = "any"
       end
 
+      if customer && current_company.water_enabled? && !current_company.water_catalog_only?
+        @stop.water_planned_20l = customer.water_usual_20l if current_company.water_sizes.include?(20) && params.dig(:stop, :water_planned_20l).nil?
+        @stop.water_planned_12l = customer.water_usual_12l if current_company.water_sizes.include?(12) && params.dig(:stop, :water_planned_12l).nil?
+      end
+
+      normalize_time_fields(@stop)
       apply_water_prices(@stop)
 
       if route.present?
@@ -50,9 +88,19 @@ module Admin
       end
 
       saved = false
+      replayed = false
       Stop.transaction do
+        current_company.lock!("FOR NO KEY UPDATE")
+        if (existing_request = current_company.stops.find_by(creation_key: @creation_key))
+          @stop = existing_request
+          saved = replayed = true
+          next
+        end
+        if customer && current_company.stops.for_date(@stop.scheduled_date).where(customer_id: customer.id).where.not(status: "skipped").exists? && params[:allow_additional_visit] != "1"
+          @stop.errors.add(:base, "Ya hay una visita para este cliente en esta fecha. Abrila o confirmá que querés agregar otra.")
+          raise ActiveRecord::Rollback
+        end
         if params[:assign_target].present? && route.nil? && @stop.valid? && customer
-          current_company.lock!("FOR NO KEY UPDATE")
           route = resolve_target_route(@stop.scheduled_date)
           unless route
             @stop.errors.add(:base, "La ruta o el repartidor ya no está disponible para esta jornada.")
@@ -64,37 +112,28 @@ module Admin
         saved = save_with_scoped_associations(@stop, customer:, route:)
         raise ActiveRecord::Rollback if !saved && params[:assign_target].present?
         if saved && current_company.water_delivery?
-          StopProductLines::PrepareAdditional.call(@stop)
-          if initial_product
-            product, quantity, price = initial_product
-            line = @stop.stop_product_lines.find_by(product_id: product.id)
-            if line
-              line.update!(planned_quantity: quantity)
-            else
-              @stop.stop_product_lines.create!(company: current_company, product: product, product_name: product.name,
-                sale_unit: product.sale_unit, planned_quantity: quantity, unit_price: price,
-                returnable_container_type: product.returnable_container_type,
-                containers_per_unit: product.returnable_container_type_id ? product.containers_per_unit : nil,
-                container_snapshot_known: true, operational: false)
-            end
+          initial_products.each do |product, quantity, price|
+            @stop.stop_product_lines.create!(company: current_company, product: product, product_name: product.name,
+              sale_unit: product.sale_unit, planned_quantity: quantity, unit_price: price,
+              returnable_container_type: product.returnable_container_type,
+              containers_per_unit: product.returnable_container_type_id ? product.containers_per_unit : nil,
+              container_snapshot_known: true, operational: false, requested: true)
           end
+          StopProductLines::PrepareAdditional.call(@stop)
         end
       end
       if saved
-        Planning::RefreshRoutes.call(routes: [ route ], inserted_stops: [ @stop ])
-        redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: @stop.delivery_route_id),
-          notice: current_company.water_delivery? ? "Visita agregada." : "Parada agregada."
+        Planning::RefreshRoutes.call(routes: [ route ], inserted_stops: [ @stop ]) unless replayed
+        redirect_to planning_return_path || admin_planning_path(date: @stop.scheduled_date, route_id: @stop.delivery_route_id), notice: "Visita agregada."
       else
         @date = @stop.scheduled_date || Date.current
-        @customers = current_company.customers.active.includes(:locality).order(:name)
-        @routes = current_company.delivery_routes.for_date(@date).active.includes(:driver)
+        prepare_new_form
         render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
       end
     rescue ArgumentError, ActiveRecord::RecordInvalid => e
       @stop.errors.add(:base, e.is_a?(ActiveRecord::RecordInvalid) ? e.record.errors.full_messages.to_sentence : e.message)
       @date = @stop.scheduled_date || Date.current
-      @customers = current_company.customers.active.includes(:locality).order(:name)
-      @routes = current_company.delivery_routes.for_date(@date).active.includes(:driver)
+      prepare_new_form
       render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
     end
 
@@ -137,6 +176,7 @@ module Admin
         product_changes = prepared_product_changes(@stop, old_route)
         new_product = new_prepared_product(@stop, old_route)
         @stop.assign_attributes(stop_params)
+        normalize_time_fields(@stop)
         @stop.assignment_locked = true if @stop.will_save_change_to_delivery_route_id?
         @stop.time_window_locked = true if %i[time_window_mode preferred_time window_start window_end].any? do |field|
           @stop.public_send("will_save_change_to_#{field}?")
@@ -170,7 +210,7 @@ module Admin
               sale_unit: product.sale_unit, planned_quantity: quantity, unit_price: price,
               returnable_container_type_id: product.returnable_container_type_id,
               containers_per_unit: product.returnable_container_type_id ? product.containers_per_unit : nil,
-              container_snapshot_known: true, operational: false)
+              container_snapshot_known: true, operational: false, requested: true)
           end
           @stop.touch if product_changes.any? || new_product
           redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: @stop.delivery_route_id),
@@ -519,6 +559,28 @@ module Admin
 
     private
 
+    def normalize_time_fields(stop)
+      stop.preferred_time = nil unless stop.time_window_mode == "preferred"
+      unless stop.time_window_mode == "window"
+        stop.window_start = nil
+        stop.window_end = nil
+      end
+    end
+
+    def prepare_new_form
+      @selected_customer = current_company.customers.active.includes(:locality).find_by(id: @stop.customer_id)
+      @preferred_target ||= params[:assign_target].presence
+      @visit_defaults = Planning::VisitDefaults.new(company: current_company, customer: @selected_customer,
+        date: @date, preferred_target: @preferred_target)
+      @assign_target = if @stop.errors.any? && params.key?(:assign_target)
+        params[:assign_target]
+      else
+        @visit_defaults.suggested_target
+      end
+      @duplicate_stop = current_company.stops.for_date(@date).where(customer_id: @selected_customer.id).where.not(status: "skipped").order(:id).first if @selected_customer
+      @creation_key ||= SecureRandom.uuid
+    end
+
     def render_dynamic_correction_error(error)
       @submission = dynamic_correction_input
       load_dynamic_correction_review
@@ -592,22 +654,34 @@ module Admin
       [ product, quantity.to_i, price ]
     end
 
-    def initial_catalog_product(customer)
-      id = params[:new_product_id].to_s
-      return if id.blank?
-      unless current_company.water_catalog_only? && customer && id.match?(/\A[1-9]\d{0,18}\z/)
-        raise ArgumentError, "Seleccioná un producto válido para esta visita."
+    def initial_catalog_products(customer)
+      raw = params[:new_products]
+      return [] if raw.blank?
+      unless raw.is_a?(Array) && raw.size <= 10 && raw.all? { |entry| entry.is_a?(ActionController::Parameters) || entry.is_a?(Hash) }
+        raise ArgumentError, "Elegí hasta diez productos válidos por visita."
       end
-      quantity = params[:new_product_quantity].to_s
-      unless quantity.match?(/\A\d{1,10}\z/) && quantity.to_i.between?(1, 2_147_483_647)
-        raise ArgumentError, "Indicá una cantidad mayor que cero para el producto."
-      end
-      product = current_company.products.find_by(id: id, active: true)
-      raise ArgumentError, "Seleccioná un producto de esta empresa." unless product
-      price = CustomerProducts::PriceResolver.call(customer: customer, product: product)
-      raise ArgumentError, "El producto no tiene precio configurado." if price.nil?
+      entries = raw.select { |entry| entry[:product_id].present? }
+      return [] if entries.empty?
+      raise ArgumentError, "Seleccioná un cliente válido." unless current_company.water_delivery? && current_company.dynamic_delivery_enabled? && customer
 
-      [ product, quantity.to_i, price ]
+      ids = entries.map { |entry| entry[:product_id].to_s }
+      raise ArgumentError, "No repitas productos en el pedido." if ids.uniq.size != ids.size
+      entries.map do |entry|
+        id = entry[:product_id].to_s
+        quantity = entry[:quantity].to_s
+        raise ArgumentError, "Seleccioná un producto válido para esta visita." unless id.match?(/\A[1-9]\d{0,18}\z/)
+        unless quantity.match?(/\A\d{1,10}\z/) && quantity.to_i.between?(1, 2_147_483_647)
+          raise ArgumentError, "Indicá una cantidad mayor que cero para el producto."
+        end
+        available = current_company.products.where(active: true)
+        available = available.where(historical_key: nil) unless current_company.water_catalog_only?
+        product = available.find_by(id: id)
+        raise ArgumentError, "Seleccioná un producto de esta empresa." unless product
+        price = CustomerProducts::PriceResolver.call(customer: customer, product: product)
+        raise ArgumentError, "El producto no tiene precio configurado." if price.nil?
+
+        [ product, quantity.to_i, price ]
+      end
     end
 
     def prepared_product_changes(stop, route)
@@ -673,11 +747,11 @@ module Admin
       if target.start_with?("route:")
         route = current_company.delivery_routes.find_by(id: target.delete_prefix("route:"))
         allowed = route&.editable? || route&.status == "in_progress"
-        return route if allowed && route.scheduled_date == date && (route.driver.nil? || route.driver.active?) && !current_company.driver_absences.covering_date(date).where(driver_id: route.driver_id).exists?
+        return route if allowed && route.scheduled_date == date && (route.driver.nil? || route.driver.active? && route.driver.works_on?(date)) && !current_company.driver_absences.covering_date(date).where(driver_id: route.driver_id).exists?
         return nil
       elsif target.start_with?("driver:")
         driver = current_company.drivers.find_by(id: target.delete_prefix("driver:"))
-        return nil unless driver&.active? && !current_company.driver_absences.covering_date(date).where(driver_id: driver.id).exists?
+        return nil unless driver&.active? && driver.works_on?(date) && !current_company.driver_absences.covering_date(date).where(driver_id: driver.id).exists?
         routes = current_company.delivery_routes.for_date(date).where(driver_id: driver.id)
         routes = routes.active
         existing = routes.order(:id).first
@@ -695,7 +769,7 @@ module Admin
         )
       elsif params[:delivery_route_id].present?
         route = current_company.delivery_routes.find_by(id: params[:delivery_route_id])
-        return route if route && (route.editable? || route.status == "in_progress") && route.scheduled_date == date && (route.driver.nil? || route.driver.active?) && !current_company.driver_absences.covering_date(date).where(driver_id: route.driver_id).exists?
+        return route if route && (route.editable? || route.status == "in_progress") && route.scheduled_date == date && (route.driver.nil? || route.driver.active? && route.driver.works_on?(date)) && !current_company.driver_absences.covering_date(date).where(driver_id: route.driver_id).exists?
       end
 
       nil

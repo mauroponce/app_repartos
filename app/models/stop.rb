@@ -2,9 +2,10 @@ class Stop < ApplicationRecord
   include TenantScoped
   include TimeWindowable
 
-  STATUSES = %w[pending delivered no_purchase partially_delivered not_delivered rescheduled skipped].freeze
+  STATUSES = %w[pending visited delivered no_purchase partially_delivered not_delivered rescheduled skipped].freeze
   STATUS_LABELS = {
     "pending" => "Pendiente",
+    "visited" => "Visita realizada",
     "delivered" => "Entregado",
     "no_purchase" => "Visitado sin compra",
     "partially_delivered" => "Entrega parcial",
@@ -94,7 +95,7 @@ class Stop < ApplicationRecord
   scope :ordered, -> { order(:position, :id) }
 
   def closed?
-    %w[delivered no_purchase partially_delivered not_delivered rescheduled].include?(status)
+    %w[visited delivered no_purchase partially_delivered not_delivered rescheduled].include?(status)
   end
 
   def pending_revisit?

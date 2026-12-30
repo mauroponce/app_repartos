@@ -10,7 +10,7 @@ const STOP_STATUS_LABELS = {
   rescheduled: "Reprogramado",
   skipped: "Omitido"
 }
-const ATTENDED_STOP_STATUSES = new Set(["delivered", "partially_delivered", "no_purchase"])
+const ATTENDED_STOP_STATUSES = new Set(["visited", "delivered", "partially_delivered", "no_purchase"])
 
 export default class extends Controller {
   static targets = ["canvas", "notice", "liveSync"]

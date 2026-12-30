@@ -130,6 +130,7 @@ Rails.application.routes.draw do
     resources :stops, path: "paradas", only: %i[show new create edit update destroy] do
       collection do
         patch :bulk_assign, path: "asignar-lote"
+        get :suggestions, path: "sugerencias"
       end
       member do
         patch :assign, path: "asignar"
