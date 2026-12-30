@@ -17,7 +17,7 @@ module Admin
       @unassigned_stops = current_company.stops
         .for_date(@date)
         .unassigned
-        .includes(:deliveries, :stop_product_lines, :water_usual_driver, :sync_operations, :water_closure_corrections, customer: [ :locality, :usual_driver ])
+        .includes(:company, :deliveries, :stop_product_lines, :water_usual_driver, :sync_operations, :water_closure_corrections, customer: [ :locality, :usual_driver ])
         .order(:id)
         .to_a
 
@@ -52,6 +52,7 @@ module Admin
         @selected_driver = @selected_route&.driver || @active_drivers.first
         @selected_route ||= @routes.find { |r| r.driver_id == @selected_driver&.id } if @selected_driver
       end
+      @panel_tab = "all" if @panel_tab == "driver" && @selected_route.nil? && @selected_driver.nil?
 
       @drivers = @active_drivers.dup
       if @selected_route&.driver && @drivers.none? { |d| d.id == @selected_route.driver_id }
@@ -70,8 +71,9 @@ module Admin
       @pending_sync_operations_count = pending_operations.count
       @rejected_sync_operations = pending_operations.includes(:user, :stop).order(created_at: :desc).limit(5)
       @driver_entries = build_driver_entries
-      @driver_selector_options = build_driver_selector_options
-      @current_selection_value = @selected_route ? "route:#{@selected_route.id}" : (@selected_driver ? "driver:#{@selected_driver.id}" : nil)
+      @current_selection_value = if @panel_tab == "driver"
+        @selected_route ? "route:#{@selected_route.id}" : (@selected_driver ? "driver:#{@selected_driver.id}" : nil)
+      end
       @assign_target_options = build_assign_target_options
 
       assigned_stops = @routes.flat_map { |r| r.stops.reject { |s| s.status == "skipped" } }
@@ -91,6 +93,20 @@ module Admin
       @publication_errors = Planning::PublicationReadiness.new(@routes.select { |route| route.status == "draft" }).errors_by_route
       @publishable_routes_count = @publication_errors.count { |_, errors| errors.empty? }
       @blocked_routes = @publication_errors.select { |_, errors| errors.any? }
+
+      @visible_routes = @panel_tab == "driver" ? (@selected_route ? [ @selected_route ] : []) : @routes
+      @visible_unassigned_stops = @panel_tab == "all" ? @unassigned_stops : []
+      @day_totals = DeliveryRoute.build_day_totals(@visible_routes)
+      @global_day_totals = @panel_tab == "all" ? @day_totals : DeliveryRoute.build_day_totals(@routes)
+      @pending_day_transfers = current_company.water_delivery? && @routes.any? &&
+        @routes.flat_map(&:water_payments).any? { |payment| payment.method == "transfer" && payment.status == "pending" }
+      @stop_rows = @visible_routes.flat_map do |route|
+        route.stops.reject { |stop| stop.status == "skipped" }.map { |stop| [ route, stop ] }
+      end.sort_by { |route, stop| [ route.departure_time.to_s, stop.position, stop.id ] }
+      @revisit_routes = @routes.select { |route| route.driver_id.present? && route.status.in?(%w[published in_progress]) }
+      @revisit_history = current_company.sync_operations.where(action: "postpone_stop", status: "applied", stop_id: @stop_rows.map { |_, stop| stop.id })
+        .includes(:user).order(:processed_at, :id).group_by(&:stop_id)
+      @day_open_incidents_count = current_company.incidents.active_cases.where(scheduled_date: @date).count
 
       @map_payload = build_map_payload
     end
@@ -185,7 +201,10 @@ module Admin
       current_company.delivery_routes
         .for_date(@date)
         .active
-        .includes(:driver, :vehicle, stops: [ { customer: :locality }, :stop_evidences, :deliveries, :stop_product_lines, :sync_operations, :water_closure_corrections ])
+        .includes(:company, :driver, :vehicle, :route_reconciliation, :water_payments,
+          stops: [ :company, { customer: :locality }, :closed_by, :incidents, :water_payments,
+            :water_account_entries, { stop_product_lines: :product }, :sync_operations,
+            :water_closure_corrections, { stop_evidences: { file_attachment: :blob } }, :deliveries ])
         .order(:created_at, :id)
         .to_a
     end
@@ -203,15 +222,6 @@ module Admin
         entries << { route: nil, driver: driver, label: driver.name }
       end
       entries
-    end
-
-    def build_driver_selector_options
-      @driver_entries.map do |entry|
-        route = entry[:route]
-        driver = entry[:driver]
-        value = route ? "route:#{route.id}" : "driver:#{driver.id}"
-        [ entry[:label], value ]
-      end
     end
 
     def build_assign_target_options
@@ -264,6 +274,7 @@ module Admin
                 status: stop.status,
                 time_window: stop.effective_time_window_label,
                 eta: stop.estimated_arrival_time,
+                details: map_stop_details(stop),
                 out_of_window: stop.out_of_window,
                 lat: stop.customer.latitude.to_f,
                 lon: stop.customer.longitude.to_f
@@ -280,10 +291,30 @@ module Admin
             location_status: stop.customer.location_status,
             time_window: stop.effective_time_window_label,
             usual_driver: stop.planning_usual_driver&.name,
+            details: map_stop_details(stop),
             lat: stop.customer.latitude.to_f,
             lon: stop.customer.longitude.to_f
           }
         end
+      }
+    end
+
+    def map_stop_details(stop)
+      merchandise = if current_company.water_delivery?
+        quantity = stop.closed? ? :delivered_quantity : :planned_quantity
+        stop.stop_product_lines.filter_map do |line|
+          count = line.public_send(quantity)
+          "#{count} × #{line.product_name}" if line.operational? && count.positive?
+        end.join(" · ")
+      else
+        stop.merchandise_summary.presence || ("#{stop.packages_count} bultos" if stop.packages_count.present?)
+      end
+
+      {
+        merchandise: merchandise.presence,
+        remito: stop.remito_number,
+        notes: stop.notes,
+        failure_reason: Stop::FAILURE_REASONS[stop.failure_reason]
       }
     end
   end

@@ -30,6 +30,7 @@ class Customer < ApplicationRecord
   validates :name, length: { maximum: 120 }
   validates :name, presence: true, unless: -> { company&.water_delivery? }
   normalizes :external_code, with: ->(code) { code.to_s.strip.presence }
+  normalizes :location_precision, with: ->(precision) { precision.presence }
   validates :external_code, uniqueness: { scope: :company_id }, allow_nil: true
   validates :street, presence: true, length: { maximum: 140 }
   validates :container_note, length: { maximum: 500 }

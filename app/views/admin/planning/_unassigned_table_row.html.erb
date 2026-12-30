@@ -1,0 +1,9 @@
+<tr id="tracking-stop-<%= stop.id %>" tabindex="0" aria-label="Ver detalle de <%= stop.customer.display_name %>" data-action="click->repartos#openStop keydown->repartos#openStop" data-repartos-target="row" data-stop-id="<%= stop.id %>" data-status="unassigned" data-search="<%= [stop.customer.display_name, stop.customer.full_address].join(' ').downcase %>">
+  <td>—</td>
+  <td><%= stop.effective_time_window_label %></td>
+  <td><%= link_to stop.customer.display_name, admin_stop_path(stop), data: { turbo_frame: "drawer", stop_detail_link: true }, class: "font-semibold hover:underline" %><div class="text-xs" style="color:var(--muted);"><%= stop.customer.full_address %></div></td>
+  <td>Sin asignar</td>
+  <td><span class="pill pill-amber">Pendiente</span></td>
+  <td><% if stop.company.water_delivery? %><%= render "admin/planning/water_delivery_summary", stop: stop %><% else %><%= stop.merchandise_summary.presence || "—" %><% end %></td>
+  <td>—</td>
+</tr>

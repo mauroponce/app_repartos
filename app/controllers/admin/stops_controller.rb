@@ -1,6 +1,6 @@
 module Admin
   class StopsController < BaseController
-    before_action :set_stop, only: %i[edit update destroy assign move skip restore correction preview_correction correct]
+    before_action :set_stop, only: %i[show edit update destroy assign move skip restore correction preview_correction correct]
     before_action :reject_generic_stop_fields!, only: %i[create update]
 
     def new
@@ -82,6 +82,21 @@ module Admin
 
     def edit
       @routes = current_company.delivery_routes.for_date(@stop.scheduled_date).active.includes(:driver)
+      render layout: false if turbo_frame_request?
+    end
+
+    def show
+      @route = @stop.delivery_route
+      routes = current_company.delivery_routes.for_date(@stop.scheduled_date).active.includes(:driver).order(:id).to_a
+      @assign_target_options = routes.select(&:editable?).map { |route| [ route.display_name, "route:#{route.id}" ] }
+      assigned_driver_ids = routes.filter_map(&:driver_id).to_set
+      @assign_target_options += current_company.active_drivers.order(:name).reject { |driver| assigned_driver_ids.include?(driver.id) }
+        .map { |driver| [ driver.name, "driver:#{driver.id}" ] }
+      if @stop.pending_revisit?
+        @revisit_routes = routes.select { |route| route.status.in?(%w[published in_progress]) }
+        @revisit_history = current_company.sync_operations.where(action: "postpone_stop", status: "applied", stop_id: @stop.id)
+          .includes(:user).order(:processed_at, :id).group_by(&:stop_id)
+      end
       render layout: false if turbo_frame_request?
     end
 

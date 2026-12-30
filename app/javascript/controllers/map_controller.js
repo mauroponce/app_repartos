@@ -108,6 +108,11 @@ export default class extends Controller {
     this.map?.flyTo({ center: [lon, lat], zoom: 15, duration: 500 })
   }
 
+  showStops(ids) {
+    this.visibleStopIds = new Set(ids.map(Number))
+    if (this.map?.isStyleLoaded()) this.renderOverlays(false)
+  }
+
   highlightRoute(event) {
     const routeId = parseInt(event.params.routeId, 10)
     if (!Number.isFinite(routeId)) return
@@ -166,27 +171,19 @@ export default class extends Controller {
     ;(payload.routes || []).forEach((route) => {
       const isSelected = !activeRouteId || activeRouteId === route.id
       ;(route.stops || []).forEach((stop, idx) => {
+        if (this.visibleStopIds && !this.visibleStopIds.has(stop.id)) return
         const el = document.createElement("div")
         const attended = ATTENDED_STOP_STATUSES.has(stop.status)
-        el.className = `rh-pin is-route${attended ? " is-attended" : ""}`
+        const outcomeClass = { not_delivered: "is-failed", rescheduled: "is-rescheduled", partially_delivered: "is-partial", no_purchase: "is-no-purchase" }[stop.status] || ""
+        el.className = `rh-pin is-route${attended ? " is-attended" : ""} ${outcomeClass}`
         el.style.setProperty("--route-color", route.color || "#2362d4")
         if (!isSelected) el.style.opacity = "0.55"
-        el.innerHTML = `<span>${attended ? "✓" : stop.number || idx + 1}</span>`
-
-        const statusLabel = STOP_STATUS_LABELS[stop.status] || "Pendiente"
-        const popupHtml = `
-          <div style="font-family:Inter,sans-serif;font-size:12.5px;line-height:1.4;color:#17233b;">
-            <strong>${stop.number || idx + 1}. ${this.escape(stop.name)}</strong> · <em>${this.escape(statusLabel)}</em><br>
-            <span>${this.escape(stop.address)}</span><br>
-            ${stop.location_status === "needs_review" ? '<span style="color:#9a5a00;">Ubicación aproximada · revisar pin</span><br>' : ""}
-            <span style="color:#56657c;">${this.escape(stop.time_window)}${stop.eta ? ` · ETA ${this.escape(stop.eta)}` : ""}</span>
-          </div>
-        `
+        el.innerHTML = `<span>${["not_delivered", "rescheduled"].includes(stop.status) ? "!" : stop.status === "partially_delivered" ? "½" : stop.status === "no_purchase" ? "×" : attended ? "✓" : stop.number || idx + 1}</span>`
 
         const m = new maplibregl.Marker({ element: el, anchor: "bottom" })
           .setLngLat([stop.lon, stop.lat])
-          .setPopup(new maplibregl.Popup({ offset: 22 }).setHTML(popupHtml))
           .addTo(this.map)
+        this.attachStopPopup(el, stop, this.stopPopupHtml(stop, route.name, stop.number || idx + 1))
         this.markers.push(m)
         bounds.extend([stop.lon, stop.lat])
         hasPoints = true
@@ -194,23 +191,15 @@ export default class extends Controller {
     })
 
     ;(payload.unassigned || []).forEach((stop) => {
+      if (this.visibleStopIds && !this.visibleStopIds.has(stop.id)) return
       const el = document.createElement("div")
       el.className = "rh-pin is-unassigned"
       el.innerHTML = "<span>•</span>"
 
-      const popupHtml = `
-        <div style="font-family:Inter,sans-serif;font-size:12.5px;line-height:1.4;color:#17233b;">
-          <strong>${this.escape(stop.name)}</strong> (Sin asignar)<br>
-          <span>${this.escape(stop.address)}</span><br>
-          ${stop.location_status === "needs_review" ? '<span style="color:#9a5a00;">Ubicación aproximada · revisar pin</span><br>' : ""}
-          <span style="color:#56657c;">${this.escape(stop.time_window)}</span>
-        </div>
-      `
-
       const m = new maplibregl.Marker({ element: el, anchor: "bottom" })
         .setLngLat([stop.lon, stop.lat])
-        .setPopup(new maplibregl.Popup({ offset: 22 }).setHTML(popupHtml))
         .addTo(this.map)
+      this.attachStopPopup(el, stop, this.stopPopupHtml(stop, "Sin asignar"))
       this.markers.push(m)
       bounds.extend([stop.lon, stop.lat])
       hasPoints = true
@@ -232,7 +221,9 @@ export default class extends Controller {
       if (route.origin_type === "depot" && payload.depot) {
         coords.push([payload.depot.lon, payload.depot.lat])
       }
-      ;(route.stops || []).forEach((s) => coords.push([s.lon, s.lat]))
+      ;(route.stops || []).forEach((s) => {
+        if (!this.visibleStopIds || this.visibleStopIds.has(s.id)) coords.push([s.lon, s.lat])
+      })
       if (route.return_to_depot && route.origin_type === "depot" && payload.depot && route.stops?.length) {
         coords.push([payload.depot.lon, payload.depot.lat])
       }
@@ -277,8 +268,76 @@ export default class extends Controller {
   }
 
   clearMarkers() {
+    this.closeStopPopup()
     this.markers.forEach((m) => m.remove())
     this.markers = []
+  }
+
+  stopPopupHtml(stop, routeName, number) {
+    const details = stop.details || {}
+    const status = STOP_STATUS_LABELS[stop.status] || "Sin asignar"
+    const row = (label, value) => value ? `<div class="rh-stop-popup-row"><span>${label}</span><strong>${this.escape(value)}</strong></div>` : ""
+    return `
+      <div class="rh-stop-popup-card">
+        <div class="rh-stop-popup-heading"><strong>${number ? `${number}. ` : ""}${this.escape(stop.name)}</strong><span>${this.escape(status)}</span></div>
+        <div class="rh-stop-popup-address">${this.escape(stop.address)}</div>
+        ${row("Recorrido", routeName)}
+        ${row("Horario", stop.time_window)}
+        ${row("Llegada estimada", stop.eta)}
+        ${row("Productos / mercadería", details.merchandise)}
+        ${row("Remito", details.remito)}
+        ${row("Motivo", details.failure_reason)}
+        ${row("Nota", details.notes)}
+        ${stop.location_status === "needs_review" ? '<div class="rh-stop-popup-warning">Ubicación aproximada · revisar pin</div>' : ""}
+      </div>
+    `
+  }
+
+  attachStopPopup(element, stop, html) {
+    element.tabIndex = 0
+    element.setAttribute("role", "button")
+    element.setAttribute("aria-label", `Ver detalle de ${stop.name}`)
+    element.addEventListener("pointerenter", (event) => {
+      if (event.pointerType === "mouse") this.openStopPopup(stop, html, false)
+    })
+    element.addEventListener("pointerleave", (event) => {
+      if (event.pointerType === "mouse" && !this.popupPinned && this.activeStopId === stop.id) this.closeStopPopup()
+    })
+    element.addEventListener("click", (event) => {
+      event.stopPropagation()
+      this.openStopPopup(stop, html, true)
+    })
+    element.addEventListener("keydown", (event) => {
+      if (!["Enter", " "].includes(event.key)) return
+      event.preventDefault()
+      this.openStopPopup(stop, html, true)
+    })
+  }
+
+  openStopPopup(stop, html, pinned) {
+    if (this.activeStopId === stop.id && this.popupPinned && !pinned) return
+    this.closeStopPopup()
+    const popup = new maplibregl.Popup({ offset: 22, closeButton: pinned, closeOnClick: pinned, className: `rh-stop-popup${pinned ? "" : " is-preview"}` })
+      .setLngLat([stop.lon, stop.lat])
+      .setHTML(html)
+      .addTo(this.map)
+    this.stopPopup = popup
+    this.activeStopId = stop.id
+    this.popupPinned = pinned
+    popup.on("close", () => {
+      if (this.stopPopup === popup) {
+        this.stopPopup = null
+        this.activeStopId = null
+        this.popupPinned = false
+      }
+    })
+  }
+
+  closeStopPopup() {
+    this.stopPopup?.remove()
+    this.stopPopup = null
+    this.activeStopId = null
+    this.popupPinned = false
   }
 
   escape(text) {
