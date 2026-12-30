@@ -4,7 +4,7 @@ module TimeWindowable
   TIME_WINDOW_MODES = %w[any morning afternoon preferred window].freeze
 
   TIME_WINDOW_LABELS = {
-    "any" => "Sin preferencia",
+    "any" => "En cualquier horario",
     "morning" => "Por la mañana",
     "afternoon" => "Por la tarde",
     "preferred" => "Hora preferida",
@@ -19,7 +19,7 @@ module TimeWindowable
   def effective_time_window_label
     mode = time_window_mode.presence || "any"
     case mode
-    when "any" then "Sin horario"
+    when "any" then "En cualquier horario"
     when "morning" then "Mañana"
     when "afternoon" then "Tarde"
     when "preferred" then preferred_time ? "Pref. #{preferred_time.strftime('%H:%M')}" : "Hora preferida"

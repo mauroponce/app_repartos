@@ -193,12 +193,15 @@
                      <%= "disabled" unless day_enabled %>>
 
               <div class="mb-2">
+                <span class="text-[13px] font-bold"><%= day_name %></span>
+              </div>
+              <div class="mb-2">
                 <label class="rh-field"><span>Frecuencia</span>
                   <%= select_tag "schedule_rules[#{day_num}][interval_weeks]", options_for_select(CustomerSchedule::INTERVALS.map { |weeks, label| [ label, weeks ] }, submitted["interval_weeks"] || sched&.interval_weeks || 1), class: "rh-select", disabled: !day_enabled, data: { schedule_field: true } %>
                 </label>
               </div>
               <label class="rh-field">
-                <span class="text-[13px] font-bold"><%= day_name %></span>
+                <span class="text-[13px] font-bold">Horario</span>
                 <%= select_tag "schedule_rules[#{day_num}][time_window_mode]",
                       options_for_select(TimeWindowable::TIME_WINDOW_LABELS.map { |k, v| [ v, k ] }, day_mode),
                       class: "rh-select",

@@ -25,8 +25,15 @@ class StyledSelect {
     }
   }
 
+  static prepareForCache() {
+    document.querySelectorAll("select.rh-select-native").forEach((select) => {
+      StyledSelect.instances.get(select)?.restore()
+    })
+  }
+
   constructor(select) {
     this.select = select
+    this.originalTabIndex = select.getAttribute("tabindex")
     this.isOpen = false
     this.activeIndex = -1
     this.typeahead = ""
@@ -92,11 +99,13 @@ class StyledSelect {
     const enclosingLabel = this.select.closest("label")
     if (enclosingLabel && !enclosingLabel.dataset.rhCselectBound) {
       enclosingLabel.dataset.rhCselectBound = "1"
-      enclosingLabel.addEventListener("click", (e) => {
+      this.enclosingLabel = enclosingLabel
+      this.onLabelClick = (e) => {
         if (this.wrapper.contains(e.target)) return
         e.preventDefault()
         if (!this.select.disabled) this.trigger.focus()
-      })
+      }
+      enclosingLabel.addEventListener("click", this.onLabelClick)
     }
   }
 
@@ -204,6 +213,28 @@ class StyledSelect {
     this.close()
     this.observer?.disconnect()
     this.menu?.remove()
+    this.trigger.removeEventListener("click", this.onTriggerClick)
+    this.trigger.removeEventListener("keydown", this.onTriggerKeyDown)
+    this.select.removeEventListener("change", this.onSelectChange)
+    this.select.removeEventListener("focus", this.onSelectFocus)
+    this.select.removeEventListener("invalid", this.onSelectInvalid)
+    if (this.enclosingLabel) {
+      this.enclosingLabel.removeEventListener("click", this.onLabelClick)
+      delete this.enclosingLabel.dataset.rhCselectBound
+    }
+  }
+
+  restore() {
+    this.destroy()
+    this.wrapper.before(this.select)
+    this.wrapper.remove()
+    this.select.classList.remove("rh-select-native")
+    if (this.originalTabIndex === null) {
+      this.select.removeAttribute("tabindex")
+    } else {
+      this.select.setAttribute("tabindex", this.originalTabIndex)
+    }
+    StyledSelect.instances.delete(this.select)
   }
 
   // Etiqueta opcional (ej. "Inactivo") vía data-tag en el <option>
@@ -484,7 +515,7 @@ export function installStyledSelects() {
   document.addEventListener("turbo:load", mount)
   document.addEventListener("turbo:frame-load", (e) => StyledSelect.mountAll(e.target))
   document.addEventListener("turbo:render", mount)
-  document.addEventListener("turbo:before-cache", () => StyledSelect.closeActive())
+  document.addEventListener("turbo:before-cache", () => StyledSelect.prepareForCache())
 
   const docObserver = new MutationObserver((mutations) => {
     for (const m of mutations) {

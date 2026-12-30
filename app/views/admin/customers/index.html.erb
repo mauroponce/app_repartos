@@ -1,4 +1,5 @@
 <% content_for :title, "Clientes" %>
+<% content_for :drawer_src, new_admin_customer_path if params[:nuevo] == "1" %>
 
 <%
   sort_link = lambda do |label, key|
@@ -67,7 +68,7 @@
     <% if @customers.any? %>
       <div class="overflow-x-auto overflow-y-visible">
         <table class="rh-table rh-customers-table" aria-label="Clientes">
-          <colgroup><col style="width:4%"><col style="width:20%"><col style="width:24%"><col style="width:15%"><col style="width:17%"><col style="width:16%"><col style="width:4%"></colgroup>
+          <colgroup><col style="width:4%"><col style="width:24%"><col style="width:21%"><col style="width:11%"><col style="width:23%"><col style="width:17%"></colgroup>
           <thead>
             <tr>
               <th><input type="checkbox" aria-label="Seleccionar todos los clientes visibles" data-customer-bulk-assignment-target="selectAll" data-action="change->customer-bulk-assignment#toggleAll"></th>
@@ -76,15 +77,19 @@
               <th>Saldo</th>
               <th>Reparto habitual</th>
               <th>Repartidor</th>
-              <th aria-label="Acciones"></th>
             </tr>
           </thead>
           <tbody>
             <% @customers.each do |c| %>
-              <tr>
+              <tr class="cursor-pointer" data-controller="drawer-row" data-action="click->drawer-row#open">
                 <td><input type="checkbox" name="customer_ids[]" value="<%= c.id %>" aria-label="Seleccionar <%= c.display_name %>" form="bulk-customer-assignment" data-customer-bulk-assignment-target="checkbox" data-action="change->customer-bulk-assignment#refresh"></td>
                 <td>
-                  <%= link_to c.display_name, edit_admin_customer_path(c), title: c.display_name, class: "block font-semibold truncate", data: { turbo_frame: "drawer" } %>
+                  <div class="flex items-center min-w-0">
+                    <%= link_to c.display_name, edit_admin_customer_path(c), title: c.display_name, class: "font-semibold truncate", data: { turbo_frame: "drawer" } %>
+                    <% unless c.active? %>
+                      <span class="ml-1 shrink-0 text-[12.5px] font-semibold" style="color:var(--danger);">- Inactivo</span>
+                    <% end %>
+                  </div>
                 </td>
                 <td>
                   <div class="truncate" title="<%= c.full_street %>"><%= c.full_street %></div>
@@ -95,13 +100,28 @@
                     <% balance = @account_balances.fetch(c.id, 0).to_d %>
                     <% balance_label = if !c.water_account_opening_known? then "Por confirmar" elsif balance.positive? then "#{format_ars(balance)} de deuda" elsif balance.negative? then "#{format_ars(balance.abs)} a favor" else "Al día · $0" end %>
                     <% balance_color = !c.water_account_opening_known? ? "var(--amber)" : balance.positive? ? "var(--danger)" : "var(--ok)" %>
-                    <%= link_to balance_label, history_admin_customer_path(c, listing: request.query_parameters), title: balance_label, class: "block truncate text-[12.5px] font-semibold", style: "color:#{balance_color}", data: { turbo_frame: "_top" } %>
+                    <span class="block truncate text-[12.5px] font-semibold" title="<%= balance_label %>" style="color:<%= balance_color %>"><%= balance_label %></span>
                   <% else %><span style="color:var(--muted);">—</span><% end %>
                 </td>
                 <td>
                   <% active_scheds = c.customer_schedules.select(&:active?).sort_by(&:weekday) %>
                   <% if active_scheds.any? %>
-                    <% schedule_label = active_scheds.map { |schedule| schedule.label + (schedule.interval_weeks == 1 ? " · Semanal" : "") }.join(" · ") %>
+                    <%
+                      format_schedule_days = ->(schedules) {
+                        days = schedules.map { |schedule| CustomerSchedule::WEEKDAY_SHORT.fetch(schedule.weekday) }
+                        case days.length
+                        when 1 then days.first
+                        when 2 then days.join(" y ")
+                        else "#{days[0...-1].join(", ")} y #{days.last}"
+                        end
+                      }
+                      weekly_scheds = active_scheds.select { |schedule| schedule.interval_weeks == 1 }
+                      biweekly_scheds = active_scheds.select { |schedule| schedule.interval_weeks == 2 }
+                      schedule_parts = []
+                      schedule_parts << format_schedule_days.call(weekly_scheds) if weekly_scheds.any?
+                      schedule_parts << "#{format_schedule_days.call(biweekly_scheds)} quincenal" if biweekly_scheds.any?
+                      schedule_label = schedule_parts.join(" · ")
+                    %>
                     <div class="font-medium truncate" title="<%= schedule_label %>"><%= schedule_label %></div>
                     <% next_visit = active_scheds.filter_map(&:next_visit_on).min %>
                     <div class="text-[12px] truncate" style="color:var(--muted);"><%= next_visit ? "Próx. #{es_date(next_visit)}" : "Sin próxima visita" %></div>
@@ -115,28 +135,6 @@
                     </span>
                   <% else %>
                     <span class="text-[12px]" style="color:var(--muted);">—</span>
-                  <% end %>
-                </td>
-                <td class="text-right">
-                  <%= render "shared/row_actions" do %>
-                    <%= link_to "Editar", edit_admin_customer_path(c),
-                          role: "menuitem",
-                          data: { turbo_frame: "drawer", action: "click->dropdown#close" },
-                          class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5",
-                          style: "color:var(--text)" %>
-                    <% if current_company.water_delivery? %>
-                      <%= link_to "Historial", history_admin_customer_path(c, listing: request.query_parameters), role: "menuitem", data: { turbo_frame: "_top" }, class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5", style: "color:var(--text)" %>
-                      <%= link_to "Registrar cobro", history_admin_customer_path(c, listing: request.query_parameters, pay: 1), role: "menuitem", data: { turbo_frame: "_top" }, class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5", style: "color:var(--text)" %>
-                      <%= link_to "Gestionar envases", water_balance_admin_customer_path(c), role: "menuitem", data: { turbo_frame: "_top" }, class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5", style: "color:var(--text)" %>
-                    <% end %>
-                    <%= link_to "Programar visita", new_admin_stop_path(customer_id: c.id), role: "menuitem", data: { turbo_frame: "drawer" }, class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5", style: "color:var(--text)" %>
-                    <%= button_to (c.active? ? "Desactivar" : "Activar"),
-                          toggle_active_admin_customer_path(c),
-                          method: :patch,
-                          data: { turbo_frame: "_top" },
-                          role: "menuitem",
-                          class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5",
-                          style: "color:var(--text)" %>
                   <% end %>
                 </td>
               </tr>

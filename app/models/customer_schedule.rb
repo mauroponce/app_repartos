@@ -88,7 +88,7 @@ class CustomerSchedule < ApplicationRecord
 
   def effective_schedule_time_label
     case effective_time_window_mode.presence || "any"
-    when "any" then "Sin horario"
+    when "any" then "En cualquier horario"
     when "morning" then "Mañana"
     when "afternoon" then "Tarde"
     when "preferred"

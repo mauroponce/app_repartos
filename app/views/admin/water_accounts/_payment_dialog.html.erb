@@ -5,8 +5,10 @@
         <button type="button" class="btn-icon" data-action="water-account#closePayment" aria-label="Cerrar">×</button>
       </div>
       <%= form_with url: admin_water_account_payments_path(customer), class: "wa-dialog-body",
-            data: { water_account_target: "paymentForm", action: "submit->water-account#submitPayment" } do %>
-        <% if listing %>
+            data: { water_account_target: "paymentForm", action: "submit->water-account#submitPayment" }.merge(local_assigns[:return_to_customers] ? { turbo_frame: "_top" } : {}) do %>
+        <% if local_assigns[:return_to_customers] %>
+          <%= hidden_field_tag :return_to_customers, "1", id: nil %>
+        <% elsif listing %>
           <%= hidden_field_tag :return_to_listing, "1", id: nil %>
           <% %i[filter q usual_driver_id sort page].each do |key| %><%= hidden_field_tag key, params[key], id: nil if params[key].present? %><% end %>
         <% else %>

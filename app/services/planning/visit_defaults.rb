@@ -23,7 +23,7 @@ module Planning
 
     def time_label
       source = time_source
-      return "Sin preferencia" unless source
+      return "En cualquier horario" unless source
 
       source.is_a?(CustomerSchedule) ? source.effective_schedule_time_label : source.effective_time_window_label
     end

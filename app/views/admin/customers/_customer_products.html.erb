@@ -8,10 +8,10 @@
   <section class="pt-3 border-t space-y-2" style="border-color:var(--stroke);">
     <h3 class="font-bold text-[13px]">Consumo habitual</h3>
     <p class="text-[12px]" style="color:var(--muted);">Es una previsión, no una venta. <%= current_company.water_catalog_only? ? "Se incluye al planificar las próximas visitas." : "Los productos adicionales se incluyen sólo en visitas dinámicas habilitadas." %></p>
-    <div data-customer-products-target="usualRows" class="space-y-2">
+    <div data-customer-products-target="usualRows" class="space-y-4">
       <% usual_rows.each do |row| %><%= render "admin/customers/customer_product_row", row: row %><% end %>
     </div>
-    <button type="button" class="btn-ghost" data-action="customer-products#addUsual">+ Agregar producto</button>
+    <button type="button" class="btn-link" data-action="customer-products#addUsual">+ Agregar producto</button>
     <template data-customer-products-target="usualTemplate"><%= render "admin/customers/customer_product_row", row: {} %></template>
   </section>
 </div>

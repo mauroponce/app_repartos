@@ -97,13 +97,15 @@ module Admin
     end
 
     def new
+      return redirect_to admin_customers_path(nuevo: 1) unless turbo_frame_request?
+
       @customer = current_company.customers.new(
         active: true,
         time_window_mode: "any",
         locality: current_company.depot_locality
       )
       load_form_collections
-      render layout: false if turbo_frame_request?
+      render layout: false
     end
 
     def create
@@ -144,11 +146,7 @@ module Admin
 
     def edit
       load_form_collections
-      if current_company.water_delivery?
-        @last_purchase = current_company.stop_product_lines.joins(:stop)
-          .where(stops: { customer_id: @customer.id }, operational: true)
-          .where("stop_product_lines.delivered_quantity > 0").maximum("stops.scheduled_date")
-      end
+      load_edit_water_context
       render layout: false if turbo_frame_request?
     end
 
@@ -174,6 +172,7 @@ module Admin
         redirect_to target, notice: "Cliente actualizado."
       else
         load_form_collections
+        load_edit_water_context
         render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
       end
     end
@@ -243,6 +242,16 @@ module Admin
     end
 
     private
+
+    def load_edit_water_context
+      return unless current_company.water_delivery?
+
+      @last_purchase = current_company.stop_product_lines.joins(:stop)
+        .where(stops: { customer_id: @customer.id }, operational: true)
+        .where("stop_product_lines.delivered_quantity > 0").maximum("stops.scheduled_date")
+      @account_balance = @customer.water_account_balance
+      @recent_stops = current_company.stops.where(customer: @customer).order(scheduled_date: :desc, id: :desc).limit(25)
+    end
 
     def set_customer
       @customer = current_company.customers.find(params[:id])

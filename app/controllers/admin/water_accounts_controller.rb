@@ -332,6 +332,8 @@ module Admin
     end
 
     def payment_return_path(customer)
+      return admin_customers_path(@listing_context) if params[:return_to_customers] == "1"
+
       history_admin_customer_path(customer, listing: @listing_context.presence)
     end
 

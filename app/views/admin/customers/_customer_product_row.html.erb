@@ -11,5 +11,5 @@
     </select>
   </label>
   <label class="rh-field"><span>Cantidad habitual</span><%= number_field_tag "usual_products[][quantity]", row["quantity"], min: 0, step: 1, required: true, class: "rh-input", style: "width:7rem" %></label>
-  <button type="button" class="btn-ghost" data-action="customer-products#remove" aria-label="Quitar producto">Quitar</button>
+  <button type="button" class="btn-icon" data-action="customer-products#remove" aria-label="Quitar producto">×</button>
 </div>
