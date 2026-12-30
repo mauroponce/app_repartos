@@ -13,7 +13,7 @@ module DriverSync
     def call
       op_id = @params["operation_id"].to_s.strip
       raise ArgumentError, "operation_id es obligatorio" if op_id.blank?
-      requires_uuid = %w[confirm_visit reopen_visit postpone_stop create_order create_sale collect_payment create_customer create_schedule replenish_load mark_commercial_opportunity].include?(@params["action"].to_s) ||
+      requires_uuid = %w[confirm_visit reopen_visit postpone_stop cancel_postponement create_order create_sale collect_payment create_customer create_schedule replenish_load mark_commercial_opportunity].include?(@params["action"].to_s) ||
         (@params["payload"].is_a?(Hash) && @params["payload"]["payload_version"] == 3)
       if requires_uuid && !op_id.match?(/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i)
         raise ArgumentError, "operation_id debe ser un UUID válido"
@@ -39,6 +39,13 @@ module DriverSync
           processed_at: Time.current
         )
 
+        if @company.driver_visit_only? && (
+          action == "close_stop" && !visit_only_exception?(payload) ||
+          %w[create_order create_sale collect_payment create_customer create_schedule replenish_load mark_commercial_opportunity].include?(action)
+        )
+          sync_op.status = "rejected"
+          sync_op.error_message = "La empresa solo registra visitas. Actualizá la jornada."
+        else
         case action
         when "start_route"
           apply_start_route(sync_op, payload)
@@ -51,6 +58,8 @@ module DriverSync
           end
         when "postpone_stop"
           apply_postpone_stop(sync_op, payload, client_time)
+        when "cancel_postponement"
+          apply_cancel_postponement(sync_op, payload)
         when "confirm_visit"
           apply_confirm_visit(sync_op, payload, client_time)
         when "reopen_visit"
@@ -70,6 +79,7 @@ module DriverSync
         else
           sync_op.status = "rejected"
           sync_op.error_message = "Acción desconocida: #{action}"
+        end
         end
 
         sync_op.save!
@@ -130,6 +140,22 @@ module DriverSync
 
     private
 
+    def visit_only_exception?(payload)
+      return false unless %w[not_delivered rescheduled].include?(payload["status"].to_s)
+      return false if %w[water_delivered_20l water_delivered_12l water_returned_20l water_returned_12l collected_amount].any? { |key| nonzero_visit_only_value?(payload[key]) }
+      return false if payload["payments"].present? && !payload["payments"].is_a?(Hash)
+      return false if payload["payments"].is_a?(Hash) && payload["payments"].values.any? { |value| nonzero_visit_only_value?(value) }
+      return false if payload["product_lines"].present? || payload["container_returns"].present?
+
+      true
+    end
+
+    def nonzero_visit_only_value?(value)
+      value.present? && BigDecimal(value.to_s) != 0
+    rescue ArgumentError
+      true
+    end
+
     def apply_confirm_visit(sync_op, payload, client_time)
       stop = @company.stops.find_by(id: payload["stop_id"])
       unless stop
@@ -149,7 +175,8 @@ module DriverSync
       end
       route.lock!
       return if reject_future_route(sync_op, route)
-      unless route.status.in?(%w[published in_progress]) && stop.status == "pending" && stop.postponed_at.nil?
+      unless route.status.in?(%w[published in_progress]) && stop.status == "pending" &&
+          (stop.postponed_at.nil? || payload["revisit_confirmed"] == true)
         sync_op.status = "conflict"
         sync_op.error_message = "La visita cambió o tiene un repaso pendiente. Actualizá la jornada."
         return
@@ -162,6 +189,7 @@ module DriverSync
 
       event_time = client_time || Time.current
       stop.update!(status: "visited", completed_at: event_time, closed_by: @user)
+      sync_op.payload = payload.merge("result_visit_version" => stop.updated_at.iso8601(6))
       if route.status == "published"
         route.update!(status: "in_progress", started_at: event_time)
         route.record_event!(kind: "started", description: "Recorrido iniciado por #{@user.name}", actor: @user, occurred_at: event_time)
@@ -190,8 +218,16 @@ module DriverSync
         return
       end
       route.lock!
+      source = @company.sync_operations.find_by(operation_id: payload["source_operation_id"]) if payload["source_operation_id"].present?
+      if payload["source_operation_id"].present? && !(source&.user_id == @user.id && source&.stop_id == stop.id &&
+          source.action == "confirm_visit" && source.status == "applied")
+        sync_op.status = "conflict"
+        sync_op.error_message = "La visita original no pudo confirmarse. Revisá la jornada."
+        return
+      end
+      expected_version = source ? source.payload["result_visit_version"].to_s : payload["visit_version"].to_s
       if stop.status != "visited" || route.status == "cancelled" || route.route_reconciliation.present? ||
-          payload["visit_version"].to_s != stop.updated_at.iso8601(6)
+          expected_version != stop.updated_at.iso8601(6)
         sync_op.status = "conflict"
         sync_op.error_message = "La visita cambió o el recorrido ya fue rendido. Pedí la corrección a administración."
         return
@@ -248,16 +284,54 @@ module DriverSync
         return
       end
       next_position = route.stops.maximum(:position).to_i + 1
+      before = { "before_position" => stop.position, "before_postponed_at" => stop.postponed_at&.iso8601(6),
+        "before_postponement_reason" => stop.postponement_reason, "before_postponement_time" => stop.postponement_time,
+        "before_postponement_count" => stop.postponement_count, "before_visit_version" => stop.updated_at.iso8601(6) }
       # El repaso no modifica precios ni productos; se conserva la versión comercial descargada
       # para que un cierre offline posterior pueda sincronizarse en el mismo orden.
       stop.update_columns(position: next_position, postponed_at: client_time || Time.current,
         postponement_reason: reason, postponement_time: suggested.presence,
         postponement_count: stop.postponement_count + 1)
+      sync_op.payload = payload.merge(before, "result_position" => next_position,
+        "result_postponed_at" => stop.postponed_at.iso8601(6))
       if route.status == "published"
         event_time = client_time || Time.current
         route.update!(status: "in_progress", started_at: event_time)
         route.record_event!(kind: "started", description: "Recorrido iniciado por #{@user.name}", actor: @user, occurred_at: event_time)
       end
+      sync_op.status = "applied"
+    end
+
+    def apply_cancel_postponement(sync_op, payload)
+      stop = @company.stops.find_by(id: payload["stop_id"])
+      source = @company.sync_operations.find_by(operation_id: payload["source_operation_id"])
+      sync_op.stop = stop
+      sync_op.delivery_route = stop&.delivery_route
+      unless stop && source && source.user_id == @user.id && source.stop_id == stop.id &&
+          source.action == "postpone_stop" && source.status == "applied"
+        sync_op.status = "conflict"
+        sync_op.error_message = "El repaso original no está disponible. Actualizá la jornada."
+        return
+      end
+      stop.lock!
+      route = stop.delivery_route
+      route&.lock!
+      original = source.payload
+      unless route && route.driver_id == @user.id && route.status.in?(%w[published in_progress]) &&
+          route.route_reconciliation.nil? && stop.status == "pending" &&
+          stop.updated_at.iso8601(6) == original["before_visit_version"] &&
+          stop.position == original["result_position"] &&
+          stop.postponed_at&.iso8601(6) == original["result_postponed_at"] &&
+          stop.postponement_count == original["before_postponement_count"].to_i + 1
+        sync_op.status = "conflict"
+        sync_op.error_message = "La visita cambió o el repaso ya fue resuelto. Actualizá la jornada."
+        return
+      end
+      stop.update_columns(position: original["before_position"],
+        postponed_at: original["before_postponed_at"],
+        postponement_reason: original["before_postponement_reason"],
+        postponement_time: original["before_postponement_time"],
+        postponement_count: original["before_postponement_count"])
       sync_op.status = "applied"
     end
 

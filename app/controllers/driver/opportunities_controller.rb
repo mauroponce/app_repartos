@@ -1,7 +1,7 @@
 module Driver
   class OpportunitiesController < BaseController
     def index
-      unless current_company.water_delivery? &&
+      unless current_company.water_delivery? && !current_company.driver_visit_only? &&
           (current_company.driver_orders_enabled? || current_company.driver_spontaneous_sales_enabled? ||
             current_company.driver_independent_collections_enabled? || current_company.driver_customer_creation_enabled? ||
             current_company.commercial_suggestions_enabled?)

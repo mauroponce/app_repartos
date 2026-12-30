@@ -422,6 +422,18 @@ class IntelligentReportsTest < ActionDispatch::IntegrationTest
     assert_redirected_to driver_today_path
   end
 
+  test "CSV distingue visita realizada de una venta sin importe" do
+    route = @company.delivery_routes.create!(driver: @driver, scheduled_date: @date, status: "completed")
+    stop = @company.stops.create!(customer: @customer, delivery_route: route, scheduled_date: @date,
+      status: "visited", water_planned_20l: 2, water_unit_price_20l: 1000)
+    login(@admin)
+    get admin_intelligent_reports_path(kind: "daily", date: @date, format: :csv)
+    assert_response :success
+    row = CSV.parse(response.body, col_sep: ";").find { |item| item[0] == "Visita" && item[2] == stop.id.to_s }
+    assert_equal "Visita realizada", row[4]
+    assert_equal "No informado", row[5]
+  end
+
   test "mes bisiesto y semana que cruza meses conservan límites calendario" do
     travel_to Time.utc(2028, 2, 29, 15) do
       login(@admin)

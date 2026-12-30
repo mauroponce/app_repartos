@@ -1,0 +1,11 @@
+<% content_for :title, "Corregir visita" %>
+<div class="rh-page"><div class="rh-page-stack max-w-xl">
+  <h1>Corregir visita de <%= @stop.customer.display_name %></h1>
+  <p class="text-[13px]">La visita fue registrada sin detalle comercial. La corrección quedará en el historial del recorrido.</p>
+  <%= form_with url: correct_admin_stop_path(@stop), method: :patch, class: "rh-card p-5 space-y-3" do |f| %>
+    <%= hidden_field_tag :status, "pending" %>
+    <%= hidden_field_tag :visit_version, @stop.updated_at.iso8601(6) %>
+    <label class="rh-field"><span>Motivo de corrección</span><%= text_area_tag :reason, nil, required: true, minlength: 10, maxlength: 300, class: "rh-textarea" %></label>
+    <div class="flex gap-2"><%= f.submit "Reabrir visita", class: "btn-primary" %><%= link_to "Cancelar", admin_planning_path(date: @stop.scheduled_date), class: "btn-ghost" %></div>
+  <% end %>
+</div></div>

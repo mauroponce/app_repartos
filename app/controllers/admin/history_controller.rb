@@ -89,7 +89,7 @@ module Admin
       counts = stops.group(:status).count
       summary = {
         total_stops: counts.values.sum,
-        delivered: counts.fetch("delivered", 0), no_purchase: counts.fetch("no_purchase", 0),
+        visited: counts.fetch("visited", 0), delivered: counts.fetch("delivered", 0), no_purchase: counts.fetch("no_purchase", 0),
         partially_delivered: counts.fetch("partially_delivered", 0),
         not_delivered: counts.fetch("not_delivered", 0), rescheduled: counts.fetch("rescheduled", 0),
         pending: counts.fetch("pending", 0), amount_to_collect: stops.sum(:amount_to_collect)
@@ -135,6 +135,7 @@ module Admin
         }
         return {
           total_stops: operational.size,
+          visited: operational.count { |s| s.status == "visited" },
           delivered: operational.count { |s| s.status == "delivered" },
           no_purchase: operational.count { |s| s.status == "no_purchase" },
           partially_delivered: operational.count { |s| s.status == "partially_delivered" },
@@ -158,6 +159,7 @@ module Admin
 
       {
         total_stops: operational.size,
+        visited: operational.count { |s| s.status == "visited" },
         delivered: operational.count { |s| s.status == "delivered" },
         partially_delivered: operational.count { |s| s.status == "partially_delivered" },
         not_delivered: operational.count { |s| s.status == "not_delivered" },

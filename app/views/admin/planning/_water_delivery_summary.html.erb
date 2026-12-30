@@ -1,5 +1,5 @@
 <% summary = Water::OperationalProductSummary.new([ stop ]) %>
-<% if stop.closed? %>
+<% if stop.closed? && stop.status != "visited" %>
   <% { "Entregados" => summary.delivered, "Pendientes" => summary.pending }.each do |label, items| %>
     <% if items.any? %><span><strong><%= label %>:</strong> <%= items.map { |item| "#{item[:quantity]} #{item[:name]} (#{water_product_unit(item[:unit])})" }.join(" · ") %></span><% end %>
   <% end %>

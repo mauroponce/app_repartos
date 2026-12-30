@@ -84,6 +84,7 @@ module SuperAdmin
       @company.with_lock do
         old_suggestions_enabled = @company.commercial_suggestions_enabled?
         old_load_control_mode = @company.load_control_mode
+        old_visit_only = @company.driver_visit_only?
         @company.assign_attributes(requested)
         address_changed = @company.will_save_change_to_depot_street? || @company.will_save_change_to_depot_street_number? ||
           @company.will_save_change_to_depot_locality_id? || @company.will_save_change_to_province_name?
@@ -95,8 +96,8 @@ module SuperAdmin
         end
         @company.depot_location_confirmed = false if @company.depot_coordinates.nil?
 
-        if @company.load_control_mode != old_load_control_mode && load_control_change_blocked?
-          @company.errors.add(:load_control_mode, "no se puede cambiar con rutas operativas o pendientes de rendición, u operaciones sin conciliar. Coordiná el cambio antes de la próxima jornada.")
+        if (@company.load_control_mode != old_load_control_mode || @company.driver_visit_only? != old_visit_only) && load_control_change_blocked?
+          @company.errors.add(:base, "No se puede cambiar el modo de reparto con rutas operativas o pendientes de rendición, u operaciones sin conciliar. Coordiná el cambio antes de la próxima jornada.")
         else
           saved = @company.save(context: :onboarding)
         end
@@ -177,7 +178,7 @@ module SuperAdmin
         base.concat([ :depot_latitude, :depot_longitude, :depot_location_confirmed,
           :default_departure_time, :default_service_minutes ])
         if @company.water_delivery?
-          base.concat([ :driver_orders_enabled, :driver_spontaneous_sales_enabled,
+          base.concat([ :driver_visit_only, :driver_orders_enabled, :driver_spontaneous_sales_enabled,
             :driver_independent_collections_enabled, :driver_customer_creation_enabled,
             :driver_customer_recurrence_enabled, :load_control_mode,
             :commercial_suggestions_enabled, :commercial_min_purchases,

@@ -36,6 +36,34 @@ class DriverRevisitsTest < ActionDispatch::IntegrationTest
     assert_equal 0, DeliveryRoute.build_day_totals([ @route.reload ])[:closed_stops]
   end
 
+  test "deshacer repaso restaura el orden solo si la visita sigue igual" do
+    source_id = SecureRandom.uuid
+    assert_equal "applied", process_revisit(@first, id: source_id).operation.status
+    cancel_id = SecureRandom.uuid
+    cancel = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: cancel_id, action: "cancel_postponement",
+      payload: { stop_id: @first.id, source_operation_id: source_id }
+    }).call
+    assert_equal "applied", cancel.operation.status, cancel.operation.error_message
+    assert_equal 1, @first.reload.position
+    assert_nil @first.postponed_at
+    assert_equal 0, @first.postponement_count
+    assert DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: cancel_id, action: "cancel_postponement",
+      payload: { stop_id: @first.id, source_operation_id: source_id }
+    }).call.idempotent_replay
+
+    next_id = SecureRandom.uuid
+    process_revisit(@first, id: next_id)
+    @first.update!(notes: "Cambio de administración")
+    stale = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "cancel_postponement",
+      payload: { stop_id: @first.id, source_operation_id: next_id }
+    }).call
+    assert_equal "conflict", stale.operation.status
+    assert @first.reload.pending_revisit?
+  end
+
   test "un cierre posterior conserva el historial y limpia el repaso pendiente" do
     version = @first.water_visit_version
     process_revisit(@first)
@@ -69,7 +97,8 @@ class DriverRevisitsTest < ActionDispatch::IntegrationTest
   end
 
   test "reasignación administrativa conserva repaso y rechaza una postergación vieja" do
-    process_revisit(@first, reason: "Reposición")
+    source_id = SecureRandom.uuid
+    process_revisit(@first, id: source_id, reason: "Reposición")
     other = @company.users.create!(name: "Relevo", email_address: "revisits-replacement@test.com", password: "password123", role: "driver")
     destination = @company.delivery_routes.create!(scheduled_date: Date.current, driver: other, status: "in_progress")
     admin = @company.users.create!(name: "Admin", email_address: "revisits-admin@test.com", password: "password123", role: "admin")
@@ -79,6 +108,12 @@ class DriverRevisitsTest < ActionDispatch::IntegrationTest
     assert_equal destination.id, @first.reload.delivery_route_id
     assert @first.pending_revisit?
     assert_equal "rejected", process_revisit(@first).operation.status
+    cancelled = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "cancel_postponement",
+      payload: { stop_id: @first.id, source_operation_id: source_id }
+    }).call
+    assert_equal "conflict", cancelled.operation.status
+    assert @first.reload.pending_revisit?
     assert_equal "Reposición", @first.reload.postponement_reason
     get admin_tracking_path(date: Date.current)
     assert_response :see_other

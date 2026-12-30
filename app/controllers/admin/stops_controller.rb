@@ -432,6 +432,10 @@ module Admin
     end
 
     def correction
+      if @stop.status == "visited"
+        render :visit_correction
+        return
+      end
       if current_company.water_delivery?
         if Water::CorrectClosure.dynamic?(@stop)
           load_dynamic_correction_review
@@ -472,6 +476,10 @@ module Admin
     end
 
     def correct
+      if @stop.status == "visited"
+        correct_visited
+        return
+      end
       if current_company.water_delivery?
         if Water::CorrectClosure.dynamic?(@stop)
           dynamic_correction_service(dynamic_correction_input).call
@@ -558,6 +566,37 @@ module Admin
     end
 
     private
+
+    def correct_visited
+      reason = params[:reason].to_s.strip
+      unless params[:status] == "pending" && reason.length.between?(10, 300)
+        redirect_to correction_admin_stop_path(@stop), alert: "Indicá un motivo de entre 10 y 300 caracteres."
+        return
+      end
+      route = @stop.delivery_route
+      ActiveRecord::Base.transaction do
+        @stop.lock!
+        route&.lock!
+        if @stop.status != "visited" || @stop.updated_at.iso8601(6) != params[:visit_version].to_s ||
+            route.nil? || route.status == "cancelled" || route.route_reconciliation.present? || later_attempt?(@stop) ||
+            @stop.water_payments.exists? || @stop.water_account_entries.exists? || @stop.water_container_movements.exists? ||
+            @stop.stop_product_lines.where("delivered_quantity > 0").exists? ||
+            [ @stop.water_delivered_20l, @stop.water_delivered_12l, @stop.water_returned_20l, @stop.water_returned_12l ].any?(&:positive?)
+          @stop.errors.add(:base, "La visita cambió o tiene registros vinculados. Revisá su historial antes de corregirla.")
+          raise ActiveRecord::RecordInvalid.new(@stop)
+        end
+        @stop.update!(status: "pending", completed_at: nil, closed_by: nil)
+        route.update!(status: "in_progress", completed_at: nil) if route.status == "completed"
+        route.record_event!(kind: "stop_corrected", actor: current_user,
+          description: "Visita ##{@stop.id} reabierta: #{reason}",
+          metadata: { stop_id: @stop.id, reason: reason, before: "visited", after: "pending",
+            support_access_id: Current.support_access&.id })
+      end
+      DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: route, stop: @stop)
+      redirect_to admin_planning_path(date: @stop.scheduled_date), notice: "Visita reabierta y corrección registrada."
+    rescue ActiveRecord::RecordInvalid => e
+      redirect_to correction_admin_stop_path(@stop), alert: e.record.errors.full_messages.to_sentence
+    end
 
     def normalize_time_fields(stop)
       stop.preferred_time = nil unless stop.time_window_mode == "preferred"

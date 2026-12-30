@@ -1,7 +1,7 @@
 class SyncOperation < ApplicationRecord
   include TenantScoped
 
-  ACTIONS = %w[close_stop confirm_visit reopen_visit postpone_stop start_route finish_route create_order create_sale collect_payment create_customer create_schedule replenish_load mark_commercial_opportunity].freeze
+  ACTIONS = %w[close_stop confirm_visit reopen_visit postpone_stop cancel_postponement start_route finish_route create_order create_sale collect_payment create_customer create_schedule replenish_load mark_commercial_opportunity].freeze
   has_many :route_load_movements, dependent: :restrict_with_error
   STATUSES = %w[applied conflict rejected].freeze
 

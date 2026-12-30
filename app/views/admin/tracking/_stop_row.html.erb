@@ -28,7 +28,7 @@
     <% delivered = water_operational_lines(stop, :delivered_quantity) %>
     <% planned = water_operational_lines(stop, :planned_quantity) %>
     <% pending = water_operational_lines(stop, :pending_quantity) %>
-    <td><% lines = stop.closed? ? delivered : planned %><% if lines.any? %><%= stop.closed? ? 'Entregado: ' : 'Previsto: ' %><%= lines.first(2).map { |line| "#{stop.closed? ? line.delivered_quantity : line.planned_quantity} × #{compact_water_product_name(line.product_name)}" }.join(" · ") %><% if lines.size > 2 %> · +<%= lines.size - 2 %> en detalle<% end %><% else %>—<% end %><% if pending.any? %><div class="text-xs" style="color:var(--amber);">Pendientes: <%= pending.first(2).map { |line| "#{line.pending_quantity} × #{compact_water_product_name(line.product_name)}" }.join(" · ") %><%= " · +#{pending.size - 2} en detalle" if pending.size > 2 %></div><% end %></td>
+    <td><% completed_sale = stop.closed? && stop.status != "visited" %><% lines = completed_sale ? delivered : planned %><% if lines.any? %><%= completed_sale ? 'Entregado: ' : 'Previsto: ' %><%= lines.first(2).map { |line| "#{completed_sale ? line.delivered_quantity : line.planned_quantity} × #{compact_water_product_name(line.product_name)}" }.join(" · ") %><% if lines.size > 2 %> · +<%= lines.size - 2 %> en detalle<% end %><% else %>—<% end %><% if pending.any? && completed_sale %><div class="text-xs" style="color:var(--amber);">Pendientes: <%= pending.first(2).map { |line| "#{line.pending_quantity} × #{compact_water_product_name(line.product_name)}" }.join(" · ") %><%= " · +#{pending.size - 2} en detalle" if pending.size > 2 %></div><% end %></td>
     <td class="text-right">
       <% if stop.closed? %>
         <% totals = water_visit_payment_totals(stop) %>

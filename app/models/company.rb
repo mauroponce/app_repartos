@@ -7,6 +7,7 @@ class Company < ApplicationRecord
   before_validation :ensure_buenos_aires_time_zone
   before_validation :activate_water_delivery, if: :new_record?
   before_validation :sync_water_size_availability
+  before_validation :disable_driver_commercial_controls, if: :driver_visit_only?
 
   has_many :commercial_opportunities, dependent: :destroy
   has_many :intelligent_reports, dependent: :destroy
@@ -103,6 +104,16 @@ class Company < ApplicationRecord
 
   def water_delivery?
     business_type == "water_delivery"
+  end
+
+  def disable_driver_commercial_controls
+    self.driver_orders_enabled = false
+    self.driver_spontaneous_sales_enabled = false
+    self.driver_independent_collections_enabled = false
+    self.driver_customer_creation_enabled = false
+    self.driver_customer_recurrence_enabled = false
+    self.commercial_suggestions_enabled = false
+    self.load_control_mode = "off"
   end
 
   def uses_remitos?

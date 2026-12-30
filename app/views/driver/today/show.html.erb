@@ -40,13 +40,12 @@
   </div>
 
   <div class="driver-date-bar" aria-label="Fecha del reparto">
-    <button type="button" class="driver-date-arrow" aria-label="Día anterior" data-driver-pwa-target="datePrevious" data-action="driver-pwa#previousDate"><%= lucide_icon("ChevronLeft", size: 20) %></button>
+    <strong>Mi recorrido</strong>
     <label class="driver-date-calendar rh-dayctrl-date">
       <span data-driver-pwa-target="dateLabel"><%= short_es_date(@date) %></span>
       <%= lucide_icon("Calendar", size: 17) %>
       <input type="date" class="rh-datetime-native" aria-label="Seleccionar fecha" value="<%= @date.iso8601 %>" data-driver-pwa-target="dateInput" data-action="change->driver-pwa#selectDate">
     </label>
-    <button type="button" class="driver-date-arrow" aria-label="Día siguiente" data-driver-pwa-target="dateNext" data-action="driver-pwa#nextDate"><%= lucide_icon("ChevronRight", size: 20) %></button>
     <button type="button" class="driver-date-today" data-driver-pwa-target="dateToday" data-action="driver-pwa#goToday" hidden>Hoy</button>
   </div>
 
@@ -185,6 +184,8 @@
     </form>
   </dialog>
 
+  <div class="driver-undo-toast" data-driver-undo-toast hidden role="status"><span></span><button type="button" data-action="driver-pwa#undoVisit">Deshacer</button></div>
+  <div class="driver-add-menu" data-driver-add-menu hidden></div>
   <nav aria-label="Navegación del repartidor" class="fixed bottom-0 left-0 right-0 z-20 border-t flex justify-center" style="background:var(--surface);border-color:var(--stroke);padding-bottom:env(safe-area-inset-bottom);">
     <div class="flex w-full max-w-lg p-1 gap-1">
       <% [["stops", "Visitas", "List"], ["map", "Mapa", "Map"], ["add", "Agregar", "Plus"], ["more", "Más", "Menu"]].each do |section, label, icon| %>
@@ -406,6 +407,25 @@
         <button type="button" class="btn-ghost" data-action="driver-pwa#closeModal">Cancelar</button>
         <button type="submit" class="btn-primary flex-1 min-h-[48px]" data-driver-pwa-target="closureSubmit">Guardar cierre</button>
       </div>
+    </form>
+  </dialog>
+  <dialog data-driver-compact-sale class="driver-compact-sale" aria-label="Registrar venta con cobro o envases">
+    <form data-action="submit->driver-pwa#submitCompactSale">
+      <header><div><small>Registrar operación</small><h3 data-compact-sale-title></h3></div><button type="button" class="btn-icon" data-action="driver-pwa#closeCompactSale" aria-label="Cerrar">×</button></header>
+      <div class="driver-compact-sale-body">
+        <p data-compact-sale-summary></p>
+        <strong data-compact-sale-total></strong>
+        <fieldset data-compact-sale-payments><legend>Cobro de esta venta</legend>
+          <label><input type="radio" name="compact_payment" value="none" checked data-action="driver-pwa#changeCompactSalePayment"> No registrar cobro</label>
+          <label><input type="radio" name="compact_payment" value="cash" data-action="driver-pwa#changeCompactSalePayment"> Efectivo</label>
+          <label><input type="radio" name="compact_payment" value="transfer" data-action="driver-pwa#changeCompactSalePayment"> Transferencia declarada</label>
+          <label data-compact-sale-amount hidden>Importe recibido ($)<input type="number" min="0.01" step="0.01" inputmode="decimal" class="rh-input" data-compact-sale-payment-amount></label>
+          <label data-compact-sale-reference hidden>Referencia (opcional)<input type="text" class="rh-input" data-compact-sale-payment-reference></label>
+        </fieldset>
+        <fieldset data-compact-sale-returns hidden><legend>Envases vacíos retirados</legend><div data-compact-sale-return-fields></div></fieldset>
+        <button type="button" class="btn-link" data-action="driver-pwa#openFullSaleFromCompact">Cambiar productos, combinar cobros u otras variantes</button>
+      </div>
+      <footer><button type="button" class="btn-ghost" data-action="driver-pwa#closeCompactSale">Cancelar</button><button type="submit" class="btn-primary" data-quick-status="delivered">Confirmar operación</button></footer>
     </form>
   </dialog>
 </div>

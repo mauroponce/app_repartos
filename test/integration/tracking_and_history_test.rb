@@ -352,6 +352,20 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Rechazó el pedido"
   end
 
+  test "historial de recorridos muestra visita realizada sin cobro ficticio" do
+    @company_a.update!(driver_visit_only: true)
+    route = @company_a.delivery_routes.create!(scheduled_date: Date.yesterday, driver: @driver_a1, status: "completed")
+    @company_a.stops.create!(scheduled_date: Date.yesterday, delivery_route: route,
+      customer: @customer_a1, status: "visited")
+    sign_in_as(@admin_a)
+    get admin_reports_path(route_id: route.id)
+    assert_response :success
+    assert_select "#history-selected-route", text: /Visitas realizadas: 1/
+    assert_select "#history-selected-route", text: /Visita realizada/
+    assert_select "#history-selected-route", text: /Cobros registrados:/, count: 0
+    assert_select "th", text: "Cobranza rendida", count: 0
+  end
+
   test "strict multi-tenant isolation prevents seeing or querying another company routes in tracking and history" do
     foreign_today_route = @company_b.delivery_routes.create!(
       scheduled_date: Date.current,

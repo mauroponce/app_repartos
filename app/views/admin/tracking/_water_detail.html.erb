@@ -4,7 +4,7 @@
   <% pending = water_operational_lines(stop, :pending_quantity) %>
   <div class="text-[11.5px]" style="color:var(--muted);">
     <% if planned.any? %><div>Previstos: <%= planned.map { |line| "#{line.planned_quantity} × #{line.product_name} (#{water_product_unit(line.sale_unit)})" }.join(" · ") %></div><% end %>
-    <% if stop.closed? %>
+    <% if stop.closed? && stop.status != "visited" %>
       <% if delivered.any? %><div>Entregados: <%= delivered.map { |line| "#{line.delivered_quantity} × #{line.product_name} (#{water_product_unit(line.sale_unit)})" }.join(" · ") %></div><% end %>
       <% if pending.any? %><div>Pendientes: <%= pending.map { |line| "#{line.pending_quantity} × #{line.product_name} (#{water_product_unit(line.sale_unit)})" }.join(" · ") %></div><% end %>
       <div>Venta confirmada: <%= water_amount(water_effective_sale(stop)) %><% unless stop.catalog_only? %> · Vacíos 20 L: <%= stop.water_returned_20l %> · 12 L: <%= stop.water_returned_12l %><% end %></div>

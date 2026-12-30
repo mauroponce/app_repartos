@@ -46,14 +46,15 @@ module Driver
         operational_date: @today.iso8601,
         time_zone: current_company.time_zone,
         company_name: current_company.name,
-        snapshot_version: 2,
+        snapshot_version: 3,
         business_type: current_company.business_type,
+        visit_only: current_company.driver_visit_only?,
         allowed_payment_methods: current_company.allowed_payment_methods,
         water_sizes: current_company.water_sizes,
         water_enabled: current_company.water_enabled?,
         company_id: current_company.id,
-        load_control_mode: current_company.water_delivery? ? current_company.load_control_mode : "off",
-        **(current_company.water_delivery? && current_company.load_control_mode != "off" ? {
+        load_control_mode: current_company.water_delivery? && !current_company.driver_visit_only? ? current_company.load_control_mode : "off",
+        **(current_company.water_delivery? && !current_company.driver_visit_only? && current_company.load_control_mode != "off" ? {
           load_catalog: current_company.products.where(active: true).order(:position, :id).pluck(:id, :name, :sale_unit).map { |id, name, unit| { id: id, name: name, unit: unit } }
         } : {}),
         user_id: current_user.id,
@@ -71,10 +72,10 @@ module Driver
             status: route.status,
             departure_time: route.departure_time,
             estimated_finish_time: route.estimated_finish_time,
-            cash_to_render: (current_company.water_delivery? ?
+            cash_to_render: (current_company.driver_visit_only? ? nil : current_company.water_delivery? ?
               route.water_payments.where(method: "cash", source: "driver", status: "confirmed").sum(:amount).to_s("F") :
               route.stops.select { |stop| stop.payment_method == "cash" }.sum { |stop| stop.collected_amount.to_d }.to_d.to_s("F")),
-            **(current_company.water_delivery? && current_company.load_control_mode != "off" ?
+            **(current_company.water_delivery? && !current_company.driver_visit_only? && current_company.load_control_mode != "off" ?
               { load: Water::RouteLoad.new(route).summary, load_reconciled: route.route_reconciliation.present? } : {}),
             stops: route.stops.map do |stop|
               {

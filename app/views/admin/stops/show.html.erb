@@ -28,7 +28,7 @@
       <% if @stop.time_window_mode != "any" %><div><dt>Horario preferido</dt><dd><%= @stop.effective_time_window_label %></dd></div><% end %>
       <% if @stop.completed_at.present? %><div><dt>Cierre real</dt><dd><%= @stop.completed_at.in_time_zone(Company::BUENOS_AIRES_TIME_ZONE).strftime("%H:%M") %></dd></div><% end %>
       <% if planned_label != "—" %><div><dt>Previsto</dt><dd><%= planned_label %></dd></div><% end %>
-      <% if @stop.closed? || payment_total.positive? %><div><dt>Cobrado</dt><dd><%= format_ars(payment_total) %></dd></div><% end %>
+      <% if (@stop.closed? && @stop.status != "visited") || payment_total.positive? %><div><dt>Cobrado</dt><dd><%= format_ars(payment_total) %></dd></div><% end %>
     </dl>
 
     <% if @stop.status == "pending" && (@route.nil? || @route.editable? || @route.status == "in_progress") %>

@@ -1,4 +1,10 @@
-<% if day_totals[:water_delivery] %>
+<% if current_company.driver_visit_only? %>
+<div id="<%= container_id %>" class="grid grid-cols-2 md:grid-cols-3 gap-2">
+  <div class="rh-card p-3"><div class="text-xs" style="color:var(--muted);">Visitas resueltas</div><div class="text-xl font-bold"><%= day_totals[:closed_stops] %>/<%= day_totals[:total_stops] %></div></div>
+  <div class="rh-card p-3"><div class="text-xs" style="color:var(--muted);">Pendientes</div><div class="text-xl font-bold"><%= day_totals[:pending_stops] %></div></div>
+  <div class="rh-card p-3"><div class="text-xs" style="color:var(--muted);">Excepciones</div><div class="text-xl font-bold"><%= day_totals[:not_delivered_stops] + day_totals[:rescheduled_stops] %></div></div>
+</div>
+<% elsif day_totals[:water_delivery] %>
 <div id="<%= container_id %>" class="grid grid-cols-2 md:grid-cols-5 gap-2">
   <div class="rh-card p-3"><div class="text-xs" style="color:var(--muted);">Visitas resueltas</div><div class="text-xl font-bold"><%= day_totals[:closed_stops] %>/<%= day_totals[:total_stops] %></div><div class="text-xs"><%= day_totals[:no_purchase_stops] %> sin compra · <%= day_totals[:partially_delivered_stops] %> parciales</div></div>
   <div class="rh-card p-3"><div class="text-xs" style="color:var(--muted);">Productos entregados</div><% if day_totals[:water_products].any? %><details><summary class="cursor-pointer font-semibold">Ver por producto</summary><% day_totals[:water_products].each do |item| %><div class="text-xs"><%= item[:quantity] %> · <%= item[:name] %> (<%= water_product_unit(item[:unit]) %>)</div><% end %></details><% else %><div class="text-xs">Sin entregas</div><% end %></div>

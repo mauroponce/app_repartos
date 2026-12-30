@@ -9,6 +9,9 @@ Consultar [visión](../../../docs/product-vision.md) y [agua](../../../docs/wate
 
 ## Cierre y sincronización
 
+- En `driver_visit_only` la PWA muestra recorridos, visitas y excepciones sin ventas, cobros, envases ni carga. «Terminé de repartir» confirma solo visitas elegibles visibles; un repaso requiere confirmación individual expresa. `visited` nunca implica sin compra ni productos entregados. «Deshacer» para visita o repaso conserva la operación original y valida versión, asignación, orden y rendición en el servidor.
+- La venta habitual rápida usa precios y cantidades congelados, sin inferir cobros ni envases. La operación compacta agrega cobro y retornos expresos sobre el mismo cierre offline; las variantes usan el formulario completo y las validaciones de dominio existentes.
+
 - Ambos perfiles admiten entregada, parcial, no entregada y reprogramada; sólo `water_delivery` admite sin compra. General usa bultos y mercadería pendiente; agua registra bidones entregados y pendientes confirmados por formato, vacíos retirados, venta y pagos en efectivo y/o transferencia. La transferencia espera revisión administrativa.
 - IndexedDB guarda la hoja y operaciones/evidencias para trabajar con la hoja abierta sin conexión. Cada operación lleva UUID `operation_id`. Reenviar el mismo ID del mismo repartidor devuelve el resultado previo sin volver a aplicar; un segundo cierre con otro ID puede entrar en conflicto si la parada ya fue cerrada.
 - **Pendiente:** guardada localmente sin confirmación; reconectar y sincronizar. **Rechazada:** requiere atención, no se aplica automáticamente. En general se puede intentar un nuevo cierre; en agua se necesita conexión, datos actuales y parada aún pendiente para revisarlo. No todos los rechazos son recuperables desde el teléfono.

@@ -43,7 +43,7 @@ module IntelligentReports
           sales = @source.company.water_delivery? ? @source.sales.where(stop_id: stops.map(&:id)).group(:stop_id).sum(:amount) : {}
           stops.each do |stop|
             csv << [ "Visita", stop.scheduled_date.iso8601, stop.id, safe(stop.customer.display_name), Stop::STATUS_LABELS[stop.status],
-              amount(@source.company.water_delivery? ? sales[stop.id] : stop.collected_amount), nil ]
+              (stop.status == "visited" ? "No informado" : amount(@source.company.water_delivery? ? sales[stop.id] : stop.collected_amount)), nil ]
           end
         end
         if @source.company.water_delivery?

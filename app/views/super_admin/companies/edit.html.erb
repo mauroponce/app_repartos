@@ -53,6 +53,7 @@
       <hr style="border-color:var(--stroke)">
       <section class="space-y-3">
         <h2 class="text-[16px] font-bold">Operaciones del repartidor</h2>
+        <label class="flex items-center gap-2 text-[13px]"><%= f.check_box :driver_visit_only %> Solo organizar recorridos y registrar visitas; ocultar ventas, cobros, envases y carga en la PWA</label>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
           <label class="flex items-center gap-2"><%= f.check_box :driver_orders_enabled %> Crear pedidos para planificar</label>
           <label class="flex items-center gap-2"><%= f.check_box :driver_spontaneous_sales_enabled %> Ventas fuera del recorrido</label>

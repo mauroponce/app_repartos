@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_120300) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_120500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -115,6 +115,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_120300) do
     t.jsonb "report_email_recipients", default: [], null: false
     t.boolean "water_catalog_only", default: false, null: false
     t.text "support_summary"
+    t.boolean "driver_visit_only", default: false, null: false
     t.index ["demo"], name: "index_companies_on_single_demo", unique: true, where: "(demo = true)"
     t.index ["depot_locality_id"], name: "index_companies_on_depot_locality_id"
     t.check_constraint "NOT commercial_suggestions_enabled OR business_type::text = 'water_delivery'::text", name: "companies_commercial_suggestions_water_only"
@@ -1124,7 +1125,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_120300) do
     t.index ["resolved_by_id"], name: "index_sync_operations_on_resolved_by_id"
     t.index ["stop_id"], name: "index_sync_operations_on_stop_id"
     t.index ["user_id"], name: "index_sync_operations_on_user_id"
-    t.check_constraint "action::text = ANY (ARRAY['close_stop'::character varying, 'confirm_visit'::character varying, 'reopen_visit'::character varying, 'postpone_stop'::character varying, 'start_route'::character varying, 'finish_route'::character varying, 'create_order'::character varying, 'create_sale'::character varying, 'collect_payment'::character varying, 'create_customer'::character varying, 'create_schedule'::character varying, 'replenish_load'::character varying, 'mark_commercial_opportunity'::character varying]::text[])", name: "sync_operations_valid_action"
+    t.check_constraint "action::text = ANY (ARRAY['close_stop'::character varying, 'confirm_visit'::character varying, 'reopen_visit'::character varying, 'postpone_stop'::character varying, 'cancel_postponement'::character varying, 'start_route'::character varying, 'finish_route'::character varying, 'create_order'::character varying, 'create_sale'::character varying, 'collect_payment'::character varying, 'create_customer'::character varying, 'create_schedule'::character varying, 'replenish_load'::character varying, 'mark_commercial_opportunity'::character varying]::text[])", name: "sync_operations_valid_action"
     t.check_constraint "status::text = ANY (ARRAY['applied'::character varying::text, 'conflict'::character varying::text, 'rejected'::character varying::text])", name: "sync_operations_valid_status"
   end
 
