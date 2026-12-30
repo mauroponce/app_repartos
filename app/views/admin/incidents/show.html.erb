@@ -49,7 +49,7 @@
           </div>
         <% end %>
       <% else %>
-        <div class="font-bold text-[14px]"><%= @incident.vehicle_label.presence || route&.display_name || "Incidencia en ruta" %></div>
+        <div class="font-bold text-[14px]"><%= route&.display_name || "Incidencia en ruta" %></div>
         <div class="text-[12px]" style="color:var(--muted);">
           Salida <%= route&.departure_time %> · <%= @incident.scheduled_date.strftime("%d/%m/%Y") %>
         </div>
@@ -62,9 +62,6 @@
         <div class="flex items-center gap-2 flex-wrap">
           <span class="w-2.5 h-2.5 rounded-full inline-block shrink-0" style="background:<%= @incident.driver_color %>;"></span>
           <strong><%= @incident.driver_name %></strong>
-          <% if @incident.vehicle_label.present? %>
-            <span style="color:var(--muted);">· <%= @incident.vehicle_label %></span>
-          <% end %>
         </div>
         <% if @incident.driver&.phone.present? %>
           <div class="mt-0.5"><%= whatsapp_phone_link(@incident.driver.phone) %></div>
@@ -79,7 +76,7 @@
       <% if @incident.vehicle_blocked? && @incident.active_case? %>
         <div class="ix-sep ix-hot-text flex items-center gap-1.5">
           <%= lucide_icon("TriangleAlert", size: 15) %>
-          <span>Vehículo detenido</span>
+          <span>Recorrido interrumpido</span>
         </div>
       <% end %>
     </div>

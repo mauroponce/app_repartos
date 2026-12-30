@@ -73,20 +73,16 @@ module Demo
         )
         admin = company.users.create!(name: "Administración demo", email_address: admin_email,
           password: admin_password, password_confirmation: admin_password, role: "admin")
-        vehicles = scenario[:routes].times.map do |index|
-          company.vehicles.create!(name: "Utilitario #{index + 1}", license_plate: "DEM#{index + 1}00",
-            vehicle_type: "van", capacity_packages: water ? 120 : 160, capacity_weight_kg: water ? 1200 : 1000)
-        end
         drivers = scenario[:routes].times.map do |index|
           company.users.create!(name: "Repartidor demo #{index + 1}",
             email_address: "chofer#{index + 1}@demo.rutahoy.test",
             password: driver_password, password_confirmation: driver_password,
-            role: "driver", color: User::DRIVER_COLORS[index], usual_vehicle: vehicles[index])
+            role: "driver", color: User::DRIVER_COLORS[index])
         end
 
         today = Time.use_zone(company.time_zone) { Date.current }
         routes = scenario[:routes].times.map do |index|
-          company.delivery_routes.create!(scheduled_date: today, driver: drivers[index], vehicle: vehicles[index],
+          company.delivery_routes.create!(scheduled_date: today, driver: drivers[index],
             departure_time: "08:00", status: "draft")
         end
 
@@ -299,7 +295,6 @@ module Demo
         delivery_route: route, stop: stop, incident_cause: cause,
         reported_by: admin, reported_by_name: admin.name, reported_by_role: "admin",
         driver: route.driver, driver_name: route.driver.name, driver_color: route.driver_color,
-        vehicle: route.vehicle, vehicle_label: route.vehicle.display_name,
         scheduled_date: route.scheduled_date, category: "visit", cause_name: cause.name,
         outcome: "not_delivered", status: resolved ? "resolved" : "open",
         notes: "Caso ficticio para demostración", reported_at: Time.current,

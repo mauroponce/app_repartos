@@ -3,14 +3,13 @@ module Admin
     before_action :set_driver, only: %i[edit update toggle_active]
 
     def index
-      @drivers = current_company.drivers.includes(:usual_vehicle, :driver_absences).order(:name)
+      @drivers = current_company.drivers.includes(:driver_absences).order(:name)
     end
 
     def new
       used_colors = current_company.drivers.pluck(:color)
       next_color = (User::DRIVER_COLORS - used_colors).first || User::DRIVER_COLORS.first
       @driver = current_company.users.new(role: "driver", active: true, color: next_color)
-      @vehicles = current_company.vehicles.order(:name)
       render layout: false if turbo_frame_request?
     end
 
@@ -20,7 +19,6 @@ module Admin
       pwd = params.dig(:user, :password).to_s
       if pwd.length < 10
         @driver.errors.add(:password, "debe tener al menos 10 caracteres")
-        @vehicles = current_company.vehicles.order(:name)
         render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
         return
       end
@@ -31,13 +29,11 @@ module Admin
         redirect_to admin_drivers_path,
           notice: "Repartidor creado. Entregá la clave por un canal privado; no queda visible en la aplicación."
       else
-        @vehicles = current_company.vehicles.order(:name)
         render :new, status: :unprocessable_entity, layout: !turbo_frame_request?
       end
     end
 
     def edit
-      @vehicles = current_company.vehicles.order(:name)
       render layout: false if turbo_frame_request?
     end
 
@@ -46,7 +42,6 @@ module Admin
       if params.dig(:user, :password).present?
         if params.dig(:user, :password).length < 10
           @driver.errors.add(:password, "debe tener al menos 10 caracteres")
-          @vehicles = current_company.vehicles.order(:name)
           render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
           return
         end
@@ -59,7 +54,6 @@ module Admin
         @driver.sessions.delete_all if params.dig(:user, :password).present?
         redirect_to admin_drivers_path, notice: "Repartidor actualizado."
       else
-        @vehicles = current_company.vehicles.order(:name)
         render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
       end
     end
@@ -91,13 +85,13 @@ module Admin
               estimated_arrival_time: nil,
               out_of_window: false
             )
-            route.update!(status: "cancelled", driver_id: nil, vehicle_id: nil) unless has_closed
+            route.update!(status: "cancelled", driver_id: nil) unless has_closed
           end
         end
     end
 
     def driver_params
-      params.require(:user).permit(:name, :email_address, :phone, :color, :usual_vehicle_id, :active)
+      params.require(:user).permit(:name, :email_address, :phone, :color, :active)
     end
 
     def build_work_schedule

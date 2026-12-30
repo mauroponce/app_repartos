@@ -36,9 +36,6 @@ module Planning
           next if routes.any? { |route| route.stops.any?(&:closed?) }
 
           driver = primary.driver
-          if primary.vehicle_id.nil? && @company.use_vehicles? && driver&.usual_vehicle&.status == "active"
-            primary.vehicle_id = driver.usual_vehicle_id
-          end
           primary.name = nil if primary.name.to_s.include?("Vuelta ")
           primary.save! if primary.changed?
 

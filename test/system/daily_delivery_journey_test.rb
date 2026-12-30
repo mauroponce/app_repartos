@@ -35,11 +35,6 @@ class DailyDeliveryJourneyTest < ApplicationSystemTestCase
     assert_equal route, @company.deliveries.first.stop.delivery_route
 
     visit admin_planning_path(date: @date, tab: "driver", route_id: route.id)
-    if @company.use_vehicles?
-      choose_option("#delivery_route_vehicle_id", @vehicle.display_name)
-      click_button "Guardar asignación"
-      wait_for { route.reload.vehicle_id == @vehicle.id }
-    end
     visit admin_planning_path(date: @date)
     click_button "Publicar rutas (1)"
     wait_for { route.reload.status == "published" }

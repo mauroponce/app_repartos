@@ -6,67 +6,46 @@ module NavigationHelper
         label: "Repartos",
         icon: "Route",
         path: admin_planning_path,
-        controllers: %w[planning delivery_routes stops tracking incidents history route_reconciliations],
-        items: [
-          { label: "Repartos", path: admin_planning_path, icon: "Route", controllers: %w[planning tracking delivery_routes stops route_reconciliations] },
-          {
-            label: "Incidencias",
-            path: admin_incidents_path,
-            icon: "CircleAlert",
-            controllers: %w[incidents],
-            badge_count: open_incidents_nav_badge[:count],
-            badge_tone: open_incidents_nav_badge[:tone]
-          }
-        ]
+        controllers: %w[planning delivery_routes stops tracking incidents history route_reconciliations]
       },
       {
         key: :fleet,
         label: "Clientes",
         icon: "Store",
         path: admin_customers_path,
-        controllers: %w[customers customer_imports water_accounts],
-        items: [
-          { label: "Clientes", path: admin_customers_path, icon: "Store", controllers: %w[customers customer_imports water_accounts] }
-        ]
+        controllers: %w[customers customer_imports water_accounts]
       },
       {
-        key: :settings,
-        label: "Configuración",
-        icon: "Settings",
-        path: current_company&.water_delivery? ? admin_products_path : admin_drivers_path,
-        controllers: %w[drivers driver_absences vehicles products returnable_container_types],
-        items: [
-          *(current_company&.water_delivery? ? [ { label: "Productos", path: admin_products_path, icon: "Package", controllers: %w[products returnable_container_types] } ] : []),
-          { label: "Repartidores", path: admin_drivers_path, icon: "Users", controllers: %w[drivers driver_absences] },
-          { label: "Vehículos", path: admin_vehicles_path, icon: "Truck", controllers: %w[vehicles] }
-        ]
+        key: :drivers,
+        label: "Repartidores",
+        icon: "Users",
+        path: admin_drivers_path,
+        controllers: %w[drivers driver_absences vehicles]
+      },
+      {
+        key: :products,
+        label: "Productos",
+        icon: "Package",
+        path: admin_products_path,
+        disabled: !current_company&.water_delivery?,
+        controllers: %w[products returnable_container_types]
       },
       {
         key: :analyze,
         label: "Analizar",
         icon: "ChartColumn",
         path: admin_intelligent_reports_path,
-        controllers: %w[commercial_opportunities intelligent_reports],
-        items: [
-          { label: "Resumen", path: admin_intelligent_reports_path, icon: "ChartColumn", controllers: %w[intelligent_reports] },
-          *(current_company&.water_delivery? && current_company&.commercial_suggestions_enabled? ? [
-            { label: "Oportunidades", path: admin_commercial_opportunities_path, icon: "Lightbulb", controllers: %w[commercial_opportunities] }
-          ] : [])
-        ]
+        controllers: %w[commercial_opportunities intelligent_reports]
       }
     ]
   end
 
   def active_nav_module
     return :super_admin if current_user&.super_admin?
+    return nil if controller_name == "profiles"
 
     found = admin_nav_modules.find { |m| !m[:disabled] && m[:controllers].include?(controller_name) }
     found ? found[:key] : :plan
-  end
-
-  def active_nav_items
-    mod = admin_nav_modules.find { |m| m[:key] == active_nav_module }
-    mod ? mod[:items] : []
   end
 
   def open_incidents_nav_badge

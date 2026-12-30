@@ -172,7 +172,7 @@
             <thead>
               <tr>
                 <th>Fecha</th>
-                <th>Repartidor / Vehículo</th>
+                <th>Repartidor</th>
                 <th>Entregadas</th>
                 <th>No entregadas</th>
                 <th>Reprogramadas</th>
@@ -201,10 +201,8 @@
                       <span><%= route.driver&.name || "Sin Repartidor asignado" %></span>
                     </div>
                     <div class="text-[12px]" style="color:var(--muted);">
-                      <%= route.vehicle&.display_name || "Sin vehículo" %>
-                      <% if route.name.present? %>
-                        · <%= route.name %>
-                      <% end %>
+                      <% if route.vehicle %><%= route.vehicle.display_name %><% end %>
+                      <% if route.name.present? %><%= " · " if route.vehicle %><%= route.name %><% end %>
                     </div>
                   </td>
 

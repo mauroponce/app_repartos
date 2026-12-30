@@ -19,6 +19,7 @@ class Planning::WaterSchedulePlannerTest < ActiveSupport::TestCase
     thursday = a.customer_schedules.create!(company: @company, weekday: 4, starts_on: @date, interval_weeks: 1, usual_driver: @juan)
     materialize(@date)
     route = @company.delivery_routes.find_by!(scheduled_date: @date, driver: @pedro)
+    assert_nil route.vehicle_id
     assert_equal %w[B A C], route.stops.ordered.map { |stop| stop.customer.name }
     stop = route.stops.find_by!(customer: a)
     assert_equal [ @pedro.id, 2 ], [ stop.water_usual_driver_id, stop.water_usual_order ]

@@ -233,7 +233,7 @@ class OperationalFlowsTest < ApplicationSystemTestCase
     click_button "Crear ruta para #{@driver.name}"
     assert_text "Ruta borrador creada"
     route = @company.delivery_routes.for_date(@date).find_by!(driver: @driver)
-    assert_equal @vehicle.id, route.vehicle_id
+    assert_nil route.vehicle_id
     route
   end
 

@@ -9,12 +9,11 @@ module Admin
       @counts = { total: current_company.deliveries.for_visit_date(@date).count,
         unassigned: current_company.deliveries.for_visit_date(@date).where(stops: { delivery_route_id: nil }).count,
         address: current_company.deliveries.for_visit_date(@date).joins(:customer).where.not(customers: { location_status: "confirmed" }).count }
-      @routes = current_company.delivery_routes.for_date(@date).where(status: "draft").includes(:driver, :vehicle).order(:id)
+      @routes = current_company.delivery_routes.for_date(@date).where(status: "draft").includes(:driver).order(:id)
       @drivers = current_company.drivers.order(:name).pluck(:name, :id)
-      @vehicles = current_company.vehicles.order(:name).map { |vehicle| [ vehicle.display_name, vehicle.id ] }
       @page = [ params[:page].to_i, 1 ].max
       @total = @deliveries.count
-      @deliveries = @deliveries.includes(:customer, stop: { delivery_route: [ :driver, :vehicle ] })
+      @deliveries = @deliveries.includes(:customer, stop: { delivery_route: :driver })
         .limit(50).offset((@page - 1) * 50)
     end
 
@@ -144,9 +143,6 @@ module Admin
       end
       if params[:driver_id].present?
         scope = scope.joins(stop: :delivery_route).where(delivery_routes: { driver_id: params[:driver_id] })
-      end
-      if params[:vehicle_id].present?
-        scope = scope.joins(stop: :delivery_route).where(delivery_routes: { vehicle_id: params[:vehicle_id] })
       end
       scope
     end

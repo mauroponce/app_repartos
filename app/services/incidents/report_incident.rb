@@ -85,7 +85,7 @@ module Incidents
         return Result.new(error: "Confirmá el cobro superior o no previsto e indicá un motivo.")
       end
 
-      vehicle_blocked = outcome == "route_issue" && cast_bool(@params[:vehicle_blocked])
+      vehicle_blocked = false
       reported_at = Time.current
 
       incident = nil
@@ -115,7 +115,7 @@ module Incidents
           vehicle_label: route.vehicle&.display_name,
           scheduled_date: route.scheduled_date,
           category: cause.category,
-          cause_name: cause.name,
+          cause_name: cause.code == "vehicle" ? "Problema durante el recorrido" : cause.name,
           outcome: outcome,
           status: "open",
           vehicle_blocked: vehicle_blocked,
@@ -238,7 +238,7 @@ module Incidents
     def build_initial_event_description(incident)
       parts = [ "Reportó la incidencia (#{incident.outcome_label})" ]
       parts << "Repartidor en ruta: #{incident.driver_name}"
-      parts << "Vehículo detenido" if incident.vehicle_blocked?
+      parts << "Recorrido interrumpido" if incident.vehicle_blocked?
       parts.join(" · ")
     end
 

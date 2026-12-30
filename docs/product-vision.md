@@ -12,13 +12,14 @@ El foco comercial prioritario son las distribuidoras de agua de Argentina, local
 
 Ingreso recurrente mensual, con 14 días de prueba e implementación inicial asistida gratuita, que incluye carga inicial de clientes y configuración de rutas. Se busca automatizar progresivamente importaciones, capacitación, soporte y operación. No se ofrecen personalizaciones exclusivas que obliguen a mantener versiones diferentes.
 
-| Flota | Precio mensual |
+| Repartidores activos habilitados | Precio mensual |
 | --- | --- |
-| Hasta 2 vehículos | USD 30 |
-| Hasta 5 vehículos | USD 40 |
-| Hasta 10 vehículos | USD 75 |
+| Hasta 2 repartidores | USD 30 |
+| Hasta 5 repartidores | USD 40 |
+| Hasta 10 repartidores | USD 75 |
 
 Todos los planes incluyen las mismas funcionalidades. Son decisiones comerciales, no una afirmación de que exista facturación o cobro de planes implementado.
+Los límites comerciales se refieren a repartidores activos habilitados; no se aplican automáticamente a empresas existentes.
 
 ## 2. Principios funcionales rectores
 1. **Simplicidad, confiabilidad y bajo costo operativo:** evitar pantallas, módulos y pasos innecesarios.
@@ -40,7 +41,8 @@ Todos los planes incluyen las mismas funcionalidades. Son decisiones comerciales
 - **Carga rápida e importación:**
   - Permitir alta manual ágil y carga/importación por lotes normalizando localidades contra el catálogo de la empresa y marcando qué requiere revisión humana.
 - **Planificación y reasignación diaria:**
-  - Armar las rutas del día por conductor/vehículo con un ordenamiento razonable y editable a mano.
+  - Armar las rutas del día por repartidor con un ordenamiento razonable y editable a mano.
+  - El repartidor es la unidad operativa visible. Crear, optimizar, publicar, ejecutar y rendir una ruta no requiere registrar vehículos. Las asociaciones de vehículos anteriores se conservan sólo para interpretar el historial y sus límites de capacidad legados, sin alterar rutas pasadas.
   - Reasignar paradas entre conductores/rutas cuando hay ausencias o desbalances de carga, recalculando tiempos/distancias estimadas.
   - Registrar en cada parada solo lo que importa para el reparto y la rendición: número de remito, resumen libre de mercadería, bultos/peso, monto a cobrar y notas.
 - **Ejecución del repartidor (PWA):**

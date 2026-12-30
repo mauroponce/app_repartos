@@ -94,7 +94,7 @@
     <div class="rh-pane-top"><strong>Recorridos</strong><small><%= @driver_entries.size %> repartidores</small></div>
     <nav class="rh-control-selector" aria-label="Recorridos">
       <%= link_to admin_planning_path(date: @date, tab: "all", search: params[:search]), class: "rh-control-route #{'is-active' if @panel_tab == 'all' && params[:visit_status] != 'unassigned'}", data: { reset_filter: true }, aria: { current: (@panel_tab == 'all' && params[:visit_status] != 'unassigned' ? 'page' : nil) } do %>
-        <span class="rh-control-route-heading"><strong><%= lucide_icon('LayoutGrid', size: 13) %> Todos los recorridos</strong><b><%= @total_stops_count %></b></span>
+        <span class="rh-control-route-heading"><strong>Todos los repartidores</strong><b><%= @total_stops_count %></b></span>
         <small><%= @global_day_totals[:closed_stops] %> resueltas <span><%= @global_day_totals[:pending_stops] + @unassigned_stops.size %> pendientes</span></small>
       <% end %>
       <%= link_to admin_planning_path(date: @date, tab: "all", visit_status: "unassigned"), class: "rh-control-route #{'is-active' if @panel_tab == 'all' && params[:visit_status] == 'unassigned'}", aria: { current: (@panel_tab == 'all' && params[:visit_status] == 'unassigned' ? 'page' : nil) } do %>
@@ -109,7 +109,7 @@
           <span class="rh-control-route-heading"><strong><span class="rh-control-dot" style="background:<%= route ? route.driver_color : driver.color %>"></span><%= entry[:label] %></strong><b class="rh-control-route-status"><%= route ? DeliveryRoute::STATUS_LABELS[route.status] : 'Sin ruta' %></b></span>
           <small><%= stops.count(&:closed?) %>/<%= stops.size %> resueltas <span><%= stops.count { |stop| stop.status == 'pending' } %> pendientes</span></small>
           <% if stops.any? %><span class="rh-control-progress"><span style="width:<%= (100 * stops.count(&:closed?) / stops.size) %>%;background:<%= route.driver_color %>"></span></span><% end %>
-          <% if route %><small><%= route.estimated_distance_km ? "#{route.estimated_distance_km.round(1)} km est." : 'Distancia sin estimar' %> · Fin est. <%= route.estimated_finish_time || route.departure_time %><%= ' · Sin vehículo' if current_company.use_vehicles? && route.vehicle.nil? %></small><% end %>
+          <% if route %><small><%= route.estimated_distance_km ? "#{route.estimated_distance_km.round(1)} km est." : 'Distancia sin estimar' %> · Fin est. <%= route.estimated_finish_time || route.departure_time %></small><% end %>
           <% if driver && @absences.any? { |a| a.driver_id == driver.id } %><small style="color:var(--amber)">Ausente</small><% end %>
         <% end %>
       <% end %>
@@ -324,13 +324,6 @@
           </div>
         <% else %>
           <% if @selected_route %>
-            <% if @selected_route.vehicle&.blocked_by_incident_on?(@date) %>
-              <div class="px-2.5 py-1.5 rounded-lg text-[12px] font-semibold flex items-center gap-1.5" style="background:var(--dangerbg);color:var(--danger);">
-                <%= lucide_icon("TriangleAlert", size: 14) %>
-                <span><%= @selected_route.vehicle.display_name %> está detenido por una incidencia abierta.</span>
-              </div>
-            <% end %>
-
             <% unless @selected_route.editable? %>
               <div class="px-3 py-2 rounded-lg text-[12px] font-medium" style="background:var(--secondary);color:var(--muted);">
                 Ruta <%= DeliveryRoute::STATUS_LABELS[@selected_route.status].downcase %>: no se puede editar ni reordenar.
@@ -344,19 +337,13 @@
                 <%= form.collection_select :driver_id, @drivers, :id, :name, { include_blank: "Sin repartidor" },
                       { class: "rh-select text-[12px]" } %>
               </label>
-              <% if current_company.use_vehicles? %>
-                <label class="rh-field m-0 text-[12px]">Vehículo
-                  <%= form.collection_select :vehicle_id, @vehicles, :id, :display_name, { include_blank: "Sin vehículo" },
-                        { class: "rh-select text-[12px]" } %>
-                </label>
-              <% end %>
               <%= form.submit "Guardar asignación", class: "btn-ghost text-[12px] min-h-[34px] col-span-2" %>
             <% end %>
             <% end %>
 
             <% if @selected_route.exceeds_capacity? %>
               <div class="px-3 py-2 rounded-lg text-[12px] font-semibold" style="background:var(--amberbg);color:var(--amber);">
-                <% if current_company.water_delivery? %>Capacidad de la ruta excedida. Revisá el vehículo asignado.<% else %>Capacidad excedida: <%= @selected_route.total_packages %> bultos / <%= @selected_route.total_weight_kg %> kg<% end %>
+                Capacidad excedida: <%= @selected_route.total_packages %> bultos / <%= @selected_route.total_weight_kg %> kg
               </div>
             <% end %>
 
@@ -512,8 +499,9 @@
 
   <div class="rh-control-main">
     <div class="rh-control-context">
-      <div><strong><%= @panel_tab == 'all' ? 'Todos los recorridos' : (@selected_route&.display_name || @selected_driver&.name || 'Repartidor') %></strong>
-        <span><%= @panel_tab == 'all' ? 'Seleccioná un repartidor para trabajar sobre su recorrido' : (@selected_route ? "#{DeliveryRoute::STATUS_LABELS[@selected_route.status]} · #{@selected_route.stops.count(&:closed?)} resueltas" : 'Sin ruta para esta jornada') %></span>
+      <% unassigned_selected = @panel_tab == 'all' && params[:visit_status] == 'unassigned' %>
+      <div><strong><%= unassigned_selected ? 'Sin Asignar' : (@panel_tab == 'all' ? 'Todos los repartidores' : (@selected_route&.display_name || @selected_driver&.name || 'Repartidor')) %></strong>
+        <span><%= unassigned_selected ? 'Paradas sin un repartidor asignado' : (@panel_tab == 'all' ? 'Seleccioná un repartidor para trabajar sobre su recorrido' : (@selected_route ? "#{DeliveryRoute::STATUS_LABELS[@selected_route.status]} · #{@selected_route.stops.count(&:closed?)} resueltas" : 'Sin ruta para esta jornada')) %></span>
       </div>
       <div class="flex flex-wrap gap-2">
         <% if @panel_tab == 'driver' && @selected_route&.status == 'draft' && @publication_errors.fetch(@selected_route, []).empty? %><%= button_to "Publicar ruta", publish_admin_delivery_route_path(@selected_route), method: :post, class: "btn-primary" %><% end %>

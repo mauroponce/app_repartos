@@ -25,7 +25,7 @@ class IncidentCause < ApplicationRecord
     [ "damage", "Producto dañado", "goods", false, false ],
     [ "wrong", "Producto equivocado", "goods", false, false ],
     [ "other_goods", "Otro problema de mercadería", "goods", false, true ],
-    [ "vehicle", "Avería del vehículo", "route", true, false ],
+    [ "vehicle", "Problema durante el recorrido", "route", true, false ],
     [ "delay", "Demora en el recorrido", "route", false, false ],
     [ "traffic", "Calle cortada", "route", false, false ],
     [ "accident", "Accidente", "route", true, false ],
@@ -41,7 +41,7 @@ class IncidentCause < ApplicationRecord
     [ "other", "Otro motivo de visita", "visit", false, true ],
     [ "short", "Faltaron bidones", "goods", false, false ],
     [ "damage", "Bidón dañado", "goods", false, false ],
-    [ "vehicle", "Avería del vehículo", "route", true, false ],
+    [ "vehicle", "Problema durante el recorrido", "route", true, false ],
     [ "delay", "Demora en el recorrido", "route", false, false ],
     [ "traffic", "Calle cortada", "route", false, false ],
     [ "other_route", "Otro problema en ruta", "route", false, true ]

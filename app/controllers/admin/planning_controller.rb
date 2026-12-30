@@ -59,10 +59,6 @@ module Admin
         @drivers << @selected_route.driver
       end
 
-      @vehicles = current_company.vehicles.available.to_a
-      if @selected_route&.vehicle && @vehicles.none? { |v| v.id == @selected_route.vehicle_id }
-        @vehicles << @selected_route.vehicle
-      end
 
       @absences = current_company.driver_absences.covering_date(@date).includes(:driver, :replacement_driver)
       pending_operations = current_company.sync_operations.where(status: %w[rejected conflict], resolved_at: nil)
@@ -128,7 +124,7 @@ module Admin
           next if route.delivery_route_events.exists?
           route.record_event!(
             kind: "created",
-            description: "Ruta generada automáticamente#{route.driver ? " para #{route.driver.name}" : ''}#{route.vehicle ? " · #{route.vehicle.display_name}" : ''}",
+            description: "Ruta generada automáticamente#{route.driver ? " para #{route.driver.name}" : ''}",
             actor: current_user
           )
         end
@@ -154,7 +150,7 @@ module Admin
           route.recalculate_estimates!
           route.update!(status: "published", published_at: now)
           route.record_event!(kind: "published",
-            description: "Ruta publicada para #{route.driver.name}#{route.vehicle ? " · #{route.vehicle.display_name}" : ''}",
+            description: "Ruta publicada para #{route.driver.name}",
             actor: current_user, occurred_at: now)
         end
         published_count = ready.size
@@ -192,7 +188,7 @@ module Admin
               estimated_arrival_time: nil,
               out_of_window: false
             )
-            route.update!(status: "cancelled", driver_id: nil, vehicle_id: nil) unless has_closed
+            route.update!(status: "cancelled", driver_id: nil) unless has_closed
           end
         end
     end

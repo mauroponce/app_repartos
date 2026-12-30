@@ -82,7 +82,7 @@ class Incident < ApplicationRecord
   end
 
   def subject_label
-    stop&.customer&.name || vehicle_label.presence || delivery_route&.display_name || "Ruta de #{driver_name}"
+    stop&.customer&.name || delivery_route&.display_name || vehicle_label.presence || "Ruta de #{driver_name}"
   end
 
   def can_reschedule?

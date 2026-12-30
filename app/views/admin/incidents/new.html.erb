@@ -4,7 +4,6 @@
       {
         id: r.id,
         driver_name: r.driver&.name || "Sin repartidor",
-        vehicle_label: r.vehicle&.display_name,
         stops: r.stops.reject { |s| s.status == "skipped" }.each_with_index.map do |s, idx|
           {
             id: s.id,
@@ -22,7 +21,7 @@
     causes_json = @causes.map do |c|
       {
         id: c.id,
-        name: c.name,
+        name: c.code == "vehicle" ? "Problema durante el recorrido" : c.name,
         category: c.category,
         requires_notes: c.requires_notes?
       }
@@ -118,7 +117,7 @@
           <span>Hoja de ruta</span>
           <%= f.select :delivery_route_id,
                 options_for_select(
-                  @routes.map { |r| [ "#{r.driver&.name || 'Sin repartidor'} · #{r.departure_time}#{r.vehicle ? " (#{r.vehicle.display_name})" : ''}", r.id ] },
+                  @routes.map { |r| [ "#{r.driver&.name || 'Sin repartidor'} · #{r.departure_time}", r.id ] },
                   @selected_route&.id
                 ),
                 {},
@@ -130,7 +129,7 @@
         <label class="rh-field">
           <span>Dónde ocurrió</span>
           <%= f.select :stop_id,
-                options_for_select([ [ "En la ruta (general / vehículo)", "" ] ]),
+                options_for_select([ [ "En la ruta (general)", "" ] ]),
                 {},
                 class: "rh-select",
                 data: { incident_form_target: "stopSelect", action: "change->incident-form#stopChanged" } %>
@@ -203,16 +202,6 @@
                 class: "rh-textarea",
                 data: { incident_form_target: "notesInput" } %>
         </label>
-
-        <div data-incident-form-target="vehicleBlockedGroup">
-          <label class="flex items-center gap-2.5 text-[13.5px] cursor-pointer py-1">
-            <%= f.check_box :vehicle_blocked,
-                  checked: @vehicle_blocked_val,
-                  class: "w-4 h-4",
-                  data: { incident_form_target: "vehicleBlockedInput", action: "change->incident-form#vehicleBlockedChanged" } %>
-            <span>El vehículo no puede continuar</span>
-          </label>
-        </div>
 
         <div>
           <label class="btn-ghost cursor-pointer inline-flex">

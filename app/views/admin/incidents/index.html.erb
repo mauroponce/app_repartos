@@ -65,7 +65,7 @@
         <label class="rh-field min-w-[280px]">
           <span style="color:var(--muted);">Causa</span>
           <%= select_tag :cause_id,
-                options_from_collection_for_select(@causes, :id, :name, @cause_id),
+                options_for_select(@causes.map { |cause| [ cause.code == "vehicle" ? "Problema durante el recorrido" : cause.name, cause.id ] }, @cause_id),
                 include_blank: "Todas las causas",
                 onchange: "this.form.requestSubmit()",
                 class: "rh-select min-h-[40px] py-1.5 text-[13px]" %>
@@ -98,7 +98,7 @@
         <% @incidents.each do |incident| %>
           <%
             reported_time = format_company_time(incident.reported_at)
-            route_meta = [ incident.vehicle_label.presence, incident.delivery_route&.departure_time ].compact.join(" · ")
+            route_meta = incident.delivery_route&.departure_time
           %>
           <%= link_to admin_incident_path(incident),
                 id: "incident-row-#{incident.id}",

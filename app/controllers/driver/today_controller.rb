@@ -12,7 +12,7 @@ module Driver
         .for_date(@date)
         .where(driver_id: current_user.id)
         .visible_to_driver
-        .includes(:vehicle, :route_reconciliation, stops: [ { customer: :locality }, :stop_evidences, :attempted_deliveries, :water_payments ])
+        .includes(:route_reconciliation, stops: [ { customer: :locality }, :stop_evidences, :attempted_deliveries, :water_payments ])
         .order(:departure_time, :id)
 
       if current_company.water_delivery?
@@ -66,7 +66,6 @@ module Driver
             status: route.status,
             departure_time: route.departure_time,
             estimated_finish_time: route.estimated_finish_time,
-            vehicle: route.vehicle&.display_name,
             cash_to_render: (current_company.water_delivery? ?
               route.water_payments.where(method: "cash", source: "driver", status: "confirmed").sum(:amount).to_s("F") :
               route.stops.select { |stop| stop.payment_method == "cash" }.sum { |stop| stop.collected_amount.to_d }.to_d.to_s("F")),

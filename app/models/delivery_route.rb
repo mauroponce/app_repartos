@@ -108,9 +108,10 @@ class DeliveryRoute < ApplicationRecord
   end
 
   def exceeds_capacity?
-    return false unless vehicle.present?
-    (vehicle.capacity_packages.present? && total_packages > vehicle.capacity_packages) ||
-      (vehicle.capacity_weight_kg.present? && total_weight_kg > vehicle.capacity_weight_kg)
+    capacity = vehicle || driver&.usual_vehicle
+    return false unless capacity
+    (capacity.capacity_packages.present? && total_packages > capacity.capacity_packages) ||
+      (capacity.capacity_weight_kg.present? && total_weight_kg > capacity.capacity_weight_kg)
   end
 
   def editable?
@@ -120,18 +121,12 @@ class DeliveryRoute < ApplicationRecord
   def publication_errors
     problems = []
     problems << "Asigná un repartidor" if driver.blank? || !driver.active?
-    vehicle_required = company.use_vehicles? && !company.water_delivery? && vehicle.blank?
-    vehicle_unavailable = vehicle.present? && vehicle.status != "active" && (company.water_delivery? || company.use_vehicles?)
-    if vehicle_required || vehicle_unavailable
-      problems << "Asigná un vehículo activo"
-    end
     operational_stops = stops.reject { |stop| stop.status == "skipped" }
     problems << "Agregá al menos una parada" if operational_stops.empty?
     problems << "Revisá ubicaciones sin confirmar" if !company.water_delivery? && operational_stops.any? { |stop| stop.customer.location_status != "confirmed" || !stop.customer.located? }
     problems << "Corregí paradas de otra fecha" if operational_stops.any? { |stop| stop.scheduled_date != scheduled_date }
     conflicts = company.delivery_routes.for_date(scheduled_date).where(status: %w[published in_progress]).where.not(id: id)
     problems << "El repartidor ya tiene otra ruta publicada" if driver_id.present? && conflicts.where(driver_id: driver_id).exists?
-    problems << "El vehículo ya tiene otra ruta publicada" if vehicle_id.present? && conflicts.where(vehicle_id: vehicle_id).exists?
     problems
   end
 

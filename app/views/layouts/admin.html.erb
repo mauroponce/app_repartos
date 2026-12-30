@@ -25,16 +25,13 @@
     <script>localStorage.removeItem("rutahoy:theme");</script>
   </head>
 
-  <body data-controller="sidebar drawer">
+  <body data-controller="drawer">
     <%= render "shared/icons_sprite" %>
     <%= render "shared/flash_toasts" %>
 
     <div class="rh-shell">
-      <%= render "layouts/admin/sidebar" %>
-
       <main class="rh-main <%= yield(:main_class) if content_for?(:main_class) %>">
         <%= render "layouts/admin/topbar" %>
-        <%= render "layouts/admin/mobile_nav" %>
         <% if impersonating? %>
           <div class="px-4 py-2 text-[13px] font-medium flex items-center justify-between gap-3 border-b" style="background:#fef3c7;color:#92400e;border-color:#fde68a">
             <span>Estás impersonando a <strong><%= current_user.email_address %></strong></span>

@@ -42,6 +42,8 @@ class Routing::ClusterPlannerTest < ActiveSupport::TestCase
     assert_equal 1, routes.size
     route = routes.first
     assert_equal @driver_b.id, route.driver_id
+    assert_nil route.vehicle_id
+    assert_empty route.publication_errors
     assert route.estimated_distance_km.positive?
     assert route.estimated_finish_time.present?
 
@@ -96,6 +98,7 @@ class Routing::ClusterPlannerTest < ActiveSupport::TestCase
     assert_equal 1, routes.size
     assert_equal existing_route.id, stop_2.reload.delivery_route_id
     assert_equal existing_route.id, stop_3.reload.delivery_route_id
+    assert_equal @vehicle.id, existing_route.reload.vehicle_id
     assert existing_route.reload.exceeds_capacity?
   end
 

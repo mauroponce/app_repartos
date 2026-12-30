@@ -44,9 +44,7 @@ module Planning
       old_vehicle_name = @route.vehicle&.display_name || "Sin vehículo"
 
       attrs = { driver: @new_driver }
-      if @new_vehicle == :keep
-        attrs[:vehicle] = @new_driver&.usual_vehicle if @route.company.use_vehicles? && @route.vehicle.nil? && @new_driver&.usual_vehicle&.status == "active"
-      else
+      if @new_vehicle != :keep
         attrs[:vehicle] = @new_vehicle
       end
 

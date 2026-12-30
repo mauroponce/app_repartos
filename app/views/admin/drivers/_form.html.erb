@@ -51,13 +51,6 @@
       </div>
     </div>
 
-    <% if current_company.use_vehicles? %>
-      <label class="rh-field">
-        <span>Vehículo habitual</span>
-        <%= f.select :usual_vehicle_id, options_from_collection_for_select(@vehicles, :id, :display_name, driver.usual_vehicle_id), { include_blank: "Sin preferencia" }, class: "rh-select" %>
-      </label>
-    <% end %>
-
     <label class="flex items-center gap-2 text-[13px] font-semibold cursor-pointer">
       <%= f.check_box :active, class: "w-4 h-4" %> Repartidor activo
     </label>

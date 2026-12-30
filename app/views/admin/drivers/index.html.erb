@@ -3,9 +3,11 @@
 
 <header class="rh-header">
   <h1>Repartidores</h1>
-  <%= link_to new_admin_driver_path, data: { turbo_frame: "drawer" }, class: "btn-primary" do %>
-    <%= lucide_icon("Plus", size: 15) %> Agregar repartidor
-  <% end %>
+  <div class="flex items-center gap-2">
+    <%= link_to new_admin_driver_path, data: { turbo_frame: "drawer" }, class: "btn-primary" do %>
+      <%= lucide_icon("Plus", size: 15) %> Agregar repartidor
+    <% end %>
+  </div>
 </header>
 
 <div class="rh-page">
@@ -18,7 +20,6 @@
             <tr>
               <th>Repartidor</th>
               <th>Acceso / Contacto</th>
-              <th>Vehículo habitual</th>
               <th>Estado</th>
               <th class="text-right">Acciones</th>
             </tr>
@@ -41,7 +42,6 @@
                   <div class="text-[13px]"><%= driver.email_address %></div>
                   <div class="text-[12px]" style="color:var(--muted);"><%= driver.phone.presence || "Sin teléfono" %></div>
                 </td>
-                <td><%= driver.usual_vehicle&.display_name || "—" %></td>
                 <td><%= status_pill(driver.active? ? "Activo" : "Inactivo", driver.active? ? :green : :grey) %></td>
                 <td class="text-right">
                   <%= render "shared/row_actions" do %>

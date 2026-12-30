@@ -612,12 +612,10 @@ module Admin
         return existing if existing&.editable?
         return nil if existing
 
-        vehicle = current_company.use_vehicles? && driver.usual_vehicle&.status == "active" ? driver.usual_vehicle : nil
         departure = driver.shift_for(date)&.dig("start").presence || current_company.default_departure_time
         return current_company.delivery_routes.create!(
           scheduled_date: date,
           driver: driver,
-          vehicle: vehicle,
           status: "draft",
           departure_time: departure,
           origin_type: current_company.depot_coordinates ? "depot" : "first_stop",

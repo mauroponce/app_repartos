@@ -50,8 +50,7 @@ module Routing
     private
 
     def create_route(driver)
-      vehicle = driver.usual_vehicle if @company.use_vehicles? && driver.usual_vehicle&.status == "active"
-      @company.delivery_routes.create!(scheduled_date: @date, driver: driver, vehicle: vehicle, status: "draft",
+      @company.delivery_routes.create!(scheduled_date: @date, driver: driver, status: "draft",
         departure_time: driver.shift_for(@date)&.dig("start").presence || @company.default_departure_time,
         origin_type: @company.depot_coordinates ? "depot" : "first_stop",
         return_to_depot: @company.depot_coordinates.present? && @company.return_to_depot?)

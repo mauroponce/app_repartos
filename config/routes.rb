@@ -9,6 +9,7 @@ Rails.application.routes.draw do
   # Autenticación (sin ruta pública de sign up)
   get "ingresar" => "sessions#new", as: :login
   resource :session, path: "sesion", only: %i[new create destroy], path_names: { new: "nueva" }
+  resource :profile, path: "perfil", only: %i[edit update], path_names: { edit: "editar" }
   resource :impersonation, path: "suplantacion", only: %i[destroy]
 
   # Catálogo de localidades por provincia (select dinámico)
@@ -188,11 +189,6 @@ Rails.application.routes.draw do
         collection do
           get :check_conflicts, path: "verificar-conflictos"
         end
-      end
-    end
-    resources :vehicles, path: "vehiculos", only: %i[index new create edit update] do
-      member do
-        patch :change_status, path: "cambiar-estado"
       end
     end
   end

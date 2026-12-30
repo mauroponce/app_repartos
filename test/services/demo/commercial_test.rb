@@ -22,7 +22,7 @@ class Demo::CommercialTest < ActiveSupport::TestCase
       admin_password: "clave-admin-separada", driver_password: "clave-chofer-separada")
 
     assert company.demo?
-    assert_equal 5, company.vehicles.count
+    assert_equal 0, company.vehicles.count
     assert_equal 5, company.drivers.count
     assert_equal 150, company.customers.count
     assert_equal 150, company.stops.count
@@ -80,7 +80,7 @@ class Demo::CommercialTest < ActiveSupport::TestCase
     assert company.water_delivery?
     assert company.water_enabled?
     assert_equal [ 7000, 5000 ], [ company.water_price_20l, company.water_price_12l ]
-    assert_equal [ 3, 3, 90 ], [ company.vehicles.count, company.drivers.count, company.customers.count ]
+    assert_equal [ 0, 3, 90 ], [ company.vehicles.count, company.drivers.count, company.customers.count ]
     assert_equal %w[completed draft in_progress], company.delivery_routes.pluck(:status).sort
     assert_equal 90, company.stops.for_date(Date.current).count
     assert_equal 2, company.stops.for_date(Date.current + 1).count
@@ -94,7 +94,6 @@ class Demo::CommercialTest < ActiveSupport::TestCase
     assert company.incidents.where(status: "open").exists?
     assert_empty company.delivery_routes.find_by!(status: "draft").publication_errors
     assert company.delivery_routes.find_by!(status: "in_progress").stops.where(status: "pending").exists?
-    assert company.vehicles.all? { |vehicle| vehicle.capacity_weight_kg >= company.delivery_routes.find_by(vehicle: vehicle).total_weight_kg }
 
     assert company.stops.where(status: "delivered").exists?
     assert company.stops.where(status: "not_delivered").exists?

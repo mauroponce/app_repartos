@@ -8,8 +8,8 @@
         <%= status_pill("Solo lectura", :grey) %>
       </div>
       <div class="text-[12px] truncate" style="color:var(--muted);">
-        <%= route.vehicle&.display_name || "Sin vehículo" %>
-        <% if route.name.present? %> · <%= route.name %><% end %>
+        <% if route.vehicle %><%= route.vehicle.display_name %><% end %>
+        <% if route.name.present? %><%= " · " if route.vehicle %><%= route.name %><% end %>
       </div>
     </div>
     <button type="button" class="btn-icon shrink-0" data-action="drawer#close" aria-label="Cerrar detalle">

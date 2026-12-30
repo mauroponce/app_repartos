@@ -17,13 +17,10 @@ products = company.products.order(:id).to_a
 raise "Faltan productos creados desde la interfaz" unless products.size == 3
 
 Company.transaction do
-  vehicles = 2.times.map do |i|
-    company.vehicles.create!(name: "Vehículo ficticio #{i + 1}", license_plate: "FIC#{i + 1}00", vehicle_type: "van")
-  end
   drivers = 2.times.map do |i|
     company.users.create!(name: "Repartidor ficticio #{i + 1}",
       email_address: "repartidor#{i + 1}-primera-agua@test.local", password: "Password123!",
-      role: "driver", usual_vehicle: vehicles[i])
+      role: "driver")
   end
   type = company.returnable_container_types.create!(name: "Bidón ficticio")
   products.first.update!(returnable_container_type: type, containers_per_unit: 1)
@@ -56,4 +53,4 @@ Company.transaction do
   end
 end
 
-puts "Escenario ficticio aislado: #{company.customers.count} clientes, #{company.drivers.count} repartidores, #{company.vehicles.count} vehículos, #{company.customer_schedules.count} recurrencias"
+puts "Escenario ficticio aislado: #{company.customers.count} clientes, #{company.drivers.count} repartidores, #{company.customer_schedules.count} recurrencias"

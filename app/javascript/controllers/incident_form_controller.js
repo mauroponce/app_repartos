@@ -20,8 +20,6 @@ export default class extends Controller {
     "causeSelect",
     "notesLabel",
     "notesInput",
-    "vehicleBlockedGroup",
-    "vehicleBlockedInput",
     "effectHint",
     "photoInput",
     "photoPreview"
@@ -67,8 +65,6 @@ export default class extends Controller {
     this.updateRequirementsAndUrgency()
   }
 
-  vehicleBlockedChanged() {}
-
   photoChanged() {
     if (!this.hasPhotoInputTarget || !this.hasPhotoPreviewTarget) return
     const file = this.photoInputTarget.files?.[0]
@@ -96,8 +92,7 @@ export default class extends Controller {
 
     if (this.hasRouteSnapshotTarget) {
       if (route) {
-        const vehiclePart = route.vehicle_label ? ` · ${route.vehicle_label}` : ""
-        this.routeSnapshotTarget.textContent = `Repartidor en ruta: ${route.driver_name}${vehiclePart}`
+        this.routeSnapshotTarget.textContent = `Repartidor en ruta: ${route.driver_name}`
       } else {
         this.routeSnapshotTarget.textContent = ""
       }
@@ -108,7 +103,7 @@ export default class extends Controller {
 
     const routeOpt = document.createElement("option")
     routeOpt.value = ""
-    routeOpt.textContent = "En la ruta (general / vehículo)"
+    routeOpt.textContent = "En la ruta (general)"
     select.appendChild(routeOpt)
 
     if (route?.stops?.length) {
@@ -152,13 +147,6 @@ export default class extends Controller {
       this.collectionGroupTarget.hidden = !hasStop || !["not_delivered", "partial"].includes(outcome)
       this.updateCollectionWarning()
     }
-    if (this.hasVehicleBlockedGroupTarget) {
-      this.vehicleBlockedGroupTarget.hidden = hasStop
-      if (hasStop && this.hasVehicleBlockedInputTarget) {
-        this.vehicleBlockedInputTarget.checked = false
-      }
-    }
-
     if (isPartial) {
       this.prefillPartialPackages()
     }

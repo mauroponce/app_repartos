@@ -15,15 +15,13 @@ module Admin
           next [ existing, false ] if existing
         end
 
-        vehicle = current_company.vehicles.find_by(id: params.dig(:delivery_route, :vehicle_id)) ||
-                  (current_company.use_vehicles? && driver&.usual_vehicle&.status == "active" ? driver.usual_vehicle : nil)
-        route = current_company.delivery_routes.create!(scheduled_date: date, driver: driver, vehicle: vehicle,
+        route = current_company.delivery_routes.create!(scheduled_date: date, driver: driver,
           name: params.dig(:delivery_route, :name).presence,
           departure_time: params.dig(:delivery_route, :departure_time).presence || current_company.default_departure_time,
           origin_type: current_company.depot_coordinates ? "depot" : "first_stop",
           return_to_depot: current_company.depot_coordinates.present? && current_company.return_to_depot?)
         route.record_event!(kind: "created",
-          description: "Ruta borrador creada#{driver ? " para #{driver.name}" : ''}#{vehicle ? " · #{vehicle.display_name}" : ''}", actor: current_user)
+          description: "Ruta borrador creada#{driver ? " para #{driver.name}" : ''}", actor: current_user)
         [ route, true ]
       end
       route, created = current_company.water_delivery? ? current_company.with_lock(&create_route) : create_route.call
@@ -111,7 +109,7 @@ module Admin
           @route.update!(status: "published", published_at: Time.current)
           @route.record_event!(
             kind: "published",
-            description: "Ruta publicada para #{@route.driver.name}#{@route.vehicle ? " · #{@route.vehicle.display_name}" : ''}",
+            description: "Ruta publicada para #{@route.driver.name}",
             actor: current_user
           )
         end
@@ -134,8 +132,7 @@ module Admin
             alert: "La ruta tiene entregas cerradas. Reasigná sólo las pendientes."
           return
         end
-        new_vehicle = params.key?(:vehicle_id) ? current_company.vehicles.find_by(id: params[:vehicle_id]) : :keep
-        target_route = Planning::ReassignDriver.new(delivery_route: @route, new_driver: new_driver, new_vehicle: new_vehicle, actor: current_user).call
+        target_route = Planning::ReassignDriver.new(delivery_route: @route, new_driver: new_driver, actor: current_user).call
         DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: target_route)
         redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
           notice: "Asignación actualizada."
@@ -193,7 +190,7 @@ module Admin
     end
 
     def route_params
-      params.require(:delivery_route).permit(:name, :driver_id, :vehicle_id, :departure_time, :origin_type, :return_to_depot)
+      params.require(:delivery_route).permit(:name, :driver_id, :departure_time, :origin_type, :return_to_depot)
     end
   end
 end

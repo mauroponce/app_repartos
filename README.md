@@ -6,7 +6,7 @@ SaaS multi-tenant en **Ruby on Rails 8.1** para la planificación y ejecución d
 
 - **Repartos:** Repartos (Mapa y Tabla), Recurrentes e Incidencias. `/admin/repartos` es la planificación; `/admin/repartos/tabla` concentra seguimiento operativo, resultados y rendición del día.
 - **Clientes:** Clientes y, sólo para `water_delivery`, Cobranzas. La ficha de cliente muestra envases por tipo, apertura conocida o desconocida, movimientos y correcciones auditadas.
-- **Configuración:** Configuración, Repartidores y Vehículos.
+- **Configuración:** Productos y Repartidores.
 - **Analizar:** tablero activo de ventas, cobros, visitas y, para agua, envases registrados y oportunidades de recuperación.
 
 En empresas de agua, Productos permite asociar un tipo de envase existente o crear uno nuevo, compartido entre productos. La PWA calcula entregas por producto y registra los vacíos retirados; los cierres actualizan el libro de envases sin mezclarlo con la cuenta monetaria. Los movimientos que llegan después de un conteo físico anterior o de la misma jornada quedan visibles para conciliación, sin modificar la cantidad contada. Conviene contar después de sincronizar los teléfonos, al terminar la jornada. Clientes permite exportar envases por tipo y estado; `bin/rails containers:audit COMPANY_ID=...` informa diferencias sin corregirlas. Las empresas nuevas comienzan con el catálogo vacío.

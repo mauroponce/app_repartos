@@ -68,8 +68,7 @@ module Routing
         buckets.each do |driver, driver_stops|
           next if driver_stops.empty?
 
-          vehicle = @company.use_vehicles? ? usable_vehicle_for(driver) : nil
-          route = find_or_create_driver_route(driver, vehicle)
+          route = find_or_create_driver_route(driver)
           Stop.where(id: driver_stops.map(&:id)).update_all(delivery_route_id: route.id)
           RouteEstimator.new(route).call(optimize: true)
           created_routes << route
@@ -131,7 +130,7 @@ module Routing
     end
 
     def capacity_penalty_for(driver, existing_stops, cluster_pkgs, cluster_kg)
-      vehicle = @company.use_vehicles? ? usable_vehicle_for(driver) : nil
+      vehicle = @existing_editable_routes_by_driver[driver.id]&.first&.vehicle || driver.usual_vehicle
       return 0.0 unless vehicle
 
       max_pkgs = vehicle.capacity_packages
@@ -166,13 +165,7 @@ module Routing
       [ lat, lon ]
     end
 
-    def usable_vehicle_for(driver)
-      v = driver.usual_vehicle
-      return v if v&.status == "active"
-      nil
-    end
-
-    def find_or_create_driver_route(driver, vehicle)
+    def find_or_create_driver_route(driver)
       existing_routes = (@existing_editable_routes_by_driver[driver.id] ||= [])
       return existing_routes.first if existing_routes.any?
 
@@ -180,7 +173,6 @@ module Routing
       route = @company.delivery_routes.create!(
         scheduled_date: @date,
         driver: driver,
-        vehicle: vehicle,
         name: nil,
         status: "draft",
         departure_time: departure,

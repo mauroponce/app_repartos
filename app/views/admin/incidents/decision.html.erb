@@ -52,7 +52,7 @@
         <%= lucide_icon("Info", size: 16, css_class: "ic shrink-0 mt-0.5") %>
         <span>
           Quedará registrado con tu usuario (<strong><%= current_user.name %></strong>) en la actividad del caso.
-          El resultado original de la parada se conserva.<%= " El vehículo volverá a figurar disponible." if @incident.vehicle_blocked? && @decision_kind != "note" %>
+          El resultado original de la parada se conserva.
         </span>
       </div>
     </div>

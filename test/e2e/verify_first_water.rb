@@ -3,7 +3,7 @@ raise "Usá una base de test aislada" unless Rails.env.test? && database.match?(
 
 company = Company.find_by!(name: "Distribuidora Ficticia Primera Agua")
 raise "Clientes" unless company.customers.count == 100
-raise "Repartidores y vehículos" unless company.drivers.count == 2 && company.vehicles.count == 2
+raise "Repartidores" unless company.drivers.count == 2 && company.vehicles.count == 0
 raise "Recurrencias" unless company.customer_schedules.count == 90
 raise "Rutas y rendiciones" unless company.delivery_routes.count == 2 && company.route_reconciliations.count == 2
 

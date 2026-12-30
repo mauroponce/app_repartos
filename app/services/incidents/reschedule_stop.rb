@@ -189,11 +189,9 @@ module Incidents
         .first
       return existing if existing
 
-      vehicle = @company.use_vehicles? && driver.usual_vehicle&.status == "active" ? driver.usual_vehicle : nil
       route = @company.delivery_routes.create!(
         scheduled_date: @target_date,
         driver: driver,
-        vehicle: vehicle,
         departure_time: @company.default_departure_time,
         origin_type: @company.depot_coordinates ? "depot" : "first_stop",
         return_to_depot: @company.depot_coordinates.present? && @company.return_to_depot?

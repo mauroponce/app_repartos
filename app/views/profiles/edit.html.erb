@@ -1,0 +1,27 @@
+<% content_for :title, "Editar Perfil" %>
+
+<header class="rh-header"><h1>Editar Perfil</h1></header>
+
+<div class="rh-page">
+  <div class="rh-page-stack max-w-xl">
+    <%= form_with model: current_user, url: profile_path, method: :patch, class: "rh-card p-6 space-y-5" do |f| %>
+      <% if current_user.errors.any? %>
+        <div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
+          <%= current_user.errors.full_messages.to_sentence %>
+        </div>
+      <% end %>
+
+      <label class="rh-field">
+        <span>Nombre y apellido</span>
+        <%= f.text_field :name, required: true, autocomplete: "name", class: "rh-input" %>
+      </label>
+
+      <label class="rh-field">
+        <span>Email de acceso</span>
+        <%= f.email_field :email_address, required: true, autocomplete: "email", class: "rh-input" %>
+      </label>
+
+      <%= f.submit "Guardar cambios", class: "btn-primary" %>
+    <% end %>
+  </div>
+</div>

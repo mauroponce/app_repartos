@@ -59,7 +59,7 @@ module Admin
 
     def create
       IncidentCause.seed_defaults_for!(current_company)
-      if current_company.water_delivery? && params.fetch(:incident, {}).keys.any? { |key| %w[outcome vehicle_blocked collected_amount payment_method delivered_packages_count pending_packages_count pending_merchandise_summary].include?(key) }
+      if current_company.water_delivery? && params.fetch(:incident, {}).keys.any? { |key| %w[outcome collected_amount payment_method delivered_packages_count pending_packages_count pending_merchandise_summary].include?(key) }
         return head :unprocessable_entity
       end
       service = current_company.water_delivery? ? Incidents::ReportWaterIncident : Incidents::ReportIncident
@@ -272,7 +272,6 @@ module Admin
       @selected_outcome = from_params[:outcome].presence || (@selected_stop_id ? "not_delivered" : "route_issue")
       @selected_cause_id = from_params[:incident_cause_id].presence&.to_i
       @notes_val = from_params[:notes].to_s
-      @vehicle_blocked_val = ActiveModel::Type::Boolean.new.cast(from_params[:vehicle_blocked])
       @delivered_pkgs_val = from_params[:delivered_packages_count]
       @pending_pkgs_val = from_params[:pending_packages_count]
       @pending_summary_val = from_params[:pending_merchandise_summary]
@@ -288,7 +287,6 @@ module Admin
         :outcome,
         :incident_cause_id,
         :notes,
-        :vehicle_blocked,
         :delivered_packages_count,
         :pending_packages_count,
         :pending_merchandise_summary,
