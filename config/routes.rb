@@ -70,7 +70,7 @@ Rails.application.routes.draw do
     get "oportunidades", to: "commercial_opportunities#index", as: :commercial_opportunities
     patch "oportunidades/:id", to: "commercial_opportunities#update", as: :commercial_opportunity
     get "repartos", to: "planning#show", as: :planning
-    resources :products, path: "productos", only: %i[index new create edit update] do
+    resources :products, path: "productos", only: %i[index new create edit update destroy] do
       collection do
         get :prices, path: "precios"
         post :preview_prices, path: "precios/revisar"

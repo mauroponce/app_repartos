@@ -35,7 +35,9 @@ module Driver
       end
       commercial = current_company.commercial_suggestions_enabled? && !current_company.driver_visit_only? ?
         current_company.commercial_opportunities.where(status: "pending").joins(:customer).where(customers: { active: true })
-          .where(customer_id: candidate_ids).includes(:customer).order(:id).to_a : []
+          .where(customer_id: candidate_ids)
+          .where("commercial_opportunities.product_id IS NULL OR commercial_opportunities.product_id IN (?)", current_company.products.current.select(:id))
+          .includes(:customer).order(:id).to_a : []
       commercial.reject! { |item| pending_elsewhere.include?(item.customer_id) }
       if current_company.load_control_mode != "off" && !current_company.driver_visit_only?
         available = driver_routes.to_h do |route|
@@ -61,7 +63,7 @@ module Driver
       customer_scope = current_company.customers.active
       customer_scope = customer_scope.where(id: (route_customer_ids.to_a | visible_commercial.map(&:customer_id))) unless full_catalog || current_company.driver_customer_creation_enabled?
       customers = customer_scope.includes(:locality).order(:name, :id).to_a
-      products = full_catalog ? current_company.products.order(:position, :id).to_a : []
+      products = full_catalog ? current_company.products.current.order(:position, :id).to_a : []
       customer_ids = customers.map(&:id)
       account_balances = full_catalog ? current_company.water_account_entries.where(customer_id: customer_ids).group(:customer_id).sum(:amount) : {}
       pending_transfers = full_catalog ? current_company.water_payments.where(customer_id: customer_ids, method: "transfer", status: "pending")

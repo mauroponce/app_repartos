@@ -10,11 +10,11 @@ module CustomerProducts
       prices = {}
       ids = (usual.keys | prices.keys)
       customer.with_lock do
-        products = customer.company.products.where(id: ids).order(:id).lock.index_by { |p| p.id.to_s }
+        products = customer.company.products.current.where(id: ids).order(:id).lock.index_by { |p| p.id.to_s }
         raise InvalidInput, "Seleccioná productos de la empresa." unless products.size == ids.size
         existing = customer.customer_products.includes(:product).index_by { |entry| entry.product_id.to_s }
         legacy = {}
-        customer.company.products.where(historical_key: Product::HISTORICAL_KEYS).each do |product|
+        customer.company.products.current.where(historical_key: Product::HISTORICAL_KEYS).each do |product|
           legacy["water_usual_#{product.historical_key.delete_prefix('water_')}"] = usual[product.id.to_s] || 0
         end
         customer.update!(legacy)

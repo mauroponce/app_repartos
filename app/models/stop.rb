@@ -245,6 +245,14 @@ class Stop < ApplicationRecord
 
       errors.add("water_planned_#{size}l", "usa un formato no habilitado")
     end
+    return unless new_record?
+
+    catalog_sizes = company.catalog_water_sizes
+    [ 20, 12 ].each do |size|
+      next if public_send("water_planned_#{size}l").to_i.zero? || catalog_sizes.include?(size)
+
+      errors.add("water_planned_#{size}l", "usa un producto eliminado")
+    end
   end
 
   def catalog_only_requires_dynamic_delivery

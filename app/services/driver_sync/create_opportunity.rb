@@ -104,7 +104,7 @@ module DriverSync
         id = positive_integer(item["product_id"])
         raise InvalidOpportunity, "No repitas productos." if ids.include?(id)
         ids << id
-        product = @company.products.find_by(id: id)
+        product = @company.products.current.find_by(id: id)
         raise InvalidOpportunity, "Producto inválido." unless product
         quantity = positive_integer(item["quantity"])
         price = product.price
@@ -134,7 +134,7 @@ module DriverSync
     end
 
     def effective_historical_price(customer, key)
-      product = @company.products.find_by(historical_key: key)
+      product = @company.products.current.find_by(historical_key: key)
       return nil unless product
 
       product.price

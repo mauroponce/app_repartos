@@ -25,13 +25,17 @@ module Planning
       schedules = schedules.lock if @company.water_delivery?
 
       historical_products = @company.water_delivery? && !@company.water_catalog_only? ? @company.products.where(historical_key: Product::HISTORICAL_KEYS).index_by(&:historical_key) : {}
+      current_sizes = @company.water_catalog_only? ? [] : [ 20, 12 ].select do |size|
+        product = historical_products["water_#{size}l"]
+        @company.water_sizes.include?(size) && (!@company.water_delivery? || product && product.deleted_at.nil?)
+      end
       created_stops = []
       schedules.each do |schedule|
         next unless schedule.occurs_on?(@date)
 
         customer = schedule.customer
-        price_20l = @company.water_catalog_only? ? nil : (@company.water_delivery? ? CustomerProducts::PriceResolver.historical(customer: customer, size: 20, products: historical_products) : @company.water_price_20l)
-        price_12l = @company.water_catalog_only? ? nil : (@company.water_delivery? ? CustomerProducts::PriceResolver.historical(customer: customer, size: 12, products: historical_products) : @company.water_price_12l)
+        price_20l = @company.water_catalog_only? || !current_sizes.include?(20) ? nil : (@company.water_delivery? ? CustomerProducts::PriceResolver.historical(customer: customer, size: 20, products: historical_products) : @company.water_price_20l)
+        price_12l = @company.water_catalog_only? || !current_sizes.include?(12) ? nil : (@company.water_delivery? ? CustomerProducts::PriceResolver.historical(customer: customer, size: 12, products: historical_products) : @company.water_price_12l)
         stop = nil
         Stop.transaction(requires_new: true) do
           stop = @company.stops.create!(
@@ -45,13 +49,13 @@ module Planning
             packages_count: @company.water_delivery? ? nil : customer.default_packages_count,
             weight_kg: @company.water_delivery? ? nil : customer.default_weight_kg,
             water_plan_source: @company.water_delivery? ? "automatic" : "manual",
-            water_planned_20l: !@company.water_catalog_only? && @company.water_sizes.include?(20) ? customer.water_usual_20l : 0,
-            water_planned_12l: !@company.water_catalog_only? && @company.water_sizes.include?(12) ? customer.water_usual_12l : 0,
-            water_unit_price_20l: @company.water_enabled? ? price_20l : nil,
-            water_unit_price_12l: @company.water_enabled? ? price_12l : nil,
+            water_planned_20l: current_sizes.include?(20) ? customer.water_usual_20l : 0,
+            water_planned_12l: current_sizes.include?(12) ? customer.water_usual_12l : 0,
+            water_unit_price_20l: price_20l,
+            water_unit_price_12l: price_12l,
             amount_to_collect: @company.water_catalog_only? ? nil : @company.water_enabled? ?
-              ((@company.water_sizes.include?(20) ? customer.water_usual_20l : 0) * price_20l.to_d +
-               (@company.water_sizes.include?(12) ? customer.water_usual_12l : 0) * price_12l.to_d) : nil,
+              ((current_sizes.include?(20) ? customer.water_usual_20l : 0) * price_20l.to_d +
+               (current_sizes.include?(12) ? customer.water_usual_12l : 0) * price_12l.to_d) : nil,
             notes: customer.notes,
             time_window_mode: schedule.effective_time_window_mode,
             preferred_time: schedule.effective_preferred_time,

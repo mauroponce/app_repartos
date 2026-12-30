@@ -21,17 +21,16 @@
               <th>Repartidor</th>
               <th>Acceso / Contacto</th>
               <th>Estado</th>
-              <th class="text-right">Acciones</th>
             </tr>
           </thead>
           <tbody>
             <% @drivers.each do |driver| %>
-              <tr>
+              <tr class="cursor-pointer" data-controller="drawer-row" data-action="click->drawer-row#open">
                 <td>
                   <div class="flex items-center gap-2.5">
                     <span class="rh-avatar text-white" style="background:<%= driver.color %>;color:#fff;"><%= driver.initials %></span>
                     <div>
-                      <div class="font-semibold"><%= driver.name %></div>
+                      <div class="font-semibold"><%= link_to driver.name, edit_admin_driver_path(driver), data: { turbo_frame: "drawer" }, class: "text-inherit no-underline", aria: { label: "Editar #{driver.name}" } %></div>
                       <% if driver.absent_on?(Date.current) %>
                         <%= status_pill("Ausente hoy", :amber) %>
                       <% end %>
@@ -43,25 +42,6 @@
                   <div class="text-[12px]" style="color:var(--muted);"><%= driver.phone.presence || "Sin teléfono" %></div>
                 </td>
                 <td><%= status_pill(driver.active? ? "Activo" : "Inactivo", driver.active? ? :green : :grey) %></td>
-                <td class="text-right">
-                  <%= render "shared/row_actions" do %>
-                    <%= link_to "Editar", edit_admin_driver_path(driver),
-                          role: "menuitem",
-                          data: { turbo_frame: "drawer", action: "click->dropdown#close" },
-                          class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5",
-                          style: "color:var(--text)" %>
-                    <%= link_to "Ausencias", admin_driver_absences_path(driver),
-                          role: "menuitem",
-                          class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5",
-                          style: "color:var(--text)" %>
-                    <%= button_to (driver.active? ? "Desactivar" : "Reactivar"),
-                          toggle_active_admin_driver_path(driver),
-                          method: :patch,
-                          role: "menuitem",
-                          class: "block w-full text-left px-3.5 py-2 text-[13px] bg-transparent border-0 cursor-pointer hover:bg-black/5",
-                          style: "color:var(--text)" %>
-                  <% end %>
-                </td>
               </tr>
             <% end %>
           </tbody>

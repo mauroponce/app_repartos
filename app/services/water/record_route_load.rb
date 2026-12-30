@@ -35,6 +35,10 @@ module Water
         item = product_id ? @route.company.products.find_by(id: product_id) :
           @route.company.returnable_container_types.find_by(id: container_id)
         raise InvalidLoad, "El artículo no pertenece a la empresa." unless item
+        if product_id && item.deleted_at? && !@route.route_load_movements.exists?(product_id: item.id) &&
+            !@route.stops.joins(:stop_product_lines).where(stop_product_lines: { product_id: item.id }).exists?
+          raise InvalidLoad, "El producto ya no forma parte del catálogo."
+        end
         key = [ product_id ? "product" : "container", item.id ]
         raise InvalidLoad, "No repitas artículos en un movimiento." if seen.include?(key)
         seen << key

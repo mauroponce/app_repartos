@@ -146,6 +146,7 @@ module Imports
       proposed[:name] = proposed[:name].to_s unless proposed[:name].nil?
       record, identity_error = resolve_identity(@products, proposed)
       item = new_item("PRODUCTOS", row, record, proposed, PRODUCT_FIELDS.values + [ :returnable_container_type_id ])
+      conflict(item, "Código producto", proposed[:external_code], "El producto fue eliminado; cargá uno nuevo con otro código.") if record&.deleted_at?
       conflict(item, "Código producto", proposed[:external_code], "El código es obligatorio.") if proposed[:external_code].blank?
       conflict(item, "Código producto", proposed[:external_code], identity_error) if identity_error
       check_ambiguous_name(item, @products, record, proposed[:name], "Código producto")

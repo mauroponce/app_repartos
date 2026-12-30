@@ -50,11 +50,12 @@
           <p class="text-[12px]" style="color:var(--muted);">El consumo habitual se usa como previsión. Agregá sólo productos solicitados para esta visita.</p>
         </div>
       <% elsif current_company.water_enabled? %>
+        <% water_sizes_for_visit = stop.new_record? ? current_company.catalog_water_sizes : current_company.water_sizes %>
         <div class="rh-card p-3 space-y-2">
           <div class="font-semibold text-[13px]">Bidones previstos</div>
           <div class="grid grid-cols-2 gap-3">
-            <% if current_company.water_sizes.include?(20) %><label class="rh-field"><span>20 L · <%= stop.new_record? && current_company.water_delivery? ? "precio según cliente" : "#{format_ars(stop.water_unit_price_20l || current_company.water_price_20l)} c/u" %></span><%= f.number_field :water_planned_20l, min: 0, step: 1, class: "rh-input", data: { visit_form_target: "planned20" } %></label><% end %>
-            <% if current_company.water_sizes.include?(12) %><label class="rh-field"><span>12 L · <%= stop.new_record? && current_company.water_delivery? ? "precio según cliente" : "#{format_ars(stop.water_unit_price_12l || current_company.water_price_12l)} c/u" %></span><%= f.number_field :water_planned_12l, min: 0, step: 1, class: "rh-input", data: { visit_form_target: "planned12" } %></label><% end %>
+            <% if water_sizes_for_visit.include?(20) %><label class="rh-field"><span>20 L · <%= stop.new_record? && current_company.water_delivery? ? "precio según cliente" : "#{format_ars(stop.water_unit_price_20l || current_company.water_price_20l)} c/u" %></span><%= f.number_field :water_planned_20l, min: 0, step: 1, class: "rh-input", data: { visit_form_target: "planned20" } %></label><% end %>
+            <% if water_sizes_for_visit.include?(12) %><label class="rh-field"><span>12 L · <%= stop.new_record? && current_company.water_delivery? ? "precio según cliente" : "#{format_ars(stop.water_unit_price_12l || current_company.water_price_12l)} c/u" %></span><%= f.number_field :water_planned_12l, min: 0, step: 1, class: "rh-input", data: { visit_form_target: "planned12" } %></label><% end %>
           </div>
           <% if current_company.water_delivery? %>
             <p class="text-[12px]" style="color:var(--muted);">Estas cantidades son una previsión. La venta se registra al entregar.</p>
@@ -64,7 +65,7 @@
       <% end %>
 
       <% if stop.new_record? && current_company.water_delivery? && current_company.dynamic_delivery_enabled? %>
-        <% products = current_company.products %>
+        <% products = current_company.products.current %>
         <% products = products.where(historical_key: nil) unless catalog_only_visit %>
         <div class="rh-card p-3 space-y-2">
           <div data-visit-form-target="productRows" class="space-y-2">
@@ -84,7 +85,7 @@
 
       <% if current_company.water_delivery? && stop.persisted? && stop.dynamic_delivery_required? %>
         <% prepared = stop.stop_product_lines.includes(:product).select { |line| !line.operational? && (stop.catalog_only? || line.product.historical_key.blank?) } %>
-        <% available_products = current_company.products.where.not(id: stop.stop_product_lines.select(:product_id)) %>
+        <% available_products = current_company.products.current.where.not(id: stop.stop_product_lines.select(:product_id)) %>
         <% available_products = available_products.where(historical_key: nil) unless stop.catalog_only? %>
         <% available_products = available_products.order(:position, :name) %>
         <% if prepared.any? %>

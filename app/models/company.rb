@@ -125,6 +125,13 @@ class Company < ApplicationRecord
     water_delivery? ? [ (20 if water_20l_enabled?), (12 if water_12l_enabled?) ].compact : [ 20, 12 ]
   end
 
+  def catalog_water_sizes
+    return water_sizes unless water_delivery?
+
+    keys = products.current.where(historical_key: Product::HISTORICAL_KEYS).pluck(:historical_key)
+    water_sizes.select { |size| keys.include?("water_#{size}l") }
+  end
+
   def drivers
     users.where(role: "driver")
   end

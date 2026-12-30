@@ -12,7 +12,7 @@ module Admin
       scope = scope.joins(:customer).where(customers: { active: true }) if @status.in?(%w[pending contacted])
       if @status.in?(%w[pending contacted])
         scope = scope.where("commercial_opportunities.product_id IS NULL OR commercial_opportunities.product_id IN (?)",
-          current_company.products.select(:id))
+          current_company.products.current.select(:id))
       end
       scope = scope.where(kind: @kind) if @kind
       if @upcoming

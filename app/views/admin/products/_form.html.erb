@@ -21,8 +21,15 @@
       </label>
     <% end %>
   </div>
-  <div class="px-5 py-3.5 border-t flex justify-end gap-2" style="border-color:var(--stroke)">
-    <button type="button" class="btn-ghost" data-action="drawer#close">Cancelar</button>
-    <%= f.submit (@product.new_record? ? "Guardar producto" : "Guardar cambios"), class: "btn-primary" %>
+  <div class="px-5 py-3.5 border-t flex items-center justify-between gap-2" style="border-color:var(--stroke)">
+    <div>
+      <% if @product.persisted? %>
+        <button type="button" class="btn-ghost" style="color:var(--danger);border-color:var(--danger)" data-action="product-delete#open">Eliminar</button>
+      <% end %>
+    </div>
+    <div class="flex gap-2">
+      <button type="button" class="btn-ghost" data-action="drawer#close">Cancelar</button>
+      <%= f.submit (@product.new_record? ? "Guardar producto" : "Guardar cambios"), class: "btn-primary" %>
+    </div>
   </div>
 <% end %>

@@ -3,7 +3,9 @@ module DriverSync
     def initialize(company:, stops:, actor:)
       @company = company
       @actor = actor
-      @products = company.products.includes(:returnable_container_type).order(:position, :id).to_a
+      line_product_ids = stops.flat_map { |stop| stop.stop_product_lines.map(&:product_id) }.uniq
+      @products = company.products.where("products.deleted_at IS NULL OR products.id IN (?)", line_product_ids)
+        .includes(:returnable_container_type).order(:position, :id).to_a
       customer_ids = stops.map(&:customer_id).uniq
       @types = company.returnable_container_types.order(:id).to_a
     end
@@ -15,14 +17,14 @@ module DriverSync
       {
         contract_version: 3,
         additional_products_enabled: dynamic,
-        products: @products.map do |product|
+        products: @products.select { |product| product.deleted_at.nil? || lines.key?(product.id) }.map do |product|
           line = lines[product.id]
           price = line ? line.unit_price : product.price
-          token = if dynamic && line.nil? && (stop.catalog_only? || product.historical_key.blank?) && price.present? && stop.status == "pending"
+          token = if dynamic && line.nil? && product.deleted_at.nil? && (stop.catalog_only? || product.historical_key.blank?) && price.present? && stop.status == "pending"
             StopProductLines::SignedProductSnapshot.issue(stop: stop, product: product, actor: @actor, price: price, visit_version: version)
           end
           { id: product.id, snapshot_token: token, historical_key: product.historical_key, name: line&.product_name || product.name, sale_unit: line&.sale_unit || product.sale_unit,
-            unit_price: price&.to_s("F"), available_for_delivery: price.present? && (product.historical_key.present? || dynamic || line.present?),
+            unit_price: price&.to_s("F"), available_for_delivery: price.present? && (line.present? || product.deleted_at.nil? && (product.historical_key.present? || dynamic)),
             planned_quantity: line&.planned_quantity || 0, delivered_quantity: line&.delivered_quantity || 0,
             pending_quantity: line&.pending_quantity || 0,
             container_snapshot_known: line ? line.container_snapshot_known? : true,

@@ -2780,14 +2780,19 @@ export default class extends Controller {
       const product = products.find((entry) => entry.historical_key === `water_${size}l` && entry.available_for_delivery)
       const planned = Number(stop[`water_planned_${size}l`] || 0)
       const delivered = Number(this[`waterDelivered${size}Target`].value || 0)
+      if (!product && planned === 0 && delivered === 0) {
+        row.hidden = true
+        addButton.hidden = true
+        continue
+      }
       const name = product?.name || `Bidón de ${size} L`
       const price = product ? product.unit_price : stop[`water_unit_price_${size}l`]
       row.querySelector(`[data-water-product-name="${size}"]`).textContent = name
       row.querySelector(`[data-water-product-info="${size}"]`).textContent = `Previstos: ${planned} · ${price == null ? "Precio sin configurar" : `$${Number(price).toLocaleString("es-AR")} por unidad`}`
       row.hidden = planned === 0 && delivered === 0
-      addButton.hidden = !row.hidden
+      addButton.hidden = !row.hidden || !product
       addButton.textContent = name
-      if (row.hidden) addable += 1
+      if (!addButton.hidden) addable += 1
     }
     this.waterAddProductTarget.hidden = addable === 0
     this.waterAddProductTarget.open = false

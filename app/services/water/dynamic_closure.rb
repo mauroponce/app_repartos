@@ -78,6 +78,7 @@ module Water
     private
 
     def new_line(product, item)
+      raise ApplyClosure::Conflict, "El producto ya no forma parte del catálogo." if product.deleted_at?
       if product.historical_key.present? && !@stop.catalog_only?
         suffix = product.historical_key.delete_prefix("water_")
         price = @stop.public_send("water_unit_price_#{suffix}")

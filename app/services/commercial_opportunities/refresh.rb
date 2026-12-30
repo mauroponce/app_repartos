@@ -22,6 +22,7 @@ module CommercialOpportunities
           .where(status: %w[delivered partially_delivered no_purchase not_delivered rescheduled])
           .pluck(:customer_id, :id, :scheduled_date, :status).group_by(&:first)
         lines = @company.stop_product_lines.joins(:stop, :product)
+          .where(products: { deleted_at: nil })
           .where(stops: { customer_id: ids, scheduled_date: (@today - LOOKBACK_DAYS)..@today,
             status: %w[delivered partially_delivered no_purchase not_delivered rescheduled] })
           .where(operational: true).where("stop_product_lines.delivered_quantity > 0")

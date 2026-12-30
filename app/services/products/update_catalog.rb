@@ -23,6 +23,9 @@ module Products
 
     def self.save_product!(company:, product:, attributes:)
       company.with_lock do
+        product.reload if product.persisted?
+        raise InvalidInput, "El producto fue eliminado." if product.deleted_at?
+
         attrs = attributes.to_h.symbolize_keys
         price = money(attrs.delete(:price), allow_nil: product.historical_key.present?)
         if product.historical_key.present?
@@ -40,7 +43,7 @@ module Products
       raise InvalidInput, "Seleccioná al menos un producto." if changes.empty?
 
       company.with_lock do
-        products = company.products.where(id: changes.keys).order(:id).lock.index_by { |p| p.id.to_s }
+        products = company.products.current.where(id: changes.keys).order(:id).lock.index_by { |p| p.id.to_s }
         raise ActiveRecord::RecordNotFound unless products.size == changes.size
 
         company_changes = {}

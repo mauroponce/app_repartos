@@ -30,6 +30,7 @@ module DriverSync
         raise InvalidPayload, "Producto no disponible para esta empresa." unless product&.historical_key.present?
         suffix = product.historical_key.delete_prefix("water_")
         line = @stop.stop_product_lines.find_by(product_id: id)
+        raise InvalidPayload, "El producto ya no forma parte de esta visita." if product.deleted_at? && line.nil?
         expected = line ? line.unit_price : @stop.public_send("water_unit_price_#{suffix}")
         price = decimal!(item["unit_price"])
         raise PriceConflict, "El precio de la visita cambió; pedí revisión a administración." if expected.nil? || price != expected

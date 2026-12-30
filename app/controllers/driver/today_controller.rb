@@ -56,7 +56,7 @@ module Driver
         company_id: current_company.id,
         load_control_mode: current_company.water_delivery? && !current_company.driver_visit_only? ? current_company.load_control_mode : "off",
         **(current_company.water_delivery? && !current_company.driver_visit_only? && current_company.load_control_mode != "off" ? {
-          load_catalog: current_company.products.order(:position, :id).pluck(:id, :name, :sale_unit).map { |id, name, unit| { id: id, name: name, unit: unit } }
+          load_catalog: current_company.products.current.order(:position, :id).pluck(:id, :name, :sale_unit).map { |id, name, unit| { id: id, name: name, unit: unit } }
         } : {}),
         user_id: current_user.id,
         driver_name: current_user.name,

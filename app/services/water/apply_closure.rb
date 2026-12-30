@@ -116,6 +116,10 @@ module Water
 
       SIZES.each do |size, suffix|
         delivered, returned = @quantities.fetch(size)
+        product = @stop.company.products.find_by(historical_key: "water_#{size}l")
+        if delivered.positive? && product&.deleted_at? && !@stop.stop_product_lines.exists?(product_id: product.id)
+          raise Conflict, "El producto de #{size} L ya no forma parte del catálogo."
+        end
         if delivered.positive? && !@stop.company.water_sizes.include?(size)
           raise Conflict, "El formato de #{size} L no está habilitado para venta."
         end

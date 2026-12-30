@@ -1,16 +1,18 @@
 module Admin
   class ProductsController < BaseController
     before_action :require_water_profile!
-    before_action :set_product, only: %i[edit update]
+    before_action :set_product, only: %i[edit update destroy]
 
     def index
-      @products = current_company.products.order(Arel.sql("LOWER(products.name) ASC, products.id ASC")).to_a
+      @products = current_company.products.current.order(Arel.sql("LOWER(products.name) ASC, products.id ASC")).to_a
     end
 
     def new
+      return redirect_to admin_products_path(nuevo: 1) unless turbo_frame_request?
+
       @product = current_company.products.new(sale_unit: "unit")
       load_containers
-      render layout: false if turbo_frame_request?
+      render layout: false
     end
 
     def create
@@ -19,24 +21,38 @@ module Admin
     end
 
     def edit
+      return redirect_to admin_products_path(editar: @product.id) unless turbo_frame_request?
+
       load_containers
-      render layout: false if turbo_frame_request?
+      render layout: false
     end
 
     def update
       persist_product(:edit)
     end
 
+    def destroy
+      current_company.with_lock do
+        @product.reload
+        raise ActiveRecord::RecordNotFound if @product.deleted_at?
+
+        @product.update!(deleted_at: Time.current)
+      end
+      redirect_to admin_products_path, notice: "Producto eliminado."
+    end
+
     def prices
-      @products = current_company.products.where.not(price: nil).order(:name)
-      render layout: false if turbo_frame_request?
+      return redirect_to admin_products_path(precios: 1) unless turbo_frame_request?
+
+      @products = current_company.products.current.where.not(price: nil).order(:name)
+      render layout: false
     end
 
     def preview_prices
       if params[:bulk_percentage].present?
         percentage = Products::UpdateCatalog.percentage(params[:bulk_percentage])
         raise Products::UpdateCatalog::InvalidInput, "Ingresá un porcentaje distinto de cero." if percentage.zero?
-        @changes = current_company.products.where.not(price: nil).order(:name).map do |product|
+        @changes = current_company.products.current.where.not(price: nil).order(:name).map do |product|
           new_price = (product.price * (1 + percentage / 100)).round(2, BigDecimal::ROUND_HALF_UP)
           raise Products::UpdateCatalog::InvalidInput, "El precio supera el máximo permitido." if new_price > Products::UpdateCatalog::MAX_PRICE
           { product: product, old_price: product.price, new_price: new_price }
@@ -46,7 +62,7 @@ module Admin
       end
       selected = Array(params[:product_ids]).map(&:to_s).uniq
       raise Products::UpdateCatalog::InvalidInput, "Seleccioná al menos un producto." if selected.empty?
-      products = current_company.products.where(id: selected).index_by { |product| product.id.to_s }
+      products = current_company.products.current.where(id: selected).index_by { |product| product.id.to_s }
       raise ActiveRecord::RecordNotFound unless products.size == selected.size
 
       percentage = Products::UpdateCatalog.percentage(params[:percentage])
@@ -101,7 +117,7 @@ module Admin
     end
 
     def set_product
-      @product = current_company.products.find(params[:id])
+      @product = current_company.products.current.find(params[:id])
     end
 
     def product_params

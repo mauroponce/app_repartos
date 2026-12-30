@@ -51,9 +51,11 @@
       </div>
     </div>
 
-    <label class="flex items-center gap-2 text-[13px] font-semibold cursor-pointer">
-      <%= f.check_box :active, class: "w-4 h-4" %> Repartidor activo
-    </label>
+    <% if driver.new_record? %>
+      <label class="flex items-center gap-2 text-[13px] font-semibold cursor-pointer">
+        <%= f.check_box :active, class: "w-4 h-4" %> Repartidor activo
+      </label>
+    <% end %>
 
     <div class="pt-2 border-t space-y-2" style="border-color:var(--stroke);">
       <div class="text-[12.5px] font-semibold">Jornada laboral habitual</div>

@@ -9,6 +9,8 @@ class Product < ApplicationRecord
   belongs_to :company
   belongs_to :returnable_container_type, optional: true
 
+  scope :current, -> { where(deleted_at: nil) }
+
   normalizes :external_code, with: ->(code) { code.to_s.strip.presence }
   validates :external_code, uniqueness: { scope: :company_id }, allow_nil: true
   validates :name, presence: true, length: { maximum: 100 }
@@ -48,7 +50,7 @@ class Product < ApplicationRecord
   end
 
   def prevent_destroy
-    errors.add(:base, "Los productos no se pueden eliminar")
+    errors.add(:base, "Los productos no se pueden eliminar físicamente")
     throw :abort
   end
 end

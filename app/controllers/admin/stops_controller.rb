@@ -22,7 +22,7 @@ module Admin
         return render json: { error: "Elegí un cliente activo." }, status: :not_found unless customer
 
         if params[:product_id].present?
-          product = current_company.products.find_by(id: params[:product_id])
+          product = current_company.products.current.find_by(id: params[:product_id])
           product = nil if product&.historical_key.present? && !current_company.water_catalog_only?
           return render json: { error: "Elegí un producto válido." }, status: :not_found unless product
 
@@ -76,8 +76,9 @@ module Admin
       end
 
       if customer && current_company.water_enabled? && !current_company.water_catalog_only?
-        @stop.water_planned_20l = customer.water_usual_20l if current_company.water_sizes.include?(20) && params.dig(:stop, :water_planned_20l).nil?
-        @stop.water_planned_12l = customer.water_usual_12l if current_company.water_sizes.include?(12) && params.dig(:stop, :water_planned_12l).nil?
+        catalog_sizes = current_company.catalog_water_sizes
+        @stop.water_planned_20l = customer.water_usual_20l if catalog_sizes.include?(20) && params.dig(:stop, :water_planned_20l).nil?
+        @stop.water_planned_12l = customer.water_usual_12l if catalog_sizes.include?(12) && params.dig(:stop, :water_planned_12l).nil?
       end
 
       normalize_time_fields(@stop)
@@ -682,7 +683,7 @@ module Admin
       if route && route.status != "draft" && params[:confirm_product_change] != "1"
         raise ArgumentError, "Confirmá el cambio: el repartidor puede tener una versión anterior descargada."
       end
-      available = current_company.products
+      available = current_company.products.current
       available = available.where(historical_key: nil) unless stop.catalog_only?
       product = available.lock.find_by(id: id)
       raise ArgumentError, "Seleccioná un producto de esta empresa." unless product
@@ -712,7 +713,7 @@ module Admin
         unless quantity.match?(/\A\d{1,10}\z/) && quantity.to_i.between?(1, 2_147_483_647)
           raise ArgumentError, "Indicá una cantidad mayor que cero para el producto."
         end
-        available = current_company.products
+        available = current_company.products.current
         available = available.where(historical_key: nil) unless current_company.water_catalog_only?
         product = available.find_by(id: id)
         raise ArgumentError, "Seleccioná un producto de esta empresa." unless product

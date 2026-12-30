@@ -1,4 +1,12 @@
 <% content_for :title, "Productos" %>
+<% if params[:editar].present? %>
+  <% drawer_product = @products.find { |product| product.id.to_s == params[:editar] } %>
+  <% content_for :drawer_src, edit_admin_product_path(drawer_product) if drawer_product %>
+<% elsif params[:nuevo] == "1" %>
+  <% content_for :drawer_src, new_admin_product_path %>
+<% elsif params[:precios] == "1" %>
+  <% content_for :drawer_src, prices_admin_products_path %>
+<% end %>
 <header class="rh-header">
   <h1>Productos</h1>
   <div class="flex flex-wrap gap-2">
@@ -16,7 +24,7 @@
     <p class="text-[13px]" style="color:var(--muted)">Administrá los productos y precios que usás en tus ventas.</p>
   </div>
   <div class="rh-card">
-    <%= turbo_frame_tag "products-results", data: { turbo_action: "advance" } do %>
+    <%= turbo_frame_tag "products-results" do %>
       <% if @products.any? %>
         <div class="overflow-x-auto overflow-y-visible">
           <table class="rh-table rh-products-table" aria-label="Productos">

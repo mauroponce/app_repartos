@@ -105,7 +105,7 @@ module Planning
         configurations = @customer.customer_products.includes(:product).to_a
         current = stop.stop_product_lines.includes(:product).index_by(&:product_id)
         configurations.each do |entry|
-          next unless entry.usual_quantity
+          next unless entry.usual_quantity && entry.product.deleted_at.nil?
 
           if (line = current.delete(entry.product_id))
             line.update!(planned_quantity: entry.usual_quantity) unless line.planned_quantity == entry.usual_quantity
@@ -123,8 +123,9 @@ module Planning
         return
       end
 
-      planned_20l = company.water_sizes.include?(20) ? @customer.water_usual_20l : 0
-      planned_12l = company.water_sizes.include?(12) ? @customer.water_usual_12l : 0
+      catalog_sizes = company.catalog_water_sizes
+      planned_20l = catalog_sizes.include?(20) ? @customer.water_usual_20l : 0
+      planned_12l = catalog_sizes.include?(12) ? @customer.water_usual_12l : 0
       stop.sync_automatic_water_plan!(
         water_planned_20l: planned_20l,
         water_planned_12l: planned_12l,

@@ -3,5 +3,9 @@
     <h2 class="text-[17px] font-bold">Editar repartidor</h2>
     <button type="button" class="btn-icon" data-action="drawer#close"><%= lucide_icon("X") %></button>
   </div>
+  <div class="flex items-center gap-2 px-5 py-3 border-b" style="border-color:var(--stroke);">
+    <%= link_to "Ausencias", admin_driver_absences_path(@driver), data: { turbo_frame: "_top" }, class: "btn-ghost" %>
+    <%= button_to (@driver.active? ? "Desactivar" : "Reactivar"), toggle_active_admin_driver_path(@driver), method: :patch, data: { turbo_frame: "_top" }, class: "btn-ghost" %>
+  </div>
   <%= render "form", driver: @driver %>
 <% end %>

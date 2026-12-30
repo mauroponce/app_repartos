@@ -3,7 +3,7 @@ module StopProductLines
     PURPOSE = "water_delivery_product_snapshot_v1".freeze
 
     def self.issue(stop:, product:, actor:, price: nil, visit_version: nil)
-      raise ArgumentError, "Producto o repartidor inválido." unless stop.company.water_delivery? && product.company_id == stop.company_id &&
+      raise ArgumentError, "Producto o repartidor inválido." unless stop.company.water_delivery? && product.company_id == stop.company_id && product.deleted_at.nil? &&
         actor.company_id == stop.company_id && actor.driver? && stop.delivery_route&.driver_id == actor.id && stop.status == "pending"
       price ||= CustomerProducts::PriceResolver.call(customer: stop.customer, product: product)
       raise ArgumentError, "El producto no tiene precio." if price.nil?

@@ -107,8 +107,8 @@
       <div class="pt-3 border-t space-y-2" style="border-color:var(--stroke);">
         <h3 class="font-bold text-[13px]">Reparto habitual de agua</h3>
         <div class="grid grid-cols-2 gap-3">
-          <% if current_company.water_sizes.include?(20) %><label class="rh-field"><span>Bidones 20 L habituales</span><%= f.number_field :water_usual_20l, min: 0, step: 1, class: "rh-input" %></label><% end %>
-          <% if current_company.water_sizes.include?(12) %><label class="rh-field"><span>Bidones 12 L habituales</span><%= f.number_field :water_usual_12l, min: 0, step: 1, class: "rh-input" %></label><% end %>
+          <% if current_company.catalog_water_sizes.include?(20) %><label class="rh-field"><span>Bidones 20 L habituales</span><%= f.number_field :water_usual_20l, min: 0, step: 1, class: "rh-input" %></label><% end %>
+          <% if current_company.catalog_water_sizes.include?(12) %><label class="rh-field"><span>Bidones 12 L habituales</span><%= f.number_field :water_usual_12l, min: 0, step: 1, class: "rh-input" %></label><% end %>
         </div>
       </div>
     <% end %>

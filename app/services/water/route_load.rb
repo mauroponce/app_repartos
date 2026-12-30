@@ -12,11 +12,12 @@ module Water
     end
 
     def summary
-      product_ids = @route.company.products.order(:position, :id).pluck(:id, :name, :sale_unit)
       movements = @route.company.route_load_movements.where(delivery_route_id: @route.id).to_a
       sold = @route.stops.where.not(status: "skipped").reorder(nil).joins(:stop_product_lines)
         .group("stop_product_lines.product_id").sum("stop_product_lines.delivered_quantity")
       planned = suggested
+      relevant_ids = (movements.filter_map(&:product_id) + sold.keys + planned.keys).uniq
+      product_ids = @route.company.products.where("deleted_at IS NULL OR id IN (?)", relevant_ids).order(:position, :id).pluck(:id, :name, :sale_unit)
       products = product_ids.filter_map do |id, name, unit|
         entries = movements.select { |item| item.product_id == id }
         initial = entries.select { |item| item.kind == "initial" }.sum(&:quantity)

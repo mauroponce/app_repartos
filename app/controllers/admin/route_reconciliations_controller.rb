@@ -27,7 +27,10 @@ module Admin
         @load_movements = @route.route_load_movements.includes(:actor, :product, :returnable_container_type).order(occurred_at: :desc, id: :desc) if @load_summary
         @load_warnings = current_company.sync_operations.where(delivery_route: @route, status: "applied")
           .where("jsonb_array_length(load_warnings) > 0").order(created_at: :desc) if @load_summary
-        @load_products = current_company.products.order(:position, :id) if @load_summary
+        if @load_summary
+          planned_ids = @load_summary.fetch(:products).map { |item| item[:id] }
+          @load_products = current_company.products.where("deleted_at IS NULL OR id IN (?)", planned_ids).order(:position, :id)
+        end
         @load_container_types = current_company.returnable_container_types.order(:name, :id) if @load_summary
         @delivered_products = Water::OperationalProductSummary.new(@stops).delivered
         @route_payments = current_company.water_payments.where(delivery_route: @route).order(:id).to_a

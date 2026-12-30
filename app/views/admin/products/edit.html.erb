@@ -1,7 +1,19 @@
 <%= turbo_frame_tag "drawer", class: "flex flex-col h-full min-h-0" do %>
-  <div class="flex items-center justify-between px-5 py-4 border-b" style="border-color:var(--stroke)">
-    <h2 class="text-[17px] font-bold">Editar producto</h2>
-    <button type="button" class="btn-icon" data-action="drawer#close" aria-label="Cerrar panel"><%= lucide_icon("X") %></button>
+  <div class="flex flex-col flex-1 min-h-0" data-controller="product-delete">
+    <div class="flex items-center justify-between px-5 py-4 border-b" style="border-color:var(--stroke)">
+      <h2 class="text-[17px] font-bold">Editar producto</h2>
+      <button type="button" class="btn-icon" data-action="drawer#close" aria-label="Cerrar panel"><%= lucide_icon("X") %></button>
+    </div>
+    <%= render "form" %>
+    <dialog data-product-delete-target="dialog" class="w-[min(92vw,440px)] rounded-xl border p-0 shadow-2xl" style="position:fixed;inset:0;margin:auto;background:var(--surface);color:var(--text);border-color:var(--stroke)">
+      <div class="p-5">
+        <h3 class="text-[17px] font-bold mb-2">Eliminar producto</h3>
+        <p class="text-sm mb-5">¿Deseás eliminar el producto <strong><%= @product.name %></strong>?</p>
+        <div class="flex justify-end gap-2">
+          <button type="button" class="btn-ghost" data-action="product-delete#close">Cancelar</button>
+          <%= button_to "Eliminar", admin_product_path(@product), method: :delete, form: { data: { turbo_frame: "_top" } }, class: "btn-primary", style: "background:var(--danger);border-color:var(--danger)" %>
+        </div>
+      </div>
+    </dialog>
   </div>
-  <%= render "form" %>
 <% end %>
