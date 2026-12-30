@@ -282,7 +282,7 @@ GEM
     regexp_parser (2.13.4)
     reline (0.8.0)
       io-console (~> 0.9)
-    rexml (3.4.8)
+    rexml (3.5.3)
     roo (4.0.0)
       base64 (~> 0.2)
       csv (~> 3)
