@@ -8,7 +8,7 @@ module Imports
     end
 
     def call
-      @company.with_lock do
+      @company.with_lock("FOR NO KEY UPDATE") do
         @batch.reload
         raise UnresolvedRows, "Este lote ya fue confirmado." unless @batch.status == "review"
         reviewer = ReviewDeliveries.new(batch: @batch)
@@ -20,6 +20,7 @@ module Imports
         updated = 0
         duplicates = 0
         touched_routes = []
+        changed_dates = []
         rows.each do |row|
           case row.status
           when "duplicate", "excluded"
@@ -32,7 +33,7 @@ module Imports
               delivery = @company.deliveries.find(row.delivery_id)
               delivery.stop.lock!
               raise UnresolvedRows, "La entrega de la fila #{row.row_number} ya está cerrada u omitida." if delivery.stop.closed? || delivery.stop.status == "skipped"
-              raise UnresolvedRows, "La ruta de la fila #{row.row_number} ya fue publicada." if delivery.stop.delivery_route && delivery.stop.delivery_route.status != "draft"
+              raise UnresolvedRows, "El recorrido de la fila #{row.row_number} ya no admite cambios." if delivery.stop.delivery_route && !delivery.stop.delivery_route.editable?
               delivery.assign_attributes(attrs)
               if retry_visit?(delivery.stop) && (delivery.changed - [ "notes" ]).any?
                 raise UnresolvedRows, "La entrega de la fila #{row.row_number} tiene un reintento pendiente. Conciliá sus importes y bultos desde administración."
@@ -49,9 +50,17 @@ module Imports
             end
             aggregate_visit!(stop)
             touched_routes << stop.delivery_route if stop.delivery_route
+            changed_dates << date
           end
         end
-        touched_routes.uniq(&:id).each(&:recalculate_estimates!)
+        Planning::RefreshRoutes.call(routes: touched_routes)
+        today = Time.current.in_time_zone(@company.time_zone).to_date
+        changed_dates.uniq.each do |date|
+          next if date < today
+
+          Routing::ClusterPlanner.new(company: @company, scheduled_date: date).call
+          Planning::RefreshRoutes.call(routes: @company.delivery_routes.for_date(date).where(status: "draft").to_a)
+        end
         @batch.update!(status: "committed", committed_at: Time.current,
           created_count: created, updated_count: updated, duplicate_count: duplicates)
         { created: created, updated: updated, duplicates: duplicates }
@@ -64,14 +73,14 @@ module Imports
       candidates = @company.stops.where(customer: customer, scheduled_date: date, status: "pending")
         .includes(:delivery_route, :deliveries).order(:id)
       stop = candidates.find do |candidate|
-        (candidate.delivery_route.nil? || candidate.delivery_route.status == "draft") &&
+        (candidate.delivery_route.nil? || candidate.delivery_route.editable?) &&
           (candidate.customer_schedule_id.present? || candidate.deliveries.any?) &&
           !retry_visit?(candidate) &&
           compatible_window?(candidate, attrs)
       end
       if stop
         stop.lock!
-        raise UnresolvedRows, "La visita del cliente #{customer.display_name} cambió; revisá el lote." if stop.status != "pending" || (stop.delivery_route && stop.delivery_route.status != "draft")
+        raise UnresolvedRows, "La visita del cliente #{customer.display_name} cambió; revisá el lote." if stop.status != "pending" || (stop.delivery_route && !stop.delivery_route.editable?)
         return stop
       end
 

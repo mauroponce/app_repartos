@@ -129,6 +129,7 @@ module Admin
       end
 
       if saved
+        Planning::SyncCustomerToday.new(customer: @customer).call
         redirect_to admin_customers_path, notice: "Cliente guardado correctamente."
       else
         load_form_collections
@@ -162,6 +163,12 @@ module Admin
           customer: @customer,
           previous_usual_driver_id: previous_usual_driver_id
         ).call
+        Planning::SyncCustomerToday.new(customer: @customer).call
+        routes = current_company.delivery_routes.joins(:stops)
+          .where(stops: { customer_id: @customer.id, status: "pending" })
+          .where("delivery_routes.scheduled_date >= ?", Time.current.in_time_zone(current_company.time_zone).to_date)
+          .where(status: %w[draft published in_progress]).distinct.to_a
+        Planning::RefreshRoutes.call(routes: routes)
         route = current_company.delivery_routes.joins(:stops).find_by(id: params[:planning_route_id], stops: { customer_id: @customer.id }) if params[:planning_route_id].present?
         target = route ? admin_planning_path(date: route.scheduled_date, route_id: route.id) : admin_customers_path
         redirect_to target, notice: "Cliente actualizado."
@@ -177,6 +184,7 @@ module Admin
         customer: @customer,
         previous_usual_driver_id: @customer.usual_driver_id
       ).call
+      Planning::SyncCustomerToday.new(customer: @customer).call if @customer.active?
       redirect_to admin_customers_path, notice: @customer.active? ? "Cliente activado." : "Cliente desactivado."
     end
 

@@ -8,6 +8,11 @@ module Driver
         @today
       end
 
+      if @date == @today && !current_company.delivery_routes.for_date(@date).where(driver_id: current_user.id).visible_to_driver.exists? &&
+          (current_company.stops.for_date(@date).unassigned.exists? || current_company.customer_schedules.active.for_weekday(@date.cwday).exists?)
+        Planning::PrepareDay.new(company: current_company, scheduled_date: @date).call
+      end
+
       @routes = current_company.delivery_routes
         .for_date(@date)
         .where(driver_id: current_user.id)

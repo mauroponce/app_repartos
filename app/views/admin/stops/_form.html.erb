@@ -26,7 +26,7 @@
       <span>Repartidor (opcional)</span>
       <% if stop.new_record? %>
         <% absent_ids = current_company.driver_absences.covering_date(stop.scheduled_date || @date).pluck(:driver_id) %>
-        <% targets = @routes.select { |route| route.editable? && (route.driver.nil? || route.driver.active?) && !absent_ids.include?(route.driver_id) }.map { |route| [route.driver&.name || route.display_name, "route:#{route.id}"] } %>
+        <% targets = @routes.select { |route| (route.editable? || route.status == "in_progress") && (route.driver.nil? || route.driver.active?) && !absent_ids.include?(route.driver_id) }.map { |route| [route.driver&.name || route.display_name, "route:#{route.id}"] } %>
         <% assigned_driver_ids = @routes.filter_map(&:driver_id) %>
         <% targets += current_company.active_drivers.order(:name).reject { |driver| assigned_driver_ids.include?(driver.id) || absent_ids.include?(driver.id) }.map { |driver| [driver.name, "driver:#{driver.id}"] } %>
         <%= select_tag :assign_target, options_for_select([["Dejar sin asignar", ""]] + targets, @assign_target || params[:assign_target]), class: "rh-select" %>

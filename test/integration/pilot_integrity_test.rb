@@ -15,28 +15,27 @@ class PilotIntegrityTest < ActionDispatch::IntegrationTest
     post session_path, params: { email_address: @admin.email_address, password: "Password123!" }
   end
 
-  test "publication rejects unconfirmed pin and missing vehicle" do
+  test "availability rejects unconfirmed pin but does not require a vehicle" do
     @customer.update!(location_status: "needs_review")
-    post publish_admin_delivery_route_path(@route)
+    Planning::RefreshRoutes.call(routes: [ @route ])
     assert_equal "draft", @route.reload.status
-    assert_includes flash[:alert], "ubicaciones"
+    assert_includes @route.publication_errors, "Revisá ubicaciones sin confirmar"
 
     @customer.update!(location_status: "confirmed")
     @route.update!(vehicle: nil)
-    post publish_admin_delivery_route_path(@route)
-    assert_equal "draft", @route.reload.status
-    assert_includes flash[:alert], "vehículo"
+    Planning::RefreshRoutes.call(routes: [ @route ])
+    assert_equal "published", @route.reload.status
   end
 
-  test "publication rejects another route with same driver or vehicle" do
+  test "availability rejects another route with same driver" do
     @route.update!(status: "published")
     other_customer = @company.customers.create!(name: "Otro", street: "Mitre", locality: @locality,
       latitude: -34.75, longitude: -58.38, location_status: "confirmed")
     other_route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, vehicle: @vehicle)
     @company.stops.create!(scheduled_date: Date.current, delivery_route: other_route, customer: other_customer)
-    post publish_admin_delivery_route_path(other_route)
+    Planning::RefreshRoutes.call(routes: [ other_route ])
     assert_equal "draft", other_route.reload.status
-    assert_includes flash[:alert], "otra ruta"
+    assert_includes other_route.publication_errors, "El repartidor ya tiene otro recorrido"
   end
 
   test "cross-date assignment and closed stop mutation are rejected" do

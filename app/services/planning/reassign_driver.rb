@@ -10,7 +10,7 @@ module Planning
     def call
       return reassign unless @route.company.water_delivery?
 
-      @route.company.with_lock do
+      @route.company.with_lock("FOR NO KEY UPDATE") do
         stop_ids = @route.stops.order(:id).pluck(:id)
         @route.stops.where(id: stop_ids).order(:id).each(&:lock!)
         @route.lock!

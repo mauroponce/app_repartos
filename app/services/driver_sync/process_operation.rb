@@ -86,6 +86,14 @@ module DriverSync
           result.operation.customer&.location_status == "unlocated"
         DriverCustomerGeocodingJob.perform_later(result.operation.customer_id)
       end
+      if !result.idempotent_replay && result.operation.action == "create_schedule" && result.operation.status == "applied"
+        begin
+          Planning::SyncCustomerToday.new(customer: result.operation.customer).call
+        rescue StandardError => e
+          Rails.error.report(e, handled: true, context: { sync_operation_id: result.operation.id })
+          PrepareDeliveryDayJob.perform_later(@company.id, Time.current.in_time_zone(@company.time_zone).to_date.iso8601)
+        end
+      end
       schedule_report_refresh(result.operation) unless result.idempotent_replay
 
       result
@@ -299,7 +307,7 @@ module DriverSync
       return if reject_future_route(sync_op, route)
       unless %w[published in_progress].include?(route.status)
         sync_op.status = route.status == "completed" ? "applied" : "rejected"
-        sync_op.error_message = "La ruta todavía no está publicada." if sync_op.status == "rejected"
+        sync_op.error_message = "El recorrido todavía no está disponible." if sync_op.status == "rejected"
         return
       end
       if route.status == "published"

@@ -4,7 +4,14 @@ module Admin
       @date = parse_scheduled_date(params[:date])
 
       if @date >= Date.current
-        Planning::MaterializeDayStops.new(company: current_company, scheduled_date: @date).call
+        if @date == Time.current.in_time_zone(current_company.time_zone).to_date
+          if !current_company.delivery_routes.for_date(@date).exists? &&
+              (current_company.stops.for_date(@date).unassigned.exists? || current_company.customer_schedules.active.for_weekday(@date.cwday).exists?)
+            Planning::PrepareDay.new(company: current_company, scheduled_date: @date).call
+          end
+        else
+          Planning::MaterializeDayStops.new(company: current_company, scheduled_date: @date).call
+        end
         unassign_inactive_driver_routes! unless current_company.water_delivery?
       end
 
@@ -61,6 +68,10 @@ module Admin
 
 
       @absences = current_company.driver_absences.covering_date(@date).includes(:driver, :replacement_driver)
+      @uncovered_absences = @absences.select do |absence|
+        replacement = absence.replacement_driver
+        replacement.nil? || !replacement.active? || !replacement.works_on?(@date)
+      end
       pending_operations = current_company.sync_operations.where(status: %w[rejected conflict], resolved_at: nil)
       pending_operations = pending_operations.or(current_company.sync_operations.where(id:
         SyncOperationEvidence.where(company: current_company).pending_receipts.select(:sync_operation_id)))
@@ -81,8 +92,6 @@ module Admin
       all_day_stops = assigned_stops + @unassigned_stops
       @total_stops_count = all_day_stops.size
       @total_deliveries_count = current_company.uses_remitos? ? current_company.deliveries.for_visit_date(@date).count : 0
-      @total_packages_count = all_day_stops.sum { |s| s.packages_count.to_i }
-      @planned_products = Water::OperationalProductSummary.new(all_day_stops).planned if current_company.water_delivery?
       unless current_company.water_delivery?
         @located_stops_count = all_day_stops.count { |s| s.customer.located? }
         @review_stops_count = all_day_stops.count { |s| s.customer.location_status != "confirmed" }
@@ -92,15 +101,19 @@ module Admin
         end
       end
       @publication_errors = Planning::PublicationReadiness.new(@routes.select { |route| route.status == "draft" && !route.empty_draft_without_operations? }).errors_by_route
-      @publishable_routes_count = @publication_errors.count { |_, errors| errors.empty? }
       @blocked_routes = @publication_errors.select { |_, errors| errors.any? }
 
       @visible_routes = @panel_tab == "driver" ? (@selected_route ? [ @selected_route ] : []) : @routes
-      @visible_unassigned_stops = @panel_tab == "all" || @selected_route.nil? ? @unassigned_stops : []
+      @visible_unassigned_stops = @panel_tab == "all" ? @unassigned_stops : []
       @day_totals = DeliveryRoute.build_day_totals(@visible_routes)
-      @global_day_totals = @panel_tab == "all" ? @day_totals : DeliveryRoute.build_day_totals(@routes)
-      @pending_day_transfers = current_company.water_delivery? && @routes.any? &&
-        @routes.flat_map(&:water_payments).any? { |payment| payment.method == "transfer" && payment.status == "pending" }
+      @pending_day_transfers_count = if current_company.water_delivery?
+        @routes.flat_map(&:water_payments).count { |payment| payment.source == "driver" && payment.method == "transfer" && payment.status == "pending" }
+      else
+        0
+      end
+      @independent_collections_amount = @visible_routes.flat_map(&:water_payments).sum do |payment|
+        payment.source == "driver" && payment.stop_id.nil? && payment.status == "confirmed" ? payment.amount : 0
+      end if current_company.water_delivery?
       @stop_rows = @visible_routes.flat_map do |route|
         route.stops.reject { |stop| stop.status == "skipped" }.map { |stop| [ route, stop ] }
       end.sort_by { |route, stop| [ route.departure_time.to_s, stop.position, stop.id ] }
@@ -112,61 +125,22 @@ module Admin
       @map_payload = build_map_payload
     end
 
-    def materialize
-      date = parse_scheduled_date(params[:date])
-      count = Planning::MaterializeDayStops.new(company: current_company, scheduled_date: date).call
-      redirect_to admin_planning_path(date: date), notice: count.positive? ? "Se cargaron #{count} paradas recurrentes." : "No había paradas recurrentes pendientes de cargar."
-    end
-
     def auto_plan
       date = parse_scheduled_date(params[:date])
+      if date < Time.current.in_time_zone(current_company.time_zone).to_date
+        redirect_to admin_planning_path(date: date), alert: "Las jornadas históricas no se distribuyen automáticamente."
+        return
+      end
       Planning::MaterializeDayStops.new(company: current_company, scheduled_date: date).call
-      routes = Routing::ClusterPlanner.new(company: current_company, scheduled_date: date).call
-      routes = current_company.delivery_routes.for_date(date).where(status: "draft").order(:id).to_a if routes.empty?
+      routes = Routing::ClusterPlanner.new(company: current_company, scheduled_date: date, include_manual: true).call
+      routes = current_company.delivery_routes.for_date(date).where(status: "draft").to_a if routes.empty?
+      Planning::RefreshRoutes.call(routes: routes)
 
       if routes.any?
-        routes.each do |route|
-          next if route.delivery_route_events.exists?
-          route.record_event!(
-            kind: "created",
-            description: "Ruta generada automáticamente#{route.driver ? " para #{route.driver.name}" : ''}",
-            actor: current_user
-          )
-        end
-        redirect_to admin_planning_path(date: date, tab: "all"),
-          notice: current_company.water_delivery? ? "Se prepararon #{routes.size} ruta(s) según los recorridos habituales." : "Se planificaron #{routes.size} ruta(s) con heurística de zona + 2-opt."
+        redirect_to admin_planning_path(date: date, tab: "all"), notice: "Se distribuyeron las visitas disponibles."
       else
         redirect_to admin_planning_path(date: date, tab: "all"),
           alert: "No se pudieron armar rutas automáticas. Verificá que haya paradas pendientes y repartidores activos disponibles."
-      end
-    end
-
-    def publish_all
-      date = parse_scheduled_date(params[:date])
-      published_count = 0
-      blocked_count = 0
-      current_company.with_lock do
-        draft_routes = current_company.delivery_routes.for_date(date).where(status: "draft").includes(:stops, :delivery_route_events, :route_load_movements, :water_payments, :incidents, :sync_operations, :route_reconciliation).to_a.reject(&:empty_draft_without_operations?)
-        errors = Planning::PublicationReadiness.new(draft_routes).errors_by_route
-        ready = draft_routes.select { |route| errors[route].empty? }
-        blocked_count = draft_routes.size - ready.size
-        now = Time.current
-        ready.each do |route|
-          route.recalculate_estimates!
-          route.update!(status: "published", published_at: now)
-          route.record_event!(kind: "published",
-            description: "Ruta publicada para #{route.driver.name}",
-            actor: current_user, occurred_at: now)
-        end
-        published_count = ready.size
-      end
-
-      if published_count.zero?
-        redirect_to admin_planning_path(date: date), alert: "No hay rutas listas para publicar. Revisá los bloqueos indicados."
-      else
-        notice = "Se publicaron #{published_count} ruta(s) del día."
-        notice += " #{blocked_count} ruta(s) siguen bloqueadas." if blocked_count.positive?
-        redirect_to admin_planning_path(date: date), notice: notice
       end
     end
 
@@ -189,6 +163,7 @@ module Admin
             has_closed = route.stops.any?(&:closed?)
             route.stops.where(status: "pending").update_all(
               delivery_route_id: nil,
+              assignment_locked: false,
               position: 0,
               estimated_arrival_time: nil,
               out_of_window: false
@@ -226,7 +201,7 @@ module Admin
     end
 
     def build_assign_target_options
-      editable_routes = @routes.select { |route| route.editable? && (route.driver.nil? || route.driver.active?) && !@absences.any? { |absence| absence.driver_id == route.driver_id } }
+      editable_routes = @routes.select { |route| (route.editable? || route.status == "in_progress") && (route.driver.nil? || route.driver.active?) && !@absences.any? { |absence| absence.driver_id == route.driver_id } }
       options = editable_routes.map do |route|
         label = route.driver ? route.driver.name : route.display_name
         [ label, "route:#{route.id}" ]
@@ -284,7 +259,7 @@ module Admin
             end.compact
           }
         end,
-        unassigned: (@panel_tab == "all" || @selected_route.nil? ? @unassigned_stops : []).filter_map do |stop|
+        unassigned: (@panel_tab == "all" ? @unassigned_stops : []).filter_map do |stop|
           next unless stop.customer.located?
           {
             id: stop.id,

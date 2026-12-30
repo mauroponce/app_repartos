@@ -15,35 +15,28 @@
       </span>
     <% end %>
   </td>
-  <td class="whitespace-nowrap">
-    <% if closed_time.present? %>
-      Cierre <%= closed_time %>
-    <% elsif stop.time_window_mode != "any" %>
-      Preferencia: <%= stop.effective_time_window_label %>
-    <% else %>
-      <span style="color:var(--muted);">—</span>
-    <% end %>
-  </td>
   <td>
     <%= link_to stop.customer.display_name, admin_stop_path(stop), data: { turbo_frame: "drawer", stop_detail_link: true }, class: "font-semibold hover:underline" %>
     <% if stop.customer.full_address != stop.customer.display_name %><div class="text-[11.5px]" style="color:var(--muted);"><%= stop.customer.full_address %></div><% end %>
+    <% if stop.status == "pending" && stop.time_window_mode.present? && stop.time_window_mode != "any" %><div class="text-[11px]" style="color:var(--muted);">Horario preferido: <%= stop.effective_time_window_label %></div><% end %>
+    <% if stop.status == "pending" && stop.notes.present? %><div class="text-[11px]" style="color:var(--muted);"><%= truncate(stop.notes, length: 80) %></div><% end %>
     <% if stop.customer.location_status == "needs_review" %><div class="text-[11px]" style="color:var(--amber);">Ubicación aproximada · navegación por domicilio escrito</div><% end %>
   </td>
   <td class="whitespace-nowrap"><%= render "admin/planning/assignment_field", stop: stop, route: route %></td>
-  <td class="whitespace-nowrap"><%= stop_status_badge(stop.status) %><% if stop.pending_revisit? %><div class="text-[11px]" style="color:var(--amber);">Volver más tarde<%= " · #{stop.postponement_time}" if stop.postponement_time.present? %></div><% end %></td>
+  <td class="whitespace-nowrap"><%= stop_status_badge(stop.status) %><% if stop.status == "delivered" && closed_time.present? %><div class="text-[11px]" style="color:var(--muted);">Cierre <%= closed_time %></div><% end %><% if stop.pending_revisit? %><div class="text-[11px]" style="color:var(--amber);">Volver más tarde<%= " · #{stop.postponement_time}" if stop.postponement_time.present? %></div><% end %></td>
   <% if stop.company.water_delivery? %>
     <% delivered = water_operational_lines(stop, :delivered_quantity) %>
     <% planned = water_operational_lines(stop, :planned_quantity) %>
     <% pending = water_operational_lines(stop, :pending_quantity) %>
-    <td><% lines = stop.closed? ? delivered : planned %><%= lines.any? ? lines.first(2).map { |line| "#{stop.closed? ? line.delivered_quantity : line.planned_quantity} × #{line.product_name} (#{water_product_unit(line.sale_unit)})" }.join(" · ") : "—" %><% if lines.size > 2 %> · +<%= lines.size - 2 %> en detalle<% end %><% unless stop.closed? %><div class="text-xs" style="color:var(--muted);">Previsto</div><% end %><% if stop.closed? %><div class="text-xs">Venta: <%= water_amount(water_effective_sale(stop)) %></div><% end %><% if pending.any? %><div class="text-xs" style="color:var(--amber);">Pendientes: <%= pending.first(2).map { |line| "#{line.pending_quantity} × #{line.product_name}" }.join(" · ") %><%= " · +#{pending.size - 2} en detalle" if pending.size > 2 %></div><% end %></td>
-    <td class="text-right whitespace-nowrap">
+    <td><% lines = stop.closed? ? delivered : planned %><% if lines.any? %><%= stop.closed? ? 'Entregado: ' : 'Previsto: ' %><%= lines.first(2).map { |line| "#{stop.closed? ? line.delivered_quantity : line.planned_quantity} × #{compact_water_product_name(line.product_name)}" }.join(" · ") %><% if lines.size > 2 %> · +<%= lines.size - 2 %> en detalle<% end %><% else %>—<% end %><% if pending.any? %><div class="text-xs" style="color:var(--amber);">Pendientes: <%= pending.first(2).map { |line| "#{line.pending_quantity} × #{compact_water_product_name(line.product_name)}" }.join(" · ") %><%= " · +#{pending.size - 2} en detalle" if pending.size > 2 %></div><% end %></td>
+    <td class="text-right">
       <% if stop.closed? %>
         <% totals = water_visit_payment_totals(stop) %>
         <% cash, confirmed, pending = totals.values_at(:cash, :transfer_confirmed, :transfer_pending) %>
         <% if cash.positive? %><div><%= water_amount(cash) %> · Efectivo</div><% end %>
-        <% if confirmed.positive? %><div style="color:var(--ok);"><%= water_amount(confirmed) %> · Transferencia confirmada</div><% end %>
-        <% if pending.positive? %><div style="color:var(--amber);"><%= water_amount(pending) %> · Transferencia a confirmar</div><% end %>
-        <% if cash.zero? && confirmed.zero? && pending.zero? %><%= water_amount(0) %><% end %>
+        <% if confirmed.positive? %><div><%= water_amount(confirmed) %> · Transferencia</div><% end %>
+        <% if pending.positive? %><div class="rh-table-secondary"><%= water_amount(pending) %> · Transferencia a revisar</div><% end %>
+        <% if cash.zero? && confirmed.zero? && pending.zero? %>—<% end %>
       <% else %>—<% end %>
     </td>
   <% else %>

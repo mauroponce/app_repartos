@@ -9,7 +9,7 @@ module Admin
       @counts = { total: current_company.deliveries.for_visit_date(@date).count,
         unassigned: current_company.deliveries.for_visit_date(@date).where(stops: { delivery_route_id: nil }).count,
         address: current_company.deliveries.for_visit_date(@date).joins(:customer).where.not(customers: { location_status: "confirmed" }).count }
-      @routes = current_company.delivery_routes.for_date(@date).where(status: "draft").includes(:driver).order(:id)
+      @routes = current_company.delivery_routes.for_date(@date).where(status: %w[draft published]).includes(:driver).order(:id)
       @drivers = current_company.drivers.order(:name).pluck(:name, :id)
       @page = [ params[:page].to_i, 1 ].max
       @total = @deliveries.count
@@ -19,24 +19,24 @@ module Admin
 
     def bulk_assign
       date = parse_scheduled_date(params[:date])
-      route = current_company.delivery_routes.for_date(date).where(status: "draft").find(params[:delivery_route_id])
+      route = current_company.delivery_routes.for_date(date).where(status: %w[draft published]).find(params[:delivery_route_id])
       ids = Array(params[:delivery_ids]).map(&:to_i).uniq
       deliveries = current_company.deliveries.for_visit_date(date).where(id: ids).includes(stop: :delivery_route).to_a
       raise ArgumentError, "Seleccioná entregas de esta fecha." if ids.empty? || deliveries.size != ids.size
       stops = deliveries.map(&:stop).uniq(&:id)
-      raise ArgumentError, "Hay visitas cerradas o en rutas publicadas." if stops.any? { |s| s.closed? || (s.delivery_route && s.delivery_route.status != "draft") }
+      raise ArgumentError, "Hay visitas cerradas o en recorridos no editables." if stops.any? { |s| s.closed? || (s.delivery_route && !s.delivery_route.editable?) }
       current_company.with_lock do
         route.lock!
-        raise ArgumentError, "El recorrido ya no está en borrador." unless route.status == "draft"
+        raise ArgumentError, "El recorrido ya no admite cambios." unless route.editable?
         stops.each(&:lock!)
-        raise ArgumentError, "Una visita cambió de estado; actualizá la bandeja." if stops.any? { |s| s.closed? || (s.delivery_route && s.delivery_route.reload.status != "draft") }
+        raise ArgumentError, "Una visita cambió de estado; actualizá la bandeja." if stops.any? { |s| s.closed? || (s.delivery_route && !s.delivery_route.reload.editable?) }
         next_pos = (route.stops.maximum(:position) || 0) + 1
         old_routes = stops.filter_map(&:delivery_route).uniq(&:id)
         stops.each do |stop|
-          stop.update!(delivery_route: route, position: next_pos)
+          stop.update!(delivery_route: route, position: next_pos, assignment_locked: true)
           next_pos += 1
         end
-        (old_routes + [ route ]).uniq(&:id).each(&:recalculate_estimates!)
+        Planning::RefreshRoutes.call(routes: old_routes + [ route ], inserted_stops: stops)
       end
       redirect_to admin_deliveries_path(date: date), notice: "Se asignaron #{deliveries.size} entregas en #{stops.size} parada(s)."
     rescue ActiveRecord::RecordNotFound, ArgumentError => error

@@ -220,7 +220,7 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
     assert_equal @admin.id, event.actor_id
   end
 
-  test "rechaza reintento realizado o publicado y versiones modificadas" do
+  test "rechaza reintento realizado o en ejecución y versiones modificadas" do
     setup_partial
     args = partial_args
     assert_raises(Water::CorrectDynamicClosure::InvalidCorrection) do
@@ -232,7 +232,7 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
     @retry.update!(status: "delivered")
     assert_raises(Water::CorrectDynamicClosure::InvalidCorrection) { Water::CorrectDynamicClosure.new(**args).call }
     @retry.update!(status: "pending")
-    route = @company.delivery_routes.create!(scheduled_date: @retry.scheduled_date, status: "published", driver: @driver)
+    route = @company.delivery_routes.create!(scheduled_date: @retry.scheduled_date, status: "in_progress", driver: @driver)
     @retry.update!(delivery_route: route)
     assert_raises(Water::CorrectDynamicClosure::InvalidCorrection) { Water::CorrectDynamicClosure.new(**partial_args).call }
     @retry.update!(delivery_route: nil)

@@ -1,7 +1,7 @@
 module Admin
   class DeliveryRoutesController < BaseController
-    before_action :set_route, only: %i[update destroy optimize publish reassign events]
-    before_action :ensure_editable, only: %i[update destroy optimize publish reassign]
+    before_action :set_route, only: %i[update destroy optimize reassign events]
+    before_action :ensure_editable, only: %i[update destroy optimize reassign]
 
     def create
       date = parse_scheduled_date(params[:scheduled_date] || params.dig(:delivery_route, :scheduled_date))
@@ -10,7 +10,7 @@ module Admin
       create_route = lambda do
         if driver
           scope = current_company.delivery_routes.for_date(date).where(driver_id: driver.id)
-          scope = current_company.water_delivery? ? scope.active : scope.where(status: %w[draft published])
+          scope = scope.active
           existing = scope.order(:id).first
           next [ existing, false ] if existing
         end
@@ -21,18 +21,19 @@ module Admin
           origin_type: current_company.depot_coordinates ? "depot" : "first_stop",
           return_to_depot: current_company.depot_coordinates.present? && current_company.return_to_depot?)
         route.record_event!(kind: "created",
-          description: "Ruta borrador creada#{driver ? " para #{driver.name}" : ''}", actor: current_user)
+          description: "Recorrido creado#{driver ? " para #{driver.name}" : ''}", actor: current_user)
         [ route, true ]
       end
-      route, created = current_company.water_delivery? ? current_company.with_lock(&create_route) : create_route.call
-      redirect_to admin_planning_path(date: date, route_id: route.id), notice: ("Ruta borrador creada." if created)
+      route, created = current_company.with_lock("FOR NO KEY UPDATE", &create_route)
+      redirect_to admin_planning_path(date: date, route_id: route.id), notice: ("Recorrido creado." if created)
     rescue ActiveRecord::RecordInvalid => e
       redirect_to admin_planning_path(date: date), alert: e.record.errors.full_messages.to_sentence
     end
 
     def update
+      updated_route = nil
       ActiveRecord::Base.transaction do
-        current_company.lock! if current_company.water_delivery?
+        current_company.lock!("FOR NO KEY UPDATE")
         return reject_changed_route unless lock_route_and_stops! && @route.editable?
         if @route.stops.any?(&:closed?) && route_params[:driver_id].present? && route_params[:driver_id].to_i != @route.driver_id
           redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
@@ -76,14 +77,17 @@ module Admin
                 metadata: { previous_vehicle_label: old_vehicle_name, new_vehicle_label: target_route.vehicle&.display_name }
               )
             end
-            target_route.recalculate_estimates!
-            DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: target_route)
+            updated_route = target_route
           end
           redirect_to admin_planning_path(date: @route.scheduled_date, route_id: target_route&.id), notice: "Ruta actualizada."
         else
           redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
             alert: @route.errors.full_messages.to_sentence
         end
+      end
+      if updated_route
+        Planning::RefreshRoutes.call(routes: [ updated_route ])
+        DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: updated_route)
       end
     end
 
@@ -99,32 +103,9 @@ module Admin
       redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id), notice: notice
     end
 
-    def publish
-      problems = []
-      current_company.with_lock do
-        @route.reload
-        problems = @route.publication_errors
-        if problems.empty?
-          @route.recalculate_estimates!
-          @route.update!(status: "published", published_at: Time.current)
-          @route.record_event!(
-            kind: "published",
-            description: "Ruta publicada para #{@route.driver.name}",
-            actor: current_user
-          )
-        end
-      end
-      if problems.any?
-        redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id), alert: problems.join(". ")
-        return
-      end
-      redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),
-        notice: "Ruta publicada. Ya está disponible en la app de #{@route.driver.name}."
-    end
-
     def reassign
       ActiveRecord::Base.transaction do
-        current_company.lock! if current_company.water_delivery?
+        current_company.lock!("FOR NO KEY UPDATE")
         return reject_changed_route unless lock_route_and_stops! && @route.editable?
         new_driver = current_company.drivers.find_by(id: params[:driver_id])
         if @route.stops.any?(&:closed?) && new_driver&.id != @route.driver_id
@@ -150,7 +131,7 @@ module Admin
     def destroy
       date = @route.scheduled_date
       ActiveRecord::Base.transaction do
-        current_company.lock! if current_company.water_delivery?
+        current_company.lock!("FOR NO KEY UPDATE") if current_company.water_delivery?
         return reject_changed_route unless lock_route_and_stops! && @route.editable?
         if @route.stops.any?(&:closed?)
           redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),

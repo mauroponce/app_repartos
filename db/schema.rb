@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_120100) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_110100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -960,6 +960,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_120100) do
     t.integer "postponement_count", default: 0, null: false
     t.string "postponement_time"
     t.boolean "catalog_only", default: false, null: false
+    t.boolean "assignment_locked", default: false, null: false
+    t.boolean "time_window_locked", default: false, null: false
     t.index ["closed_by_id"], name: "index_stops_on_closed_by_id"
     t.index ["company_id", "id"], name: "index_stops_on_company_id_and_id", unique: true
     t.index ["company_id", "scheduled_date", "customer_schedule_id"], name: "index_stops_unique_daily_schedule", unique: true, where: "(customer_schedule_id IS NOT NULL)"

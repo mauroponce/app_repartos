@@ -1,14 +1,13 @@
 module Planning
   class MaterializeDayStops
-    def initialize(company:, scheduled_date:)
+    def initialize(company:, scheduled_date:, schedule_ids: nil)
       @company = company
       @date = scheduled_date
+      @schedule_ids = schedule_ids
     end
 
     def call
-      return materialize unless @company.water_delivery?
-
-      @company.with_lock { materialize }
+      @company.with_lock("FOR NO KEY UPDATE") { materialize }
     end
 
     private
@@ -19,19 +18,15 @@ module Planning
         .for_weekday(@date.cwday)
         .joins(:customer)
         .where(customers: { active: true })
+        .where("NOT EXISTS (SELECT 1 FROM stops WHERE stops.company_id = ? AND stops.scheduled_date = ? AND stops.customer_schedule_id = customer_schedules.id)",
+          @company.id, @date)
         .includes(customer: :customer_products)
+      schedules = schedules.where(id: @schedule_ids) if @schedule_ids
       schedules = schedules.lock if @company.water_delivery?
-
-      existing_schedule_ids = @company.stops
-        .for_date(@date)
-        .where.not(customer_schedule_id: nil)
-        .pluck(:customer_schedule_id)
-        .to_set
 
       historical_products = @company.water_delivery? && !@company.water_catalog_only? ? @company.products.where(historical_key: Product::HISTORICAL_KEYS).index_by(&:historical_key) : {}
       created_stops = []
       schedules.each do |schedule|
-        next if existing_schedule_ids.include?(schedule.id)
         next unless schedule.occurs_on?(@date)
 
         customer = schedule.customer

@@ -3067,18 +3067,24 @@ a.rh-legend-chip:hover {
 .rh-control-title { display: grid; gap: 1px; }
 .rh-control-title h1 { font-size: 26px; }
 .rh-control-title small { color: var(--muted); font-size: 11.5px; }
-.rh-control-indicators { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; padding: 0 22px 12px; background: var(--secondary); }
-.rh-indicator-card { min-width: 0; min-height: 104px; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 11px 13px; color: var(--text); text-decoration: none; background: var(--surface); border: 1px solid var(--stroke); border-radius: 10px; }
+.rh-control-indicators { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 0 22px 10px; background: var(--secondary); }
+.rh-indicator-card { min-width: 0; min-height: 76px; display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 9px 13px; color: var(--text); text-decoration: none; background: var(--surface); border: 1px solid var(--stroke); border-radius: 10px; }
 a.rh-indicator-card:hover { border-color: var(--brand); }
 .rh-indicator-card small { color: var(--muted); font-size: 11px; line-height: 1.25; }
-.rh-indicator-card strong { font-size: 23px; line-height: 1.1; letter-spacing: -0.04em; }
+.rh-indicator-card strong { font-size: 21px; line-height: 1.1; letter-spacing: -0.04em; }
 .rh-indicator-card strong.is-amber { color: var(--amber); }
 .rh-indicator-card strong.is-green { color: var(--ok); }
+.rh-indicator-breakdown { position: relative; color: var(--muted); font-size: 11px; }
+.rh-indicator-breakdown summary { width: fit-content; cursor: pointer; color: var(--link); }
+.rh-indicator-breakdown[open] { z-index: 5; }
+.rh-indicator-breakdown[open] > div { position: relative; padding: 3px 0; background: var(--surface); }
+.rh-indicator-breakdown b { color: var(--text); font-weight: 600; float: right; padding-left: 10px; }
 .rh-control-progress { height: 4px; border-radius: 3px; background: var(--secondary); overflow: hidden; }
 .rh-control-progress > span { display: block; height: 100%; }
-.rh-control-attention { display: flex; align-items: center; gap: 8px 0; flex-wrap: wrap; margin: 0 22px 14px; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--amber) 27%, var(--stroke)); border-radius: 9px; background: var(--amberbg); font-size: 12px; }
+.rh-control-attention { display: flex; align-items: center; gap: 8px 0; flex-wrap: wrap; margin: 0 22px 12px; min-height: 34px; padding: 7px 12px; border: 1px solid color-mix(in srgb, var(--amber) 27%, var(--stroke)); border-radius: 9px; background: var(--amberbg); font-size: 12px; }
 .rh-control-attention strong { color: var(--amber); padding-right: 12px; }
 .rh-control-attention .btn-link { color: var(--amber); border-left: 1px solid color-mix(in srgb, var(--amber) 22%, var(--stroke)); border-radius: 0; padding: 0 10px; min-height: 18px; }
+.rh-control-attention.is-clear { color: var(--muted); background: transparent; border-color: transparent; padding-block: 2px; }
 .rh-control-stage { overflow: hidden; grid-template-columns: 288px minmax(0, 1fr); gap: 14px; padding: 0 22px 16px; background: var(--secondary); }
 .rh-control-stage .rh-pane { max-height: none; border: 1px solid var(--stroke); border-radius: 11px; overflow: hidden; }
 .rh-control-stage .rh-pane-top { display: flex; align-items: center; justify-content: space-between; padding: 14px; border-bottom: 0; font-size: 13px; }
@@ -3092,6 +3098,13 @@ a.rh-indicator-card:hover { border-color: var(--brand); }
 .rh-control-route-heading b { font-size: 12px; }
 .rh-control-route-heading .rh-control-route-status { color: var(--muted); background: var(--secondary); border-radius: 4px; padding: 3px 5px; font-size: 10px; font-weight: 600; }
 .rh-control-route-heading b.is-amber { color: var(--amber); background: var(--amberbg); border-radius: 4px; padding: 1px 5px; }
+.rh-control-route--unassigned.is-zero:not(.is-active) { border-color: transparent; padding-block: 5px; }
+.rh-control-idle { border-top: 1px solid var(--stroke); padding-top: 6px; font-size: 12px; }
+.rh-control-idle > summary { cursor: pointer; color: var(--muted); padding: 5px 2px; }
+.rh-control-idle > summary span { float: right; }
+.rh-control-idle-driver { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; color: var(--text); text-decoration: none; }
+.rh-control-idle-driver:hover, .rh-control-idle-driver.is-active { background: color-mix(in srgb, var(--brand) 6%, var(--surface)); }
+.rh-control-idle-driver.is-active { outline: 1px solid var(--brand); }
 .rh-control-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 .rh-control-route small { color: var(--muted); font-size: 11px; }
 .rh-control-route small span { float: right; }
@@ -3119,6 +3132,9 @@ a.rh-indicator-card:hover { border-color: var(--brand); }
 .rh-control-filters [hidden] { display: none; }
 .rh-control-table .overflow-x-auto { flex: 0 1 auto; min-width: 0; width: 100%; min-height: 0; overflow: auto; }
 .rh-control-table .rh-table { font-size: 12px; }
+.rh-control-table .rh-repartos-table { table-layout: fixed; }
+.rh-control-table .rh-repartos-table td { overflow-wrap: break-word; }
+.rh-table-secondary { color: var(--muted); font-size: 11px; }
 .rh-control-table .rh-table th { position: sticky; top: 0; z-index: 1; padding: 8px 11px; height: 36px; font-size: 11px; }
 .rh-control-table .rh-table td { padding: 9px 11px; height: 56px; }
 .rh-control-table .rh-table th:first-child, .rh-control-table .rh-table td:first-child { padding-left: 14px; }
@@ -3148,13 +3164,11 @@ a.rh-indicator-card:hover { border-color: var(--brand); }
 .rh-order-controls[hidden] { display: none; }
 .rh-order-controls form { display: inline; }
 .rh-tracking-content .rh-table td, .rh-tracking-content .rh-table th { padding-block: 8px; }
-@media (max-width: 1200px) and (min-width: 761px) {
-  .rh-control-indicators { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 @media (max-width: 760px) {
   .rh-main--planning { height: auto; overflow: visible; }
   .rh-control-header { padding: 16px 14px 10px; }
-  .rh-control-indicators { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 14px 12px; }
+  .rh-control-indicators { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 14px 10px; }
+  .rh-control-indicators.is-water .rh-indicator-card:last-child { grid-column: 1 / -1; }
   .rh-control-attention { margin: 0 14px 12px; }
   .rh-control-stage { overflow: visible; padding: 0 14px 16px; }
   .rh-control-stage .rh-pane { max-height: none; }

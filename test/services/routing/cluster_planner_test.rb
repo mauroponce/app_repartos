@@ -102,6 +102,18 @@ class Routing::ClusterPlannerTest < ActiveSupport::TestCase
     assert existing_route.reload.exceeds_capacity?
   end
 
+  test "respeta una desasignación manual salvo distribución explícita" do
+    client = @company.customers.create!(name: "Decisión manual", street: "Mitre", locality: @banfield,
+      latitude: -34.74, longitude: -58.39, location_status: "confirmed", usual_driver: @driver_a)
+    stop = @company.stops.create!(scheduled_date: @date, customer: client, assignment_locked: true)
+
+    assert_empty Routing::ClusterPlanner.new(company: @company, scheduled_date: @date).call
+    assert_nil stop.reload.delivery_route_id
+
+    Routing::ClusterPlanner.new(company: @company, scheduled_date: @date, include_manual: true).call
+    assert_equal @driver_a.id, stop.reload.delivery_route.driver_id
+  end
+
   test "route estimator excludes skipped stops from distance, duration, and ETA" do
     route = @company.delivery_routes.create!(
       scheduled_date: @date,

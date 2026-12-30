@@ -1,16 +1,18 @@
 module Routing
-  # Las paradas nuevas se agregan al final de los borradores ya preparados.
+  # Respeta el orden habitual inicial e inserta visitas nuevas sin mover el recorrido conocido.
   class WaterSchedulePlanner
-    def initialize(company:, scheduled_date:, stops: nil)
+    def initialize(company:, scheduled_date:, stops: nil, include_manual: false)
       @company, @date, @targets = company, scheduled_date, stops
+      @include_manual = include_manual
     end
 
     def call
-      @company.with_lock do
+      @company.with_lock("FOR NO KEY UPDATE") do
         stops = @company.stops.for_date(@date).where(delivery_route_id: nil, status: "pending")
           .where("water_schedule_snapshot = ? OR customer_schedule_id IS NULL", true)
         stops = stops.where(id: Array(@targets).map(&:id)) if @targets
         stops = stops.order(:id).lock.includes(:customer).to_a
+        stops.reject!(&:assignment_locked?) unless @include_manual
         return [] if stops.empty?
 
         absences = @company.driver_absences.covering_date(@date).index_by(&:driver_id)
@@ -24,24 +26,23 @@ module Routing
         routes = @company.delivery_routes.for_date(@date).active.where.not(driver_id: nil).order(:id).group_by(&:driver_id)
         buckets.filter_map do |driver, group|
           existing = routes.fetch(driver.id, [])
-          next if existing.any? { |route| route.status != "draft" } || existing.many?
+          next if existing.any? { |route| !route.editable? && route.status != "in_progress" } || existing.many?
           route = existing.first
           if route
             existing_ids = route.stops.order(:id).pluck(:id)
             @company.stops.where(id: existing_ids).order(:id).lock.load
             route.lock!
-            next unless route.status == "draft" && route.stops.order(:id).pluck(:id) == existing_ids
-            next if route.stops.where.not(status: %w[pending skipped]).exists?
+            next unless (route.editable? || route.status == "in_progress") && route.stops.order(:id).pluck(:id) == existing_ids
           end
           initial = route.nil? || route.stops.empty?
           route ||= create_route(driver)
-          position = route.stops.maximum(:position).to_i
-          group.sort_by { |stop| [ stop.water_usual_order.nil? ? 1 : 0, stop.water_usual_order || 0, stop.id ] }.each do |stop|
-            position += 1
-            stop.update!(delivery_route: route, position: position)
+          ordered = group.sort_by { |stop| [ stop.water_usual_order.nil? ? 1 : 0, stop.water_usual_order || 0, stop.id ] }
+          if initial
+            ordered.each_with_index { |stop, index| stop.update!(delivery_route: route, position: index + 1) }
+            RouteEstimator.new(route).call(optimize: ordered.all? { |stop| stop.water_usual_order.nil? })
+          else
+            InsertPendingStops.new(route, ordered).call
           end
-          new_ids = group.map(&:id)
-          RouteEstimator.new(route).call(optimize: false, only_stop_ids: (new_ids unless initial))
           route
         end
       end

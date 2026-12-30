@@ -55,17 +55,21 @@ module Admin
     def create
       @new_absence = @driver.driver_absences.new(absence_params.merge(company: current_company))
       begin
-        current_company.with_lock do
+        current_company.with_lock("FOR NO KEY UPDATE") do
+          today = Time.current.in_time_zone(current_company.time_zone).to_date
           @new_absence.save!
-          if @new_absence.replacement_driver.present? && ActiveModel::Type::Boolean.new.cast(params[:reassign_existing_routes])
+          if @new_absence.replacement_driver.present?
             replacement = @new_absence.replacement_driver
             unless replacement.active? && replacement.driver? && replacement.company_id == current_company.id
               raise ArgumentError, "El reemplazo debe ser un repartidor activo de la misma empresa."
             end
             routes = current_company.delivery_routes.active
-              .where(driver_id: @driver.id, scheduled_date: @new_absence.starts_on..@new_absence.ends_on)
+              .where(driver_id: @driver.id, scheduled_date: [ @new_absence.starts_on, today ].max..@new_absence.ends_on)
               .includes(:stops).order(:scheduled_date, :id).to_a
             routes.each do |route|
+              if !replacement.works_on?(route.scheduled_date) || current_company.driver_absences.covering_date(route.scheduled_date).where(driver_id: replacement.id).exists?
+                raise ArgumentError, "El reemplazo no está disponible el #{I18n.l(route.scheduled_date)}."
+              end
               unless route.editable? && route.stops.none?(&:closed?)
                 raise ArgumentError, "La ruta del #{I18n.l(route.scheduled_date)} está en curso, finalizada o tiene visitas cerradas."
               end
@@ -73,6 +77,16 @@ module Admin
             routes.each do |route|
               Planning::ReassignDriver.new(delivery_route: route, new_driver: replacement, actor: current_user).call
             end
+          else
+            current_company.delivery_routes.active
+              .where(driver_id: @driver.id, scheduled_date: [ @new_absence.starts_on, today ].max..@new_absence.ends_on)
+              .includes(:stops).find_each do |route|
+                next unless route.editable? && route.stops.none?(&:closed?)
+
+                route.stops.where(status: "pending").update_all(delivery_route_id: nil, position: 0, assignment_locked: false,
+                  estimated_arrival_time: nil, out_of_window: false)
+                route.update!(status: "cancelled")
+              end
           end
         end
 
@@ -89,7 +103,7 @@ module Admin
     def destroy
       absence = @driver.driver_absences.find(params[:id])
       if current_company.water_delivery?
-        current_company.with_lock { absence.destroy! }
+        current_company.with_lock("FOR NO KEY UPDATE") { absence.destroy! }
       else
         absence.destroy!
       end

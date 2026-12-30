@@ -25,11 +25,12 @@ class Planning::WaterSchedulePlannerTest < ActiveSupport::TestCase
     assert_equal [ @pedro.id, 2 ], [ stop.water_usual_driver_id, stop.water_usual_order ]
     first.update!(usual_driver: @juan, usual_order: 7, time_window_mode: "afternoon")
     Planning::SyncCustomerFutureStops.new(customer: a, previous_usual_driver_id: @juan.id).call
-    assert_equal [ @pedro.id, 2, "any" ], stop.reload.attributes.values_at("water_usual_driver_id", "water_usual_order", "time_window_mode")
+    assert_equal [ @juan.id, 7, "afternoon" ], stop.reload.attributes.values_at("water_usual_driver_id", "water_usual_order", "time_window_mode")
+    assert_equal @juan.id, stop.delivery_route.driver_id
     materialize(@date + 3)
     assert_equal @juan.id, @company.stops.find_by!(customer_schedule: thursday, scheduled_date: @date + 3).delivery_route.driver_id
     assert_equal 0, materialize(@date)
-    assert_equal %w[B A C], route.stops.reload.ordered.map { |entry| entry.customer.name }
+    assert_equal %w[B C], route.stops.reload.ordered.map { |entry| entry.customer.name }
   end
 
   test "respeta ausencias y deja pendientes si no hay cobertura" do
@@ -46,25 +47,40 @@ class Planning::WaterSchedulePlannerTest < ActiveSupport::TestCase
     assert_equal @juan.id, stop.water_usual_driver_id
   end
 
-  test "no modifica rutas publicadas ni crea otra para el mismo repartidor" do
+  test "incorpora visitas a rutas disponibles sin crear otra para el mismo repartidor" do
     route = @company.delivery_routes.create!(scheduled_date: @date, driver: @juan, status: "published", departure_time: "08:00", origin_type: "first_stop")
-    before = route.attributes
     a = customer("A", driver: @juan)
     schedule(a, driver: @juan)
     materialize(@date)
-    assert_nil @company.stops.find_by!(customer: a).delivery_route_id
-    assert_equal before, route.reload.attributes
+    assert_equal route.id, @company.stops.find_by!(customer: a).delivery_route_id
+    assert_equal "published", route.reload.status
     assert_equal 1, @company.delivery_routes.for_date(@date).where(driver: @juan).count
   end
 
-  test "anexa al borrador sin alterar secuencia ni horarios anteriores" do
+  test "incorpora una visita nueva en ejecución sin mover la próxima pendiente" do
+    route = @company.delivery_routes.create!(scheduled_date: @date, driver: @juan, status: "in_progress",
+      departure_time: "08:00", origin_type: "first_stop")
+    upcoming = @company.stops.create!(scheduled_date: @date, customer: customer("Próxima"),
+      delivery_route: route, position: 1)
+    client = customer("Adicional", driver: @juan)
+    schedule(client, driver: @juan)
+
+    materialize(@date)
+
+    assert_equal route.id, @company.stops.find_by!(customer: client).delivery_route_id
+    assert_equal upcoming.id, route.stops.reload.ordered.first.id
+    assert_equal "in_progress", route.reload.status
+  end
+
+  test "anexa al borrador conservando la secuencia y actualiza estimaciones" do
     route = @company.delivery_routes.create!(scheduled_date: @date, driver: @juan, status: "draft", departure_time: "08:00", origin_type: "first_stop")
     existing = @company.stops.create!(scheduled_date: @date, customer: customer("Existente"), delivery_route: route, position: 3, estimated_arrival_time: "09:45")
     a = customer("A", driver: @juan)
     schedule(a, driver: @juan, order: 1)
     materialize(@date)
     assert_equal [ existing.id, @company.stops.find_by!(customer: a).id ], route.stops.reload.ordered.pluck(:id)
-    assert_equal [ 3, "09:45" ], existing.reload.attributes.values_at("position", "estimated_arrival_time")
+    assert_equal 1, existing.reload.position
+    assert existing.estimated_arrival_time.present?
   end
 
   test "una reasignación puntual conserva visitas, orden, productos y repartidor habitual" do

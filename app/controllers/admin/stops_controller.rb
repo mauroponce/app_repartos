@@ -23,9 +23,10 @@ module Admin
 
     def create
       @stop = current_company.stops.new(stop_params)
+      @stop.assignment_locked = true if @stop.delivery_route_id.present? || params[:assign_target].present?
       customer = scoped_customer(@stop.customer_id)
       route = scoped_delivery_route(@stop.delivery_route_id)
-      if route && (!route.editable? || route.scheduled_date != @stop.scheduled_date || (route.driver && !route.driver.active?) ||
+      if route && (!(route.editable? || route.status == "in_progress") || route.scheduled_date != @stop.scheduled_date || (route.driver && !route.driver.active?) ||
           current_company.driver_absences.covering_date(@stop.scheduled_date).where(driver_id: route.driver_id).exists?)
         route = nil
       end
@@ -51,6 +52,7 @@ module Admin
       saved = false
       Stop.transaction do
         if params[:assign_target].present? && route.nil? && @stop.valid? && customer
+          current_company.lock!("FOR NO KEY UPDATE")
           route = resolve_target_route(@stop.scheduled_date)
           unless route
             @stop.errors.add(:base, "La ruta o el repartidor ya no está disponible para esta jornada.")
@@ -79,7 +81,7 @@ module Admin
         end
       end
       if saved
-        route&.recalculate_estimates!
+        Planning::RefreshRoutes.call(routes: [ route ], inserted_stops: [ @stop ])
         redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: @stop.delivery_route_id),
           notice: current_company.water_delivery? ? "Visita agregada." : "Parada agregada."
       else
@@ -105,7 +107,7 @@ module Admin
       @route = @stop.delivery_route
       routes = current_company.delivery_routes.for_date(@stop.scheduled_date).active.includes(:driver).order(:id).to_a
       absent_ids = current_company.driver_absences.covering_date(@stop.scheduled_date).pluck(:driver_id)
-      @assign_target_options = routes.select { |route| route.editable? && (route.driver.nil? || route.driver.active?) && !absent_ids.include?(route.driver_id) }.map { |route| [ route.display_name, "route:#{route.id}" ] }
+      @assign_target_options = routes.select { |route| (route.editable? || route.status == "in_progress") && (route.driver.nil? || route.driver.active?) && !absent_ids.include?(route.driver_id) }.map { |route| [ route.display_name, "route:#{route.id}" ] }
       assigned_driver_ids = routes.filter_map(&:driver_id).to_set
       @assign_target_options += current_company.active_drivers.order(:name).reject { |driver| assigned_driver_ids.include?(driver.id) || absent_ids.include?(driver.id) }
         .map { |driver| [ driver.name, "driver:#{driver.id}" ] }
@@ -118,6 +120,8 @@ module Admin
     end
 
     def update
+      saved = false
+      old_route = new_route = nil
       ActiveRecord::Base.transaction do
         @stop.lock!
         return reject_closed_stop if @stop.closed?
@@ -133,6 +137,10 @@ module Admin
         product_changes = prepared_product_changes(@stop, old_route)
         new_product = new_prepared_product(@stop, old_route)
         @stop.assign_attributes(stop_params)
+        @stop.assignment_locked = true if @stop.will_save_change_to_delivery_route_id?
+        @stop.time_window_locked = true if %i[time_window_mode preferred_time window_start window_end].any? do |field|
+          @stop.public_send("will_save_change_to_#{field}?")
+        end
         if current_company.water_delivery? && old_route && old_route.status != "draft" &&
             (@stop.will_save_change_to_water_planned_20l? || @stop.will_save_change_to_water_planned_12l?)
           raise ArgumentError, "La visita cambió; recargá antes de modificar los productos." unless params[:water_visit_version] == original_version
@@ -145,7 +153,7 @@ module Admin
         if new_route.present? && new_route != old_route
           new_route.lock!
           unless new_route.scheduled_date == @stop.scheduled_date &&
-              (new_route.editable? || (@stop.pending_revisit? && new_route.status == "in_progress")) &&
+              (new_route.editable? || new_route.status == "in_progress") &&
               (new_route.driver.nil? || new_route.driver.active?) &&
               !current_company.driver_absences.covering_date(@stop.scheduled_date).where(driver_id: new_route.driver_id).exists?
             raise ArgumentError, "La ruta de destino ya no admite esta visita."
@@ -154,7 +162,7 @@ module Admin
           @stop.status = "pending" if @stop.status == "skipped"
         end
 
-        if save_with_scoped_associations(@stop, customer:, route: new_route)
+        if (saved = save_with_scoped_associations(@stop, customer:, route: new_route))
           product_changes.each { |line, quantity| line.update!(planned_quantity: quantity) }
           if new_product
             product, quantity, price = new_product
@@ -165,14 +173,17 @@ module Admin
               container_snapshot_known: true, operational: false)
           end
           @stop.touch if product_changes.any? || new_product
-          old_route&.recalculate_estimates!
-          new_route&.recalculate_estimates! if new_route != old_route
-          DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: new_route || old_route)
           redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: @stop.delivery_route_id),
             notice: "Parada actualizada."
         else
           @routes = current_company.delivery_routes.for_date(@stop.scheduled_date).active.includes(:driver)
           render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
+        end
+      end
+      if saved
+        Planning::RefreshRoutes.call(routes: [ old_route, new_route ], inserted_stops: new_route != old_route ? [ @stop ] : [])
+        [ old_route, new_route ].compact.uniq(&:id).each do |affected|
+          DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: affected)
         end
       end
     rescue ArgumentError => e
@@ -185,22 +196,25 @@ module Admin
       return reject_closed_stop if @stop.closed?
       old_route = @stop.delivery_route
       new_route = nil
+      driver_target = params[:assign_target].to_s.start_with?("driver:")
+      prepared_route = current_company.with_lock("FOR NO KEY UPDATE") { resolve_target_route(@stop.scheduled_date) } if driver_target
       ActiveRecord::Base.transaction do
-        current_company.lock! if current_company.water_delivery?
         @stop.lock!
         old_route = @stop.delivery_route
         if @stop.closed? || @stop.status != "pending" && @stop.status != "skipped"
           @stop.errors.add(:base, "La visita cambió de estado; actualizá la planificación.")
           raise ActiveRecord::RecordInvalid.new(@stop)
         end
-        new_route = resolve_target_route(@stop.scheduled_date)
+        new_route = driver_target ? prepared_route : resolve_target_route(@stop.scheduled_date)
         new_route&.lock!
-        if new_route && !new_route.editable? && !(params[:from_tracking] == "1" && @stop.pending_revisit? && new_route.status == "in_progress")
+        if new_route && (!(new_route.editable? || new_route.status == "in_progress") ||
+            new_route.scheduled_date != @stop.scheduled_date || (new_route.driver && !new_route.driver.active?) ||
+            current_company.driver_absences.covering_date(@stop.scheduled_date).where(driver_id: new_route.driver_id).exists?)
           @stop.errors.add(:base, "La ruta de destino ya no admite cambios.")
           raise ActiveRecord::RecordInvalid.new(@stop)
         end
         new_pos = new_route ? (new_route.stops.maximum(:position) || 0) + 1 : 0
-        @stop.update!(delivery_route: new_route, position: new_pos, status: "pending") unless new_route.nil? &&
+        @stop.update!(delivery_route: new_route, position: new_pos, status: "pending", assignment_locked: true) unless new_route.nil? &&
           (params[:assign_target].to_s.start_with?("route:", "driver:") || params[:delivery_route_id].present?)
       end
       if new_route.nil? && (params[:assign_target].to_s.start_with?("route:", "driver:") || params[:delivery_route_id].present?)
@@ -210,9 +224,10 @@ module Admin
         return
       end
 
-      old_route&.recalculate_estimates!
-      new_route&.recalculate_estimates! if new_route != old_route
-      DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: new_route || old_route)
+      Planning::RefreshRoutes.call(routes: [ old_route, new_route ], inserted_stops: [ @stop ])
+      [ old_route, new_route ].compact.uniq(&:id).each do |affected|
+        DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: affected)
+      end
 
       tab = params[:tab].presence
       target_route_id = tab == "all" ? nil : (new_route&.id || old_route&.id)
@@ -246,21 +261,24 @@ module Admin
       end
       target_route = nil
       affected_routes = []
+      driver_target = params[:assign_target].to_s.start_with?("driver:")
+      prepared_route = current_company.with_lock("FOR NO KEY UPDATE") { resolve_target_route(date) } if driver_target
       ActiveRecord::Base.transaction do
-        current_company.lock! if current_company.water_delivery?
         stops.sort_by(&:id).each(&:lock!)
         invalid_stops = stops.select { |stop| stop.closed? || stop.status != "pending" && stop.status != "skipped" }
         if invalid_stops.any?
           invalid_stops.first.errors.add(:base, "No se asignó ninguna visita. Cambiaron de estado: #{invalid_stops.map { |stop| "#{stop.customer.display_name} (#{stop.id})" }.join(', ')}.")
           raise ActiveRecord::RecordInvalid.new(invalid_stops.first)
         end
-        target_route = resolve_target_route(date)
+        target_route = driver_target ? prepared_route : resolve_target_route(date)
         unless target_route
           stops.first.errors.add(:base, "Seleccioná una ruta o repartidor de destino disponible.")
           raise ActiveRecord::RecordInvalid.new(stops.first)
         end
         target_route.lock!
-        unless target_route.editable?
+        unless (target_route.editable? || target_route.status == "in_progress") && target_route.scheduled_date == date &&
+            (target_route.driver.nil? || target_route.driver.active?) &&
+            !current_company.driver_absences.covering_date(date).where(driver_id: target_route.driver_id).exists?
           target_route.errors.add(:base, "La ruta de destino ya no admite cambios.")
           raise ActiveRecord::RecordInvalid.new(target_route)
         end
@@ -268,12 +286,14 @@ module Admin
         next_pos = (target_route.stops.maximum(:position) || 0) + 1
         stops.each do |stop|
           affected_routes << stop.delivery_route if stop.delivery_route.present?
-          stop.update!(delivery_route: target_route, position: next_pos, status: "pending")
+          stop.update!(delivery_route: target_route, position: next_pos, status: "pending", assignment_locked: true)
           next_pos += 1
         end
       end
-      affected_routes.uniq(&:id).each(&:recalculate_estimates!)
-      DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: target_route)
+      Planning::RefreshRoutes.call(routes: affected_routes, inserted_stops: stops)
+      affected_routes.compact.uniq(&:id).each do |affected|
+        DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: affected)
+      end
 
       redirect_to planning_return_path || admin_planning_path(date: date, tab: "all"),
         status: :see_other,
@@ -305,7 +325,7 @@ module Admin
           end
         end
       end
-      route&.recalculate_estimates!
+      Planning::RefreshRoutes.call(routes: [ route ])
       DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: route)
       redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: route&.id), status: :see_other
     end
@@ -323,7 +343,7 @@ module Admin
         end
         @stop.update!(delivery_route: nil, position: 0, status: "skipped")
       end
-      old_route&.recalculate_estimates!
+      Planning::RefreshRoutes.call(routes: [ old_route ])
       DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: old_route)
       redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: old_route&.id),
         status: :see_other,
@@ -338,8 +358,11 @@ module Admin
           redirect_to admin_planning_path(date: @stop.scheduled_date), status: :see_other, alert: "La visita ya no está omitida."
           return
         end
-        @stop.update!(status: "pending")
+        @stop.update!(status: "pending", assignment_locked: false)
       end
+      Routing::ClusterPlanner.new(company: current_company, scheduled_date: @stop.scheduled_date,
+        stops: [ @stop ], assign_floating: false).call
+      Planning::RefreshRoutes.call(routes: [ @stop.reload.delivery_route ])
       redirect_to admin_planning_path(date: @stop.scheduled_date), status: :see_other, notice: "Visita recuperada a pendientes."
     end
 
@@ -364,7 +387,7 @@ module Admin
           notice_msg = "Parada eliminada."
         end
       end
-      route&.recalculate_estimates!
+      Planning::RefreshRoutes.call(routes: [ route ])
       redirect_to admin_planning_path(date: date, route_id: route&.id), notice: notice_msg
     end
 
@@ -649,16 +672,16 @@ module Admin
       target = params[:assign_target].to_s
       if target.start_with?("route:")
         route = current_company.delivery_routes.find_by(id: target.delete_prefix("route:"))
-        allowed = route&.editable? || (params[:from_tracking] == "1" && @stop&.pending_revisit? && route&.status == "in_progress")
+        allowed = route&.editable? || route&.status == "in_progress"
         return route if allowed && route.scheduled_date == date && (route.driver.nil? || route.driver.active?) && !current_company.driver_absences.covering_date(date).where(driver_id: route.driver_id).exists?
         return nil
       elsif target.start_with?("driver:")
         driver = current_company.drivers.find_by(id: target.delete_prefix("driver:"))
         return nil unless driver&.active? && !current_company.driver_absences.covering_date(date).where(driver_id: driver.id).exists?
         routes = current_company.delivery_routes.for_date(date).where(driver_id: driver.id)
-        routes = current_company.water_delivery? ? routes.active : routes.where(status: %w[draft published])
+        routes = routes.active
         existing = routes.order(:id).first
-        return existing if existing&.editable?
+        return existing if existing && (existing.editable? || existing.status == "in_progress")
         return nil if existing
 
         departure = driver.shift_for(date)&.dig("start").presence || current_company.default_departure_time
@@ -672,7 +695,7 @@ module Admin
         )
       elsif params[:delivery_route_id].present?
         route = current_company.delivery_routes.find_by(id: params[:delivery_route_id])
-        return route if route&.editable? && route.scheduled_date == date && (route.driver.nil? || route.driver.active?) && !current_company.driver_absences.covering_date(date).where(driver_id: route.driver_id).exists?
+        return route if route && (route.editable? || route.status == "in_progress") && route.scheduled_date == date && (route.driver.nil? || route.driver.active?) && !current_company.driver_absences.covering_date(date).where(driver_id: route.driver_id).exists?
       end
 
       nil

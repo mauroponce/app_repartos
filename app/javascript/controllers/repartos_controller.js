@@ -383,6 +383,9 @@ export default class extends Controller {
     if (!nextRows) return
     if (force) { this.refreshSequence++; this.request?.abort() }
     const selectedIds = preserveSelection ? new Set([...this.element.querySelectorAll('[data-planning-bulk-target="checkbox"]:checked')].map((checkbox) => checkbox.value)) : new Set()
+    const selectorScroll = this.element.querySelector(".rh-control-selector")?.scrollTop || 0
+    const idleOpen = this.element.querySelector(".rh-control-idle")?.open || false
+    const breakdownOpen = document.querySelector(".rh-indicator-breakdown")?.open || false
     this.element.querySelector("#tracking-stops")?.replaceWith(nextRows)
     nextRows.querySelectorAll('[data-planning-bulk-target="checkbox"]').forEach((checkbox) => { checkbox.checked = selectedIds.has(checkbox.value) })
 
@@ -393,8 +396,17 @@ export default class extends Controller {
       const next = doc.querySelector(selector)
       if (current && next) {
         if (current instanceof HTMLDetailsElement) next.open = current.open
+        if (selector === ".rh-control-selector") {
+          const idle = next.querySelector(".rh-control-idle")
+          if (idle) idle.open = idleOpen || idle.querySelector(".is-active") !== null
+        }
+        if (selector === "#repartos-indicators") {
+          const breakdown = next.querySelector(".rh-indicator-breakdown")
+          if (breakdown) breakdown.open = breakdownOpen
+        }
         if (selector === "#repartos-transfer") next.hidden = current.hidden
         current.replaceWith(next)
+        if (selector === ".rh-control-selector") next.scrollTop = selectorScroll
       } else if (current && !next) current.remove()
       else if (!current && next) {
         if (selector === ".rh-control-attention") document.querySelector("#repartos-indicators")?.after(next)

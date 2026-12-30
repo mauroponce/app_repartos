@@ -33,7 +33,7 @@ class Planning::WaterMaterializeConcurrencyTest < ActiveSupport::TestCase
     company&.destroy!
     locality&.destroy!
   end
-  test "la publicación concurrente impide incorporar la visita a una ruta protegida" do
+  test "la publicación concurrente permite incorporar la visita sin duplicar rutas" do
     locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Banfield")
     company = Company.create!(name: "Publicación agua", province_name: "Buenos Aires", business_type: "water_delivery", water_price_20l: 2000, water_price_12l: 1500)
     driver = company.users.create!(name: "Repartidor", email_address: "publish-#{SecureRandom.hex(8)}@test.local", role: "driver", password: "password123")
@@ -60,7 +60,7 @@ class Planning::WaterMaterializeConcurrencyTest < ActiveSupport::TestCase
     release << true
     publisher.value
     assert_equal 1, planner.value
-    assert_nil company.stops.for_date(date).first!.delivery_route_id
+    assert_equal route.id, company.stops.for_date(date).first!.delivery_route_id
     assert_equal "published", route.reload.status
     assert_equal 1, company.delivery_routes.for_date(date).count
   ensure

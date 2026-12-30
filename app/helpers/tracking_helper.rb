@@ -13,6 +13,10 @@ module TrackingHelper
     { "unit" => "unidad", "pack" => "pack", "crate" => "cajón" }.fetch(unit, unit)
   end
 
+  def compact_water_product_name(name)
+    name.sub(/\ABidón de agua de\s+/i, "Bidón ")
+  end
+
   def water_operational_lines(stop, quantity)
     stop.stop_product_lines.select { |line| line.operational? && line.public_send(quantity).positive? }
   end

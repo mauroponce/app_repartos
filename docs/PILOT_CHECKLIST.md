@@ -17,7 +17,7 @@ Este procedimiento no autoriza un despliegue. Registrar fecha, SHA aprobado, dis
 | Empresa | Crear empresa de agua vacía, provincia, localidades, depósito, zona horaria y parámetros operativos. Crear administrador y chofer con cuentas distintas; comprobar aislamiento de otra empresa. |
 | Productos y precios | Configurar agua de 20/12 L, soda y su envase retornable. Registrar unidad y precio general. No confundir precio actual con precio congelado de visita. |
 | Clientes | Cargar sólo clientes autorizados; revisar domicilio, teléfono y frecuencia. Verificar saldo inicial de cuenta y envases contra la distribuidora, con responsable y fecha. Mantener desconocido lo que no pueda comprobarse. |
-| Ruta | Materializar fecha, asignar chofer y vehículo, revisar paradas y cantidades, ordenar, publicar. Contar visitas y productos contra la planilla. Probar cambio de chofer antes de salir. |
+| Ruta | Verificar que la jornada recurrente se preparó sin ingreso administrativo: repartidor habitual, visitas y orden disponibles en la PWA. Contar visitas contra la planilla; resolver sólo asignaciones o ubicaciones pendientes. Probar un cambio excepcional de repartidor antes de salir. |
 | Carga | Empezar en modo informativo con conteo físico; registrar carga inicial y reposición real con origen. No habilitar modo estricto hasta conciliar un día completo sin diferencias inexplicadas. |
 | PWA | Instalar en el teléfono real con HTTPS, iniciar sesión como chofer y descargar la jornada y catálogo. Probar reapertura con modo avión, navegación externa y rechazo de cierre de sesión con pendientes. No borrar almacenamiento. |
 

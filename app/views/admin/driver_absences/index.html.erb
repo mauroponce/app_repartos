@@ -51,9 +51,6 @@
                 data: { absence_conflict_target: "replacement" } %>
         </label>
         <div class="space-y-1.5">
-          <label class="flex items-center gap-1.5 text-[12px] cursor-pointer">
-            <%= check_box_tag :reassign_existing_routes, "1", true %> Reasignar rutas actuales
-          </label>
           <%= f.submit "Registrar", class: "btn-primary w-full", data: { absence_conflict_target: "submitButton" } %>
         </div>
       <% end %>

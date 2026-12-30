@@ -19,7 +19,7 @@ module Imports
         raise InvalidApproval, "La aprobación no corresponde a la empresa, operador o datos; revisá nuevamente el archivo."
       end
       date = Date.iso8601(payload.fetch(:reference_date))
-      @company.with_lock(requires_new: true) do
+      batch = @company.with_lock(requires_new: true) do
         @actor = User.lock.find(@actor.id)
         ApproveWaterWorkbookV2.authorize!(@company, @actor)
         if (previous = WaterWorkbookV2Import.find_by(company: @company, import_key: @import_key))
@@ -44,6 +44,11 @@ module Imports
         save_routes(preview)
         @batch
       end
+      today = Time.current.in_time_zone(@company.time_zone).to_date
+      ActiveRecord.after_all_transactions_commit do
+        PrepareDeliveryDayJob.perform_later(@company.id, today.iso8601)
+      end
+      batch
     rescue Date::Error, KeyError
       raise InvalidApproval, "La referencia de revisión no es válida."
     end

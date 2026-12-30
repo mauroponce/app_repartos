@@ -4,9 +4,9 @@ class DeliveryRoute < ApplicationRecord
 
   STATUSES = %w[draft published in_progress completed cancelled].freeze
   STATUS_LABELS = {
-    "draft" => "Borrador",
-    "published" => "Publicada",
-    "in_progress" => "En curso",
+    "draft" => "Pendiente de inicio",
+    "published" => "Pendiente de inicio",
+    "in_progress" => "En reparto",
     "completed" => "Finalizada",
     "cancelled" => "Cancelada"
   }.freeze
@@ -75,6 +75,14 @@ class DeliveryRoute < ApplicationRecord
     return :not_ready unless status == "completed"
 
     self.class.requiring_manual_reconciliation.where(id: id).exists? ? :pending : :not_required
+  end
+
+  def planning_status_label
+    case reconciliation_status
+    when :pending, :review then "Rendición pendiente"
+    when :reconciled then "Rendida"
+    else STATUS_LABELS.fetch(status)
+    end
   end
 
   def self.build_day_totals(routes)
@@ -172,17 +180,30 @@ class DeliveryRoute < ApplicationRecord
   def publication_errors
     problems = []
     problems << "Asigná un repartidor" if driver.blank? || !driver.active?
+    problems << "El repartidor no trabaja esta jornada" if driver && !driver.works_on?(scheduled_date)
+    problems << "El repartidor está ausente" if driver && company.driver_absences.covering_date(scheduled_date).where(driver_id: driver.id).exists?
     operational_stops = stops.reject { |stop| stop.status == "skipped" }
     problems << "Agregá al menos una parada" if operational_stops.empty?
     problems << "Revisá ubicaciones sin confirmar" if !company.water_delivery? && operational_stops.any? { |stop| stop.customer.location_status != "confirmed" || !stop.customer.located? }
     problems << "Corregí paradas de otra fecha" if operational_stops.any? { |stop| stop.scheduled_date != scheduled_date }
-    conflicts = company.delivery_routes.for_date(scheduled_date).where(status: %w[published in_progress]).where.not(id: id)
-    problems << "El repartidor ya tiene otra ruta publicada" if driver_id.present? && conflicts.where(driver_id: driver_id).exists?
+    conflicts = company.delivery_routes.for_date(scheduled_date).active.where.not(id: id)
+    problems << "El repartidor ya tiene otro recorrido" if driver_id.present? && conflicts.where(driver_id: driver_id).exists?
     problems
   end
 
   def recalculate_estimates!
     Routing::RouteEstimator.new(self).call
+  end
+
+  def make_available!
+    company.with_lock("FOR NO KEY UPDATE") do
+      reload
+      return false unless status == "draft" && publication_errors.empty?
+
+      update!(status: "published", published_at: Time.current)
+      record_event!(kind: "published", description: "Recorrido disponible para #{driver.name}")
+      true
+    end
   end
 
   def record_event!(kind:, description:, actor: nil, occurred_at: Time.current, metadata: {})

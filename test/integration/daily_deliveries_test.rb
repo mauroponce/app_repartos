@@ -258,9 +258,8 @@ class DailyDeliveriesTest < ActionDispatch::IntegrationTest
     item.rows.first.update!(data: item.rows.first.data.merge("notes" => "=SUMA(1;1)"))
     Imports::CommitDeliveries.new(batch: item).call
     stop = @company.stops.first
-    route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, vehicle: @vehicle,
-      status: "published", published_at: Time.current)
-    stop.update!(delivery_route: route, position: 1)
+    route = stop.delivery_route
+    assert_equal "published", route.status
     get export_admin_deliveries_path(from: Date.current, to: Date.current)
     assert_response :success
     assert_includes response.body, "'=SUMA"

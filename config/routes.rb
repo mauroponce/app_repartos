@@ -83,9 +83,7 @@ Rails.application.routes.draw do
       patch :resolve_receipt, on: :member, path: "vincular-comprobante"
     end
     get "planificar", to: "planning#show"
-    post "planificar/materializar", to: "planning#materialize", as: :materialize_planning
     post "planificar/auto-planificar", to: "planning#auto_plan", as: :auto_plan
-    post "planificar/publicar-rutas", to: "planning#publish_all", as: :publish_all_planning
     get "recurrentes", to: redirect("/admin/clientes")
 
     get "repartos/tabla", to: "tracking#show", as: :tracking
@@ -121,7 +119,6 @@ Rails.application.routes.draw do
     resources :delivery_routes, path: "rutas", only: %i[create update destroy] do
       member do
         post :optimize, path: "optimizar"
-        post :publish, path: "publicar"
         patch :reassign, path: "reasignar"
         get :events, path: "historial-eventos"
         get :reconciliation, path: "rendicion", to: "route_reconciliations#show"

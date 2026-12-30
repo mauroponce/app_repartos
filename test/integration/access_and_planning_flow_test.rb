@@ -214,8 +214,7 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     assert_not_nil route
     assert_equal @driver_a.id, route.driver_id
 
-    # Publicar ruta
-    post publish_admin_delivery_route_path(route)
+    # La ruta válida queda disponible sin publicación administrativa.
     assert_equal "published", route.reload.status
 
     # Repartidor inicia sesión, descarga su JSON y cierra la parada

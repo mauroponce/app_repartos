@@ -166,6 +166,13 @@ module Imports
         @import.update!(status: "completed", completed_at: Time.current)
       end
 
+      if created.positive? || updated.positive?
+        date = Time.current.in_time_zone(@company.time_zone).to_date
+        ActiveRecord.after_all_transactions_commit do
+          PrepareDeliveryDayJob.perform_later(@company.id, date.iso8601)
+        end
+      end
+
       Result.new(
         created_count: created,
         updated_count: updated,

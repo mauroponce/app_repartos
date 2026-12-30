@@ -10,6 +10,9 @@
 #     schedule: at 5am every day
 
 development:
+  prepare_delivery_day:
+    class: PrepareDeliveryDayJob
+    schedule: every hour at minute 0
   send_intelligent_reports:
     class: SendIntelligentReportsJob
     schedule: every hour at minute 5
@@ -25,6 +28,9 @@ development:
     schedule: every day at 3am
 
 production:
+  prepare_delivery_day:
+    class: PrepareDeliveryDayJob
+    schedule: every hour at minute 0
   send_intelligent_reports:
     class: SendIntelligentReportsJob
     schedule: every hour at minute 5

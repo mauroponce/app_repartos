@@ -285,7 +285,7 @@ Usar sólo cuentas y datos ficticios de la empresa demo. Registrar el resultado 
 
 1. **Autenticación y permisos:** entrar como superadmin, admin demo y repartidor en perfiles distintos; comprobar que cada rol ve sólo sus pantallas, salir y volver a entrar.
 2. **Importaciones Excel:** subir la planilla ficticia de clientes desde la UI, comprobar procesamiento por job, revisión de filas y confirmación; probar la importación diaria de entregas con la planilla de [demo_comercial.md](demo_comercial.md), revisar conteos y errores antes de confirmar.
-3. **Recorridos:** abrir Repartos / Mapa, asignar cinco vehículos/repartidores, revisar pines y publicar una ruta borrador; comprobar que aparece en Repartos / Tabla y en la cuenta del chofer correspondiente.
+3. **Recorridos:** abrir primero la cuenta del repartidor y comprobar que la jornada recurrente ya está disponible sin ingreso administrativo. Revisar pines y asignaciones en Repartos / Mapa; resolver sólo excepciones reales y comprobar que los cambios aparecen en Repartos / Tabla y en la PWA correspondiente.
 4. **Repartidor y cobranzas:** en un navegador aparte, cerrar una parada pendiente como entregada con cobro ficticio; comprobar en Repartos / Tabla el estado, importe y medio. Probar también una fallida con motivo.
 5. **Mapas:** cargar mapa de planificación, confirmar que llegan las teselas de R2 y abrir el enlace de navegación de una parada. Los pines ficticios no validan direcciones reales.
 6. **R2:** subir una foto ficticia de evidencia desde la PWA, abrirla desde administración y confirmar que se guardó en el bucket privado. No usar imágenes personales.

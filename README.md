@@ -1,6 +1,8 @@
 # RutaHoy v2
 
-SaaS multi-tenant en **Ruby on Rails 8.1** para la planificación y ejecución diaria de repartos locales, con foco comercial en distribuidoras de agua de Argentina y soporte para reparto general. La [visión de producto](docs/product-vision.md) reúne las decisiones vigentes.
+RutaHoy es un **servicio de organización y automatización de repartos** para distribuidoras de agua y soda de Argentina, con soporte para reparto general. Ayuda a evitar visitas olvidadas, preparar recorridos y atender excepciones con menos trabajo administrativo. La aplicación multi-tenant en Ruby on Rails 8.1 sostiene ese servicio; la [visión de producto](docs/product-vision.md) reúne las decisiones vigentes.
+
+Las visitas recurrentes y los recorridos se preparan automáticamente antes de la salida. Administración puede modificar la jornada y atender visitas sin asignar, ausencias e incidencias; no necesita publicar recorridos. Los controles de ventas, cobranzas, envases y carga se usan según las necesidades de cada empresa. Los informes por correo y las oportunidades comerciales dependen de su activación y de datos reales suficientes.
 
 ## Navegación actual
 

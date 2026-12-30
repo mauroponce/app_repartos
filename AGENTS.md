@@ -1,13 +1,38 @@
 # RutaHoy v2 — Instrucciones del Proyecto
 
 ## Identidad y objetivo
-RutaHoy v2 es un SaaS multi-tenant en **Ruby on Rails 8.1** para planificación y ejecución diaria de repartos locales. Su foco comercial prioritario son las distribuidoras de agua de Argentina; mantiene compatibilidad con `general_delivery`. Priorizá simplicidad, facilidad de uso, confiabilidad y bajo costo operativo. Las empresas empiezan en **estado limpio/vacío**.
+RutaHoy v2 es un **servicio de organización y automatización de repartos** para que las distribuidoras trabajen mejor, con menos esfuerzo administrativo y mayor control operativo. Su foco comercial prioritario son las distribuidoras de agua y soda de Argentina; mantiene compatibilidad con `general_delivery`. El SaaS multi-tenant en **Ruby on Rails 8.1** es el medio para prestar ese servicio. Las empresas empiezan en **estado limpio/vacío**.
 
 ## Visión funcional obligatoria
 [docs/product-vision.md](docs/product-vision.md) es la referencia principal de decisiones de producto. Antes de diseñar modelos, pantallas o flujos nuevos, consultala.
 La implementación inicial asistida es gratuita, con carga de clientes y configuración de rutas; hay 14 días de prueba. El modelo es recurrente, sin personalizaciones exclusivas que creen versiones diferentes, y busca automatizar progresivamente importación, capacitación, soporte y operación. Los planes de USD 30/40/75 mensuales cubren hasta 2/5/10 repartidores activos habilitados respectivamente e incluyen las mismas funciones; son decisiones comerciales, no facturación implementada.
 
 Si una propuesta de implementación agrega complejidad ajena al reparto diario de pymes (como gestión de stock, catálogo de SKUs o pasos innecesarios en el alta/reasignación), descartala o simplificala para alinearla con la visión funcional.
+
+## Principios obligatorios para producto, código, UX y ventas
+- **RutaHoy trabaja para la distribuidora:** automatizá por defecto lo repetitivo y previsible cuando haya datos suficientes y sea seguro. La jornada normal debe poder empezar sin que administración abra el panel; solicitá intervención sólo ante excepciones o decisiones reales.
+- **El repartidor no trabaja para el sistema:** cada toque y dato solicitado debe tener un beneficio claro. Usá datos existentes, valores precargados, cierres ágiles y funcionamiento offline; no agregues formularios ni confirmaciones rutinarias.
+- **Valor progresivo:** organizar clientes, recurrencias y recorridos debe aportar valor por sí solo. Ventas, cobranzas, envases y carga se incorporan según necesidad, con permisos existentes y sin obligar a configurar todos los controles al inicio.
+- **Honestidad de los datos:** distinguí previsiones, estimaciones, declaraciones, hechos confirmados y datos desconocidos. Nunca deduzcas una visita, venta, cobro, recepción de efectivo o movimiento de envases que nadie confirmó.
+- **Operación real e información accionable:** respetá repartidores y órdenes habituales, preferencias y decisiones manuales. Mostrá alertas, indicadores y acciones sólo si ayudan a decidir, resolver o consultar algo relevante; evitá precisión ficticia y estados técnicos en la UI.
+- **Simplicidad y confiabilidad:** entre soluciones equivalentes elegí menos código, entidades, estados, dependencias, configuraciones y pasos. Los procesos automáticos deben ser idempotentes, seguros ante concurrencia, recuperables, trazables, aislados por empresa y compatibles con sincronización offline. Conservá corrección e intervención humana cuando hagan falta.
+
+Antes de implementar una funcionalidad, evaluá:
+
+1. ¿Qué problema real de la distribuidora resuelve?
+2. ¿Qué beneficio concreto obtiene el administrador o el repartidor?
+3. ¿Puede resolverse automáticamente?
+4. ¿Podemos reutilizar información que RutaHoy ya conoce?
+5. ¿Cuántos pasos agrega al usuario?
+6. ¿Cuántas veces por día deberá realizar esos pasos?
+7. ¿Podemos solicitar intervención únicamente ante excepciones?
+8. ¿Es indispensable mostrar esta información permanentemente?
+9. ¿Podemos reutilizar funcionalidades existentes?
+10. ¿Introduce complejidad técnica injustificada?
+11. ¿Representa hechos reales o estimaciones?
+12. ¿Podemos ofrecer el mismo beneficio con una solución más simple?
+
+Si agrega más trabajo del que elimina, revisala o descartala salvo exigencia de seguridad, integridad o responsabilidad operativa. Ver los criterios y métricas de evaluación en [docs/product-vision.md](docs/product-vision.md).
 
 ## Stack obligatorio (No sustituir)
 - **Backend & DB:** Ruby on Rails 8.1 + PostgreSQL.
@@ -29,7 +54,8 @@ Si una propuesta de implementación agrega complejidad ajena al reparto diario d
    - Frecuencia: `weekly` (semanal), `biweekly` (quincenal) o `one_off` (puntual).
 4. **Importación por lotes:** Job en Solid Queue con normalización local y LocationIQ con rate limiting; deja registros en `confirmed`, `needs_review` o `unlocated`.
 5. **Rutas y paradas flexibles:**
-   - Planificación diaria, asignación/cambio rápido de Repartidor, gestión de ausencias y reasignación de paradas entre rutas sin fricción.
+   - La jornada recurrente se prepara automáticamente antes de la salida en la zona horaria de la empresa; la PWA puede recuperar una preparación faltante. El administrador no publica rutas manualmente: supervisa excepciones y puede asignar, reasignar y reordenar sin fricción.
+   - Un recorrido nuevo sin orden habitual se optimiza automáticamente; uno habitual conserva su orden. Las visitas adicionales se insertan entre pendientes, se respetan decisiones manuales y la optimización completa queda como acción excepcional. Los cambios conectados llegan por actualización de la PWA y los offline al reconectarse.
    - El repartidor es la única unidad operativa visible. Ninguna ruta nueva requiere vehículo; `vehicles`, `usual_vehicle_id` y `delivery_routes.vehicle_id` se conservan sólo por compatibilidad histórica y límites de capacidad legados. No reintroducir CRUD ni selectores de vehículos.
    - Cada parada soporta campos opcionales sin catálogo de SKUs: `numero_remito`, `resumen_mercaderia` (texto libre), `bultos`, `peso_kg`, `monto_a_cobrar`, `notas`.
 6. **PWA del repartidor:** Listado de paradas del día, navegación externa (Google Maps / Waze), cierre (`delivered`, `partially_delivered`, `not_delivered`, `rescheduled` y `no_purchase` sólo para agua), cobranza/observaciones y evidencia opcional (`photo` / `signature`).

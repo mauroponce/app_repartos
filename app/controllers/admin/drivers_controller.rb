@@ -81,6 +81,7 @@ module Admin
             has_closed = route.stops.any?(&:closed?)
             route.stops.where(status: "pending").update_all(
               delivery_route_id: nil,
+              assignment_locked: false,
               position: 0,
               estimated_arrival_time: nil,
               out_of_window: false

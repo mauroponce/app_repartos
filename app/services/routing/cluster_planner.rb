@@ -2,20 +2,28 @@ module Routing
   # Heurística Cluster-First (respetando repartidor habitual, ausencias/coberturas y capacidad opcional)
   # + Route-Second (Haversine AMBA + ventanas horarias + 2-opt).
   class ClusterPlanner
-    def initialize(company:, scheduled_date:, stops: nil, assign_floating: true)
+    def initialize(company:, scheduled_date:, stops: nil, assign_floating: true, include_manual: false)
       @company = company
       @date = scheduled_date
       @target_stops = stops
       @assign_floating = assign_floating
+      @include_manual = include_manual
     end
 
     def call
       if @company.water_delivery?
-        return WaterSchedulePlanner.new(company: @company, scheduled_date: @date, stops: @target_stops).call
+        return WaterSchedulePlanner.new(company: @company, scheduled_date: @date, stops: @target_stops,
+          include_manual: @include_manual).call
       end
 
       return [] if @target_stops && @target_stops.empty?
 
+      @company.with_lock("FOR NO KEY UPDATE") { plan }
+    end
+
+    private
+
+    def plan
       unassigned = if @target_stops
         @company.stops
           .where(id: Array(@target_stops).map(&:id), scheduled_date: @date)
@@ -25,6 +33,7 @@ module Routing
       else
         @company.stops.for_date(@date).unassigned.includes(customer: [ :locality, :usual_driver ]).to_a
       end
+      unassigned.reject!(&:assignment_locked?) unless @include_manual
       return [] if unassigned.empty?
 
       absences_by_driver = @company.driver_absences.covering_date(@date).index_by(&:driver_id)
@@ -37,7 +46,7 @@ module Routing
       # Paso 1: Precargar rutas editables existentes del día y agrupar paradas por repartidor habitual
       @existing_editable_routes_by_driver = @company.delivery_routes
         .for_date(@date)
-        .where(status: %w[draft published])
+        .active
         .includes(:stops)
         .order(:id)
         .group_by(&:driver_id)
@@ -59,6 +68,13 @@ module Routing
         end
       end
 
+      available_drivers.select! do |driver|
+        routes = @existing_editable_routes_by_driver[driver.id] || []
+        routes.size <= 1 && routes.all? { |route| route.editable? || route.status == "in_progress" }
+      end
+      return [] if available_drivers.empty?
+      buckets.select! { |driver, _| available_drivers.include?(driver) }
+
       # Paso 2: Asignar paradas sin repartidor habitual (cluster geográfico por cercanía a buckets o localidad)
       assign_floating_stops!(floating_stops, buckets, available_drivers) if @assign_floating
 
@@ -69,16 +85,19 @@ module Routing
           next if driver_stops.empty?
 
           route = find_or_create_driver_route(driver)
-          Stop.where(id: driver_stops.map(&:id)).update_all(delivery_route_id: route.id)
-          RouteEstimator.new(route).call(optimize: true)
+          initial = route.stops.empty?
+          if initial
+            Stop.where(id: driver_stops.map(&:id)).update_all(delivery_route_id: route.id)
+            RouteEstimator.new(route).call(optimize: true)
+          else
+            InsertPendingStops.new(route, driver_stops).call
+          end
           created_routes << route
         end
       end
 
       created_routes
     end
-
-    private
 
     def resolve_driver(driver_id, absences_by_driver, available_drivers)
       absence = absences_by_driver[driver_id]

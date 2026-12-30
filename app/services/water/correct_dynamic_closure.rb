@@ -159,7 +159,7 @@ module Water
 
     def verify_retry!(state)
       unless @incident.outcome == "partial" && @stop.rescheduled_to_date == @retry.scheduled_date && @retry.customer_id == @stop.customer_id && @retry.status == "pending" &&
-          (@retry.delivery_route.nil? || @retry.delivery_route.status == "draft") &&
+          (@retry.delivery_route.nil? || @retry.delivery_route.editable?) &&
           @retry.sync_operations.where(action: "close_stop", status: "applied").none? &&
           @retry.water_account_entries.none? && @retry.water_payments.none? && @retry.collected_amount.to_d.zero? &&
           @retry.rescheduled_to_date.nil? && @retry.water_container_movements.none? &&

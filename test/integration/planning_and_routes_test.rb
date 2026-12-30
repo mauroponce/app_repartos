@@ -59,30 +59,31 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
     assert_select "form[action='#{admin_delivery_route_path(route)}']" do
       assert_select "select[name='delivery_route[driver_id]']"
       assert_select "select[name='delivery_route[vehicle_id]']", count: 0
-      assert_select "input[type=submit][value='Guardar asignación']"
+      assert_select "input[type=submit][value='Guardar transferencia']"
     end
     patch admin_delivery_route_path(route), params: { delivery_route: { driver_id: replacement.id, vehicle_id: @vehicle.id } }
     assert_equal replacement.id, route.reload.driver_id
     assert_equal @vehicle.id, route.vehicle_id
   end
 
-  test "publicar identifica ubicaciones pendientes y permite volver a la ruta" do
+  test "una ubicación pendiente bloquea la disponibilidad y permite volver a la ruta" do
     @customer.update!(location_status: "needs_review")
     route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, vehicle: @vehicle, status: "draft")
     @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: route, status: "pending")
 
-    post publish_admin_delivery_route_path(route)
+    Planning::RefreshRoutes.call(routes: [ route ])
     assert_equal "draft", route.reload.status
-    follow_redirect!
-    assert_select "details[aria-label='Ubicaciones pendientes de publicación']", text: /Kiosco Centro.*ubicación sin confirmar/m
+    get admin_planning_path(date: Date.current, route_id: route.id)
+    assert_select "body", text: /Kiosco Centro.*ubicación sin confirmar/m
     assert_select "a[href=?]", edit_admin_customer_path(@customer, planning_route_id: route.id)
     patch admin_customer_path(@customer), params: { planning_route_id: route.id, confirm_location: "1", customer: { latitude: -34.6037, longitude: -58.3816 } }
     assert_redirected_to admin_planning_path(date: route.scheduled_date, route_id: route.id)
     assert_equal "confirmed", @customer.reload.location_status
     assert_equal @driver.id, route.reload.driver_id
+    assert_equal "published", route.status
   end
 
-  test "publicar las rutas listas deja bloqueadas las que necesitan corrección" do
+  test "habilitar rutas listas deja bloqueadas las que necesitan corrección" do
     other_driver = @company.users.create!(name: "Otra repartidora", email_address: "other-#{SecureRandom.hex(5)}@example.test", password: "password123", role: "driver", active: true)
     other_vehicle = @company.vehicles.create!(name: "Otro vehículo", vehicle_type: "van", status: "active")
     pending_customer = @company.customers.create!(name: "Pendiente", street: "Mitre", locality: @locality, location_status: "unlocated")
@@ -90,24 +91,19 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
     blocked = @company.delivery_routes.create!(scheduled_date: Date.current, driver: other_driver, vehicle: other_vehicle, status: "draft")
     @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: ready, status: "pending")
     @company.stops.create!(scheduled_date: Date.current, customer: pending_customer, delivery_route: blocked, status: "pending")
-    get admin_planning_path(date: Date.current)
-    assert_select "button", text: /Publicar rutas \(1\)/
-    assert_select "details[aria-label='Rutas bloqueadas']", text: /Otra repartidora.*Revisá ubicaciones sin confirmar/m
-    post admin_publish_all_planning_path(date: Date.current)
+    Planning::RefreshRoutes.call(routes: [ ready, blocked ])
     assert_equal "published", ready.reload.status
     assert_equal "draft", blocked.reload.status
   end
 
-  test "vehículo histórico compartido no bloquea la publicación conjunta" do
+  test "vehículo histórico compartido no bloquea la disponibilidad conjunta" do
     other_driver = @company.users.create!(name: "Otra repartidora", email_address: "conflict-#{SecureRandom.hex(5)}@example.test", password: "password123", role: "driver", active: true)
     routes = [ @driver, other_driver ].map do |driver|
       route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, vehicle: @vehicle, status: "draft")
       @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: route, status: "pending")
       route
     end
-    get admin_planning_path(date: Date.current)
-    assert_select "button", text: /Publicar rutas \(2\)/
-    post admin_publish_all_planning_path(date: Date.current)
+    Planning::RefreshRoutes.call(routes: routes)
     assert routes.all? { |route| route.reload.status == "published" }
   end
 
@@ -127,6 +123,22 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
     assert_equal "published", route.reload.status
     assert_equal @driver.id, route.driver_id
     assert_equal route.id, stop.reload.delivery_route_id
+  end
+
+  test "el repartidor recupera su jornada recurrente antes de que ingrese administración" do
+    @customer.update!(usual_driver: @driver)
+    @customer.customer_schedules.create!(company: @company, weekday: Date.current.cwday,
+      starts_on: Date.current, interval_weeks: 1)
+    delete session_path
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+
+    get driver_today_path(date: Date.current, format: :json)
+
+    assert_response :success
+    route = @company.delivery_routes.for_date(Date.current).find_by!(driver: @driver)
+    assert_equal "published", route.status
+    assert_equal [ @customer.id ], route.stops.pluck(:customer_id)
+    assert_equal route.id, response.parsed_body.fetch("routes").first.fetch("id")
   end
 
   test "planning view cancels a route assigned to an inactive driver" do
@@ -178,7 +190,7 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
     get admin_planning_path(date: Date.current, route_id: route.id)
     assert_response :success
     assert_select "select[name='delivery_route[driver_id]']", count: 0
-    assert_select "body", text: /no se puede editar ni reordenar/
+    assert_select "body", text: /En reparto/
   end
 
   test "planning no permite modificar el vehículo histórico" do
@@ -207,10 +219,6 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
     assert_match "no se puede modificar", flash[:alert]
 
     post optimize_admin_delivery_route_path(route)
-    assert_redirected_to admin_planning_path(date: route.scheduled_date, route_id: route.id)
-    assert_match "no se puede modificar", flash[:alert]
-
-    post publish_admin_delivery_route_path(route)
     assert_redirected_to admin_planning_path(date: route.scheduled_date, route_id: route.id)
     assert_match "no se puede modificar", flash[:alert]
 

@@ -1,5 +1,6 @@
 module Incidents
   class RescheduleStop
+    InvalidTarget = Class.new(StandardError)
     Result = Struct.new(:stop, :error, keyword_init: true) do
       def success?
         stop.present? && error.blank?
@@ -41,8 +42,9 @@ module Incidents
       end
 
       new_stop = nil
+      target_route = nil
 
-      ActiveRecord::Base.transaction do
+      @company.with_lock("FOR NO KEY UPDATE") do
         original_stop.lock!
         @incident.lock!
         unless @incident.can_reschedule?
@@ -98,6 +100,7 @@ module Incidents
           catalog_only_mode_override: original_stop.catalog_only?,
           customer_schedule: nil,
           position: next_pos,
+          assignment_locked: true,
           status: "pending",
           remito_number: @company.water_delivery? ? nil : original_stop.remito_number,
           merchandise_summary: summary,
@@ -133,8 +136,6 @@ module Incidents
             delivery_ids: @incident.outcome == "partial" && original_stop.deliveries.exists? ? @delivery_ids : nil).call
         end
 
-        target_route&.recalculate_estimates!
-
         if @incident.outcome == "not_delivered" && @target_date > original_stop.scheduled_date && original_stop.status == "not_delivered"
           original_stop.update!(status: "rescheduled", rescheduled_to_date: @target_date)
         end
@@ -163,9 +164,13 @@ module Incidents
         )
       end
 
+      Planning::RefreshRoutes.call(routes: [ target_route ], inserted_stops: [ new_stop ]) if new_stop && target_route
+
       Result.new(stop: new_stop)
     rescue ActiveRecord::RecordInvalid => e
       Result.new(error: e.record.errors.full_messages.to_sentence)
+    rescue InvalidTarget => e
+      Result.new(error: e.message)
     rescue ArgumentError
       Result.new(error: "Indicá un saldo a cobrar válido.")
     end
@@ -184,10 +189,13 @@ module Incidents
 
       existing = @company.delivery_routes
         .for_date(@target_date)
-        .where(driver_id: driver.id, status: %w[draft published in_progress])
+        .where(driver_id: driver.id).active
         .order(:id)
         .first
-      return existing if existing
+      if existing
+        raise InvalidTarget, "El repartidor ya finalizó su recorrido; elegí otro destino." if existing.status == "completed"
+        return existing
+      end
 
       route = @company.delivery_routes.create!(
         scheduled_date: @target_date,

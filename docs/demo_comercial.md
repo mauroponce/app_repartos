@@ -1,6 +1,6 @@
 # Demo comercial opcional
 
-La demo usa una empresa ficticia separada dentro de `rutahoy_production` en el mismo VPS de `app.rutahoy.com`, mientras no haya clientes reales. `db:seed` no la crea. El generador no consulta servicios externos; los pines son coordenadas ficticias aproximadas y los clientes demo se marcan confirmados sólo para permitir publicar rutas. **No representan domicilios reales verificados.** El perfil general incluye un lote de importación de muestra preparado para revisión.
+La demo usa una empresa ficticia separada dentro de `rutahoy_production` en el mismo VPS de `app.rutahoy.com`, mientras no haya clientes reales. `db:seed` no la crea. El generador no consulta servicios externos; los pines son coordenadas ficticias aproximadas y los clientes demo se marcan confirmados para mostrar recorridos disponibles. **No representan domicilios reales verificados.** El perfil general incluye un lote de importación de muestra preparado para revisión.
 
 ## Preparación
 
@@ -10,7 +10,7 @@ La demo usa una empresa ficticia separada dentro de `rutahoy_production` en el m
 
 `ALLOW_DEMO_IN_PRODUCTION=1` habilita sólo la invocación de la tarea; no debe agregarse a `rutahoy.env`. La tarea se niega si la base contiene empresas no demo. Al incorporar clientes reales, dejá de reiniciar demos en esta base.
 
-El escenario contiene 150 clientes ficticios en Banfield, Lomas de Zamora, Temperley, Adrogué y Quilmes; cinco repartidores; 150 visitas de hoy; rutas borrador, publicadas, en curso y finalizadas; cobranzas, cuatro fallos e incidencias abiertas/resuelta. Los primeros 100 clientes tienen recurrencia. Hay un lote de cinco clientes nuevos **preparado para revisión** en Importaciones. Es una simulación de la etapa posterior al procesamiento, sin archivo adjunto y sin consumo de APIs; no demuestra el tiempo ni la calidad de una importación real.
+El escenario contiene 150 clientes ficticios en Banfield, Lomas de Zamora, Temperley, Adrogué y Quilmes; cinco repartidores; 150 visitas de hoy; recorridos pendientes de inicio, en curso y finalizados; cobranzas, cuatro fallos e incidencias abiertas/resuelta. Los primeros 100 clientes tienen recurrencia. Hay un lote de cinco clientes nuevos **preparado para revisión** en Importaciones. Es una simulación de la etapa posterior al procesamiento, sin archivo adjunto y sin consumo de APIs; no demuestra el tiempo ni la calidad de una importación real.
 
 ## Reinicio seguro
 
@@ -27,14 +27,14 @@ La tarea comprueba `demo=true` y el nombre reservado antes de borrar. El catálo
 Prepará el perfil `PROFILE=water` con las mismas credenciales y restricciones de producción anteriores. West Water contiene **90 clientes, tres repartidores** (`chofer1` a `chofer3`); los datos y pines son ficticios. Los estados varían y las acciones modifican la demo: revisá los datos antes de cada presentación. El perfil general es el predeterminado. La tarea `demo:deliveries_sample` corresponde al perfil general.
 
 1. En **Clientes**, mostrá el alta de un cliente nuevo o existente, consumo habitual y apertura conocida o desconocida de envases y cuenta. Mostrá la importación CSV/XLSX y su revisión; usar un archivo ficticio preparado para la demostración. La normalización es local; la geocodificación real depende de LocationIQ.
-2. En **Clientes** y **Repartos / Mapa**, organizá visitas, explicá la diferencia entre consumo estimado y cantidad confirmada, asigná repartidor y publicá después de revisar ubicaciones. Mostrá la ausencia desde **Repartidores** y la reasignación de recorrido o paradas.
-3. En la PWA, con otro perfil de navegador, abrí una ruta publicada y cerrá una visita con bidones entregados y envases retirados. Mostrá una entrega parcial con pendientes confirmados o una visita sin compra según el escenario disponible.
+2. En **Clientes** y **Repartos / Mapa**, mostrá cómo las recurrencias preparan la jornada, conservan repartidores y órdenes habituales y permiten sumar cambios. Explicá la diferencia entre consumo estimado y cantidad confirmada. Mostrá una ausencia desde **Repartidores** y cuándo administración debe resolver una visita sin destino.
+3. En la PWA, con otro perfil de navegador, abrí el recorrido disponible sin publicación manual y cerrá una visita con bidones entregados y envases retirados. Mostrá una entrega parcial con pendientes confirmados o una visita sin compra según el escenario disponible.
 4. Registrá efectivo y/o transferencia; revisá la transferencia desde administración. En **Clientes / Cobranzas**, mostrá deuda, filtros, búsqueda, pago y cuenta individual; distinguí saldo confirmado y transferencia pendiente.
 5. En **Repartos / Tabla**, revisá resultado y rendición del día, con efectivo y transferencias separados. Mostrá Incidencias y un reintento si existe.
 6. Explicá la recuperación con la hoja abierta: sin señal el cierre queda pendiente; al reconectar se sincroniza. Un conflicto requiere revisión administrativa y, si corresponde, conciliación como duplicado. Revisá evidencias por separado. No prometas recuperar todos los rechazos ni demuestres una recarga completamente offline como garantizada.
 
 ## Guion separado: reparto general
 
-Con `PROFILE=general`, mostrá Clientes e importación, **Repartos / Mapa** para asignar y publicar, cierre desde la PWA y **Repartos / Tabla** para resultados y rendición. La demo general incluye 150 clientes y cinco repartidores. Una visita puede agrupar remitos: el cobro pertenece a la visita y una entrega parcial con varios remitos requiere selección administrativa de los pendientes. Se puede generar una planilla con `DEMO_COMPANY_ID=<ID> bin/rails demo:deliveries_sample` y revisarla antes de confirmar.
+Con `PROFILE=general`, mostrá Clientes e importación, **Repartos / Mapa** para consultar la jornada preparada y resolver excepciones, cierre desde la PWA y **Repartos / Tabla** para resultados y rendición. La demo general incluye 150 clientes y cinco repartidores. Una visita puede agrupar remitos: el cobro pertenece a la visita y una entrega parcial con varios remitos requiere selección administrativa de los pendientes. Se puede generar una planilla con `DEMO_COMPANY_ID=<ID> bin/rails demo:deliveries_sample` y revisarla antes de confirmar.
 
 Usá perfiles de navegador separados y cerrá sesión sólo con la cola al día. Verificá login, mapas, jobs y cierres antes de cada reunión. El escenario ficticio no valida domicilios, calidad de importación ni pruebas de campo. Para reiniciar, seguí el procedimiento seguro anterior; en agua agregá `PROFILE=water` al volver a preparar.

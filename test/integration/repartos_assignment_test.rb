@@ -38,8 +38,7 @@ class RepartosAssignmentTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal original.id, stop.reload.delivery_route_id
     assert_equal 2, @company.delivery_routes.count
-    post admin_publish_all_planning_path(date: Date.current)
-    assert_equal "draft", destination.reload.status
+    assert_equal "cancelled", destination.reload.status
   end
 
   test "la parada puntual crea la ruta del repartidor recién al guardar" do

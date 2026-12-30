@@ -98,8 +98,8 @@ module Imports
           row.update!(status: "duplicate", message: "Ya importada sin cambios.", customer: customer, delivery: found)
           next
         end
-        if found && found.stop.delivery_route && found.stop.delivery_route.status != "draft"
-          row.update!(status: "conflict", message: "La ruta ya fue publicada; no se puede cambiar esta entrega.", customer: customer)
+        if found && found.stop.delivery_route && !found.stop.delivery_route.editable?
+          row.update!(status: "conflict", message: "El recorrido ya no admite cambios en esta entrega.", customer: customer)
           next
         end
         if found
@@ -107,7 +107,7 @@ module Imports
           message = row.update_existing? ? "Actualización pendiente autorizada." : "Hay cambios: revisá y autorizá la actualización."
         else
           status = "ready"
-          message = customer.location_status == "confirmed" && customer.located? ? "Lista para importar." : "Se importará; revisá el domicilio antes de publicar."
+          message = customer.location_status == "confirmed" && customer.located? ? "Lista para importar." : "Se importará; revisá el domicilio para habilitar el recorrido."
         end
         row.update!(status: status, message: message, customer: customer, delivery: found)
       end
