@@ -19,11 +19,11 @@ development:
 
 test:
   <<: *default
-  <%# Exigir un nombre aislado evita que db:prepare/test borren rutahoy_test. %>
+  <%# La base rutahoy_test se puede reutilizar; cualquier otra debe conservar el prefijo de test. %>
   <% require "uri"
      test_url = Rails.env.test? && ENV["RUTAHOY_TEST_DATABASE"].blank? ? ENV["DATABASE_URL"].presence : nil
-     test_name = test_url ? URI.parse(test_url).path.delete_prefix("/") : ENV.fetch("RUTAHOY_TEST_DATABASE", "rutahoy_test_unconfigured")
-     raise "Test requiere DATABASE_URL o RUTAHOY_TEST_DATABASE con nombre rutahoy_test_<identificador>" if Rails.env.test? && !test_name.match?(/\Arutahoy_test_[a-z0-9_]+\z/) %>
+     test_name = test_url ? URI.parse(test_url).path.delete_prefix("/") : ENV.fetch("RUTAHOY_TEST_DATABASE", "rutahoy_test")
+     raise "La base de test debe llamarse rutahoy_test o rutahoy_test_<identificador>" if Rails.env.test? && !test_name.match?(/\Arutahoy_test(?:_[a-z0-9_]+)?\z/) %>
   <% if test_url %>
   url: <%= test_url %>
   <% else %>

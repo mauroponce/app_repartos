@@ -178,7 +178,7 @@ module SuperAdmin
         base.concat([ :depot_latitude, :depot_longitude, :depot_location_confirmed,
           :default_departure_time, :default_service_minutes ])
         if @company.water_delivery?
-          base.concat([ :driver_visit_only, :driver_orders_enabled, :driver_spontaneous_sales_enabled,
+          base.concat([ :driver_visit_only, :driver_operation_mode, :driver_orders_enabled, :driver_spontaneous_sales_enabled,
             :driver_independent_collections_enabled, :driver_customer_creation_enabled,
             :driver_customer_recurrence_enabled, :load_control_mode,
             :commercial_suggestions_enabled, :commercial_min_purchases,

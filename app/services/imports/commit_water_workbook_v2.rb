@@ -90,7 +90,7 @@ module Imports
       @products = {}
       preview.products.each do |item|
         record = item[:record_id] ? @company.products.find(item[:record_id]) : @company.products.new
-        record.assign_attributes(item[:effective].slice(:external_code, :name, :sale_unit, :price, :active, :historical_key, :containers_per_unit))
+        record.assign_attributes(item[:effective].slice(:external_code, :name, :sale_unit, :price, :historical_key))
         record.returnable_container_type = @containers.fetch(item[:references][:container_code]) if item[:references][:container_code]
         record.save! if record.new_record? || record.has_changes_to_save?
         @products[item[:proposed][:external_code]] = record

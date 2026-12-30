@@ -23,8 +23,8 @@ Company.transaction do
       role: "driver")
   end
   type = company.returnable_container_types.create!(name: "Bidón ficticio")
-  products.first.update!(returnable_container_type: type, containers_per_unit: 1)
-  products.second.update!(returnable_container_type: type, containers_per_unit: 6)
+  products.first.update!(returnable_container_type: type)
+  products.second.update!(returnable_container_type: type)
   today = Time.current.in_time_zone(company.time_zone).to_date
   100.times do |i|
     locality = localities[i % localities.size]

@@ -29,15 +29,13 @@ class ProductCatalogTest < ActiveSupport::TestCase
     assert_equal BigDecimal("1234.56"), @company.products.find_by!(historical_key: "water_20l").price
     product = @company.products.find_by!(historical_key: "water_12l")
     assert_nil product.price
-    assert product.active?
     assert_equal "water_12l", product.returnable_container_type.historical_key
   end
 
-  test "legacy prices and availability synchronize atomically" do
+  test "legacy prices synchronize atomically" do
     @company.update!(water_price_20l: "987.65", water_12l_enabled: true, water_price_12l: 700)
     assert_equal BigDecimal("987.65"), @company.products.find_by!(historical_key: "water_20l").price
     assert_equal 700, @company.products.find_by!(historical_key: "water_12l").price
-    assert @company.products.find_by!(historical_key: "water_12l").active?
     Company.transaction do
       @company.update!(water_price_20l: 10)
       raise ActiveRecord::Rollback
@@ -79,9 +77,6 @@ class ProductCatalogTest < ActiveSupport::TestCase
   test "historical products cannot be changed incompatibly or destroyed" do
     product = @company.products.find_by!(historical_key: "water_20l")
     assert_not product.update(price: 1)
-    product.reload
-    assert product.update(active: false)
-    assert_not product.active?
     product.reload
     assert_not product.update(historical_key: nil)
     assert_not product.destroy

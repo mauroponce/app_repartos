@@ -156,14 +156,14 @@ class Planning::WaterSchedulePlannerTest < ActiveSupport::TestCase
     client = customer("Productos", driver: @juan)
     schedule(client, driver: @juan)
     type = @company.returnable_container_types.create!(name: "Sifón")
-    soda = @company.products.create!(name: "Pack soda", sale_unit: "pack", price: 1500, returnable_container_type: type, containers_per_unit: 6)
+    soda = @company.products.create!(name: "Pack soda", sale_unit: "pack", price: 1500, returnable_container_type: type)
     disposable = @company.products.create!(name: "Botella", sale_unit: "unit", price: 500)
     client.customer_products.create!(company: @company, product: soda, usual_quantity: 2, special_price: 1200)
     client.customer_products.create!(company: @company, product: disposable, usual_quantity: 1)
     materialize(@date)
     stop = @company.stops.find_by!(customer: client)
     line = stop.stop_product_lines.find_by!(product: soda)
-    assert_equal [ 2, 1500, "pack", type.id, 6, false ],
+    assert_equal [ 2, 1500, "pack", type.id, 1, false ],
       line.attributes.values_at("planned_quantity", "unit_price", "sale_unit", "returnable_container_type_id", "containers_per_unit", "operational")
     line = stop.stop_product_lines.find_by!(product: disposable)
     assert_equal [ 1, 500, "unit", nil ], line.attributes.values_at("planned_quantity", "unit_price", "sale_unit", "returnable_container_type_id")

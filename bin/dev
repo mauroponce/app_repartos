@@ -13,4 +13,7 @@ export PORT="${PORT:-3000}"
 export RUBY_DEBUG_OPEN="true"
 export RUBY_DEBUG_LAZY="true"
 
+# En desarrollo, usar los assets actualizados de app/assets/builds.
+rm -f public/assets/.manifest.json
+
 exec foreman start -f Procfile.dev "$@"

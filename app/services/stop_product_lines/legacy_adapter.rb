@@ -16,7 +16,7 @@ module StopProductLines
           unit_price: stop.public_send("water_unit_price_#{size}l"), operational: true }
         line = stop.stop_product_lines.find_or_initialize_by(company: stop.company, product: product)
         if line.new_record? && attrs.values_at(:planned_quantity, :delivered_quantity, :pending_quantity).all?(&:zero?) &&
-            (attrs[:unit_price].nil? || !product.active?)
+            attrs[:unit_price].nil?
           next
         end
 

@@ -92,7 +92,7 @@ module Water
       end
       @stop.stop_product_lines.new(company: @stop.company, product: product, product_name: snapshot.fetch("name"),
         sale_unit: snapshot.fetch("sale_unit"), planned_quantity: 0, unit_price: snapshot.fetch("price"),
-        returnable_container_type_id: snapshot["type_id"], containers_per_unit: snapshot["factor"], container_snapshot_known: true)
+        returnable_container_type_id: snapshot["type_id"], containers_per_unit: snapshot["type_id"] ? 1 : nil, container_snapshot_known: true)
     end
 
     def quantity(raw)

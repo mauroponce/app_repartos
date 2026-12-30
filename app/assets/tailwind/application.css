@@ -1461,7 +1461,7 @@ body.slim .rh-profile {
 .rh-products-table tbody tr { height: 60px; }
 .rh-products-table td { padding-block: 8px; min-width: 0; }
 .rh-products-table td:first-child, .rh-products-table th:first-child { padding-left: 20px; }
-.rh-products-table td:last-child, .rh-products-table th:last-child { padding-inline: 4px 10px; }
+.rh-products-table td:last-child, .rh-products-table th:last-child { padding-right: 20px; }
 
 @media (max-width: 639px) {
   .rh-customers-table { display: block; min-width: 0; }
@@ -3093,12 +3093,15 @@ a.rh-indicator-card:hover { background: color-mix(in srgb, var(--brand) 4%, var(
 .rh-control-stage .rh-pane-top small { color: var(--muted); font-size: 11px; }
 .rh-control-selector { display: grid; gap: 2px; padding: 0 8px 10px; max-height: 62vh; overflow-y: auto; }
 .rh-control-route { display: grid; gap: 3px; padding: 8px 10px; border: 1px solid transparent; border-radius: 7px; color: var(--text); font-size: 12px; text-decoration: none; }
+.rh-control-route--driver { gap: 8px; margin-top: 6px; padding: 11px; border-color: var(--stroke); border-radius: 9px; background: var(--surface); }
 .rh-control-route:hover, .rh-control-route.is-active { background: color-mix(in srgb, var(--brand) 5%, var(--surface)); }
 .rh-control-route.is-active, .rh-control-idle-driver.is-active { border-color: color-mix(in srgb, var(--brand) 28%, var(--stroke)); background: color-mix(in srgb, var(--brand) 7%, var(--surface)); }
 .rh-control-route-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .rh-control-route-heading strong { display: inline-flex; align-items: center; gap: 6px; }
 .rh-control-route-heading b { font-size: 12px; }
 .rh-control-route-heading .rh-control-route-status { color: var(--muted); background: var(--secondary); border-radius: 4px; padding: 3px 5px; font-size: 10px; font-weight: 600; }
+.rh-control-route-heading .rh-control-route-status--completed { color: var(--ok); background: var(--okbg); }
+.rh-control-route-heading .rh-control-route-status--published, .rh-control-route-heading .rh-control-route-status--in_progress { color: var(--link); background: color-mix(in srgb, var(--link) 11%, var(--surface)); }
 .rh-control-route-heading b.is-amber { color: var(--amber); background: var(--amberbg); border-radius: 4px; padding: 1px 5px; }
 .rh-control-route--unassigned.is-zero:not(.is-active) { border-color: transparent; }
 .rh-control-idle { border-top: 1px solid var(--stroke); margin-top: 6px; padding-top: 6px; font-size: 12px; }
@@ -3109,6 +3112,11 @@ a.rh-indicator-card:hover { background: color-mix(in srgb, var(--brand) 4%, var(
 .rh-control-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 .rh-control-route small { color: var(--muted); font-size: 11px; }
 .rh-control-route small span { float: right; }
+.rh-control-route-metrics { display: flex; justify-content: space-between; gap: 8px; }
+.rh-control-route .rh-control-route-metrics span { float: none; }
+.rh-control-route--driver .rh-control-route-progress { display: flex; width: 100%; height: 5px; }
+.rh-control-route-progress > span { flex: none; }
+.rh-control-route-estimate { line-height: 1.2; }
 .rh-control-tools { border-top: 1px solid var(--stroke); max-height: 45%; overflow-y: auto; }
 .rh-control-tools > summary { padding: 11px 14px; cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 600; }
 .rh-control-issues { display: grid; gap: 6px; padding: 10px 0; }

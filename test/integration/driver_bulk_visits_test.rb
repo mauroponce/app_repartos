@@ -4,7 +4,7 @@ class DriverBulkVisitsTest < ActionDispatch::IntegrationTest
   setup do
     locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Visitas")
     @company = Company.create!(name: "Agua visitas", province_name: "Buenos Aires", business_type: "water_delivery",
-      water_price_20l: 1000, water_price_12l: 600)
+      water_price_20l: 1000, water_price_12l: 600, driver_visit_only: true)
     @driver = @company.users.create!(name: "Repartidor", email_address: "bulk-driver@test.com", password: "password123", role: "driver")
     customer = @company.customers.create!(name: "Cliente", street: "Mitre", locality: locality, water_account_opening_known: true)
     @route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, status: "published")
@@ -92,15 +92,32 @@ class DriverBulkVisitsTest < ActionDispatch::IntegrationTest
     assert_equal "applied", confirm(@first).operation.status
   end
 
+  test "empresa con control comercial no admite confirmación conjunta sin resultado comercial" do
+    @company.update!(driver_visit_only: false)
+    result = confirm(@first)
+    assert_equal "rejected", result.operation.status
+    assert_equal "pending", @first.reload.status
+  end
+
   test "la hoja declara el modo solo recorridos sin carga ni caja" do
     @company.update!(driver_visit_only: true, load_control_mode: "informative")
-    assert_equal "off", @company.reload.load_control_mode
+    assert_equal "informative", @company.reload.load_control_mode
     post session_path, params: { email_address: @driver.email_address, password: "password123" }
     get driver_today_path, as: :json
     assert_response :success
     assert_equal true, response.parsed_body.fetch("visit_only")
     assert_equal "off", response.parsed_body.fetch("load_control_mode")
     assert_nil response.parsed_body.fetch("routes").first.fetch("cash_to_render")
+  end
+
+  test "volver a control comercial conserva las preferencias configuradas" do
+    @company.update!(driver_orders_enabled: true, driver_customer_creation_enabled: true,
+      driver_customer_recurrence_enabled: true, load_control_mode: "informative")
+    @company.reload.update!(driver_visit_only: false)
+    assert @company.reload.driver_orders_enabled?
+    assert @company.driver_customer_creation_enabled?
+    assert @company.driver_customer_recurrence_enabled?
+    assert_equal "informative", @company.load_control_mode
   end
 
   test "la corrección reabre solo una declaración vigente y sin rendición" do

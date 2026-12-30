@@ -49,13 +49,14 @@ module Driver
         snapshot_version: 3,
         business_type: current_company.business_type,
         visit_only: current_company.driver_visit_only?,
+        operation_mode: current_company.driver_operation_mode,
         allowed_payment_methods: current_company.allowed_payment_methods,
         water_sizes: current_company.water_sizes,
         water_enabled: current_company.water_enabled?,
         company_id: current_company.id,
         load_control_mode: current_company.water_delivery? && !current_company.driver_visit_only? ? current_company.load_control_mode : "off",
         **(current_company.water_delivery? && !current_company.driver_visit_only? && current_company.load_control_mode != "off" ? {
-          load_catalog: current_company.products.where(active: true).order(:position, :id).pluck(:id, :name, :sale_unit).map { |id, name, unit| { id: id, name: name, unit: unit } }
+          load_catalog: current_company.products.order(:position, :id).pluck(:id, :name, :sale_unit).map { |id, name, unit| { id: id, name: name, unit: unit } }
         } : {}),
         user_id: current_user.id,
         driver_name: current_user.name,

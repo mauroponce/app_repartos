@@ -52,7 +52,6 @@ module Imports
       item[:effective][:usual_quantity] = 0 if record.nil? && proposed[:usual_quantity].nil? && proposed[:special_price].present?
       dependency(item, customer_row, "Código cliente", refs[:customer_code])
       dependency(item, product_row, "Código producto", refs[:product_code])
-      fail_item(item, "Código producto", refs[:product_code], "El producto está retirado de la venta.") if product_row && !product_row[:effective][:active]
       quantity = item[:effective][:usual_quantity]
       price = item[:effective][:special_price]
       validate_integer(item, "Cantidad habitual", proposed[:usual_quantity], 0)

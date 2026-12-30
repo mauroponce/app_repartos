@@ -1,10 +1,11 @@
 module Driver
   class OpportunitiesController < BaseController
     def index
-      unless current_company.water_delivery? && !current_company.driver_visit_only? &&
-          (current_company.driver_orders_enabled? || current_company.driver_spontaneous_sales_enabled? ||
+      unless current_company.water_delivery? &&
+          (current_company.driver_customer_creation_enabled? || current_company.driver_customer_recurrence_enabled? ||
+            !current_company.driver_visit_only? && (current_company.driver_orders_enabled? || current_company.driver_spontaneous_sales_enabled? ||
             current_company.driver_independent_collections_enabled? || current_company.driver_customer_creation_enabled? ||
-            current_company.commercial_suggestions_enabled?)
+            current_company.commercial_suggestions_enabled?))
         return head :forbidden
       end
 
@@ -32,13 +33,11 @@ module Driver
           current_company.customers.active.where(latitude: (latitudes.min - 0.05)..(latitudes.max + 0.05),
             longitude: (longitudes.min - 0.05)..(longitudes.max + 0.05))).select(:id)
       end
-      commercial = current_company.commercial_suggestions_enabled? ?
+      commercial = current_company.commercial_suggestions_enabled? && !current_company.driver_visit_only? ?
         current_company.commercial_opportunities.where(status: "pending").joins(:customer).where(customers: { active: true })
           .where(customer_id: candidate_ids).includes(:customer).order(:id).to_a : []
-      active_product_ids = current_company.products.where(active: true).pluck(:id).to_set
-      commercial.reject! { |item| item.product_id && !active_product_ids.include?(item.product_id) }
       commercial.reject! { |item| pending_elsewhere.include?(item.customer_id) }
-      if current_company.load_control_mode != "off"
+      if current_company.load_control_mode != "off" && !current_company.driver_visit_only?
         available = driver_routes.to_h do |route|
           [ route.id, Water::RouteLoad.new(route).summary.fetch(:products).to_h { |row| [ row.fetch(:id), row.fetch(:available) ] } ]
         end
@@ -57,12 +56,12 @@ module Driver
         [ item.id, (distance * Routing::DistanceCalculator.default_street_factor).round(1) ]
       end.sort_by(&:last).first(12).to_h
       visible_commercial = commercial.select { |item| route_customer_ids.include?(item.customer_id) || nearby.key?(item.id) }
-      full_catalog = current_company.driver_orders_enabled? || current_company.driver_spontaneous_sales_enabled? ||
-        current_company.driver_independent_collections_enabled? || current_company.driver_customer_creation_enabled?
+      full_catalog = !current_company.driver_visit_only? && (current_company.driver_orders_enabled? || current_company.driver_spontaneous_sales_enabled? ||
+        current_company.driver_independent_collections_enabled? || current_company.driver_customer_creation_enabled?)
       customer_scope = current_company.customers.active
-      customer_scope = customer_scope.where(id: (route_customer_ids.to_a | visible_commercial.map(&:customer_id))) unless full_catalog
+      customer_scope = customer_scope.where(id: (route_customer_ids.to_a | visible_commercial.map(&:customer_id))) unless full_catalog || current_company.driver_customer_creation_enabled?
       customers = customer_scope.includes(:locality).order(:name, :id).to_a
-      products = full_catalog ? current_company.products.where(active: true).order(:position, :id).to_a : []
+      products = full_catalog ? current_company.products.order(:position, :id).to_a : []
       customer_ids = customers.map(&:id)
       account_balances = full_catalog ? current_company.water_account_entries.where(customer_id: customer_ids).group(:customer_id).sum(:amount) : {}
       pending_transfers = full_catalog ? current_company.water_payments.where(customer_id: customer_ids, method: "transfer", status: "pending")
@@ -75,11 +74,11 @@ module Driver
         user_id: current_user.id,
         fetched_at: Time.current.iso8601,
         operational_date: Time.current.in_time_zone(current_company.time_zone).to_date.iso8601,
-        permissions: { orders: current_company.driver_orders_enabled?, sales: current_company.driver_spontaneous_sales_enabled?,
-          collections: current_company.driver_independent_collections_enabled?,
+        permissions: { orders: !current_company.driver_visit_only? && current_company.driver_orders_enabled?, sales: !current_company.driver_visit_only? && current_company.driver_spontaneous_sales_enabled?,
+          collections: !current_company.driver_visit_only? && current_company.driver_independent_collections_enabled?,
           customers: current_company.driver_customer_creation_enabled?,
           recurrence: current_company.driver_customer_recurrence_enabled?,
-          commercial: current_company.commercial_suggestions_enabled? },
+          commercial: !current_company.driver_visit_only? && current_company.commercial_suggestions_enabled? },
         commercial_suggestions: visible_commercial
           .map { |item| { id: item.id, customer_id: item.customer_id, kind: item.kind,
             explanation: item.explanation, suggested_action: item.suggested_action,
@@ -91,7 +90,7 @@ module Driver
         products: products.map { |product| {
           id: product.id, name: product.name, sale_unit: product.sale_unit, price: product.price&.to_s("F"),
           historical_key: product.historical_key, returnable_container_type_id: product.returnable_container_type_id,
-          containers_per_unit: product.returnable_container_type_id ? product.containers_per_unit : nil
+          containers_per_unit: product.returnable_container_type_id ? 1 : nil
         } },
         container_types: full_catalog ? current_company.returnable_container_types.order(:id).map { |type| { id: type.id, name: type.name } } : [],
         customers: customers.map { |customer| {

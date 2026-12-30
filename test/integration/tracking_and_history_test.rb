@@ -76,10 +76,10 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
   test "live tracking shows clean empty state when no routes exist for today" do
     sign_in_as(@admin_a)
 
-    get admin_tracking_path
+    get admin_planning_path
     assert_response :success
-    assert_includes response.body, "Todavía no hay rutas publicadas para hoy"
-    assert_select "a[href='#{admin_planning_path(date: Date.current)}']"
+    assert_includes response.body, "No hay visitas programadas para esta jornada"
+    assert_select "#repartos-indicators", text: /0 de 0/
   end
 
   test "la tabla muestra números consecutivos aunque el repaso haya dejado un salto interno" do
@@ -89,11 +89,11 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
       position: 3, status: "not_delivered", completed_at: Time.current, closed_by: @driver_a1)
     sign_in_as(@admin_a)
 
-    get admin_tracking_path(date: Date.current)
+    get admin_planning_path(date: Date.current)
 
     assert_response :success
-    assert_select "#tracking-stop-#{first.id} td:first-child", text: "1"
-    assert_select "#tracking-stop-#{second.id} td:first-child", text: "2"
+    assert_select "#tracking-stop-#{first.id} .rh-index-badge", text: "1"
+    assert_select "#tracking-stop-#{second.id} .rh-index-badge", text: "2"
     assert_equal 3, second.reload.position
   end
 
@@ -128,7 +128,7 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     attach_evidence(delivered_stop, kind: "photo", uploaded_by: @driver_a1)
     attach_evidence(delivered_stop, kind: "signature", uploaded_by: @driver_a1)
 
-    @company_a.stops.create!(
+    failed_stop = @company_a.stops.create!(
       scheduled_date: today,
       delivery_route: in_progress_route,
       customer: @customer_a2,
@@ -181,11 +181,11 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     )
 
     sign_in_as(@admin_a)
-    get admin_tracking_path
+    get admin_planning_path
     assert_response :success
 
     # Resumen diario (3 cerradas de 4 totales = 75%).
-    assert_select "#tracking-day-totals", text: /3\/4 \(75%\)/
+    assert_select "#repartos-indicators", text: /3 de 4/
 
     # Resumen por parada: estados, hora de cierre, monto cobrado vs a cobrar, medio de pago, notas y evidencias
     assert_includes response.body, "Entregado"
@@ -193,15 +193,19 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Reprogramado"
     assert_includes response.body, "Pendiente"
     assert_includes response.body, "10:35"
-    assert_includes response.body, "11:10"
     assert_includes response.body, "$25.000"
-    assert_includes response.body, "$18.000"
-    assert_includes response.body, "Efectivo"
-    assert_includes response.body, "Comercio cerrado"
+    get admin_stop_path(delivered_stop)
+    assert_response :success
     assert_includes response.body, "Entregado en depósito lateral"
     assert_includes response.body, "Tocar timbre azul"
+    assert_includes response.body, "Efectivo"
     assert_includes response.body, "Foto"
     assert_includes response.body, "Firma"
+    get admin_stop_path(failed_stop)
+    assert_response :success
+    assert_includes response.body, "11:10"
+    assert_includes response.body, "$18.000"
+    assert_includes response.body, "Comercio cerrado"
   end
 
   test "history filters by date range and driver, aggregates collections by payment method, and renders read-only detail" do
@@ -400,7 +404,7 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
 
     sign_in_as(@admin_a)
 
-    get admin_tracking_path
+    get admin_planning_path
     assert_response :success
     assert_not_includes response.body, "Repartidor Intruso B"
     assert_not_includes response.body, "Cliente Confidencial B"
@@ -426,7 +430,7 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     # Un usuario con rol driver no puede ingresar a vistas de administración
     delete session_path
     sign_in_as(@driver_a1)
-    get admin_tracking_path
+    get admin_planning_path
     assert_redirected_to driver_today_path
     get admin_reports_path
     assert_redirected_to driver_today_path
@@ -435,13 +439,13 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
   test "invalid driver filters are ignored and legacy urls redirect with context" do
     route = @company_a.delivery_routes.create!(scheduled_date: Date.yesterday, driver: @driver_a1, status: "completed", name: "Ruta histórica")
     sign_in_as(@admin_a)
-    get admin_tracking_path(date: Date.yesterday, driver_id: @driver_b.id)
+    get admin_planning_path(date: Date.yesterday, driver_id: @driver_b.id)
     assert_response :success
     assert_includes response.body, "Ruta histórica"
     get admin_history_path(from: Date.yesterday, driver_id: @driver_a1.id, route_id: route.id)
     assert_redirected_to admin_reports_path(from: Date.yesterday, driver_id: @driver_a1.id, route_id: route.id)
     get admin_route_reconciliations_path(date: Date.yesterday, driver_id: @driver_a1.id)
-    assert_redirected_to admin_tracking_path(date: Date.yesterday, driver_id: @driver_a1.id)
+    assert_redirected_to admin_planning_path(date: Date.yesterday, driver_id: @driver_a1.id)
   end
 
   test "historical table keeps inactive drivers and lists each route for reconciliation" do
@@ -450,10 +454,14 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
       @company_a.delivery_routes.create!(scheduled_date: Date.yesterday, driver: @driver_a1, status: "completed", name: "Ruta #{i}")
     end
     sign_in_as(@admin_a)
-    get admin_tracking_path(date: Date.yesterday, driver_id: @driver_a1.id)
+    get admin_planning_path(date: Date.yesterday, selection: "route:#{routes.first.id}")
     assert_response :success
-    routes.each { |route| assert_select "#reconciliation-route-#{route.id}", text: /Sin visitas/ }
-    assert_select "a[href=?]", admin_planning_path(date: Date.yesterday, tab: "driver", driver_id: @driver_a1.id)
+    assert_includes response.body, @driver_a1.name
+    assert_includes response.body, "No tiene visitas asignadas"
+    assert_select "a[href=?]", admin_planning_path(date: Date.yesterday, selection: "route:#{routes.last.id}")
+    get admin_planning_path(date: Date.yesterday, selection: "route:#{routes.last.id}")
+    assert_response :success
+    assert_includes response.body, @driver_a1.name
   end
 
   test "route drawer includes skipped stops" do
@@ -472,12 +480,13 @@ class TrackingAndHistoryTest < ActionDispatch::IntegrationTest
     @company_a.stops.create!(scheduled_date: Date.yesterday, delivery_route: draft, customer: @customer_a1, status: "pending")
     @company_a.stops.create!(scheduled_date: Date.yesterday, delivery_route: published, customer: @customer_a2, status: "pending")
     sign_in_as(@admin_a)
-    get admin_tracking_path(date: Date.yesterday, search: "Norte", visit_status: "pending")
+    get admin_planning_path(date: Date.yesterday, search: "Norte", visit_status: "pending")
     assert_response :success
-    assert_select "#reconciliation-route-#{draft.id}", text: /Borrador/
-    assert_select "#reconciliation-route-#{published.id}", text: /Pendiente de inicio/
-    assert_select "#tracking-stops tr", count: 1
-    assert_includes response.body, "1 visita encontrada"
+    assert_includes response.body, "Borrador"
+    assert_includes response.body, "Publicada"
+    assert_select "#tracking-stops tr", count: 2
+    assert_select "#tracking-stop-#{published.stops.first.id}[data-search*='norte']"
+    assert_select "select[name=visit_status] option[selected][value=pending]"
   end
 
   test "report totals include routes beyond the first page" do

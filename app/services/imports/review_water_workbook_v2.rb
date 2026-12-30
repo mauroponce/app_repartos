@@ -17,8 +17,7 @@ module Imports
     CUSTOMER_FIELDS = { "Código cliente" => :external_code, "Nombre" => :name, "Teléfono" => :phone,
       "Calle" => :street, "Altura" => :street_number, "Detalles del domicilio" => :address_details, "Observaciones" => :notes }.freeze
     PRODUCT_FIELDS = { "Código producto" => :external_code, "Nombre" => :name, "Unidad de venta" => :sale_unit,
-      "Precio en ARS" => :price, "Activo" => :active, "Identidad histórica" => :historical_key,
-      "Envases por unidad de venta" => :containers_per_unit }.freeze
+      "Precio en ARS" => :price, "Identidad histórica" => :historical_key }.freeze
     CONTAINER_FIELDS = { "Código tipo de envase" => :external_code, "Nombre" => :name, "Identidad histórica" => :historical_key }.freeze
     MAX_PRICE = BigDecimal("9999999999.99")
 
@@ -144,14 +143,9 @@ module Imports
 
     def review_product(row)
       proposed = mapped(row, PRODUCT_FIELDS)
-      proposed[:active] = true
       proposed[:name] = proposed[:name].to_s unless proposed[:name].nil?
       record, identity_error = resolve_identity(@products, proposed)
-      proposed[:active] = record.active? if record
       item = new_item("PRODUCTOS", row, record, proposed, PRODUCT_FIELDS.values + [ :returnable_container_type_id ])
-      if !row[:data]["Activo"].nil? && row[:data]["Activo"] != proposed[:active]
-        conflict(item, "Activo", row[:data]["Activo"], "La disponibilidad se cambia desde Productos.")
-      end
       conflict(item, "Código producto", proposed[:external_code], "El código es obligatorio.") if proposed[:external_code].blank?
       conflict(item, "Código producto", proposed[:external_code], identity_error) if identity_error
       check_ambiguous_name(item, @products, record, proposed[:name], "Código producto")
@@ -165,14 +159,11 @@ module Imports
       item[:effective][:returnable_container_type_id] = linked[:record_id] if linked
       item[:effective][:returnable_container_type_code] = container_code if container_code
       item[:references].merge!(container_code: container_code, container_type_id: item[:effective][:returnable_container_type_id])
-      if record.nil? && container_code.nil? && data["Envases por unidad de venta"].nil?
-        item[:effective][:containers_per_unit] = Product.new.containers_per_unit
-      end
-      validate_product(item, record, linked, container_code, data["Envases por unidad de venta"])
+      validate_product(item, record, linked, container_code)
       finish(item)
     end
 
-    def validate_product(item, record, linked, container_code, count)
+    def validate_product(item, record, linked, container_code)
       value = item[:effective]
       conflict(item, "Nombre", value[:name], "El nombre es obligatorio.") if value[:name].blank?
       validate_lengths(item, PRODUCT_FIELDS, external_code: 255, name: 255)
@@ -181,14 +172,6 @@ module Imports
         conflict(item, "Precio en ARS", nil, "El precio es obligatorio para un producto no histórico.")
       elsif value[:price] && (value[:price] < 0 || value[:price] > MAX_PRICE)
         conflict(item, "Precio en ARS", value[:price], "El precio está fuera del rango admitido.")
-      end
-      previous_type = record&.returnable_container_type_id
-      type_present = container_code.present? || previous_type.present?
-      if (container_code.present? && count.nil? && previous_type.nil?) || (count.present? && !type_present)
-        conflict(item, "Envases por unidad de venta", count, "La configuración parcial de envases no se puede resolver.")
-      end
-      if type_present && (value[:containers_per_unit].nil? || value[:containers_per_unit].to_i <= 0)
-        conflict(item, "Envases por unidad de venta", value[:containers_per_unit], "Indicá una cantidad positiva de envases.")
       end
       if linked && linked[:action] == :conflict
         conflict(item, "Código tipo de envase", container_code, "El tipo de envase tiene conflictos en este lote.")
@@ -199,7 +182,7 @@ module Imports
       suffix = historical.delete_prefix("water_")
       expected_type = linked ? linked[:effective][:historical_key] : record&.returnable_container_type&.historical_key
       expected_price = @company.public_send("water_price_#{suffix}")
-      unless value[:sale_unit] == "unit" && value[:containers_per_unit] == 1 && expected_type == historical &&
+      unless value[:sale_unit] == "unit" && expected_type == historical &&
           value[:price] == expected_price
         conflict(item, "Identidad histórica", historical, "El producto histórico debe coincidir con la configuración de la empresa y su envase histórico.")
       end

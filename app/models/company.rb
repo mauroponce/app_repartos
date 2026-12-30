@@ -1,13 +1,13 @@
 class Company < ApplicationRecord
   BUENOS_AIRES_TIME_ZONE = "America/Argentina/Buenos_Aires".freeze
   BUSINESS_TYPES = %w[general_delivery water_delivery].freeze
+  DRIVER_OPERATION_MODES = %w[sale_only operation].freeze
 
   belongs_to :depot_locality, class_name: "Locality", optional: true
 
   before_validation :ensure_buenos_aires_time_zone
   before_validation :activate_water_delivery, if: :new_record?
   before_validation :sync_water_size_availability
-  before_validation :disable_driver_commercial_controls, if: :driver_visit_only?
 
   has_many :commercial_opportunities, dependent: :destroy
   has_many :intelligent_reports, dependent: :destroy
@@ -56,6 +56,7 @@ class Company < ApplicationRecord
   validates :report_email_hour, numericality: { only_integer: true, in: 0..23 }
   validate :valid_report_email_settings
   validates :load_control_mode, inclusion: { in: %w[off] }, unless: :water_delivery?
+  validates :driver_operation_mode, inclusion: { in: DRIVER_OPERATION_MODES }
   validates :dynamic_delivery_enabled, inclusion: { in: [ false ] }, unless: :water_delivery?
   validates :driver_orders_enabled, :driver_spontaneous_sales_enabled, :driver_independent_collections_enabled,
     :driver_customer_creation_enabled, :driver_customer_recurrence_enabled, :commercial_suggestions_enabled,
@@ -104,16 +105,6 @@ class Company < ApplicationRecord
 
   def water_delivery?
     business_type == "water_delivery"
-  end
-
-  def disable_driver_commercial_controls
-    self.driver_orders_enabled = false
-    self.driver_spontaneous_sales_enabled = false
-    self.driver_independent_collections_enabled = false
-    self.driver_customer_creation_enabled = false
-    self.driver_customer_recurrence_enabled = false
-    self.commercial_suggestions_enabled = false
-    self.load_control_mode = "off"
   end
 
   def uses_remitos?

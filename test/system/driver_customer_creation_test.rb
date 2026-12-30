@@ -76,7 +76,7 @@ class DriverCustomerCreationTest < ApplicationSystemTestCase
   test "alta rápida permite primera venta de soda con envases históricos desconocidos" do
     type = @company.returnable_container_types.create!(name: "Sifón")
     soda = @company.products.create!(name: "Soda", price: 1200, sale_unit: "unit",
-      returnable_container_type: type, containers_per_unit: 1)
+      returnable_container_type: type)
     page.evaluate_async_script <<~JS
       const done = arguments[arguments.length - 1];
       window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller="driver-pwa"]'), 'driver-pwa').loadOpportunityCatalog().then(done);

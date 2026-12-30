@@ -17,7 +17,7 @@ class DriverDynamicProductsTest < ApplicationSystemTestCase
     end
     @type = @company.returnable_container_types.create!(name: "Sifón")
     @soda = @company.products.create!(name: "Soda", price: 700, returnable_container_type: @type)
-    @pack = @company.products.create!(name: "Pack soda", price: 2400, sale_unit: "pack", returnable_container_type: @type, containers_per_unit: 6)
+    @pack = @company.products.create!(name: "Pack soda", price: 2400, sale_unit: "pack", returnable_container_type: @type)
     @bottle = @company.products.create!(name: "Agua embotellada", price: 500, sale_unit: "pack")
     @customer.customer_products.create!(company: @company, product: @soda, usual_quantity: 1)
     @route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, status: "published")

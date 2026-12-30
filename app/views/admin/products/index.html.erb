@@ -5,7 +5,7 @@
     <%= link_to prices_admin_products_path, data: { turbo_frame: "drawer" }, class: "btn-ghost" do %>
       <%= lucide_icon("RefreshCw", size: 15) %> Actualizar precios
     <% end %>
-    <%= link_to new_admin_product_path(q: params[:q], filter: params[:filter]), data: { turbo_frame: "drawer" }, class: "btn-primary" do %>
+    <%= link_to new_admin_product_path, data: { turbo_frame: "drawer" }, class: "btn-primary" do %>
       <%= lucide_icon("Plus", size: 15) %> Agregar producto
     <% end %>
   </div>
@@ -14,34 +14,21 @@
   <div>
     <h2 class="font-bold text-[17px]">Catálogo de productos</h2>
     <p class="text-[13px]" style="color:var(--muted)">Administrá los productos y precios que usás en tus ventas.</p>
-    <div class="flex gap-2 mt-3"><%= link_to "Disponibles", admin_products_path(q: params[:q]), class: @show_retired ? "btn-ghost" : "btn-primary" %><%= link_to "Retirados", admin_products_path(filter: "retired", q: params[:q]), class: @show_retired ? "btn-primary" : "btn-ghost" %></div>
-    <%= form_with url: admin_products_path, method: :get, class: "flex gap-2 mt-3" do %><%= hidden_field_tag :filter, "retired" if @show_retired %><%= search_field_tag :q, params[:q], placeholder: "Buscar producto", class: "rh-input", aria: { label: "Buscar producto" } %><%= submit_tag "Buscar", class: "btn-ghost" %><% end %>
   </div>
   <div class="rh-card">
     <%= turbo_frame_tag "products-results", data: { turbo_action: "advance" } do %>
       <% if @products.any? %>
         <div class="overflow-x-auto overflow-y-visible">
           <table class="rh-table rh-products-table" aria-label="Productos">
-            <colgroup><col style="width:40%"><col style="width:27%"><col style="width:23%"><col style="width:10%"></colgroup>
-            <thead><tr><th>Producto</th><th>Precio de venta</th><th>Unidad de venta</th><th aria-label="Acciones"></th></tr></thead>
+            <colgroup><col style="width:45%"><col style="width:30%"><col style="width:25%"></colgroup>
+            <thead><tr><th>Producto</th><th>Precio de venta</th><th>Unidad de venta</th></tr></thead>
             <tbody>
               <% @products.each do |product| %>
-                <tr>
-                  <td><span class="block truncate font-semibold" title="<%= product.name %>"><%= product.name %></span></td>
-                  <td class="whitespace-nowrap font-semibold"><%= product.price.nil? ? "Sin configurar" : number_to_currency(product.price, unit: "$", separator: ",", delimiter: ".", precision: 2) %></td>
-                  <td><%= Product::SALE_UNIT_LABELS[product.sale_unit] %></td>
-                  <td class="text-right">
-                    <%= render "shared/row_actions" do %>
-                      <%= link_to "Editar", edit_admin_product_path(product, q: params[:q], filter: params[:filter]),
-                            role: "menuitem",
-                            data: { turbo_frame: "drawer", action: "click->dropdown#close" },
-                            class: "block w-full text-left px-3.5 py-2 text-[13px] no-underline hover:bg-black/5",
-                            style: "color:var(--text)" %>
-                      <%= button_to (product.active? ? "Dejar de vender" : "Volver a vender"), toggle_active_admin_product_path(product, q: params[:q]), method: :patch,
-                            form: { data: { turbo_frame: "_top" } }, role: "menuitem",
-                            class: "block w-full text-left px-3.5 py-2 text-[13px] hover:bg-black/5", style: "color:var(--text)" %>
-                    <% end %>
-                  </td>
+                <tr class="cursor-pointer" data-controller="product-row" data-action="click->product-row#open">
+                  <% edit_path = edit_admin_product_path(product) %>
+                  <td><%= link_to edit_path, data: { turbo_frame: "drawer" }, class: "block truncate font-semibold text-inherit no-underline", title: product.name, aria: { label: "Editar #{product.name}" } do %><%= product.name %><% end %></td>
+                  <td class="whitespace-nowrap font-semibold"><%= link_to(product.price.nil? ? "Sin configurar" : number_to_currency(product.price, unit: "$", separator: ",", delimiter: ".", precision: 2), edit_path, data: { turbo_frame: "drawer" }, class: "block text-inherit no-underline", aria: { label: "Editar #{product.name}" }) %></td>
+                  <td><%= link_to Product::SALE_UNIT_LABELS[product.sale_unit], edit_path, data: { turbo_frame: "drawer" }, class: "block text-inherit no-underline", aria: { label: "Editar #{product.name}" } %></td>
                 </tr>
               <% end %>
             </tbody>
@@ -49,9 +36,9 @@
         </div>
       <% else %>
         <div class="p-10 text-center">
-          <h3 class="font-bold"><%= @show_retired ? "No hay productos retirados" : "Todavía no hay productos disponibles" %></h3>
-          <% unless @show_retired %><p class="text-[13px] my-3" style="color:var(--muted)">Agregá tu primer producto para empezar a registrar ventas.</p>
-          <%= link_to "Agregar producto", new_admin_product_path, data: { turbo_frame: "drawer" }, class: "btn-primary" %><% end %>
+          <h3 class="font-bold">Todavía no hay productos</h3>
+          <p class="text-[13px] my-3" style="color:var(--muted)">Agregá tu primer producto para empezar a registrar ventas.</p>
+          <%= link_to "Agregar producto", new_admin_product_path, data: { turbo_frame: "drawer" }, class: "btn-primary" %>
         </div>
       <% end %>
       <div class="px-4 py-3 border-t text-[12px]" style="border-color:var(--stroke);color:var(--muted)"><%= @products.size %> <%= @products.size == 1 ? "producto" : "productos" %></div>

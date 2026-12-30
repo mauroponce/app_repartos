@@ -262,17 +262,17 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
     assert_equal 1, manual.reload.water_planned_20l
 
-    extra = @company.products.create!(name: "Pack especial", price: 2000, sale_unit: "pack", returnable_container_type: @type, containers_per_unit: 6)
+    extra = @company.products.create!(name: "Pack especial", price: 2000, sale_unit: "pack", returnable_container_type: @type)
     @customer.customer_products.create!(company: @company, product: extra, special_price: 1750)
     version = manual.reload.water_visit_version
     patch admin_stop_path(manual), params: { water_visit_version: version, confirm_product_change: "1", new_product_id: extra.id,
       new_product_quantity: "2", stop: { notes: "con pack" } }
     assert_response :redirect
     extra_line = manual.stop_product_lines.find_by!(product: extra)
-    assert_equal [ 2, BigDecimal("2000"), @type.id, 6, false ],
+    assert_equal [ 2, BigDecimal("2000"), @type.id, 1, false ],
       [ extra_line.planned_quantity, extra_line.unit_price, extra_line.returnable_container_type_id, extra_line.containers_per_unit, extra_line.operational? ]
-    extra.update!(price: 3000, containers_per_unit: 2)
-    assert_equal [ BigDecimal("2000"), 6 ], [ extra_line.reload.unit_price, extra_line.containers_per_unit ]
+    extra.update!(price: 3000)
+    assert_equal [ BigDecimal("2000"), 1 ], [ extra_line.reload.unit_price, extra_line.containers_per_unit ]
     patch admin_stop_path(manual), params: { water_visit_version: manual.reload.water_visit_version, confirm_product_change: "1",
       new_product_id: extra.id, new_product_quantity: "1", stop: { notes: "duplicado" } }
     assert_response :unprocessable_entity
@@ -373,9 +373,9 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
   end
 
   test "producto agregado usa snapshot firmado incluso si cambia el catálogo" do
-    product = @company.products.create!(name: "Pack soda", price: 1200, sale_unit: "pack", returnable_container_type: @type, containers_per_unit: 6)
+    product = @company.products.create!(name: "Pack soda", price: 1200, sale_unit: "pack", returnable_container_type: @type)
     token = StopProductLines::SignedProductSnapshot.issue(stop: @stop, product: product, actor: @driver)
-    product.update!(price: 5000, containers_per_unit: 2, name: "Nombre nuevo")
+    product.update!(price: 5000, name: "Nombre nuevo")
     payload = base_payload
     payload[:water_extra_confirmed] = true
     payload[:payments] = { cash: "0" }
@@ -383,7 +383,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     result = close(payload)
     assert_equal "applied", result.operation.status, result.operation.error_message
     line = @stop.stop_product_lines.find_by!(product: product)
-    assert_equal [ "Pack soda", BigDecimal("1200"), 6 ], [ line.product_name, line.unit_price, line.containers_per_unit ]
+    assert_equal [ "Pack soda", BigDecimal("1200"), 1 ], [ line.product_name, line.unit_price, line.containers_per_unit ]
     assert_equal 2, @customer.customer_container_balances.count
     assert_equal 22600, @stop.reload.water_delivered_value
   end
@@ -759,21 +759,21 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     assert_includes response.parsed_body["resolved"], duplicate
   end
 
-  test "cambios de catálogo posteriores conservan nombre precio tipo y factor firmados" do
-    extra = @company.products.create!(name: "Pack original", price: 400, sale_unit: "pack", returnable_container_type: @type, containers_per_unit: 6)
+  test "cambios de catálogo posteriores conservan nombre precio y tipo firmados" do
+    extra = @company.products.create!(name: "Pack original", price: 400, sale_unit: "pack", returnable_container_type: @type)
     replacement = @company.returnable_container_types.create!(name: "Otro envase")
     special = @customer.customer_products.create!(company: @company, product: extra, special_price: 350, usual_quantity: 0)
     post session_path, params: { email_address: @driver.email_address, password: "password123" }
     get driver_today_path(date: Date.current), as: :json
     product = response.parsed_body.fetch("routes").first.fetch("stops").first.fetch("dynamic_catalog").fetch("products").find { |entry| entry["id"] == extra.id }
-    extra.update!(name: "Pack cambiado", price: 999, returnable_container_type: replacement, containers_per_unit: 2)
+    extra.update!(name: "Pack cambiado", price: 999, returnable_container_type: replacement)
     special.update!(special_price: 50)
     payload = base_payload.merge(water_extra_confirmed: true)
     payload[:product_lines] << { product_id: extra.id, delivered_quantity: 1, pending_quantity: 0, unit_price: product["unit_price"], snapshot_token: product["snapshot_token"] }
     post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: payload }, as: :json
     assert_equal "applied", response.parsed_body["status"], response.parsed_body.to_s
     line = @stop.stop_product_lines.find_by!(product: extra)
-    assert_equal [ "Pack original", BigDecimal("400"), @type.id, 6 ], [ line.product_name, line.unit_price, line.returnable_container_type_id, line.containers_per_unit ]
+    assert_equal [ "Pack original", BigDecimal("400"), @type.id, 1 ], [ line.product_name, line.unit_price, line.returnable_container_type_id, line.containers_per_unit ]
     assert_equal 2, @customer.customer_container_balances.count
     assert_equal 21800, @stop.reload.water_delivered_value
   end

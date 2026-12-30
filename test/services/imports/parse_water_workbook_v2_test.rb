@@ -53,7 +53,7 @@ class Imports::ParseWaterWorkbookV2Test < ActiveSupport::TestCase
     sheets = {
       "CLIENTES" => [ [ "001", "Uno", nil, "Calle", nil, "Banfield", nil, nil, "1.234", nil ], [ "001", "Dos", nil, "Calle", nil, "Banfield" ] ],
       "TIPOS_DE_ENVASE" => [ [ "E", "Envase", "water_20l" ], [ "E", "Otro", "water_20l" ] ],
-      "PRODUCTOS" => [ [ "P", "Agua", "pack", "12,345", "E", 0, "Sí", "water_12l" ], [ "P", "Otro", "foo", 1, nil, 2, "quizás" ] ],
+      "PRODUCTOS" => [ [ "P", "Agua", "pack", "12,345", "E", "water_12l" ], [ "P", "Otro", "foo", 1, nil, nil ] ],
       "CONSUMOS_HABITUALES" => [ [ "001", "P", -1, nil ], [ "001", "P", nil, nil ], [ "999", "X", 1, nil ] ],
       "ENVASES_INICIALES" => [ [ "001", "E", 0 ], [ "001", "E", 0 ] ],
       "RECORRIDOS" => [ [ "999", "Ana", "Lunes", "Quincenal", "2027-01-05", 1, nil ], [ "999", "Ana", "Lunes", "Semanal", nil, 1, nil ] ]
@@ -137,8 +137,8 @@ class Imports::ParseWaterWorkbookV2Test < ActiveSupport::TestCase
     sheets = {
       "CLIENTES" => [ [ "0007" ] ],
       "TIPOS_DE_ENVASE" => [ [ "E" ], [ "H", nil, "water_20l" ] ],
-      "PRODUCTOS" => [ [ "P1", nil, nil, nil, "E", nil, nil ], [ "P2", nil, nil, 0, nil, 3, "No" ],
-        [ "P3", nil, nil, nil, nil, nil, "Sí" ], [ "H1", nil, nil, nil, nil, nil, nil, "water_20l" ] ],
+      "PRODUCTOS" => [ [ "P1", nil, nil, nil, "E", nil ], [ "P2", nil, nil, 0, nil, nil ],
+        [ "P3", nil, nil, nil, nil, nil ], [ "H1", nil, nil, nil, nil, "water_20l" ] ],
       "CONSUMOS_HABITUALES" => [ [ "0007", "P1", nil, nil ] ],
       "ENVASES_INICIALES" => [ [ "0007", "E", nil ] ],
       "RECORRIDOS" => [ [ "0007", nil, "Lunes", "Quincenal", nil, nil, nil ] ]
@@ -149,32 +149,28 @@ class Imports::ParseWaterWorkbookV2Test < ActiveSupport::TestCase
       assert_equal "0007", result.clients.first[:data]["Código cliente"]
       assert_nil result.clients.first[:data]["Nombre"]
       assert_nil result.products.first[:data]["Precio en ARS"]
-      assert_equal true, result.products.first[:data]["Activo"]
       assert_equal BigDecimal("0"), result.products[1][:data]["Precio en ARS"]
-      assert_equal true, result.products[1][:data]["Activo"]
-      assert_equal true, result.products[2][:data]["Activo"]
       assert_nil result.routes.first[:data]["Fecha de próxima visita"]
       assert_nil result.usual_consumptions.first[:data]["Cantidad habitual"]
     end
   end
 
-  test "interpreta booleanos nativos sólo en Activo y rechaza ambos valores en otras columnas" do
+  test "rechaza booleanos nativos en las columnas vigentes" do
     sheets = {
       "CLIENTES" => [ [ "0001", false, true, nil, nil, nil, nil, nil, false, true ], [ false ] ],
       "TIPOS_DE_ENVASE" => [ [ "E" ], [ false ] ],
-      "PRODUCTOS" => [ [ "P1", nil, nil, false, "E", true, false ], [ "P2", nil, nil, true, false, false, true ], [ false ] ],
+      "PRODUCTOS" => [ [ "P1", nil, nil, false, "E", false ], [ "P2", nil, nil, true, false, true ], [ false ] ],
       "CONSUMOS_HABITUALES" => [ [ "0001", "P1", false, true ] ],
       "ENVASES_INICIALES" => [ [ "0001", "E", false ] ],
       "RECORRIDOS" => [ [ "0001", false, "Lunes", false, false, false, false ] ]
     }
     with_sheets(sheets) do |path|
       result = parse(path)
-      assert_equal true, result.products.first[:data]["Activo"]
-      assert_equal true, result.products.second[:data]["Activo"]
       [ [ "CLIENTES", 2, "Nombre", false ], [ "CLIENTES", 2, "Teléfono", true ],
         [ "CLIENTES", 2, "Deuda inicial", false ], [ "CLIENTES", 3, "Código cliente", false ],
         [ "TIPOS_DE_ENVASE", 3, "Código tipo de envase", false ], [ "PRODUCTOS", 2, "Precio en ARS", false ],
-        [ "PRODUCTOS", 2, "Envases por unidad de venta", true ], [ "PRODUCTOS", 3, "Código tipo de envase", false ],
+        [ "PRODUCTOS", 2, "Identidad histórica", false ], [ "PRODUCTOS", 3, "Código tipo de envase", false ],
+        [ "PRODUCTOS", 3, "Identidad histórica", true ],
         [ "PRODUCTOS", 4, "Código producto", false ], [ "CONSUMOS_HABITUALES", 2, "Cantidad habitual", false ],
         [ "CONSUMOS_HABITUALES", 2, "Precio especial en ARS", true ], [ "ENVASES_INICIALES", 2, "Cantidad inicial", false ],
         [ "RECORRIDOS", 2, "Repartidor", false ], [ "RECORRIDOS", 2, "Frecuencia", false ],
@@ -187,7 +183,7 @@ class Imports::ParseWaterWorkbookV2Test < ActiveSupport::TestCase
 
   test "rechaza valores históricos explícitamente incompatibles" do
     sheets = { "TIPOS_DE_ENVASE" => [ [ "E", "Otro", "water_12l" ] ],
-      "PRODUCTOS" => [ [ "P", nil, "pack", nil, "E", 2, nil, "water_20l" ] ] }
+      "PRODUCTOS" => [ [ "P", nil, "pack", nil, "E", "water_20l" ] ] }
     with_sheets(sheets) do |path|
       assert parse(path).errors.any? { |error| error.values_at(:sheet, :row, :column) == [ "PRODUCTOS", 2, "Identidad histórica" ] }
     end

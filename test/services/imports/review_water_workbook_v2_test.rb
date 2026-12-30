@@ -41,7 +41,6 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
     assert_empty result.errors
     assert_equal :create, result.container_types.first[:action]
     assert_equal :create, result.products.first[:action]
-    assert_equal true, result.products.first[:effective][:active]
     assert_equal 0, result.products.first[:effective][:price]
     assert_equal "E01", result.products.first[:effective][:returnable_container_type_code]
     assert_nil result.products.first[:effective][:returnable_container_type_id]
@@ -50,7 +49,7 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
   test "conserva precio y configuración omitidos de producto existente" do
     type = @company.returnable_container_types.create!(name: "Sifón", external_code: "E01")
     existing = @company.products.create!(name: "Soda", external_code: "P01", sale_unit: "pack", price: 1500,
-      active: true, returnable_container_type: type, containers_per_unit: 6)
+      returnable_container_type: type)
     result = review(products: [ product("P01", nil, nil, nil, nil, nil, nil) ])
     assert_empty result.errors
     item = result.products.first
@@ -58,22 +57,15 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
     assert_equal existing.id, item[:record_id]
     assert_equal 1500, item[:effective][:price]
     assert_equal type.id, item[:effective][:returnable_container_type_id]
-    assert_equal 6, item[:effective][:containers_per_unit]
-    assert_equal true, item[:effective][:active]
     assert_equal :unchanged, review(products: [ product("P01", nil, nil, nil, nil, nil, nil) ]).products.first[:action]
-    assert_equal :conflict, review(products: [ product("P01", nil, nil, nil, nil, nil, false) ]).products.first[:action]
-    existing.update!(active: false, retired_at: Time.current)
-    assert_equal :conflict, review(products: [ product("P01", nil, nil, nil, nil, nil, true) ]).products.first[:action]
-    assert_equal false, review(products: [ product("P01", nil, nil, nil, nil, nil, nil) ]).products.first[:effective][:active]
   end
 
-  test "bloquea precio faltante, envases parciales e identidad no resuelta" do
+  test "bloquea precio faltante e identidad no resuelta" do
     result = review(containers: [ container("E", "Envase") ], products: [ product("1", "Nuevo", "unit", nil, nil, nil, true),
       product("2", "Otro", "unit", 1, "E", nil, true), product("3", "Otro más", "unit", 1, nil, 2, true),
       product("4", "Otro", "unit", 1, "NO", 1, true) ])
-    assert_equal [ :conflict, :conflict, :conflict, :conflict ], result.products.map { |item| item[:action] }
+    assert_equal [ :conflict, :create, :create, :conflict ], result.products.map { |item| item[:action] }
     assert result.errors.any? { |error| error[:column] == "Precio en ARS" }
-    assert result.errors.any? { |error| error[:column] == "Envases por unidad de venta" }
     assert result.errors.any? { |error| error[:column] == "Código tipo de envase" }
   end
 
@@ -212,10 +204,10 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
     assert_equal existing.id, result.clients.first[:record_id]
   end
 
-  test "producto descartable nuevo conserva el valor técnico predeterminado" do
+  test "producto descartable nuevo no necesita factor de envases" do
     result = review(products: [ product("P", "Botella", "unit", 1, nil, nil, true) ])
     assert_empty result.errors
-    assert_equal 1, result.products.first[:effective][:containers_per_unit]
+    assert_not result.products.first[:effective].key?(:containers_per_unit)
     assert_nil result.products.first[:effective][:returnable_container_type_id]
   end
 
@@ -372,9 +364,9 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
     row("Código tipo de envase" => code, "Nombre" => name, "Identidad histórica" => historical)
   end
 
-  def product(code, name, unit, price, type, count, active, historical = nil)
+  def product(code, name, unit, price, type, _count, _active, historical = nil)
     row("Código producto" => code, "Nombre" => name, "Unidad de venta" => unit, "Precio en ARS" => price,
-      "Código tipo de envase" => type, "Envases por unidad de venta" => count, "Activo" => active, "Identidad histórica" => historical)
+      "Código tipo de envase" => type, "Identidad histórica" => historical)
   end
 
   def parsed(clients: [], products: [], containers: [], consumptions: [], openings: [], routes: [], errors: [])

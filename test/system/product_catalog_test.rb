@@ -1,7 +1,7 @@
 require "application_system_test_case"
 
 class ProductCatalogSystemTest < ApplicationSystemTestCase
-  test "admin manages products, search and bulk prices in the drawer on desktop and mobile" do
+  test "admin manages products and bulk prices in the drawer on desktop and mobile" do
     Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Catálogo sistema")
     Company.create!(name: "Agua sistema", province_name: "Buenos Aires", business_type: "water_delivery",
       water_price_20l: 1000, water_price_12l: 800).then do |company|
@@ -24,20 +24,14 @@ class ProductCatalogSystemTest < ApplicationSystemTestCase
       assert_text "Soda"
       product = company.products.find_by!(name: "Soda")
       within "tr", text: "Soda" do
-        find("button[aria-label='Acciones']").click
-        click_link "Editar"
+        find("td", text: "Soda").click
       end
       within "dialog[open]" do
         fill_in "Precio de venta (ARS)", with: "120"
         click_button "Guardar cambios"
       end
       assert_no_selector "dialog[open]"
-      assert product.reload.active?
-      find("input[aria-label='Buscar producto']").set("Soda")
-      click_button "Buscar"
-      assert_current_path(/q=Soda/, wait: 20)
-      assert_selector "tr", text: "Soda"
-      assert_no_selector "tr", text: "Bidón de agua de 20 L"
+      assert_equal 120, product.reload.price
       visit admin_products_path
       click_link "Actualizar precios"
       within "dialog[open]" do

@@ -12,7 +12,7 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
     @water = @company.products.find_by!(historical_key: "water_20l")
     @type = @company.returnable_container_types.create!(name: "Sifón")
     @soda = @company.products.create!(name: "Soda", price: 1500, returnable_container_type: @type)
-    @pack = @company.products.create!(name: "Pack", price: 2100, sale_unit: "pack", returnable_container_type: @type, containers_per_unit: 6)
+    @pack = @company.products.create!(name: "Pack", price: 2100, sale_unit: "pack", returnable_container_type: @type)
     @disposable = @company.products.create!(name: "Descartable", price: 6000)
     [ @soda, @pack, @disposable ].each { |product| @customer.customer_products.create!(company: @company, product: product, usual_quantity: 1) }
     @stop = @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: @route,
@@ -51,7 +51,7 @@ class Water::CorrectDynamicClosureTest < ActiveSupport::TestCase
   test "aumenta soda y agrupa envases compartidos con packs" do
     correction = correct(quantities: @quantities.merge(@soda.id => 4, @pack.id => 3))
     assert_equal 3600, correction.sale_difference
-    assert_equal 7, correction.water_container_movements.find_by!(returnable_container_type: @type).delta
+    assert_equal 2, correction.water_container_movements.find_by!(returnable_container_type: @type).delta
     assert_equal 4, @stop.stop_product_lines.find_by!(product: @soda).delivered_quantity
     assert_integrity
   end

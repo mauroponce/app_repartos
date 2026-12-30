@@ -1,4 +1,5 @@
 require_relative "boot"
+require "uri"
 
 require "rails"
 # Pick the frameworks you want:
@@ -24,9 +25,12 @@ module Rutahoy
     config.load_defaults 8.1
 
     # Un nombre explícito de test tiene prioridad sobre la URL heredada de .env.
-    # Sin ese nombre, DATABASE_URL permite apuntar a una base de test aislada.
+    # Si esa URL apunta a otra base, usar la base de test local reutilizable.
     config.before_initialize do
-      ENV.delete("DATABASE_URL") if Rails.env.test? && ENV["RUTAHOY_TEST_DATABASE"].present?
+      if Rails.env.test?
+        test_url_name = URI.parse(ENV["DATABASE_URL"]).path.delete_prefix("/") if ENV["DATABASE_URL"].present?
+        ENV.delete("DATABASE_URL") if ENV["RUTAHOY_TEST_DATABASE"].present? || !test_url_name.to_s.match?(/\Arutahoy_test(?:_[a-z0-9_]+)?\z/)
+      end
       ENV.delete("DATABASE_URL") if ENV["DB_HOST"].present? && !Rails.env.test?
     end
 

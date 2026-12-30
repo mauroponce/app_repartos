@@ -1,6 +1,4 @@
 <%= form_with model: [:admin, @product], data: { turbo_frame: "_top", controller: "product-container" }, class: "flex flex-col flex-1 min-h-0" do |f| %>
-  <%= hidden_field_tag :q, params[:q] if params[:q].present? %>
-  <%= hidden_field_tag :filter, params[:filter] if params[:filter].present? %>
   <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
     <% if @product.errors.any? %><div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber)"><%= @product.errors.full_messages.to_sentence %></div><% end %>
     <label class="rh-field"><span>Nombre del producto</span><%= f.text_field :name, required: true, maxlength: 100, autofocus: true, class: "rh-input" %></label>
@@ -20,9 +18,6 @@
       </label>
       <label class="rh-field" data-product-container-target="newName" hidden><span>Nombre del nuevo tipo</span>
         <%= text_field_tag "product[new_container_name]", params.dig(:product, :new_container_name), maxlength: 100, class: "rh-input", placeholder: "Ej.: Sifón" %>
-      </label>
-      <label class="rh-field" data-product-container-target="factor" hidden><span>Envases por unidad de venta</span>
-        <%= f.number_field :containers_per_unit, min: 1, step: 1, value: @product.containers_per_unit || 1, class: "rh-input" %>
       </label>
     <% end %>
   </div>

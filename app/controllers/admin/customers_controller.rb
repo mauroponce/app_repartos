@@ -236,6 +236,10 @@ module Admin
         candidates: candidates.map(&:to_h),
         locality_center: locality.coordinates
       }
+    rescue Geocoding::LocationiqClient::RateLimitError
+      render json: { error: "El buscador de domicilios está ocupado. Probá de nuevo en unos minutos o marcá el punto en el mapa." }, status: :service_unavailable
+    rescue Geocoding::LocationiqClient::TemporaryError
+      render json: { error: "No se pudo consultar el buscador de domicilios. Probá de nuevo o marcá el punto en el mapa." }, status: :service_unavailable
     end
 
     private
@@ -250,7 +254,7 @@ module Admin
       @province = @service_provinces.include?(selected) ? selected : current_company.province_name
       @localities = Locality.for_province(@province)
       @drivers = current_company.drivers.order(active: :desc, name: :asc)
-      @catalog_products = current_company.products.available.order(:position, :name).to_a if current_company.water_delivery?
+      @catalog_products = current_company.products.order(:position, :name).to_a if current_company.water_delivery?
       @container_types = current_company.returnable_container_types.order(:name, :id).to_a if current_company.water_delivery?
     end
 

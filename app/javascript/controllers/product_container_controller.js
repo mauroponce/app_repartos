@@ -1,7 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
-  static targets = ["selector", "newName", "factor"]
+  static targets = ["selector", "newName"]
 
   connect() { this.sync() }
 
@@ -13,12 +13,6 @@ export default class extends Controller {
       const input = this.newNameTarget.querySelector("input")
       input.disabled = selected !== "__new__"
       input.required = selected === "__new__"
-    }
-    if (this.hasFactorTarget) {
-      this.factorTarget.hidden = !selected
-      const input = this.factorTarget.querySelector("input")
-      input.disabled = !selected
-      if (selected && !input.value) input.value = "1"
     }
   }
 }

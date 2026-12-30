@@ -40,7 +40,7 @@ module ContainerBalances
       types = if type_id
         types.where(id: type_id)
       else
-        types.where(id: @company.products.where(active: true).where.not(returnable_container_type_id: nil)
+        types.where(id: @company.products.where.not(returnable_container_type_id: nil)
           .select(:returnable_container_type_id))
       end
       @company.customers.where(<<~SQL)

@@ -1,13 +1,10 @@
 module Admin
   class ProductsController < BaseController
     before_action :require_water_profile!
-    before_action :set_product, only: %i[edit update toggle_active]
+    before_action :set_product, only: %i[edit update]
 
     def index
-      @show_retired = params[:filter] == "retired"
-      scope = current_company.products.where(active: !@show_retired)
-      scope = scope.where("products.name ILIKE ?", "%#{ActiveRecord::Base.sanitize_sql_like(params[:q].strip)}%") if params[:q].present?
-      @products = scope.order(Arel.sql("LOWER(products.name) ASC, products.id ASC")).to_a
+      @products = current_company.products.order(Arel.sql("LOWER(products.name) ASC, products.id ASC")).to_a
     end
 
     def new
@@ -30,16 +27,8 @@ module Admin
       persist_product(:edit)
     end
 
-    def toggle_active
-      current_company.with_lock do
-        @product.reload
-        @product.update!(active: !@product.active?, retired_at: @product.active? ? Time.current : nil)
-      end
-      redirect_to admin_products_path(filter: @product.active? ? nil : "retired", q: params[:q]), notice: @product.active? ? "Producto disponible para vender." : "Producto retirado de la venta."
-    end
-
     def prices
-      @products = current_company.products.available.where.not(price: nil).order(:name)
+      @products = current_company.products.where.not(price: nil).order(:name)
       render layout: false if turbo_frame_request?
     end
 
@@ -47,7 +36,7 @@ module Admin
       if params[:bulk_percentage].present?
         percentage = Products::UpdateCatalog.percentage(params[:bulk_percentage])
         raise Products::UpdateCatalog::InvalidInput, "Ingresá un porcentaje distinto de cero." if percentage.zero?
-        @changes = current_company.products.available.where.not(price: nil).order(:name).map do |product|
+        @changes = current_company.products.where.not(price: nil).order(:name).map do |product|
           new_price = (product.price * (1 + percentage / 100)).round(2, BigDecimal::ROUND_HALF_UP)
           raise Products::UpdateCatalog::InvalidInput, "El precio supera el máximo permitido." if new_price > Products::UpdateCatalog::MAX_PRICE
           { product: product, old_price: product.price, new_price: new_price }
@@ -57,7 +46,7 @@ module Admin
       end
       selected = Array(params[:product_ids]).map(&:to_s).uniq
       raise Products::UpdateCatalog::InvalidInput, "Seleccioná al menos un producto." if selected.empty?
-      products = current_company.products.available.where(id: selected).index_by { |product| product.id.to_s }
+      products = current_company.products.where(id: selected).index_by { |product| product.id.to_s }
       raise ActiveRecord::RecordNotFound unless products.size == selected.size
 
       percentage = Products::UpdateCatalog.percentage(params[:percentage])
@@ -116,7 +105,7 @@ module Admin
     end
 
     def product_params
-      params.require(:product).permit(:name, :price, :sale_unit, :returnable_container_type_id, :containers_per_unit, :position)
+      params.require(:product).permit(:name, :price, :sale_unit, :returnable_container_type_id, :position)
     end
 
     def persist_product(template)
@@ -128,7 +117,7 @@ module Admin
         raise Products::UpdateCatalog::InvalidInput, "Ingresá el nombre del nuevo tipo de envase."
       end
       if @product.historical_key.present?
-        forbidden = attrs.slice(:sale_unit, :returnable_container_type_id, :containers_per_unit)
+        forbidden = attrs.slice(:sale_unit, :returnable_container_type_id)
         raise Products::UpdateCatalog::InvalidInput, "Los envases históricos no se pueden cambiar." if forbidden.present? || new_container_name.present?
       elsif attrs[:returnable_container_type_id].present?
         current_company.returnable_container_types.find(attrs[:returnable_container_type_id])
@@ -149,7 +138,7 @@ module Admin
     end
 
     def index_path
-      admin_products_path(q: params[:q], filter: params[:filter])
+      admin_products_path
     end
   end
 end

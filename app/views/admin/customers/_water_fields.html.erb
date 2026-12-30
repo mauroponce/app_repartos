@@ -10,19 +10,21 @@
 
 <%= render "admin/customers/customer_products", customer: customer %>
 
-<section class="pt-3 border-t space-y-2" style="border-color:var(--stroke)">
-  <h3 class="font-bold text-[13px]">Envases en poder del cliente</h3>
-  <% if customer.new_record? %>
-    <p class="text-[12px]" style="color:var(--muted)">Completá lo que sepas, incluso 0. Dejá vacío lo desconocido.</p>
-    <% @container_types.each do |type| %>
-      <label class="rh-field"><span><%= type.name %></span><%= number_field_tag "initial_containers[#{type.id}]", params.dig(:initial_containers, type.id.to_s), min: 0, step: 1, placeholder: "Desconocido", class: "rh-input" %></label>
+<details class="pt-3 border-t" style="border-color:var(--stroke)">
+  <summary class="font-bold text-[13px] cursor-pointer">Envases en poder del cliente</summary>
+  <div class="pt-2 space-y-2">
+    <% if customer.new_record? %>
+      <p class="text-[12px]" style="color:var(--muted)">Completá lo que sepas, incluso 0. Dejá vacío lo desconocido.</p>
+      <% @container_types.each do |type| %>
+        <label class="rh-field"><span><%= type.name %></span><%= number_field_tag "initial_containers[#{type.id}]", params.dig(:initial_containers, type.id.to_s), min: 0, step: 1, placeholder: "Desconocido", class: "rh-input" %></label>
+      <% end %>
+    <% else %>
+      <%= link_to "Ver saldos e historial de envases", water_balance_admin_customer_path(customer), class: "btn-link", data: { turbo_frame: "_top" } %>
     <% end %>
-  <% else %>
-    <%= link_to "Ver saldos e historial de envases", water_balance_admin_customer_path(customer), class: "btn-link", data: { turbo_frame: "_top" } %>
-  <% end %>
-  <label class="rh-field"><span>Observaciones sobre envases</span><%= text_area_tag "customer[container_note]", customer.container_note, rows: 2, maxlength: 500, class: "rh-input" %></label>
-  <small style="color:var(--muted)">La cantidad registrada indica posesión; no supone una deuda ni propiedad de la distribuidora.</small>
-</section>
+    <label class="rh-field"><span>Observaciones sobre envases</span><%= text_area_tag "customer[container_note]", customer.container_note, rows: 2, maxlength: 500, class: "rh-input" %></label>
+    <small style="color:var(--muted)">La cantidad registrada indica posesión; no supone una deuda ni propiedad de la distribuidora.</small>
+  </div>
+</details>
 
 <% if customer.new_record? %>
   <div data-water-customer-target="existing" <%= "hidden" unless incorporation == "existing" %> class="space-y-4">

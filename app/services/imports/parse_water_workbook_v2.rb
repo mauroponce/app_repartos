@@ -5,12 +5,14 @@ module Imports
   class ParseWaterWorkbookV2 < ParseWaterWorkbook
     HEADERS = {
       "CLIENTES" => [ "Código cliente", "Nombre", "Teléfono", "Calle", "Altura", "Localidad", "Detalles del domicilio", "Observaciones", "Deuda inicial", "Saldo a favor inicial" ],
-      "PRODUCTOS" => [ "Código producto", "Nombre", "Unidad de venta", "Precio en ARS", "Código tipo de envase", "Envases por unidad de venta", "Activo", "Identidad histórica" ],
+      "PRODUCTOS" => [ "Código producto", "Nombre", "Unidad de venta", "Precio en ARS", "Código tipo de envase", "Identidad histórica" ],
       "TIPOS_DE_ENVASE" => [ "Código tipo de envase", "Nombre", "Identidad histórica" ],
       "CONSUMOS_HABITUALES" => [ "Código cliente", "Código producto", "Cantidad habitual", "Precio especial en ARS" ],
       "ENVASES_INICIALES" => [ "Código cliente", "Código tipo de envase", "Cantidad inicial" ],
       "RECORRIDOS" => ROUTE_HEADERS
     }.freeze
+    LEGACY_PRODUCT_HEADERS = [ "Código producto", "Nombre", "Unidad de venta", "Precio en ARS", "Código tipo de envase", "Envases por unidad de venta", "Activo", "Identidad histórica" ].freeze
+    PREVIOUS_PRODUCT_HEADERS = [ "Código producto", "Nombre", "Unidad de venta", "Precio en ARS", "Código tipo de envase", "Activo", "Identidad histórica" ].freeze
     VERSION = "2".freeze
     MAX_FILE_SIZE = 5.megabytes
     MAX_ROWS = 10_000
@@ -75,6 +77,8 @@ module Imports
     def read_v2_sheet(workbook, name, headers)
       return read_sheet(workbook, name, headers) unless workbook.sheets.include?(name)
       sheet = workbook.sheet(name)
+      headers = LEGACY_PRODUCT_HEADERS if name == "PRODUCTOS" && sheet.row(1).map { |value| value.to_s.strip } == LEGACY_PRODUCT_HEADERS
+      headers = PREVIOUS_PRODUCT_HEADERS if name == "PRODUCTOS" && sheet.row(1).map { |value| value.to_s.strip } == PREVIOUS_PRODUCT_HEADERS
       return [] unless valid_size?(sheet, name)
       if sheet.last_column.to_i > headers.size
         error(name, 1, "Columnas", sheet.last_column, "La hoja contiene columnas adicionales.")
@@ -86,7 +90,7 @@ module Imports
           raw = sheet.cell(row[:row_number], index + 1)
           row[:data][field] = nil if raw.is_a?(String) && raw.strip.empty?
           if raw == true || raw == false
-            unless name == "PRODUCTOS" && field == "Activo"
+            unless name == "PRODUCTOS" && field == "Activo" && headers.include?("Activo")
               error(name, row[:row_number], field, raw, "No se admite un valor booleano en este campo.")
               row[:data][field] = nil
             end
@@ -189,16 +193,12 @@ module Imports
         end
         historical(row, sheet)
         amount(row, sheet, "Precio en ARS")
-        data["Activo"] = true
         container = reference(row, sheet, "Código tipo de envase", containers, "TIPOS_DE_ENVASE", required: false)
-        raw_count = data["Envases por unidad de venta"]
-        data["Envases por unidad de venta"] = integer(row, sheet, "Envases por unidad de venta", minimum: 1)
         next if data["Identidad histórica"].blank?
         incompatible_unit = data["Unidad de venta"].present? && data["Unidad de venta"] != "unit"
-        incompatible_count = raw_count.present? && data["Envases por unidad de venta"] != 1
         container_key = container&.dig(:data, "Identidad histórica")
         incompatible_container = container_key.present? && container_key != data["Identidad histórica"]
-        if incompatible_unit || incompatible_count || incompatible_container
+        if incompatible_unit || incompatible_container
           error(sheet, row[:row_number], "Identidad histórica", data["Identidad histórica"], "El producto histórico requiere unidad, un envase y un tipo con la misma identidad histórica.")
         end
       end

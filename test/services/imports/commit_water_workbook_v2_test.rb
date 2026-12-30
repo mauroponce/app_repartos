@@ -24,7 +24,6 @@ class Imports::CommitWaterWorkbookV2Test < ActiveSupport::TestCase
     approval.preview.products.each do |item|
       product = @company.products.find_by!(external_code: item[:proposed][:external_code])
       assert_equal item[:effective][:price], product.price
-      assert_equal item[:effective][:active], product.active
     end
     approval.preview.consumptions.each do |item|
       customer = @company.customers.find_by!(external_code: item[:references][:customer_code])

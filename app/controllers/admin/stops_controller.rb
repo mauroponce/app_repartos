@@ -22,7 +22,7 @@ module Admin
         return render json: { error: "Elegí un cliente activo." }, status: :not_found unless customer
 
         if params[:product_id].present?
-          product = current_company.products.where(active: true).find_by(id: params[:product_id])
+          product = current_company.products.find_by(id: params[:product_id])
           product = nil if product&.historical_key.present? && !current_company.water_catalog_only?
           return render json: { error: "Elegí un producto válido." }, status: :not_found unless product
 
@@ -116,7 +116,7 @@ module Admin
             @stop.stop_product_lines.create!(company: current_company, product: product, product_name: product.name,
               sale_unit: product.sale_unit, planned_quantity: quantity, unit_price: price,
               returnable_container_type: product.returnable_container_type,
-              containers_per_unit: product.returnable_container_type_id ? product.containers_per_unit : nil,
+              containers_per_unit: product.returnable_container_type_id ? 1 : nil,
               container_snapshot_known: true, operational: false, requested: true)
           end
           StopProductLines::PrepareAdditional.call(@stop)
@@ -209,7 +209,7 @@ module Admin
             @stop.stop_product_lines.create!(company: current_company, product: product, product_name: product.name,
               sale_unit: product.sale_unit, planned_quantity: quantity, unit_price: price,
               returnable_container_type_id: product.returnable_container_type_id,
-              containers_per_unit: product.returnable_container_type_id ? product.containers_per_unit : nil,
+              containers_per_unit: product.returnable_container_type_id ? 1 : nil,
               container_snapshot_known: true, operational: false, requested: true)
           end
           @stop.touch if product_changes.any? || new_product
@@ -682,7 +682,7 @@ module Admin
       if route && route.status != "draft" && params[:confirm_product_change] != "1"
         raise ArgumentError, "Confirmá el cambio: el repartidor puede tener una versión anterior descargada."
       end
-      available = current_company.products.where(active: true)
+      available = current_company.products
       available = available.where(historical_key: nil) unless stop.catalog_only?
       product = available.lock.find_by(id: id)
       raise ArgumentError, "Seleccioná un producto de esta empresa." unless product
@@ -712,7 +712,7 @@ module Admin
         unless quantity.match?(/\A\d{1,10}\z/) && quantity.to_i.between?(1, 2_147_483_647)
           raise ArgumentError, "Indicá una cantidad mayor que cero para el producto."
         end
-        available = current_company.products.where(active: true)
+        available = current_company.products
         available = available.where(historical_key: nil) unless current_company.water_catalog_only?
         product = available.find_by(id: id)
         raise ArgumentError, "Seleccioná un producto de esta empresa." unless product

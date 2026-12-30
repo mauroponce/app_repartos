@@ -105,7 +105,7 @@ module Planning
         configurations = @customer.customer_products.includes(:product).to_a
         current = stop.stop_product_lines.includes(:product).index_by(&:product_id)
         configurations.each do |entry|
-          next unless entry.product.active? && entry.usual_quantity
+          next unless entry.usual_quantity
 
           if (line = current.delete(entry.product_id))
             line.update!(planned_quantity: entry.usual_quantity) unless line.planned_quantity == entry.usual_quantity
@@ -115,7 +115,7 @@ module Planning
               sale_unit: product.sale_unit, planned_quantity: entry.usual_quantity,
               unit_price: product.price,
               returnable_container_type: product.returnable_container_type,
-              containers_per_unit: product.returnable_container_type_id ? product.containers_per_unit : nil,
+              containers_per_unit: product.returnable_container_type_id ? 1 : nil,
               container_snapshot_known: true, operational: false)
           end
         end

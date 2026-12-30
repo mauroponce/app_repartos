@@ -35,6 +35,47 @@ class DriverCustomerCreationTest < ActionDispatch::IntegrationTest
     assert_includes response.body, @driver.name
   end
 
+  test "modo solo recorridos permite alta y recurrencia pero oculta el catálogo comercial" do
+    @company.update!(driver_visit_only: true)
+    post session_path, params: { email_address: @driver.email_address, password: "password123" }
+    get driver_opportunities_path, as: :json
+    assert_response :success
+    catalog = response.parsed_body
+    assert catalog.dig("permissions", "customers")
+    assert catalog.dig("permissions", "recurrence")
+    assert_not catalog.dig("permissions", "sales")
+    assert_empty catalog.fetch("products")
+    assert_empty catalog.fetch("container_types")
+    assert catalog.fetch("customers").all? { |item| item["account_balance"].nil? }
+
+    creation = process("create_customer", customer_payload)
+    assert_equal "applied", creation.operation.status, creation.operation.error_message
+    schedule = process("create_schedule", { customer_id: creation.operation.customer.id,
+      weekday: Date.current.cwday, interval_weeks: 1, starts_on: Date.current.iso8601 })
+    assert_equal "applied", schedule.operation.status, schedule.operation.error_message
+    assert_equal 0, @company.water_account_entries.count
+    assert_equal 0, @company.water_payments.count
+  end
+
+  test "alta offline permite una visita puntual idempotente sin venta" do
+    @company.update!(driver_visit_only: true)
+    creation_id = SecureRandom.uuid
+    creation = process("create_customer", customer_payload, id: creation_id)
+    assert_equal "applied", creation.operation.status
+    visit_id = SecureRandom.uuid
+    payload = { customer_id: "local:#{creation_id}", customer_creation_operation_id: creation_id,
+      delivery_route_id: @route.id, scheduled_date: Date.current.iso8601 }
+    visit = process("create_visit", payload, id: visit_id)
+    assert_equal "applied", visit.operation.status, visit.operation.error_message
+    assert_equal @route, visit.operation.stop.delivery_route
+    assert_equal "pending", visit.operation.stop.status
+    assert visit.operation.stop.stop_product_lines.all? { |line| line.planned_quantity.zero? }
+    assert process("create_visit", payload, id: visit_id).idempotent_replay
+    assert_equal "rejected", process("create_visit", payload).operation.status
+    assert_equal 1, @company.stops.count
+    assert_equal 0, @company.water_account_entries.count
+  end
+
   test "alta sin coordenadas permite pedido futuro y venta posterior con precios predeterminados" do
     creation = process("create_customer", customer_payload)
     customer = creation.operation.customer
@@ -83,7 +124,7 @@ class DriverCustomerCreationTest < ActionDispatch::IntegrationTest
   test "primera venta de soda admite devoluciones sin saldo previo" do
     type = @company.returnable_container_types.create!(name: "Sifón")
     soda = @company.products.create!(name: "Soda", price: 1200, sale_unit: "unit",
-      returnable_container_type: type, containers_per_unit: 1)
+      returnable_container_type: type)
     creation = process("create_customer", customer_payload)
     customer = creation.operation.customer
     reference = { customer_creation_operation_id: creation.operation.operation_id,

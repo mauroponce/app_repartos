@@ -38,3 +38,13 @@ Prepará el perfil `PROFILE=water` con las mismas credenciales y restricciones d
 Con `PROFILE=general`, mostrá Clientes e importación, **Repartos / Mapa** para consultar la jornada preparada y resolver excepciones, cierre desde la PWA y **Repartos / Tabla** para resultados y rendición. La demo general incluye 150 clientes y cinco repartidores. Una visita puede agrupar remitos: el cobro pertenece a la visita y una entrega parcial con varios remitos requiere selección administrativa de los pendientes. Se puede generar una planilla con `DEMO_COMPANY_ID=<ID> bin/rails demo:deliveries_sample` y revisarla antes de confirmar.
 
 Usá perfiles de navegador separados y cerrá sesión sólo con la cola al día. Verificá login, mapas, jobs y cierres antes de cada reunión. El escenario ficticio no valida domicilios, calidad de importación ni pruebas de campo. Para reiniciar, seguí el procedimiento seguro anterior; en agua agregá `PROFILE=water` al volver a preparar.
+
+## Escenarios para pruebas piloto
+
+Usá el perfil ficticio de agua y ajustá sus permisos en Super Admin antes de cada recorrido; no cargues estos datos en cuentas reales.
+
+1. **Solo recorridos:** activá «solo organizar recorridos», conservá el alta de clientes y recorré la lista sin confirmar visitas. Cambiá la visita seleccionada, reabrí la PWA y comprobá que conserva la posición. Registrá excepciones y terminá con la confirmación conjunta de las visitas efectivamente realizadas.
+2. **Solo ventas:** desactivá «solo recorridos» y elegí «Registrar ventas». Mostrá la venta habitual con precios previstos y una venta modificada desde el cierre completo. No registres cobros ni devoluciones ficticias.
+3. **Ventas, cobros y envases:** elegí «Registrar ventas, cobros y envases». Mostrá una operación compacta con efectivo o transferencia y vacíos realmente retirados. Para pago mixto o cobro de deuda usá el cierre completo o la cobranza independiente autorizada.
+4. **Trabajo por excepciones:** con un repartidor que conoce su zona, usá navegación solo si hace falta. Registrá «No atendió» o «Volver más tarde» y comprobá que una visita seleccionada no aumenta el progreso confirmado.
+5. **Sin conexión:** abrí la hoja con señal, desconectá el dispositivo, guardá visitas y reconectá. Distinguí «Guardado en el teléfono» de la confirmación del servidor; una operación rechazada requiere revisión.

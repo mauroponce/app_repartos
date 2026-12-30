@@ -26,7 +26,7 @@ module CommercialOpportunities
             status: %w[delivered partially_delivered no_purchase not_delivered rescheduled] })
           .where(operational: true).where("stop_product_lines.delivered_quantity > 0")
           .pluck("stops.customer_id", "stops.id", "stops.scheduled_date", "stop_product_lines.product_id",
-            "stop_product_lines.product_name", "stop_product_lines.delivered_quantity", "products.active", "products.name")
+            "stop_product_lines.product_name", "stop_product_lines.delivered_quantity", "products.name")
           .group_by(&:first)
         upcoming = @company.stops.where(customer_id: ids, status: "pending", scheduled_date: @today..(@today + 14.days))
           .where("scheduled_date > :today OR delivery_route_id IS NULL", today: @today)
@@ -74,11 +74,11 @@ module CommercialOpportunities
       no_buy = visits.count { |visit| visit[2] > last_date && visit[3] == "no_purchase" }
       rescheduled = visits.count { |visit| visit[2] > last_date && visit[3] == "rescheduled" }
       products = lines.group_by { |line| line[3] }.transform_values { |items| items.sort_by { |line| [ line[2], line[1] ] } }
-      preferred = products.values.select { |items| items.last[6] }
+      preferred = products.values
         .max_by { |items| [ items.size, items.sum { |line| line[5] } ] }
       usual = preferred ? preferred.last(4).sum { |line| line[5] }.fdiv([ preferred.last(4).size, 1 ].max).round : nil
       product_id = preferred&.first&.[](3)
-      product_name = preferred&.first&.[](7)
+      product_name = preferred&.first&.[](6)
       result = []
       unless upcoming
         if days >= [ (median * 2.5).ceil, 21 ].max || no_buy >= 3
@@ -112,11 +112,11 @@ module CommercialOpportunities
           "Contactar para acordar una próxima entrega.", days, median) unless result.any? { |item| item[:kind] == "lapsed" }
       end
       products.each do |id, items|
-        next unless items.last[6] && items.map { |item| item[2] }.uniq.size >= 2
+        next unless items.map { |item| item[2] }.uniq.size >= 2
         next unless dates.last(2).none? { |date| items.any? { |item| item[2] == date } }
         next if days > median * 2
 
-        name = items.first[7]
+        name = items.first[6]
         result << entry("former_product", id, signature, latest_stop,
           "Compraba #{name} y no lo incluyó en sus últimas 2 compras.",
           "Consultar si vuelve a necesitar #{name}.", days, median)

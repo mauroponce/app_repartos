@@ -110,14 +110,17 @@
         <% route, driver = entry.values_at(:route, :driver) %>
         <% stops = route ? route.stops.reject { |stop| stop.status == 'skipped' } : [] %>
         <% resolved_stops = stops.count(&:closed?) %>
+        <% failed_stops = stops.count { |stop| stop.status == 'not_delivered' } %>
         <% selected = @panel_tab == 'driver' && (route ? @selected_route&.id == route.id : @selected_route.nil? && @selected_driver&.id == driver&.id) %>
-        <%= link_to admin_planning_path(date: @date, selection: (route ? "route:#{route.id}" : "driver:#{driver.id}"), search: params[:search], visit_status: params[:visit_status]), class: "rh-control-route #{'is-active' if selected}", aria: { current: (selected ? 'page' : nil) } do %>
-          <span class="rh-control-route-heading"><strong><span class="rh-control-dot" style="background:<%= route ? route.driver_color : driver.color %>"></span><%= entry[:label] %></strong><b class="rh-control-route-status"><%= route ? route.planning_status_label.sub('Pendiente de inicio', 'Por iniciar') : 'Sin recorrido' %></b></span>
-          <% if stops.any? %><small><%= resolved_stops.zero? ? "#{stops.size} #{stops.one? ? 'visita pendiente' : 'visitas pendientes'}" : "#{resolved_stops} de #{stops.size} resueltas" %></small><% end %>
-          <% if resolved_stops.positive? && resolved_stops < stops.size %><span class="rh-control-progress"><span style="width:<%= (100 * resolved_stops / stops.size) %>%;background:<%= route.driver_color %>"></span></span><% end %>
+        <%= link_to admin_planning_path(date: @date, selection: (route ? "route:#{route.id}" : "driver:#{driver.id}"), search: params[:search], visit_status: params[:visit_status]), class: "rh-control-route rh-control-route--driver #{'is-active' if selected}", aria: { current: (selected ? 'page' : nil) } do %>
+          <span class="rh-control-route-heading"><strong><span class="rh-control-dot" style="background:<%= route ? route.driver_color : driver.color %>"></span><%= entry[:label] %></strong><b class="rh-control-route-status rh-control-route-status--<%= route&.status || 'none' %>"><%= route ? { 'draft' => 'Borrador', 'published' => 'Publicada' }.fetch(route.status, DeliveryRoute::STATUS_LABELS.fetch(route.status)) : 'Sin recorrido' %></b></span>
+          <% if stops.any? %>
+            <small class="rh-control-route-metrics"><span><%= resolved_stops %>/<%= stops.size %> resueltas</span><span><%= stops.count { |stop| stop.status == 'pending' } %> pendientes</span></small>
+            <span class="rh-control-progress rh-control-route-progress"><span style="width:<%= (100 * (resolved_stops - failed_stops) / stops.size) %>%;background:<%= route.driver_color %>"></span><span style="width:<%= (100 * failed_stops / stops.size) %>%;background:var(--amber)"></span></span>
+          <% end %>
           <% if pending_reconciliations.include?(route) %><small style="color:var(--amber);">Rendición pendiente<% if route.expected_cash.positive? %> · Efectivo <%= current_company.water_delivery? ? water_amount(route.expected_cash) : format_ars(route.expected_cash) %><% end %></small><% end %>
           <% if reconciliation_reviews.include?(route) %><small style="color:var(--amber);">Rendición para revisar</small><% elsif route&.route_reconciliation %><small>Rendida<%= " · Diferencia documentada" if route.route_reconciliation.difference.to_d != 0 || route.route_reconciliation.load_snapshot.fetch("differences", []).any? %></small><% end %>
-          <% if route&.estimated_distance_km && stops.any? %><small><%= route.estimated_distance_km.round(1) %> km previstos</small><% end %>
+          <% if route && stops.any? && (route.estimated_distance_km || route.estimated_finish_time.present?) %><small class="rh-control-route-estimate"><% if route.estimated_distance_km %><%= number_with_precision(route.estimated_distance_km, precision: 1, separator: ",", delimiter: ".") %> km est.<% end %><% if route.estimated_distance_km && route.estimated_finish_time.present? %> · <% end %><% if route.estimated_finish_time.present? %>Fin est. <%= route.estimated_finish_time %><% end %></small><% end %>
           <% if driver && @absences.any? { |a| a.driver_id == driver.id } %><small style="color:var(--amber)">Ausente</small><% end %>
         <% end %>
       <% end %>

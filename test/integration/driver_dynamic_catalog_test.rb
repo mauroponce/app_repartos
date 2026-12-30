@@ -12,14 +12,14 @@ class DriverDynamicCatalogTest < ActionDispatch::IntegrationTest
     @p20 = @company.products.find_by!(historical_key: "water_20l")
     @p12 = @company.products.find_by!(historical_key: "water_12l")
     @type = @company.returnable_container_types.create!(name: "Sifón")
-    @pack = @company.products.create!(name: "Soda pack", price: 800, sale_unit: "pack", returnable_container_type: @type, containers_per_unit: 6)
+    @pack = @company.products.create!(name: "Soda pack", price: 800, sale_unit: "pack", returnable_container_type: @type)
     @customer.customer_products.create!(company: @company, product: @pack, special_price: 700, usual_quantity: 1)
     post session_path, params: { email_address: @driver.email_address, password: "Password123!" }
   end
 
   test "snapshot carries catalog prices and frozen prices without activating additional products" do
     StopProductLines::PrepareAdditional.call(@stop)
-    @pack.update!(price: 999, containers_per_unit: 3)
+    @pack.update!(price: 999)
     get driver_today_path(date: Date.current), as: :json
     assert_response :success
     data = response.parsed_body.fetch("routes").first.fetch("stops").first.fetch("dynamic_catalog")
@@ -31,7 +31,7 @@ class DriverDynamicCatalogTest < ActionDispatch::IntegrationTest
     assert_equal 1, historical["planned_quantity"]
     extra = data["products"].find { |p| p["id"] == @pack.id }
     assert_equal "800.0", extra["unit_price"]
-    assert_equal 6, extra["containers_per_unit"]
+    assert_equal 1, extra["containers_per_unit"]
     assert_equal 1, extra["planned_quantity"]
     assert_not extra["available_for_delivery"]
     container = data["container_types"].find { |c| c["id"] == @type.id }
@@ -134,6 +134,37 @@ class DriverDynamicCatalogTest < ActionDispatch::IntegrationTest
     assert_empty @customer.water_account_entries.where(kind: "sale")
   end
 
+  test "deshacer sin compra rápido reabre solo el cierre sin hechos comerciales" do
+    source_id = SecureRandom.uuid
+    params = close_params(source_id)
+    params[:payload].merge!(status: "no_purchase", product_lines: [], quick_no_purchase: true)
+    post driver_sync_operations_path, params: params, as: :json
+    assert_response :success
+    assert_equal "no_purchase", @stop.reload.status
+    assert_equal 0, @stop.water_account_entries.count
+    correction = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "reopen_visit",
+      payload: { stop_id: @stop.id, source_operation_id: source_id }
+    }).call
+    assert_equal "applied", correction.operation.status, correction.operation.error_message
+    assert_equal "pending", @stop.reload.status
+  end
+
+  test "deshacer sin compra rechaza un cierre con devolución de envases" do
+    source_id = SecureRandom.uuid
+    params = close_params(source_id)
+    params[:payload].merge!(status: "no_purchase", product_lines: [], quick_no_purchase: true,
+      container_returns: [ { container_type_id: @p20.returnable_container_type_id, quantity: 1 } ])
+    post driver_sync_operations_path, params: params, as: :json
+    assert_response :success
+    correction = DriverSync::ProcessOperation.new(user: @driver, params: {
+      operation_id: SecureRandom.uuid, action: "reopen_visit",
+      payload: { stop_id: @stop.id, source_operation_id: source_id }
+    }).call
+    assert_equal "conflict", correction.operation.status
+    assert_equal "no_purchase", @stop.reload.status
+  end
+
   test "later general and special prices do not recalculate the visit" do
     params = close_params(SecureRandom.uuid)
     @company.update!(water_price_20l: 1500)
@@ -154,6 +185,39 @@ class DriverDynamicCatalogTest < ActionDispatch::IntegrationTest
     assert_equal "900", operation.payload["product_lines"].first["unit_price"]
     assert_empty @customer.water_account_entries
     assert_empty @customer.water_container_movements
+  end
+
+  test "cambios de productos, asignación y estado no aplican una operación abierta" do
+    cases = {
+      products: -> { @stop.update!(water_planned_20l: 2) },
+      assignment: -> { other = @company.users.create!(name: "Suplente", email_address: "replacement-#{SecureRandom.hex(4)}@test.com", password: "password123", role: "driver"); @route.update!(driver: other) },
+      status: -> { @stop.update!(status: "visited", completed_at: Time.current, closed_by: @driver) }
+    }
+    cases.each do |kind, change|
+      original = close_params(SecureRandom.uuid)
+      change.call
+      post driver_sync_operations_path, params: original, as: :json
+      assert_response :unprocessable_entity, kind
+      assert_includes %w[conflict rejected], response.parsed_body["status"], kind
+      assert_empty @customer.water_account_entries, kind
+      @route.update!(driver: @driver) if kind == :assignment
+      @stop.update!(status: "pending", completed_at: nil, closed_by: nil) if kind == :status
+    end
+  end
+
+  test "solo ventas rechaza cobros y devoluciones en visitas" do
+    @company.update!(driver_operation_mode: "sale_only")
+    payment = close_params(SecureRandom.uuid)
+    payment[:payload][:payments] = { cash: "500" }
+    post driver_sync_operations_path, params: payment, as: :json
+    assert_response :unprocessable_entity
+    assert_equal "rejected", response.parsed_body["status"]
+    returns = close_params(SecureRandom.uuid)
+    returns[:payload][:container_returns] = [ { container_type_id: @p20.returnable_container_type_id, quantity: 1 } ]
+    post driver_sync_operations_path, params: returns, as: :json
+    assert_response :unprocessable_entity
+    assert_equal "rejected", response.parsed_body["status"]
+    assert_equal "pending", @stop.reload.status
   end
 
   test "una operación histórica previa sigue disponible después de activar la empresa" do

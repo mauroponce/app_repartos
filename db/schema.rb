@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_120500) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_141000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -116,6 +116,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_120500) do
     t.boolean "water_catalog_only", default: false, null: false
     t.text "support_summary"
     t.boolean "driver_visit_only", default: false, null: false
+    t.string "driver_operation_mode", default: "operation", null: false
     t.index ["demo"], name: "index_companies_on_single_demo", unique: true, where: "(demo = true)"
     t.index ["depot_locality_id"], name: "index_companies_on_depot_locality_id"
     t.check_constraint "NOT commercial_suggestions_enabled OR business_type::text = 'water_delivery'::text", name: "companies_commercial_suggestions_water_only"
@@ -125,6 +126,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_120500) do
     t.check_constraint "commercial_min_purchases >= 4 AND commercial_min_purchases <= 8", name: "companies_commercial_min_purchases_valid"
     t.check_constraint "default_departure_time::text ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text AND default_service_minutes >= 0 AND default_service_minutes <= 240", name: "companies_valid_routing_defaults"
     t.check_constraint "depot_latitude IS NULL AND depot_longitude IS NULL OR depot_latitude IS NOT NULL AND depot_longitude IS NOT NULL AND depot_latitude >= '-90'::integer::numeric AND depot_latitude <= 90::numeric AND depot_longitude >= '-180'::integer::numeric AND depot_longitude <= 180::numeric", name: "companies_valid_depot_coordinates"
+    t.check_constraint "driver_operation_mode::text = ANY (ARRAY['sale_only'::character varying, 'operation'::character varying]::text[])", name: "companies_driver_operation_mode_valid"
     t.check_constraint "load_control_mode::text = ANY (ARRAY['off'::character varying, 'informative'::character varying, 'strict'::character varying]::text[])", name: "companies_valid_load_control_mode"
     t.check_constraint "report_email_frequency::text = ANY (ARRAY['daily'::character varying, 'weekly'::character varying]::text[])", name: "companies_report_frequency_valid"
     t.check_constraint "report_email_hour >= 0 AND report_email_hour <= 23", name: "companies_report_hour_valid"
@@ -600,14 +602,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_120500) do
     t.string "name", null: false
     t.decimal "price", precision: 12, scale: 2
     t.string "sale_unit", default: "unit", null: false
-    t.boolean "active", default: true, null: false
     t.integer "position", default: 0, null: false
     t.string "historical_key"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.integer "containers_per_unit", default: 1, null: false
     t.string "external_code"
-    t.datetime "retired_at"
     t.index ["company_id", "external_code"], name: "index_products_on_company_and_external_code", unique: true, where: "(external_code IS NOT NULL)"
     t.index ["company_id", "historical_key"], name: "index_products_on_company_id_and_historical_key", unique: true
     t.index ["company_id", "id"], name: "index_products_on_company_id_and_id", unique: true
@@ -615,7 +614,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_120500) do
     t.index ["company_id", "returnable_container_type_id"], name: "index_products_on_company_and_container_type"
     t.index ["company_id"], name: "index_products_on_company_id"
     t.check_constraint "\"position\" >= 0", name: "products_nonnegative_position"
-    t.check_constraint "containers_per_unit > 0", name: "products_positive_container_factor"
     t.check_constraint "historical_key IS NULL OR (historical_key::text = ANY (ARRAY['water_20l'::character varying, 'water_12l'::character varying]::text[]))", name: "products_valid_historical_key"
     t.check_constraint "length(TRIM(BOTH FROM name)) > 0", name: "products_name_present"
     t.check_constraint "price IS NULL OR price >= 0::numeric", name: "products_nonnegative_price"
@@ -1125,7 +1123,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_120500) do
     t.index ["resolved_by_id"], name: "index_sync_operations_on_resolved_by_id"
     t.index ["stop_id"], name: "index_sync_operations_on_stop_id"
     t.index ["user_id"], name: "index_sync_operations_on_user_id"
-    t.check_constraint "action::text = ANY (ARRAY['close_stop'::character varying, 'confirm_visit'::character varying, 'reopen_visit'::character varying, 'postpone_stop'::character varying, 'cancel_postponement'::character varying, 'start_route'::character varying, 'finish_route'::character varying, 'create_order'::character varying, 'create_sale'::character varying, 'collect_payment'::character varying, 'create_customer'::character varying, 'create_schedule'::character varying, 'replenish_load'::character varying, 'mark_commercial_opportunity'::character varying]::text[])", name: "sync_operations_valid_action"
+    t.check_constraint "action::text = ANY (ARRAY['close_stop'::character varying, 'confirm_visit'::character varying, 'reopen_visit'::character varying, 'postpone_stop'::character varying, 'cancel_postponement'::character varying, 'start_route'::character varying, 'finish_route'::character varying, 'create_order'::character varying, 'create_sale'::character varying, 'collect_payment'::character varying, 'create_customer'::character varying, 'create_schedule'::character varying, 'create_visit'::character varying, 'replenish_load'::character varying, 'mark_commercial_opportunity'::character varying]::text[])", name: "sync_operations_valid_action"
     t.check_constraint "status::text = ANY (ARRAY['applied'::character varying::text, 'conflict'::character varying::text, 'rejected'::character varying::text])", name: "sync_operations_valid_status"
   end
 

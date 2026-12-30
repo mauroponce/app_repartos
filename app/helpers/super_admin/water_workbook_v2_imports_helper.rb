@@ -2,8 +2,8 @@ module SuperAdmin::WaterWorkbookV2ImportsHelper
   FIELD_LABELS = {
     external_code: "Código", name: "Nombre", phone: "Teléfono", street: "Calle", street_number: "Altura",
     address_details: "Detalles del domicilio", notes: "Observaciones", locality_id: "Localidad",
-    sale_unit: "Unidad de venta", price: "Precio", active: "Activo", historical_key: "Identidad histórica",
-    containers_per_unit: "Envases por unidad", returnable_container_type_id: "Tipo de envase",
+    sale_unit: "Unidad de venta", price: "Precio", historical_key: "Identidad histórica",
+    returnable_container_type_id: "Tipo de envase",
     returnable_container_type_code: "Código tipo de envase", usual_quantity: "Cantidad habitual",
     special_price: "Precio especial", amount: "Importe", known: "Apertura conocida", quantity: "Cantidad",
     weekday: "Día", usual_driver_id: "Repartidor", interval_weeks: "Frecuencia", starts_on: "Inicio",

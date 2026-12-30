@@ -8,7 +8,7 @@ module Products
         end
         company.products.find_or_create_by!(historical_key: key) do |product|
           product.assign_attributes(name: "Bidón de agua de #{size} L", price: company.public_send("water_price_#{size}l"),
-            active: true, position: position, returnable_container_type: container)
+            position: position, returnable_container_type: container)
         end
       end
     end
@@ -16,7 +16,7 @@ module Products
     def self.sync!(company)
       [ 20, 12 ].each do |size|
         company.products.where(historical_key: "water_#{size}l").update_all(
-          price: company.public_send("water_price_#{size}l"), active: true, updated_at: Time.current
+          price: company.public_send("water_price_#{size}l"), updated_at: Time.current
         )
       end
     end

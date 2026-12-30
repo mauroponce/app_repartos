@@ -64,7 +64,7 @@
       <% end %>
 
       <% if stop.new_record? && current_company.water_delivery? && current_company.dynamic_delivery_enabled? %>
-        <% products = current_company.products.where(active: true) %>
+        <% products = current_company.products %>
         <% products = products.where(historical_key: nil) unless catalog_only_visit %>
         <div class="rh-card p-3 space-y-2">
           <div data-visit-form-target="productRows" class="space-y-2">
@@ -84,7 +84,7 @@
 
       <% if current_company.water_delivery? && stop.persisted? && stop.dynamic_delivery_required? %>
         <% prepared = stop.stop_product_lines.includes(:product).select { |line| !line.operational? && (stop.catalog_only? || line.product.historical_key.blank?) } %>
-        <% available_products = current_company.products.where(active: true).where.not(id: stop.stop_product_lines.select(:product_id)) %>
+        <% available_products = current_company.products.where.not(id: stop.stop_product_lines.select(:product_id)) %>
         <% available_products = available_products.where(historical_key: nil) unless stop.catalog_only? %>
         <% available_products = available_products.order(:position, :name) %>
         <% if prepared.any? %>

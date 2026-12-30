@@ -71,7 +71,6 @@ Rails.application.routes.draw do
     patch "oportunidades/:id", to: "commercial_opportunities#update", as: :commercial_opportunity
     get "repartos", to: "planning#show", as: :planning
     resources :products, path: "productos", only: %i[index new create edit update] do
-      patch :toggle_active, on: :member, path: "disponibilidad"
       collection do
         get :prices, path: "precios"
         post :preview_prices, path: "precios/revisar"

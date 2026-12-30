@@ -13,7 +13,7 @@ module DriverSync
     def call
       op_id = @params["operation_id"].to_s.strip
       raise ArgumentError, "operation_id es obligatorio" if op_id.blank?
-      requires_uuid = %w[confirm_visit reopen_visit postpone_stop cancel_postponement create_order create_sale collect_payment create_customer create_schedule replenish_load mark_commercial_opportunity].include?(@params["action"].to_s) ||
+      requires_uuid = %w[confirm_visit reopen_visit postpone_stop cancel_postponement create_order create_sale collect_payment create_customer create_schedule create_visit replenish_load mark_commercial_opportunity].include?(@params["action"].to_s) ||
         (@params["payload"].is_a?(Hash) && @params["payload"]["payload_version"] == 3)
       if requires_uuid && !op_id.match?(/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i)
         raise ArgumentError, "operation_id debe ser un UUID válido"
@@ -41,7 +41,7 @@ module DriverSync
 
         if @company.driver_visit_only? && (
           action == "close_stop" && !visit_only_exception?(payload) ||
-          %w[create_order create_sale collect_payment create_customer create_schedule replenish_load mark_commercial_opportunity].include?(action)
+          %w[create_order create_sale collect_payment replenish_load mark_commercial_opportunity].include?(action)
         )
           sync_op.status = "rejected"
           sync_op.error_message = "La empresa solo registra visitas. Actualizá la jornada."
@@ -72,6 +72,8 @@ module DriverSync
           DriverSync::CreateCustomer.new(company: @company, user: @user, sync_operation: sync_op, payload: payload).call
         when "create_schedule"
           DriverSync::CreateSchedule.new(company: @company, user: @user, sync_operation: sync_op, payload: payload).call
+        when "create_visit"
+          DriverSync::CreateVisit.new(company: @company, user: @user, sync_operation: sync_op, payload: payload).call
         when "replenish_load"
           apply_replenish_load(sync_op, payload)
         when "mark_commercial_opportunity"
@@ -108,6 +110,13 @@ module DriverSync
           PrepareDeliveryDayJob.perform_later(@company.id, Time.current.in_time_zone(@company.time_zone).to_date.iso8601)
         end
       end
+      if !result.idempotent_replay && result.operation.action == "create_visit" && result.operation.status == "applied"
+        begin
+          Planning::RefreshRoutes.call(routes: [ result.operation.delivery_route ], inserted_stops: [ result.operation.stop ])
+        rescue StandardError => e
+          Rails.error.report(e, handled: true, context: { sync_operation_id: result.operation.id })
+        end
+      end
       schedule_report_refresh(result.operation) unless result.idempotent_replay
 
       result
@@ -118,7 +127,8 @@ module DriverSync
     rescue ActiveRecord::RecordInvalid, ActiveRecord::RangeError, Water::RecordPayment::InvalidPayment, Water::RecordSale::InvalidSale,
       Water::ApplyClosure::Conflict, DriverSync::CreateOpportunity::InvalidOpportunity,
       DriverSync::CollectPayment::InvalidCollection, DriverSync::CreateCustomer::InvalidCustomer,
-      DriverSync::CreateSchedule::InvalidSchedule, Water::RecordRouteLoad::InvalidLoad, OpportunityRejected => e
+      DriverSync::CreateSchedule::InvalidSchedule, DriverSync::CreateVisit::InvalidVisit,
+      Water::RecordRouteLoad::InvalidLoad, OpportunityRejected => e
       rejected_op = @company.sync_operations.new(
         user: @user,
         operation_id: op_id,
@@ -157,6 +167,11 @@ module DriverSync
     end
 
     def apply_confirm_visit(sync_op, payload, client_time)
+      unless @company.driver_visit_only?
+        sync_op.status = "rejected"
+        sync_op.error_message = "Esta empresa requiere registrar el resultado de cada visita."
+        return
+      end
       stop = @company.stops.find_by(id: payload["stop_id"])
       unless stop
         sync_op.status = "rejected"
@@ -219,20 +234,30 @@ module DriverSync
       end
       route.lock!
       source = @company.sync_operations.find_by(operation_id: payload["source_operation_id"]) if payload["source_operation_id"].present?
+      source_is_visit = source&.action == "confirm_visit"
+      source_is_empty_no_purchase = source&.action == "close_stop" && source.payload["status"] == "no_purchase" &&
+        source.payload["quick_no_purchase"] == true
       if payload["source_operation_id"].present? && !(source&.user_id == @user.id && source&.stop_id == stop.id &&
-          source.action == "confirm_visit" && source.status == "applied")
+          (source_is_visit || source_is_empty_no_purchase) && source.status == "applied")
         sync_op.status = "conflict"
         sync_op.error_message = "La visita original no pudo confirmarse. Revisá la jornada."
         return
       end
       expected_version = source ? source.payload["result_visit_version"].to_s : payload["visit_version"].to_s
-      if stop.status != "visited" || route.status == "cancelled" || route.route_reconciliation.present? ||
+      empty_no_purchase = stop.status == "no_purchase" && source_is_empty_no_purchase &&
+        stop.water_delivered_20l.zero? && stop.water_delivered_12l.zero? &&
+        stop.water_returned_20l.zero? && stop.water_returned_12l.zero? &&
+        stop.stop_product_lines.where("delivered_quantity > 0").none? &&
+        stop.water_payments.none? && stop.water_account_entries.none? &&
+        stop.water_container_movements.none? && stop.stop_evidences.none? && stop.incidents.none?
+      if !(stop.status == "visited" || empty_no_purchase) || route.status == "cancelled" || route.route_reconciliation.present? ||
           expected_version != stop.updated_at.iso8601(6)
         sync_op.status = "conflict"
         sync_op.error_message = "La visita cambió o el recorrido ya fue rendido. Pedí la corrección a administración."
         return
       end
-      stop.update!(status: "pending", completed_at: nil, closed_by: nil)
+      stop.update!(status: "pending", completed_at: nil, closed_by: nil, failure_reason: nil,
+        rescheduled_to_date: nil)
       if route.status == "completed"
         route.update!(status: "in_progress", completed_at: nil)
         route.record_event!(kind: "stop_corrected", description: "Visita reabierta por #{@user.name}", actor: @user)
@@ -570,7 +595,16 @@ module DriverSync
       end
 
       if @company.water_delivery?
+        if @company.driver_operation_mode == "sale_only" && (
+            (payload["payments"] || {}).values.any? { |value| nonzero_visit_only_value?(value) } ||
+            %w[water_returned_20l water_returned_12l].any? { |key| nonzero_visit_only_value?(payload[key]) } ||
+            Array(payload["container_returns"]).any? { |item| nonzero_visit_only_value?(item["quantity"]) })
+          sync_op.status = "rejected"
+          sync_op.error_message = "La empresa solo registra ventas en las visitas. Actualizá la jornada."
+          return
+        end
         apply_water_visit(sync_op, stop, route, payload, client_time, new_status, rescheduled_date)
+        sync_op.payload = payload.merge("result_visit_version" => stop.reload.updated_at.iso8601(6)) if sync_op.status == "applied"
         return
       end
 
