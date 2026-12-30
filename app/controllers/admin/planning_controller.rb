@@ -71,6 +71,11 @@ module Admin
         @selected_route ? "route:#{@selected_route.id}" : (@selected_driver ? "driver:#{@selected_driver.id}" : nil)
       end
       @assign_target_options = build_assign_target_options
+      @assign_targets = @assign_target_options.map do |label, value|
+        driver = value.start_with?("route:") ? @routes.find { |route| route.id == value.delete_prefix("route:").to_i }&.driver :
+          @active_drivers.find { |candidate| candidate.id == value.delete_prefix("driver:").to_i }
+        { label: label, value: value, color: driver&.color }
+      end
 
       assigned_stops = @routes.flat_map { |r| r.stops.reject { |s| s.status == "skipped" } }
       all_day_stops = assigned_stops + @unassigned_stops
@@ -91,7 +96,7 @@ module Admin
       @blocked_routes = @publication_errors.select { |_, errors| errors.any? }
 
       @visible_routes = @panel_tab == "driver" ? (@selected_route ? [ @selected_route ] : []) : @routes
-      @visible_unassigned_stops = @panel_tab == "all" ? @unassigned_stops : []
+      @visible_unassigned_stops = @panel_tab == "all" || @selected_route.nil? ? @unassigned_stops : []
       @day_totals = DeliveryRoute.build_day_totals(@visible_routes)
       @global_day_totals = @panel_tab == "all" ? @day_totals : DeliveryRoute.build_day_totals(@routes)
       @pending_day_transfers = current_company.water_delivery? && @routes.any? &&
@@ -227,9 +232,9 @@ module Admin
         [ label, "route:#{route.id}" ]
       end
 
-      editable_driver_ids = editable_routes.filter_map(&:driver_id).to_set
+      routed_driver_ids = @routes.filter_map(&:driver_id).to_set
       @active_drivers.each do |driver|
-        next if editable_driver_ids.include?(driver.id)
+        next if routed_driver_ids.include?(driver.id)
         options << [ driver.name, "driver:#{driver.id}" ]
       end
       options
@@ -268,8 +273,9 @@ module Admin
                 address: stop.customer.full_address,
                 location_status: stop.customer.location_status,
                 status: stop.status,
-                time_window: stop.effective_time_window_label,
+                time_window: stop.time_window_mode == "any" ? nil : stop.effective_time_window_label,
                 eta: stop.estimated_arrival_time,
+                assignment: map_assignment(stop, route),
                 details: map_stop_details(stop),
                 out_of_window: stop.out_of_window,
                 lat: stop.customer.latitude.to_f,
@@ -278,15 +284,17 @@ module Admin
             end.compact
           }
         end,
-        unassigned: (@panel_tab == "all" ? @unassigned_stops : []).filter_map do |stop|
+        unassigned: (@panel_tab == "all" || @selected_route.nil? ? @unassigned_stops : []).filter_map do |stop|
           next unless stop.customer.located?
           {
             id: stop.id,
+            status: stop.status,
             name: stop.customer.display_name,
             address: stop.customer.full_address,
             location_status: stop.customer.location_status,
-            time_window: stop.effective_time_window_label,
+            time_window: stop.time_window_mode == "any" ? nil : stop.effective_time_window_label,
             usual_driver: stop.planning_usual_driver&.name,
+            assignment: map_assignment(stop, nil),
             details: map_stop_details(stop),
             lat: stop.customer.latitude.to_f,
             lon: stop.customer.longitude.to_f
@@ -311,6 +319,23 @@ module Admin
         remito: stop.remito_number,
         notes: stop.notes,
         failure_reason: Stop::FAILURE_REASONS[stop.failure_reason]
+      }
+    end
+
+    def map_assignment(stop, route)
+      editable = stop.status == "pending" && (route.nil? || route.editable? || route.status == "in_progress")
+      revisit_targets = stop.pending_revisit? ? @revisit_routes.map { |candidate| { label: candidate.display_name, value: "route:#{candidate.id}", color: candidate.driver_color } } : []
+      current_target = route ? [ { label: route.display_name, value: "route:#{route.id}", color: route.driver_color } ] : []
+      {
+        current: route ? "route:#{route.id}" : "",
+        driver: route&.driver&.name || "Sin asignar",
+        color: route&.driver_color,
+        editable: editable,
+        targets: editable ? (@assign_targets + revisit_targets + current_target).uniq { |target| target[:value] } : [],
+        from_tracking: stop.pending_revisit?,
+        url: assign_admin_stop_path(stop),
+        edit_url: edit_admin_stop_path(stop),
+        skip_url: skip_admin_stop_path(stop)
       }
     end
   end

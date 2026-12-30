@@ -180,7 +180,7 @@ module Admin
           (params[:assign_target].to_s.start_with?("route:", "driver:") || params[:delivery_route_id].present?)
       end
       if new_route.nil? && (params[:assign_target].to_s.start_with?("route:", "driver:") || params[:delivery_route_id].present?)
-        redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: old_route&.id),
+        redirect_to planning_return_path || admin_planning_path(date: @stop.scheduled_date, route_id: old_route&.id),
           alert: "La ruta de destino no está disponible para esta fecha."
         return
       end
@@ -191,21 +191,28 @@ module Admin
 
       tab = params[:tab].presence
       target_route_id = tab == "all" ? nil : (new_route&.id || old_route&.id)
-      destination = params[:from_tracking] == "1" ? admin_tracking_path(date: @stop.scheduled_date) :
+      destination = planning_return_path || (params[:from_tracking] == "1" ? admin_tracking_path(date: @stop.scheduled_date) :
         admin_planning_path(date: @stop.scheduled_date, tab: tab, route_id: target_route_id)
+      )
       redirect_to destination,
-        notice: new_route ? "Parada asignada a #{new_route.display_name}." : "Parada quitada de la ruta."
+        notice: new_route ? "Visita asignada a #{new_route.display_name}." : "Visita sin asignar."
     rescue ActiveRecord::RecordInvalid => e
-      redirect_to admin_planning_path(date: @stop.scheduled_date), alert: e.record.errors.full_messages.to_sentence
+      redirect_to planning_return_path || admin_planning_path(date: @stop.scheduled_date), alert: e.record.errors.full_messages.to_sentence
     end
 
     def bulk_assign
       date = parse_scheduled_date(params[:date])
       stop_ids = Array(params[:stop_ids]).map(&:to_i).uniq
-      stops = current_company.stops.for_date(date).where(id: stop_ids).includes(:delivery_route).to_a
+      stops = current_company.stops.for_date(date).where(id: stop_ids).includes(:delivery_route, :customer).to_a
+      missing_ids = stop_ids - stops.map(&:id)
+      if missing_ids.any?
+        redirect_to planning_return_path || admin_planning_path(date: date, tab: "all"),
+          alert: "No se asignó ninguna visita. Las visitas #{missing_ids.join(', ')} ya no están disponibles para esta jornada."
+        return
+      end
 
       if stops.empty?
-        redirect_to admin_planning_path(date: date, tab: "all"),
+        redirect_to planning_return_path || admin_planning_path(date: date, tab: "all"),
           alert: "Seleccioná al menos una parada y un repartidor de destino."
         return
       end
@@ -214,9 +221,10 @@ module Admin
       ActiveRecord::Base.transaction do
         current_company.lock! if current_company.water_delivery?
         stops.sort_by(&:id).each(&:lock!)
-        if stops.any? { |stop| stop.closed? || stop.status != "pending" && stop.status != "skipped" }
-          stops.first.errors.add(:base, "Una visita cambió de estado; actualizá la planificación antes de reasignar el lote.")
-          raise ActiveRecord::RecordInvalid.new(stops.first)
+        invalid_stops = stops.select { |stop| stop.closed? || stop.status != "pending" && stop.status != "skipped" }
+        if invalid_stops.any?
+          invalid_stops.first.errors.add(:base, "No se asignó ninguna visita. Cambiaron de estado: #{invalid_stops.map { |stop| "#{stop.customer.display_name} (#{stop.id})" }.join(', ')}.")
+          raise ActiveRecord::RecordInvalid.new(invalid_stops.first)
         end
         target_route = resolve_target_route(date)
         unless target_route
@@ -239,10 +247,10 @@ module Admin
       affected_routes.uniq(&:id).each(&:recalculate_estimates!)
       DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: target_route)
 
-      redirect_to admin_planning_path(date: date, tab: "all"),
+      redirect_to planning_return_path || admin_planning_path(date: date, tab: "all"),
         notice: "Se asignaron #{stops.size} parada(s) a #{target_route.display_name}."
     rescue ActiveRecord::RecordInvalid => e
-      redirect_to admin_planning_path(date: date, tab: "all"), alert: e.record.errors.full_messages.to_sentence
+      redirect_to planning_return_path || admin_planning_path(date: date, tab: "all"), alert: e.record.errors.full_messages.to_sentence
     end
 
     def move
@@ -627,6 +635,12 @@ module Admin
       end
 
       nil
+    end
+
+    def planning_return_path
+      path = params[:return_to].to_s
+      base = admin_planning_path
+      path if path == base || path.start_with?("#{base}?")
     end
 
     def save_with_scoped_associations(stop, customer:, route:)

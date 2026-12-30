@@ -275,20 +275,35 @@ export default class extends Controller {
 
   stopPopupHtml(stop, routeName, number) {
     const details = stop.details || {}
+    const assignment = stop.assignment || {}
     const status = STOP_STATUS_LABELS[stop.status] || "Sin asignar"
     const row = (label, value) => value ? `<div class="rh-stop-popup-row"><span>${label}</span><strong>${this.escape(value)}</strong></div>` : ""
+    const options = [{ label: "Sin asignar", value: "" }, ...(assignment.targets || [])]
+    const assignmentField = assignment.editable ? `
+      <form action="${this.escape(assignment.url)}" data-action="submit->repartos#assign" class="mt-2">
+        ${assignment.from_tracking ? '<input type="hidden" name="from_tracking" value="1">' : ""}
+        <label class="text-[12px] font-semibold">Repartidor
+          <span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${this.escape(assignment.color || "var(--muted)")}"></span>
+          <select name="assign_target" class="rh-select" data-original="${this.escape(assignment.current)}" data-action="change->repartos#assignChanged">
+            ${options.map((target) => `<option value="${this.escape(target.value)}" style="color:${this.escape(target.color || "inherit")}" ${target.value === assignment.current ? "selected" : ""}>${this.escape(target.label)}</option>`).join("")}
+          </select>
+        </label>
+        <button type="submit" class="btn-primary mt-2" hidden>Confirmar asignación</button>
+      </form>` : row("Repartidor", assignment.driver)
     return `
       <div class="rh-stop-popup-card">
         <div class="rh-stop-popup-heading"><strong>${number ? `${number}. ` : ""}${this.escape(stop.name)}</strong><span>${this.escape(status)}</span></div>
         <div class="rh-stop-popup-address">${this.escape(stop.address)}</div>
-        ${row("Recorrido", routeName)}
-        ${row("Horario", stop.time_window)}
+        ${assignmentField}
+        ${row("Horario preferido", stop.time_window)}
         ${row("Llegada estimada", stop.eta)}
         ${row("Productos / mercadería", details.merchandise)}
         ${row("Remito", details.remito)}
         ${row("Motivo", details.failure_reason)}
         ${row("Nota", details.notes)}
         ${stop.location_status === "needs_review" ? '<div class="rh-stop-popup-warning">Ubicación aproximada · revisar pin</div>' : ""}
+        ${assignment.editable ? `<a href="${this.escape(assignment.edit_url)}" data-turbo-frame="drawer" class="btn-link">Editar visita</a>` : ""}
+        ${assignment.editable ? `<form action="${this.escape(assignment.skip_url)}" data-action="submit->repartos#visitAction"><button type="submit" class="btn-link">Omitir visita</button></form>` : ""}
       </div>
     `
   }

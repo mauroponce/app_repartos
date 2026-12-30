@@ -2244,6 +2244,7 @@ a.rh-legend-chip:hover {
 
 .rh-bulk-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
@@ -2252,6 +2253,10 @@ a.rh-legend-chip:hover {
   border: 1px solid var(--brand);
   border-radius: 9px;
   font-size: 12px;
+}
+.rh-bulk-bar[hidden], .rh-inline-assignment button[hidden],
+.rh-stop-popup-card button[hidden], [data-assignment-target="button"][hidden] {
+  display: none;
 }
 
 .rh-order-btn {

@@ -24,29 +24,26 @@
     </div>
 
     <dl class="rh-visit-drawer-facts">
-      <div><dt>Repartidor</dt><dd><%= @route&.driver&.name || "Sin asignar" %></dd></div>
-      <div><dt>Horario estimado</dt><dd><%= @stop.estimated_arrival_time.presence || "—" %></dd></div>
-      <div><dt>Previsto</dt><dd><%= planned_label %></dd></div>
-      <% if current_company.water_delivery? %><div><dt>Productos previstos</dt><dd><%= planned_label %></dd></div><% end %>
-      <div><dt>Cobrado</dt><dd><%= format_ars(payment_total) %></dd></div>
+      <% unless @stop.status == "pending" && (@route.nil? || @route.editable? || @route.status == "in_progress") %><div><dt>Repartidor</dt><dd><%= @route&.driver&.name || "Sin asignar" %></dd></div><% end %>
+      <% if @stop.estimated_arrival_time.present? %><div><dt>Horario estimado</dt><dd><%= @stop.estimated_arrival_time %></dd></div><% end %>
+      <% if planned_label != "—" %><div><dt>Previsto</dt><dd><%= planned_label %></dd></div><% end %>
+      <% if @stop.closed? || payment_total.positive? %><div><dt>Cobrado</dt><dd><%= format_ars(payment_total) %></dd></div><% end %>
     </dl>
 
-    <% assign_options = @assign_target_options.reject { |_, value| value == "route:#{@route&.id}" } %>
-    <% if @stop.status == "pending" && (@route.nil? || @route.editable?) && assign_options.any? %>
-      <%= form_with url: assign_admin_stop_path(@stop, tab: "all"), method: :patch, data: { turbo_frame: "_top" }, class: "space-y-2" do %>
-        <label class="rh-field"><span>Reasignar visita</span>
-          <%= select_tag :assign_target, options_for_select(assign_options), prompt: "Elegí un repartidor", required: true, class: "rh-select" %>
+    <% if @stop.status == "pending" && (@route.nil? || @route.editable? || @route.status == "in_progress") %>
+      <% current_assignment = @route ? "route:#{@route.id}" : "" %>
+      <% assign_options = @assign_target_options + (@stop.pending_revisit? ? @revisit_routes.map { |candidate| [candidate.display_name, "route:#{candidate.id}"] } : []) %>
+      <%= form_with url: assign_admin_stop_path(@stop, tab: "all"), method: :patch, data: { turbo_frame: "_top", controller: "assignment", planning_path: admin_planning_path, action: "submit->assignment#submit" }, class: "space-y-2" do %>
+        <%= hidden_field_tag :return_to, "", data: { assignment_target: "return" } %>
+        <%= hidden_field_tag :from_tracking, "1" if @stop.pending_revisit? %>
+        <label class="rh-field"><span>Repartidor</span>
+          <%= select_tag :assign_target, options_for_select([["Sin asignar", ""]] + assign_options.uniq { |_, value| value } + (@route && assign_options.none? { |_, value| value == current_assignment } ? [[@route.display_name, current_assignment]] : []), current_assignment),
+                class: "rh-select", data: { assignment_target: "select", action: "change->assignment#change", original: current_assignment } %>
         </label>
-        <div class="flex gap-2 flex-wrap">
-          <%= button_tag "Guardar asignación", class: "btn-primary" %>
-          <%= link_to "Reportar incidencia", new_admin_incident_path(date: @stop.scheduled_date, delivery_route_id: @route&.id, stop_id: @route ? @stop.id : nil, return_to: "planning"), data: { turbo_frame: "drawer" }, class: "btn-ghost" %>
-        </div>
+        <%= button_tag "Confirmar asignación", class: "btn-primary", data: { assignment_target: "button" }, hidden: true %>
       <% end %>
-    <% else %>
-      <div class="flex gap-2 flex-wrap">
-        <%= link_to "Reportar incidencia", new_admin_incident_path(date: @stop.scheduled_date, delivery_route_id: @route&.id, stop_id: @route ? @stop.id : nil, return_to: "planning"), data: { turbo_frame: "drawer" }, class: "btn-ghost" %>
-      </div>
     <% end %>
+    <%= link_to "Reportar incidencia", new_admin_incident_path(date: @stop.scheduled_date, delivery_route_id: @route&.id, stop_id: @route ? @stop.id : nil, return_to: "planning"), data: { turbo_frame: "drawer" }, class: "btn-ghost" %>
 
     <div class="flex gap-3 flex-wrap text-[12px]">
       <% if @stop.closed? %>
