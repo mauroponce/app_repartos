@@ -11,33 +11,31 @@
 <% date_selection = @panel_tab == "driver" && @selected_driver ? "driver:#{@selected_driver.id}" : nil %>
 
 <header class="rh-header rh-control-header">
-  <div class="flex items-center gap-3.5 flex-wrap">
-    <div class="rh-control-title"><h1>Repartos</h1><small><%= @date > Date.current ? 'Jornada futura · planificación' : (@date < Date.current ? 'Jornada pasada' : 'Jornada de hoy') %></small></div>
+  <div class="rh-control-title"><h1>Repartos</h1></div>
 
-    <div class="rh-dayctrl">
-      <%= link_to admin_planning_path(date: @date - 1.day, selection: date_selection, search: params[:search], visit_status: params[:visit_status]), class: "btn-icon w-8 h-8", title: "Día anterior" do %>
-        <%= lucide_icon("ChevronLeft", size: 16) %>
-      <% end %>
-      <%= form_with url: admin_planning_path, method: :get, class: "inline-flex items-center m-0" do %>
-        <%= hidden_field_tag :selection, date_selection if date_selection %>
-        <%= hidden_field_tag :search, params[:search] if params[:search].present? %>
-        <%= hidden_field_tag :visit_status, params[:visit_status] if params[:visit_status].present? %>
-        <label class="rh-dayctrl-date" title="Elegir fecha">
-          <%= lucide_icon("Calendar", size: 15) %>
-          <span><%= short_es_date(@date) %></span>
-          <%= date_field_tag :date, @date.iso8601,
-                onchange: "this.form.requestSubmit()",
-                class: "rh-dayctrl-input" %>
-        </label>
-      <% end %>
-      <%= link_to admin_planning_path(date: @date + 1.day, selection: date_selection, search: params[:search], visit_status: params[:visit_status]), class: "btn-icon w-8 h-8", title: "Día siguiente" do %>
-        <%= lucide_icon("ChevronRight", size: 16) %>
-      <% end %>
-      <%= link_to "Hoy", admin_planning_path(date: Date.current, search: params[:search], visit_status: params[:visit_status]), class: "btn-link text-[12px]" %>
-    </div>
+  <div class="rh-dayctrl">
+    <%= link_to admin_planning_path(date: @date - 1.day, selection: date_selection, search: params[:search], visit_status: params[:visit_status]), class: "btn-icon w-8 h-8", title: "Día anterior" do %>
+      <%= lucide_icon("ChevronLeft", size: 16) %>
+    <% end %>
+    <%= form_with url: admin_planning_path, method: :get, class: "inline-flex items-center m-0" do %>
+      <%= hidden_field_tag :selection, date_selection if date_selection %>
+      <%= hidden_field_tag :search, params[:search] if params[:search].present? %>
+      <%= hidden_field_tag :visit_status, params[:visit_status] if params[:visit_status].present? %>
+      <label class="rh-dayctrl-date" title="Elegir fecha">
+        <%= lucide_icon("Calendar", size: 15) %>
+        <span><%= short_es_date(@date) %></span>
+        <%= date_field_tag :date, @date.iso8601,
+              onchange: "this.form.requestSubmit()",
+              class: "rh-dayctrl-input" %>
+      </label>
+    <% end %>
+    <%= link_to admin_planning_path(date: @date + 1.day, selection: date_selection, search: params[:search], visit_status: params[:visit_status]), class: "btn-icon w-8 h-8", title: "Día siguiente" do %>
+      <%= lucide_icon("ChevronRight", size: 16) %>
+    <% end %>
+    <%= link_to "Hoy", admin_planning_path(date: Date.current, search: params[:search], visit_status: params[:visit_status]), class: "btn-link text-[12px]" %>
   </div>
 
-  <div class="flex items-center gap-2 flex-wrap">
+  <div class="rh-control-header-actions flex items-center gap-2 flex-wrap">
     <% preselected_route = @panel_tab == "driver" && @selected_route && @assign_target_options.any? { |_, value| value == "route:#{@selected_route.id}" } ? @selected_route : nil %>
     <% preselected_driver = @panel_tab == "driver" && @selected_route.nil? && @selected_driver && @assign_target_options.any? { |_, value| value == "driver:#{@selected_driver.id}" } ? @selected_driver : nil %>
     <% empty_panel_has_add_action = (@panel_tab == 'all' && params[:visit_status] != 'unassigned' && @total_stops_count.zero?) || (@panel_tab == 'driver' && @selected_driver && @stop_rows.empty? && (preselected_route || preselected_driver)) %>
@@ -232,8 +230,8 @@
       </div>
     <% end %>
     <div class="overflow-x-auto" data-repartos-target="tableContent" <%= 'hidden' if @stop_rows.empty? && @visible_unassigned_stops.empty? %>><table class="rh-table rh-repartos-table min-w-[690px]">
-      <colgroup><% if @assign_target_options.any? %><col style="width:3%"><% end %><col style="width:6%"><col style="width:25%"><col style="width:18%"><col style="width:10%"><% if @planning_show_products %><col style="width:24%"><% end %><% if @planning_show_commercial %><col style="width:13%"><% end %><col style="width:7%"></colgroup>
-      <thead><tr><% if @assign_target_options.any? %><th><input type="checkbox" data-planning-bulk-target="all" data-action="change->planning-bulk#toggleAll" aria-label="Seleccionar visitas visibles"></th><% end %><th>Orden</th><th>Cliente y domicilio</th><th>Repartidor</th><th>Estado</th><% if @planning_show_products %><th><%= current_company.water_delivery? ? (future_day ? 'Productos previstos' : 'Productos') : 'Mercadería' %></th><% end %><% if @planning_show_commercial %><th>Cobrado</th><% end %><th aria-label="Acciones"></th></tr></thead>
+      <colgroup><% if @assign_target_options.any? %><col style="width:3%"><% end %><col style="width:6%"><col style="width:25%"><col style="width:12%"><col style="width:18%"><col style="width:10%"><% if @planning_show_products %><col style="width:24%"><% end %><% if @planning_show_commercial %><col style="width:13%"><% end %><col style="width:7%"></colgroup>
+      <thead><tr><% if @assign_target_options.any? %><th><input type="checkbox" data-planning-bulk-target="all" data-action="change->planning-bulk#toggleAll" aria-label="Seleccionar visitas visibles"></th><% end %><th>Orden</th><th>Cliente y domicilio</th><th>Tipo</th><th>Repartidor</th><th>Estado</th><% if @planning_show_products %><th><%= current_company.water_delivery? ? (future_day ? 'Productos previstos' : 'Productos') : 'Mercadería' %></th><% end %><% if @planning_show_commercial %><th class="text-right">Cobrado</th><% end %><th aria-label="Acciones"></th></tr></thead>
       <tbody id="tracking-stops">
         <% @stop_rows.each do |route, stop| %><%= render "admin/tracking/stop_row", route: route, stop: stop %><% end %>
         <% @visible_unassigned_stops.each do |stop| %><%= render "admin/planning/unassigned_table_row", stop: stop %><% end %>

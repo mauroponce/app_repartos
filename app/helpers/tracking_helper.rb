@@ -17,6 +17,14 @@ module TrackingHelper
     name.sub(/\ABidón de agua de\s+/i, "Bidón ")
   end
 
+  def water_planned_product_lines(stop)
+    stop.stop_product_lines.filter_map do |line|
+      next unless line.planned_quantity.positive? && (line.operational? || line.requested? || stop.dynamic_delivery_required?)
+
+      "#{line.planned_quantity} x #{compact_water_product_name(line.product_name)}"
+    end
+  end
+
   def water_operational_lines(stop, quantity)
     stop.stop_product_lines.select { |line| line.operational? && line.public_send(quantity).positive? }
   end

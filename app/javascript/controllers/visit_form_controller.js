@@ -1,7 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
-  static targets = ["search", "customerId", "results", "address", "date", "target", "targetHint", "timeLabel", "mode", "duplicate", "duplicateLink", "additional", "productRows", "productDetails", "planned20", "planned12", "submit"]
+  static targets = ["search", "customerId", "results", "address", "date", "target", "targetHint", "timeLabel", "mode", "duplicate", "duplicateLink", "additional", "productRows", "productTemplate", "productDetails", "planned20", "planned12", "submit"]
   static values = { url: String, preferredTarget: String, manualTarget: Boolean }
 
   connect() {
@@ -9,9 +9,15 @@ export default class extends Controller {
     this.productDetailsChanged()
     this.manualTarget = this.manualTargetValue
     this.currentCustomerId = ""
-    if (this.hasSearchTarget && !this.customerIdTarget.value) this.searchTarget.focus()
+    this.currentTimeDefaultsKey = this.hasCustomerIdTarget && this.hasDateTarget && this.customerIdTarget.value && this.dateTarget.value
+      ? `${this.customerIdTarget.value}:${this.dateTarget.value}` : ""
+    if (this.hasProductRowsTarget) this.updateProductOptions()
+    if (this.hasSearchTarget && !this.customerIdTarget.value) {
+      requestAnimationFrame(() => {
+        if (this.searchTarget.isConnected) this.searchTarget.focus()
+      })
+    }
     if (this.hasSearchTarget && this.customerIdTarget.value) this.refresh()
-    if (this.hasProductRowsTarget) this.refreshProductPrices()
     this.outsideClick = (event) => { if (this.hasSearchTarget && !this.searchTarget.contains(event.target) && !this.resultsTarget.contains(event.target)) this.closeResults() }
     if (this.hasSearchTarget) document.addEventListener("click", this.outsideClick)
     this.submitHandler = (event) => {
@@ -43,7 +49,6 @@ export default class extends Controller {
     this.customerIdTarget.value = ""
     this.searchTarget.setCustomValidity("")
     this.addressTarget.textContent = ""
-    this.refreshProductPrices()
     this.closeResults()
     clearTimeout(this.timer)
     this.request?.abort()
@@ -117,7 +122,6 @@ export default class extends Controller {
     this.manualTarget = false
     this.resetPlan = true
     this.refresh()
-    this.refreshProductPrices()
   }
 
   targetChanged() { this.manualTarget = true }
@@ -134,13 +138,23 @@ export default class extends Controller {
       const response = await fetch(url, { signal: this.detailRequest.signal, headers: { Accept: "application/json" } })
       if (!response.ok) return
       const data = await response.json()
+      const timeDefaultsKey = `${data.customer.id}:${this.dateTarget.value}`
+      if (this.currentTimeDefaultsKey !== timeDefaultsKey) {
+        this.modeTarget.value = data.time_mode
+        this.element.querySelector('[data-time-mode="preferred"] input').value = data.time_values.preferred_time || ""
+        const windowInputs = this.element.querySelectorAll('[data-time-mode="window"] input')
+        windowInputs[0].value = data.time_values.window_start || ""
+        windowInputs[1].value = data.time_values.window_end || ""
+        this.currentTimeDefaultsKey = timeDefaultsKey
+        this.modeChanged()
+      }
       const previous = this.targetTarget.value
       const manuallyChosen = this.manualTarget
       this.targetTarget.replaceChildren(new Option("Dejar sin asignar", ""), ...data.targets.map(([name, value]) => new Option(name, value)))
       if (manuallyChosen && data.targets.some(([, value]) => value === previous)) this.targetTarget.value = previous
       else if (manuallyChosen && previous === "") this.targetTarget.value = ""
       else { this.targetTarget.value = data.target || ""; this.manualTarget = false }
-      this.targetHintTarget.textContent = manuallyChosen && previous && previous !== this.targetTarget.value ? "La elección anterior ya no está disponible." : (data.usual_target === this.targetTarget.value && data.usual_target ? "Habitual" : "")
+      this.targetHintTarget.textContent = manuallyChosen && previous && previous !== this.targetTarget.value ? "La elección anterior ya no está disponible." : ""
       this.timeLabelTarget.textContent = data.time_label
       if (this.currentCustomerId !== String(data.customer.id)) {
         if (this.hasPlanned20Target && (this.resetPlan || !this.productDetailsTarget.open || !this.planned20Target.value)) this.planned20Target.value = data.customer.usual_20l
@@ -151,7 +165,6 @@ export default class extends Controller {
       this.duplicateTarget.classList.toggle("hidden", !data.existing_url)
       this.duplicateLinkTarget.href = data.existing_url || "#"
       if (!data.existing_url) this.additionalTarget.checked = false
-      this.refreshProductPrices()
     } catch (error) {
       if (error.name !== "AbortError") this.targetHintTarget.textContent = "No se pudieron actualizar las sugerencias."
     }
@@ -180,50 +193,27 @@ export default class extends Controller {
     if (!quantity) return
     quantity.disabled = !event.target.value
     quantity.value = event.target.value ? (quantity.value || "1") : ""
-    this.loadProductPrice(event.target)
+    this.updateProductOptions()
   }
 
-  refreshProductPrices() {
+  updateProductOptions() {
     if (!this.hasProductRowsTarget) return
-    this.productRowsTarget.querySelectorAll("[data-product-row] select").forEach((select) => this.loadProductPrice(select))
-  }
-
-  async loadProductPrice(select) {
-    const priceLabel = select.closest("[data-product-row]").querySelector("[data-product-price]")
-    priceLabel.classList.add("hidden")
-    priceLabel.textContent = ""
-    const customerId = this.customerIdTarget.value
-    const productId = select.value
-    if (!customerId || !productId) return
-
-    try {
-      const url = new URL(this.urlValue, location.origin)
-      url.searchParams.set("customer_id", customerId)
-      url.searchParams.set("product_id", productId)
-      const response = await fetch(url, { headers: { Accept: "application/json" } })
-      if (!response.ok) return
-      const data = await response.json()
-      if (this.customerIdTarget.value !== customerId || select.value !== productId || !select.isConnected) return
-      priceLabel.textContent = data.price ? `Precio: ${data.price}` : "Sin precio configurado"
-      priceLabel.classList.remove("hidden")
-    } catch (_) {
-      // La consulta de precio no impide cargar la visita.
-    }
+    const selects = [...this.productRowsTarget.querySelectorAll("[data-product-row] select")]
+    selects.forEach((select) => {
+      const selectedElsewhere = new Set(selects.filter((other) => other !== select).map((other) => other.value))
+      Array.from(select.options).forEach((option) => {
+        if (option.value) option.hidden = selectedElsewhere.has(option.value)
+      })
+    })
   }
 
   addProduct() {
     const rows = this.productRowsTarget.querySelectorAll("[data-product-row]")
     if (rows.length >= 10) return
-    const row = rows[0].cloneNode(true)
-    row.querySelector("select").value = ""
-    const quantity = row.querySelector("input[type=number]")
-    quantity.value = ""
-    quantity.disabled = true
-    const priceLabel = row.querySelector("[data-product-price]")
-    priceLabel.textContent = ""
-    priceLabel.classList.add("hidden")
+    const row = this.productTemplateTarget.content.firstElementChild.cloneNode(true)
     this.productRowsTarget.append(row)
-    row.querySelector("select").focus()
+    this.updateProductOptions()
+    requestAnimationFrame(() => row.querySelector(".rh-cselect-trigger")?.focus())
   }
 
   removeProduct(event) {
@@ -234,9 +224,7 @@ export default class extends Controller {
       const quantity = row.querySelector("input[type=number]")
       quantity.value = ""
       quantity.disabled = true
-      const priceLabel = row.querySelector("[data-product-price]")
-      priceLabel.textContent = ""
-      priceLabel.classList.add("hidden")
     }
+    this.updateProductOptions()
   }
 }

@@ -29,6 +29,7 @@ export default class extends Controller {
     if (this.hasFrameTarget && this.frameTarget.innerHTML.trim() === "") return
     if (this.hasDialogTarget && !this.dialogTarget.open) {
       this.dialogTarget.showModal()
+      if (this.hasFrameTarget) this.frameTarget.querySelector('[data-drawer-autofocus="true"]')?.focus()
     }
   }
 

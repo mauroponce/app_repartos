@@ -36,6 +36,8 @@ module Admin
         render json: { customer: { id: customer.id, name: customer.display_name, address: customer.full_address,
           usual_20l: customer.water_usual_20l, usual_12l: customer.water_usual_12l },
           target: suggested_target, usual_target: (suggested_target if defaults.usual_target?(suggested_target)), targets: defaults.targets, time_label: defaults.time_label,
+          time_mode: defaults.time_mode,
+          time_values: defaults.time_values.transform_values { |value| value&.strftime("%H:%M") },
           existing_url: (admin_stop_path(existing) if existing), existing_label: (existing&.closed? ? "Ya hay una visita registrada para esta fecha." : "Ya hay una visita programada para esta fecha.") }
       else
         query = params[:q].to_s.strip

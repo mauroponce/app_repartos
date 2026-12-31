@@ -21,13 +21,30 @@
     <% if stop.status == "pending" && stop.time_window_mode.present? && stop.time_window_mode != "any" %><div class="text-[11px]" style="color:var(--muted);">Horario preferido: <%= stop.effective_time_window_label %></div><% end %>
     <% if stop.status == "pending" && stop.notes.present? %><div class="text-[11px]" style="color:var(--muted);"><%= truncate(stop.notes, length: 80) %></div><% end %>
   </td>
+  <td class="whitespace-nowrap"><%= stop.one_off? ? "Visita Puntual" : "Visita Recurrente" %></td>
   <td class="whitespace-nowrap"><%= render "admin/planning/assignment_field", stop: stop, route: route %></td>
   <td class="whitespace-nowrap"><%= stop_status_badge(stop.status) %><% if stop.status == "delivered" && closed_time.present? %><div class="text-[11px]" style="color:var(--muted);">Cierre <%= closed_time %></div><% end %><% if stop.pending_revisit? %><div class="text-[11px]" style="color:var(--amber);">Volver más tarde<%= " · #{stop.postponement_time}" if stop.postponement_time.present? %></div><% end %></td>
   <% if @planning_show_products != false && stop.company.water_delivery? %>
     <% delivered = water_operational_lines(stop, :delivered_quantity) %>
-    <% planned = water_operational_lines(stop, :planned_quantity) %>
+    <% planned = water_planned_product_lines(stop) %>
     <% pending = water_operational_lines(stop, :pending_quantity) %>
-    <td><% completed_sale = stop.closed? && stop.status != "visited" %><% lines = completed_sale ? delivered : planned %><% if lines.any? %><%= completed_sale ? 'Entregado: ' : 'Previsto: ' %><%= lines.first(2).map { |line| "#{completed_sale ? line.delivered_quantity : line.planned_quantity} × #{compact_water_product_name(line.product_name)}" }.join(" · ") %><% if lines.size > 2 %> · +<%= lines.size - 2 %> en detalle<% end %><% else %>—<% end %><% if pending.any? && completed_sale %><div class="text-xs" style="color:var(--amber);">Pendientes: <%= pending.first(2).map { |line| "#{line.pending_quantity} × #{compact_water_product_name(line.product_name)}" }.join(" · ") %><%= " · +#{pending.size - 2} en detalle" if pending.size > 2 %></div><% end %></td>
+    <% completed_sale = stop.closed? && stop.status != "visited" %>
+    <td>
+      <% if completed_sale %>
+        <% if delivered.any? %>
+          <div>Entregado:</div>
+          <% delivered.first(2).each do |line| %><div><%= "#{line.delivered_quantity} x #{compact_water_product_name(line.product_name)}" %></div><% end %>
+          <% if delivered.size > 2 %><div>+<%= delivered.size - 2 %> en detalle</div><% end %>
+        <% else %>—<% end %>
+      <% elsif planned.any? %>
+        <% planned.each do |line| %><div><%= line %></div><% end %>
+      <% else %>—<% end %>
+      <% if pending.any? && completed_sale %>
+        <div class="text-xs" style="color:var(--amber);">Pendientes:</div>
+        <% pending.first(2).each do |line| %><div class="text-xs" style="color:var(--amber);"><%= "#{line.pending_quantity} x #{compact_water_product_name(line.product_name)}" %></div><% end %>
+        <% if pending.size > 2 %><div class="text-xs" style="color:var(--amber);">+<%= pending.size - 2 %> en detalle</div><% end %>
+      <% end %>
+    </td>
     <% if @planning_show_commercial != false %><td class="text-right">
       <% if stop.closed? %>
         <% totals = water_visit_payment_totals(stop) %>

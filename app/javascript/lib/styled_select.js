@@ -252,6 +252,7 @@ class StyledSelect {
     this.optionButtons = []
 
     const appendOption = (opt, container) => {
+      if (opt.hidden) return
       const idx = opt.index
       const btn = document.createElement("button")
       btn.type = "button"

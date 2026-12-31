@@ -1,0 +1,5 @@
+<div class="flex flex-wrap gap-2 items-end" data-product-row>
+  <label class="rh-field flex-1 min-w-[150px]"><span>Producto solicitado</span><%= select_tag "new_products[][product_id]", options_from_collection_for_select(products.order(:position, :name), :id, :name, entry[:product_id]), include_blank: "Seleccionar…", class: "rh-select", data: { action: "change->visit-form#productChanged" } %></label>
+  <label class="rh-field w-20"><span>Cantidad</span><%= number_field_tag "new_products[][quantity]", entry[:quantity], min: 1, max: 2147483647, step: 1, class: "rh-input", disabled: entry[:product_id].blank? %></label>
+  <button type="button" class="btn-icon" aria-label="Quitar producto" data-action="visit-form#removeProduct">×</button>
+</div>
