@@ -14,7 +14,7 @@ module Routing
       order = existing.dup
       evaluator = TimeWindowEvaluator.new(departure_time: @route.departure_time,
         service_minutes: @route.company.default_service_minutes,
-        depot_coord: @route.company.depot_coordinates, origin_type: @route.origin_type,
+        depot_coord: @route.company.routing_depot_coordinates, origin_type: @route.origin_type,
         return_to_depot: @route.return_to_depot)
 
       @stops.each do |stop|
@@ -25,7 +25,7 @@ module Routing
         positions = (fixed_count..order.size).to_a
         if positions.size > 30
           positions = positions.min_by(12) do |index|
-            before = index.zero? ? @route.company.depot_coordinates : order[index - 1]&.coordinates
+            before = index.zero? ? @route.company.routing_depot_coordinates : order[index - 1]&.coordinates
             after = order[index]&.coordinates
             detour = DistanceCalculator.street_distance_km(before, stop.coordinates) +
               DistanceCalculator.street_distance_km(stop.coordinates, after)

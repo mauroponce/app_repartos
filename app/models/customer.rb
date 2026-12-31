@@ -8,7 +8,7 @@ class Customer < ApplicationRecord
   LOCATION_PRECISIONS = %w[house_number street area manual].freeze
   LOCATION_STATUS_LABELS = {
     "confirmed" => "Confirmada",
-    "needs_review" => "Revisar ubicación",
+    "needs_review" => "Ubicación aproximada",
     "unlocated" => "Sin ubicar"
   }.freeze
 

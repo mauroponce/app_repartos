@@ -181,7 +181,7 @@ export default class extends Controller {
         const el = document.createElement("div")
         const attended = ATTENDED_STOP_STATUSES.has(stop.status)
         const outcomeClass = { not_delivered: "is-failed", rescheduled: "is-rescheduled", partially_delivered: "is-partial", no_purchase: "is-no-purchase" }[stop.status] || ""
-        el.className = `rh-pin is-route${attended ? " is-attended" : ""} ${outcomeClass}`
+        el.className = `rh-pin is-route${attended ? " is-attended" : ""}${stop.location_status === "needs_review" ? " is-approximate" : ""} ${outcomeClass}`
         el.style.setProperty("--route-color", route.color || "#2362d4")
         if (!isSelected) el.style.opacity = "0.55"
         el.innerHTML = `<span>${["not_delivered", "rescheduled"].includes(stop.status) ? "!" : stop.status === "partially_delivered" ? "½" : stop.status === "no_purchase" ? "×" : attended ? "✓" : stop.number || idx + 1}</span>`
@@ -199,7 +199,7 @@ export default class extends Controller {
     ;(payload.unassigned || []).forEach((stop) => {
       if (this.visibleStopIds && !this.visibleStopIds.has(stop.id)) return
       const el = document.createElement("div")
-      el.className = "rh-pin is-unassigned"
+      el.className = `rh-pin is-unassigned${stop.location_status === "needs_review" ? " is-approximate" : ""}`
       el.innerHTML = "<span>•</span>"
 
       const m = new maplibregl.Marker({ element: el, anchor: "bottom" })
@@ -306,7 +306,7 @@ export default class extends Controller {
         ${interactive ? row("Remito", details.remito) : ""}
         ${interactive ? row("Motivo", details.failure_reason) : ""}
         ${interactive ? row("Nota", details.notes) : ""}
-        ${stop.location_status === "needs_review" ? '<div class="rh-stop-popup-warning">Ubicación aproximada · revisar pin</div>' : ""}
+        ${stop.location_status === "needs_review" ? '<div class="rh-stop-popup-warning">Ubicación aproximada · navegación por domicilio escrito</div>' : ""}
         ${interactive && stop.status === "pending" ? `<a href="${this.escape(assignment.edit_url)}" data-turbo-frame="drawer" class="btn-link">Editar visita</a>` : ""}
         ${interactive && assignment.incident_url ? `<a href="${this.escape(assignment.incident_url)}" data-turbo-frame="drawer" class="btn-link">Reportar incidencia</a>` : ""}
         ${interactive && assignment.reschedule_url ? `<a href="${this.escape(assignment.reschedule_url)}" data-turbo-frame="drawer" class="btn-link">Reprogramar</a>` : ""}

@@ -40,6 +40,7 @@ module Geocoding
         countrycodes: "ar",
         format: "json",
         addressdetails: 1,
+        matchquality: 1,
         limit: limit
       }.compact
 
@@ -52,11 +53,12 @@ module Geocoding
           countrycodes: "ar",
           format: "json",
           addressdetails: 1,
+          matchquality: 1,
           limit: limit
         )
       end
 
-      results.filter_map { |item| build_candidate(item, expected_street: street, expected_number: street_number, expected_locality: locality) }
+      results.filter_map { |item| build_candidate(item, expected_street: street, expected_number: street_number, expected_locality: locality, expected_province: province) }
     end
 
     # Forward Geocoding para importación masiva:
@@ -82,7 +84,7 @@ module Geocoding
         limit: limit
       )
 
-      results.filter_map { |item| build_candidate(item, expected_street: street, expected_number: street_number, expected_locality: loc_name) }
+      results.filter_map { |item| build_candidate(item, expected_street: street, expected_number: street_number, expected_locality: loc_name, expected_province: prov_name) }
     end
 
     # Arma la consulta desde una Locality del catálogo: provincia de la localidad
@@ -142,12 +144,17 @@ module Geocoding
       end
     end
 
-    def build_candidate(item, expected_street:, expected_number:, expected_locality:)
+    def build_candidate(item, expected_street:, expected_number:, expected_locality:, expected_province: nil)
       lat = Float(item["lat"], exception: false)
       lon = Float(item["lon"], exception: false)
       return nil unless lat&.finite? && lon&.finite? && lat.between?(-90, 90) && lon.between?(-180, 180)
 
       addr = item["address"] || {}
+      found_province = addr["state"].presence || addr["province"].presence
+      if found_province.present? && expected_province.present? &&
+          normalize_province(found_province) != normalize_province(expected_province)
+        return nil
+      end
       found_house = addr["house_number"].to_s.strip
       found_road = addr["road"].to_s.strip
       found_city_parts = [ addr["suburb"], addr["town"], addr["city"], addr["village"], addr["neighbourhood"], addr["municipality"] ].compact_blank
@@ -160,6 +167,9 @@ module Geocoding
       expected_road = Locality.normalize_text(expected_street).gsub(/\bavenida\b/, "av").gsub(/\bcalle\b/, "").squish
       actual_road = Locality.normalize_text(found_road).gsub(/\bavenida\b/, "av").gsub(/\bcalle\b/, "").squish
       exact_street = expected_road.present? && expected_road == actual_road
+      return nil if found_road.present? && !exact_street
+      return nil if found_city_parts.any? && !exact_locality
+      return nil if expected_digits.present? && found_digits.present? && found_digits != expected_digits
 
       match_code = item.dig("matchquality", "matchcode").to_s
       precise = exact_number && exact_street && exact_locality && match_code == "exact" &&
@@ -188,6 +198,11 @@ module Geocoding
         precision: precise ? "house_number" : found_road.present? ? "street" : "area",
         precise: precise
       )
+    end
+
+    def normalize_province(name)
+      normalized = Locality.normalize_text(name).sub(/\Aprovincia de /, "")
+      [ "capital federal", "ciudad autonoma de buenos aires", "caba" ].include?(normalized) ? "ciudad autonoma de buenos aires" : normalized
     end
   end
 end

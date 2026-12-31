@@ -39,7 +39,7 @@ Si agrega más trabajo del que elimina, revisala o descartala salvo exigencia de
 - **Jobs:** Solid Queue (no agregar Redis ni Sidekiq).
 - **Frontend Admin:** Hotwire (Turbo + Stimulus) + TailwindCSS, respetando la estética, paleta light/dark y densidad visual de `docs/mockups/` (sin copiar JS ni datos mock).
 - **Mapas:** MapLibre GL JS + Protomaps (`pmtiles://`) apuntando a `ENV["PMTILES_URL"]` (Cloudflare R2). **Prohibido usar Leaflet.**
-- **Geocodificación:** LocationIQ (`Forward Geocoding` bajo demanda con botón *"Buscar en el mapa"* y en batch con rate limiting). Sin autocompletado al tipear ni tabla `geocoded_addresses` separada.
+- **Geocodificación:** LocationIQ (`Forward Geocoding` automático al completar domicilio y en batch con rate limiting). Sin autocompletado al tipear ni tabla `geocoded_addresses` separada. La geolocalización debe resolverse automáticamente; la intervención humana es opcional y se reserva para excepciones que aporten valor.
 - **Normalización de importaciones:** normalización determinista local contra el catálogo de localidades, sin APIs de inteligencia artificial.
 - **Ruteo:** Algoritmo propio en Ruby (*cluster-first* + Haversine × factor calle AMBA + ventanas horarias flexibles + `2-opt`). **Prohibido OSRM, VROOM o Photon.**
 - **PWA Repartidores:** Instalable, offline-first, con cierre de parada y sincronización idempotente mediante `operation_id` UUID.

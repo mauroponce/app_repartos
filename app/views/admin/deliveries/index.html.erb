@@ -39,7 +39,7 @@
           <% stop = delivery.stop %>
           <tr class="border-b" style="border-color:var(--stroke);">
             <td class="p-3"><%= check_box_tag "delivery_ids[]", delivery.id, false, disabled: stop.closed? || (stop.delivery_route && stop.delivery_route.status != "draft"), data: { delivery_selection_target: "item" } %></td>
-            <td class="p-3"><strong><%= delivery.customer.display_name %></strong><% unless current_company.water_delivery? %><br><%= delivery.customer.external_code || "Sin código" %><% end %><% if delivery.customer.location_status != "confirmed" || !delivery.customer.located? %><br><span style="color:var(--amber);">Revisar pin</span><% end %></td>
+            <td class="p-3"><strong><%= delivery.customer.display_name %></strong><% unless current_company.water_delivery? %><br><%= delivery.customer.external_code || "Sin código" %><% end %><% if delivery.customer.location_status == "needs_review" %><br><span title="La navegación usa el domicilio escrito" style="color:var(--muted);">Ubicación aproximada</span><% end %></td>
             <td class="p-3"><%= delivery.external_code || "Sin código" %><br>Remito <%= delivery.remito_number || "s/n" %></td>
             <td class="p-3"><%= delivery.packages_count %></td>
             <td class="p-3">#<%= stop.id %> · <%= stop.delivery_route&.display_name || "Sin asignar" %><% if delivery.scheduled_date != stop.scheduled_date %><br>Reintento del <%= delivery.scheduled_date.strftime("%d/%m/%Y") %><% end %></td>

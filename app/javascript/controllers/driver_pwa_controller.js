@@ -443,7 +443,10 @@ export default class extends Controller {
     this.newCustomerLocationStatusTarget.textContent = "Podés guardar sin ubicación. Se buscará automáticamente al sincronizar."
     this.newCustomerLocalityTarget.innerHTML = '<option value="">Elegí una localidad</option>' +
       (this.opportunityCatalog.localities || []).map((item) => `<option value="${item.id}">${this.esc(item.name)}</option>`).join("")
-    this.newCustomerLocalityTarget.value = String(this.opportunityCatalog.default_locality_id || "")
+    let preferredLocality = ""
+    try { preferredLocality = localStorage.getItem(`rutahoy:driver-locality:${this.companyIdValue}:${this.userIdValue}`) || "" } catch (_error) { /* Preferencia opcional. */ }
+    this.newCustomerLocalityTarget.value = preferredLocality && [...this.newCustomerLocalityTarget.options].some((option) => option.value === preferredLocality) ?
+      preferredLocality : String(this.opportunityCatalog.default_locality_id || "")
     this.newCustomerNextTarget.querySelector('[data-new-customer-next="sale"]').hidden = !this.opportunityCatalog.permissions.sales
     this.newCustomerNextTarget.querySelector('[data-new-customer-next="order"]').hidden = !this.opportunityCatalog.permissions.orders
     this.newCustomerNextTarget.querySelector('[data-new-customer-next="schedule"]').hidden = !this.opportunityCatalog.permissions.recurrence
@@ -455,6 +458,9 @@ export default class extends Controller {
   closeNewCustomer() { this.newCustomerDialogTarget.close() }
 
   showNewCustomerMatches(event) {
+    if (event?.currentTarget === this.newCustomerLocalityTarget && this.newCustomerLocalityTarget.value) {
+      try { localStorage.setItem(`rutahoy:driver-locality:${this.companyIdValue}:${this.userIdValue}`, this.newCustomerLocalityTarget.value) } catch (_error) { /* Preferencia opcional. */ }
+    }
     if ([this.newCustomerStreetTarget, this.newCustomerNumberTarget, this.newCustomerLocalityTarget].includes(event?.currentTarget)) {
       this.newCustomerCoordinates = null
       this.newCustomerLocationStatusTarget.textContent = "Podés guardar sin ubicación. Se buscará automáticamente al sincronizar."
@@ -499,38 +505,14 @@ export default class extends Controller {
     this.selectOpportunityCustomerById(id)
   }
 
-  async geocodeNewCustomer() {
-    const street = this.newCustomerStreetTarget.value.trim()
-    const localityId = this.newCustomerLocalityTarget.value
-    if (!street || !localityId) return this.showError("Completá domicilio y localidad antes de buscar.")
-    if (!navigator.onLine) return this.showError("La búsqueda de domicilio necesita conexión. Podés guardar el cliente sin ubicación.")
-    this.newCustomerLocationStatusTarget.textContent = "Buscando domicilio…"
-    try {
-      const response = await fetch(this.customerLocationUrlValue, { method: "POST", redirect: "manual",
-        signal: AbortSignal.timeout(15000), headers: { "Content-Type": "application/json",
-          "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content, Accept: "application/json" },
-        body: JSON.stringify({ street, street_number: this.newCustomerNumberTarget.value.trim(), locality_id: localityId }) })
-      if (!response.ok) throw new Error((await response.json()).error || "No se pudo buscar el domicilio.")
-      const candidates = (await response.json()).candidates || []
-      this.newCustomerCandidates = candidates
-      this.newCustomerLocationStatusTarget.innerHTML = candidates.length ?
-        '<strong>Elegí el domicilio encontrado:</strong>' + candidates.map((item, index) =>
-          `<button type="button" class="driver-location-candidate" data-candidate-index="${index}" data-action="driver-pwa#selectNewCustomerLocation">${this.esc(item.display_name)}</button>`).join("") :
-        "No encontramos el domicilio. Podés guardar el cliente igual."
-    } catch (error) { this.newCustomerLocationStatusTarget.textContent = error.message || "No se pudo buscar el domicilio." }
-  }
-
-  selectNewCustomerLocation(event) {
-    const candidate = this.newCustomerCandidates?.[Number(event.currentTarget.dataset.candidateIndex)]
-    if (!candidate) return
-    this.newCustomerCoordinates = { latitude: candidate.latitude, longitude: candidate.longitude }
-    this.newCustomerLocationStatusTarget.textContent = `Ubicación lista: ${candidate.display_name}`
-  }
-
   locateNewCustomer() {
     if (!navigator.geolocation) return this.showError("Este dispositivo no ofrece ubicación GPS.")
+    const address = [this.newCustomerStreetTarget.value, this.newCustomerNumberTarget.value,
+      this.newCustomerLocalityTarget.value].join("|")
     this.newCustomerLocationStatusTarget.textContent = "Esperando permiso de ubicación…"
     navigator.geolocation.getCurrentPosition((position) => {
+      if (!this.newCustomerDialogTarget.open || address !== [this.newCustomerStreetTarget.value,
+        this.newCustomerNumberTarget.value, this.newCustomerLocalityTarget.value].join("|")) return
       this.newCustomerCoordinates = { latitude: position.coords.latitude, longitude: position.coords.longitude }
       this.newCustomerLocationStatusTarget.textContent = "Ubicación GPS guardada para este cliente."
     }, () => { this.newCustomerLocationStatusTarget.textContent = "No se obtuvo la ubicación. Podés guardar el cliente igual." },

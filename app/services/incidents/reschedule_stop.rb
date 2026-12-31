@@ -201,8 +201,8 @@ module Incidents
         scheduled_date: @target_date,
         driver: driver,
         departure_time: @company.default_departure_time,
-        origin_type: @company.depot_coordinates ? "depot" : "first_stop",
-        return_to_depot: @company.depot_coordinates.present? && @company.return_to_depot?
+        origin_type: @company.routing_depot_coordinates ? "depot" : "first_stop",
+        return_to_depot: @company.routing_depot_coordinates.present? && @company.return_to_depot?
       )
       route.record_event!(
         kind: "created",

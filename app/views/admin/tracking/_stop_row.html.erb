@@ -20,7 +20,7 @@
     <% if stop.customer.full_address != stop.customer.display_name %><div class="text-[11.5px]" style="color:var(--muted);"><%= stop.customer.full_address %></div><% end %>
     <% if stop.status == "pending" && stop.time_window_mode.present? && stop.time_window_mode != "any" %><div class="text-[11px]" style="color:var(--muted);">Horario preferido: <%= stop.effective_time_window_label %></div><% end %>
     <% if stop.status == "pending" && stop.notes.present? %><div class="text-[11px]" style="color:var(--muted);"><%= truncate(stop.notes, length: 80) %></div><% end %>
-    <% if stop.customer.location_status == "needs_review" %><div class="text-[11px]" style="color:var(--amber);">Ubicación aproximada · navegación por domicilio escrito</div><% end %>
+    <% if stop.customer.location_status == "needs_review" %><span title="Ubicación aproximada: la navegación usa el domicilio escrito" aria-label="Ubicación aproximada; navegación por domicilio escrito" class="text-[11px]" style="color:var(--muted);">◉</span><% end %>
   </td>
   <td class="whitespace-nowrap"><%= render "admin/planning/assignment_field", stop: stop, route: route %></td>
   <td class="whitespace-nowrap"><%= stop_status_badge(stop.status) %><% if stop.status == "delivered" && closed_time.present? %><div class="text-[11px]" style="color:var(--muted);">Cierre <%= closed_time %></div><% end %><% if stop.pending_revisit? %><div class="text-[11px]" style="color:var(--amber);">Volver más tarde<%= " · #{stop.postponement_time}" if stop.postponement_time.present? %></div><% end %></td>

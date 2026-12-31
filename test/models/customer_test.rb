@@ -50,10 +50,12 @@ class CustomerTest < ActiveSupport::TestCase
       location_status: "needs_review", location_precision: "street")
     stop = @company.stops.new(customer: customer, scheduled_date: Date.current)
 
+    assert_nil stop.coordinates
     assert_includes stop.google_maps_url, "Bynnon"
     assert_not_includes stop.google_maps_url, "-34.74"
     assert_includes stop.waze_url, "Bynnon"
     customer.apply_location!(latitude: -34.75, longitude: -58.4, status: "confirmed", manual: true)
+    assert_equal customer.coordinates, stop.coordinates
     assert_includes stop.google_maps_url, "-34.75"
     assert_equal "manual", customer.reload.location_precision
   end

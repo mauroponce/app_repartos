@@ -41,6 +41,33 @@ class CustomerImportsFlowTest < ActionDispatch::IntegrationTest
     assert_response :redirect
   end
 
+  test "una ubicación encontrada en la revisión conserva su origen automático" do
+    locality = Locality.find_by!(name: "Banfield")
+    import = @company.customer_imports.create!(uploaded_by: @admin, status: "ready_for_review")
+    row = import.rows.create!(company: @company, row_number: 2, normalized_name: "Casa",
+      normalized_street: "Mitre", normalized_street_number: "100", locality: locality)
+    candidate = Geocoding::LocationiqClient::Candidate.new(latitude: -34.744, longitude: -58.395,
+      location_status: "confirmed", precision: "house_number")
+    token = Geocoding::LocationToken.issue(candidate: candidate, street: "Mitre", street_number: "100",
+      locality_id: locality.id, company_id: @company.id)
+    delete session_path
+    super_admin = User.create!(name: "Soporte", email_address: "import-token-super@test.com",
+      password: "password123", role: "super_admin")
+    post session_path, params: { email_address: super_admin.email_address, password: "password123" }
+    post impersonate_super_admin_company_path(@company), params: { reason: "Revisión de ubicación", destination: "customer_imports" }
+
+    patch update_row_admin_customer_import_path(import, row_id: row.id), params: {
+      geocoded_location_token: token,
+      customer_import_row: { normalized_street: "Mitre", normalized_street_number: "100",
+        locality_id: locality.id, latitude: "-34.744", longitude: "-58.395" }
+    }
+
+    assert_redirected_to admin_customer_import_path(import)
+    assert_equal "confirmed", row.reload.location_status
+    assert_not row.manually_confirmed?
+    assert_equal [ -34.744, -58.395 ], [ row.latitude.to_f, row.longitude.to_f ]
+  end
+
   test "flujo completo: subida .xlsx, creación de filas, job encolado, edición MapLibre/exclusión y commit protegiendo ubicación manual" do
     lomas = Locality.find_by!(name: "Lomas de Zamora")
     locked_customer = @company.customers.create!(

@@ -56,11 +56,10 @@ module SuperAdmin
         end
       end
 
-      located = Companies::LocateDepot.call(@company)
+      CompanyDepotGeocodingJob.perform_later(@company.id) if @company.depot_street.present? && @company.depot_locality_id.present?
       msg = [
         "Empresa creada.",
-        (@created_admin && "Admin: #{@created_admin.email_address}. Entregá la clave por un canal privado."),
-        (located ? "Depósito ubicado (pendiente de confirmar en la edición de empresa)." : "No se pudo ubicar el depósito automáticamente: ajustalo en la edición de empresa.")
+        (@created_admin && "Admin: #{@created_admin.email_address}. Entregá la clave por un canal privado.")
       ].compact.join(" ")
       redirect_to super_admin_companies_path, notice: msg
     rescue ActiveRecord::RecordInvalid => e
@@ -95,15 +94,29 @@ module SuperAdmin
         old_load_control_mode = @company.load_control_mode
         old_visit_only = @company.driver_visit_only?
         @company.assign_attributes(requested)
+        verified = if (token = params[:geocoded_location_token].presence)
+          Geocoding::LocationToken.read(token, street: @company.depot_street,
+            street_number: @company.depot_street_number, locality_id: @company.depot_locality_id,
+            company_id: @company.id)
+        end
+        @company.assign_attributes(depot_latitude: verified[:latitude], depot_longitude: verified[:longitude],
+          depot_location_confirmed: verified[:status] == "confirmed",
+          depot_location_manually_confirmed: false) if verified
         address_changed = @company.will_save_change_to_depot_street? || @company.will_save_change_to_depot_street_number? ||
           @company.will_save_change_to_depot_locality_id? || @company.will_save_change_to_province_name?
-        old_coordinates = [ @company.attribute_in_database("depot_latitude"), @company.attribute_in_database("depot_longitude") ]
-        new_location_selected = @company.depot_coordinates.present? &&
-          (!old_coordinates.all?(&:present?) || @company.depot_coordinates != old_coordinates.map(&:to_f))
+        previous_coordinates = [ @company.attribute_in_database("depot_latitude"), @company.attribute_in_database("depot_longitude") ]
+        manual_position_changed = !verified && @company.depot_location_confirmed? && @company.depot_coordinates.present? &&
+          @company.depot_coordinates != previous_coordinates.map(&:to_f)
+        @company.depot_location_manually_confirmed = true if manual_position_changed
+        new_location_selected = verified.present? || manual_position_changed
         if address_changed && !new_location_selected
-          @company.assign_attributes(depot_latitude: nil, depot_longitude: nil, depot_location_confirmed: false)
+          @company.assign_attributes(depot_latitude: nil, depot_longitude: nil, depot_location_confirmed: false,
+            depot_location_manually_confirmed: false)
         end
-        @company.depot_location_confirmed = false if @company.depot_coordinates.nil?
+        if @company.depot_coordinates.nil?
+          @company.depot_location_confirmed = false
+          @company.depot_location_manually_confirmed = false
+        end
 
         if (@company.load_control_mode != old_load_control_mode || @company.driver_visit_only? != old_visit_only) && load_control_change_blocked?
           @company.errors.add(:base, "No se puede cambiar el modo de reparto con rutas operativas o pendientes de rendición, u operaciones sin conciliar. Coordiná el cambio antes de la próxima jornada.")
@@ -118,7 +131,7 @@ module SuperAdmin
           @company.with_lock { @company.logo.purge_later if @company.logo.attached? }
         end
         RefreshCommercialOpportunitiesJob.perform_later(@company.id) if !old_suggestions_enabled && @company.commercial_suggestions_enabled?
-        Companies::LocateDepot.call(@company) if address_changed && !new_location_selected
+        CompanyDepotGeocodingJob.perform_later(@company.id) if address_changed && !new_location_selected
         redirect_to super_admin_companies_path, notice: "Empresa actualizada."
       else
         @provinces = Locality.provinces_list
@@ -146,7 +159,9 @@ module SuperAdmin
         locality: locality,
         limit: 5
       )
-      render json: { candidates: candidates.map(&:to_h), locality_center: locality.coordinates }
+      render json: { candidates: candidates.map { |candidate| candidate.to_h.merge(token: Geocoding::LocationToken.issue(
+        candidate: candidate, street: params[:street], street_number: params[:street_number], locality_id: locality.id,
+        company_id: @company.id)) }, locality_center: locality.coordinates }
     end
 
     def toggle_active
@@ -190,6 +205,7 @@ module SuperAdmin
         base << :business_type
       else
         base.concat([ :driver_app_short_name, :depot_latitude, :depot_longitude, :depot_location_confirmed,
+          :depot_location_manually_confirmed,
           :default_departure_time, :default_service_minutes ])
         if @company.water_delivery?
           base.concat([ :driver_visit_only, :driver_operation_mode, :driver_orders_enabled, :driver_spontaneous_sales_enabled,

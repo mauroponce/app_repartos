@@ -392,7 +392,7 @@ module DriverSync
       routes = @company.delivery_routes.where(driver_id: @user.id, scheduled_date: observed).visible_to_driver
       points = @company.stops.where(delivery_route_id: routes.select(:id)).includes(:customer).filter_map(&:coordinates)
       assigned = @company.stops.where(delivery_route_id: routes.select(:id), customer_id: item.customer_id).exists?
-      distance = item.customer.coordinates && points.filter_map { |point| Routing::DistanceCalculator.haversine_km(point, item.customer.coordinates) }.min
+      distance = item.customer.navigation_coordinates? && points.filter_map { |point| Routing::DistanceCalculator.haversine_km(point, item.customer.coordinates) }.min
       raise OpportunityRejected, "La sugerencia no corresponde a tu recorrido." unless assigned || (distance && distance <= 3)
 
       if item.status.in?(%w[pending contacted]) && item.source_signature == payload["source_signature"]

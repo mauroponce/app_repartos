@@ -11,9 +11,9 @@ description: Usar cuando se trabaje con MapLibre GL JS, PMTiles, pins arrastrabl
    - Mantener paridad visual con los tokens light/dark definidos en CSS (`--brand`, `--primary`, `--ok`, `--amber`).
 
 2. **Geocodificación de cliente / depósito (LocationIQ):**
-   - Solo disparar `Forward Geocoding` al presionar **"Buscar en el mapa"** o dentro del job de importación masiva.
+   - Disparar `Forward Geocoding` al completar los campos necesarios del domicilio, con debounce y sin consultas por cada letra; también en el job de importación masiva.
    - Construir consulta acotada a `"#{street} #{number}, #{locality}, #{province}, Argentina"`.
-   - Permitir arrastrar el pin en MapLibre; al confirmar, guardar `lat`, `lon` y marcar `location_status = :confirmed` (`manual_location_confirmed = true`).
+   - La coincidencia exacta de calle, altura y localidad se aplica sin confirmación adicional y conserva origen automático. Una coincidencia aproximada mantiene su precisión y la navegación usa el domicilio escrito. Permitir ajustar el pin en MapLibre; ese gesto explícito marca `location_status = :confirmed` (`location_manually_confirmed = true`).
 
 3. **Importación masiva (`Solid Queue`):**
    - Paso 1: Normalizar el lote de forma determinista y validar localidades contra el catálogo de la empresa, sin APIs de inteligencia artificial.

@@ -169,6 +169,7 @@
                               location_picker_center_lon_value: row_center[1]
                             },
                             class: "space-y-2" do |f| %>
+                        <%= hidden_field_tag :geocoded_location_token, "", data: { location_picker_target: "token" } %>
                         <div class="flex items-center gap-1.5 flex-wrap">
                           <%= f.text_field :normalized_name, placeholder: "Nombre", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[145px]" %>
                           <% unless company.water_delivery? %>
@@ -186,13 +187,13 @@
                             <% end %>
                           <% end %>
                           <%= f.number_field :customer_id, placeholder: "ID cliente existente", min: 1, title: "Para vincular una fila ambigua, buscá el ID en Clientes", class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[110px]" %>
-                          <%= f.text_field :normalized_street, placeholder: "Calle", data: { location_picker_target: "street" }, class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[145px]" %>
-                          <%= f.text_field :normalized_street_number, placeholder: "Altura", data: { location_picker_target: "streetNumber" }, class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[70px]" %>
                           <%= f.select :locality_id,
                                 (localities_by_province.size > 1 ? grouped_options_for_select(localities_by_province, row.locality_id) : options_for_select(localities_by_province.values.flatten(1), row.locality_id)),
                                 { include_blank: "Localidad…" },
                                 data: { location_picker_target: "locality" },
                                 class: "rh-select min-h-[32px] py-0.5 text-[12px] w-[150px]" %>
+                          <%= f.text_field :normalized_street, placeholder: "Calle", data: { location_picker_target: "street" }, class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[145px]" %>
+                          <%= f.text_field :normalized_street_number, placeholder: "Altura", data: { location_picker_target: "streetNumber" }, class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[70px]" %>
                           <button type="button"
                                   class="btn-ghost min-h-[32px] py-0.5 px-2.5 text-[12px]"
                                   data-action="location-picker#toggleMap">
@@ -207,9 +208,9 @@
 
                         <div data-location-picker-target="panel" hidden class="p-3 rounded-xl border space-y-2" style="border-color:var(--stroke);background:var(--secondary);">
                           <div class="flex items-center justify-between gap-2 flex-wrap">
-                            <span class="text-[12px] font-semibold">Tocá o arrastrá el pin en MapLibre para confirmar ubicación</span>
+                            <span class="text-[12px] font-semibold">Ajustá el pin si hace falta</span>
                             <button type="button" class="btn-link text-[12px]" data-action="location-picker#search">
-                              <%= lucide_icon("Search", size: 13) %> Buscar en el mapa
+                              <%= lucide_icon("Search", size: 13) %> Reintentar búsqueda
                             </button>
                           </div>
                           <div data-location-picker-target="mapWarning" hidden role="alert" class="text-[12px]" style="color:var(--amber);">No se pudo cargar el mapa. Podés buscar y seleccionar un domicilio de la lista.</div>

@@ -131,6 +131,7 @@ module Admin
       end
 
       if saved
+        DriverCustomerGeocodingJob.perform_later(@customer.id) if @customer.location_status == "unlocated"
         Planning::SyncCustomerToday.new(customer: @customer).call
         redirect_to admin_customers_path, notice: "Cliente guardado correctamente."
       else
@@ -157,6 +158,10 @@ module Admin
       normalize_customer_time_window(@customer)
 
       if save_customer_and_schedules(@customer)
+        if @customer.location_status == "unlocated" &&
+            (@customer.saved_change_to_street? || @customer.saved_change_to_street_number? || @customer.saved_change_to_locality_id?)
+          DriverCustomerGeocodingJob.perform_later(@customer.id)
+        end
         Planning::SyncCustomerFutureStops.new(
           customer: @customer,
           previous_usual_driver_id: previous_usual_driver_id
@@ -210,7 +215,7 @@ module Admin
       redirect_to water_balance_admin_customer_path(@customer), alert: e.message
     end
 
-    # Consulta puntual a LocationIQ (solo al presionar "Buscar en el mapa")
+    # Consulta puntual a LocationIQ al completar el domicilio.
     def geocode_lookup
       locality = current_company.service_localities.find_by(id: params[:locality_id])
       if params[:street].blank? || locality.blank?
@@ -232,7 +237,9 @@ module Admin
       )
 
       render json: {
-        candidates: candidates.map(&:to_h),
+        candidates: candidates.map { |candidate| candidate.to_h.merge(token: Geocoding::LocationToken.issue(
+          candidate: candidate, street: params[:street], street_number: params[:street_number], locality_id: locality.id,
+          company_id: current_company.id)) },
         locality_center: locality.coordinates
       }
     rescue Geocoding::LocationiqClient::RateLimitError
@@ -330,10 +337,33 @@ module Admin
     end
 
     def apply_location_flags(customer)
+      token = params[:geocoded_location_token].presence
+      verified = Geocoding::LocationToken.read(token, street: customer.street,
+        street_number: customer.street_number, locality_id: customer.locality_id, company_id: current_company.id) if token
+      address_changed = customer.new_record? || customer.will_save_change_to_street? ||
+        customer.will_save_change_to_street_number? || customer.will_save_change_to_locality_id?
+      verified = nil if customer.location_manually_confirmed? && !address_changed
       selected_manually = if current_company.water_delivery?
         params[:manual_location_selected] == "1"
       else
         params[:confirm_location] == "1"
+      end
+      if verified && !selected_manually
+        customer.assign_attributes(latitude: verified[:latitude], longitude: verified[:longitude],
+          location_status: verified[:status], location_precision: verified[:precision],
+          location_manually_confirmed: false,
+          location_confirmed_at: (Time.current if verified[:status] == "confirmed"))
+        customer.location_confirmed_for_address = true
+        return
+      end
+      unless selected_manually
+        if address_changed
+          customer.assign_attributes(latitude: nil, longitude: nil, location_precision: nil)
+        elsif customer.will_save_change_to_latitude? || customer.will_save_change_to_longitude?
+          customer.assign_attributes(latitude: customer.attribute_in_database("latitude"),
+            longitude: customer.attribute_in_database("longitude"),
+            location_precision: customer.attribute_in_database("location_precision"))
+        end
       end
       customer.location_confirmed_for_address = selected_manually
       if current_company.water_delivery?

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_153000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_213000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -118,9 +118,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_153000) do
     t.boolean "driver_visit_only", default: false, null: false
     t.string "driver_operation_mode", default: "operation", null: false
     t.string "driver_app_short_name"
+    t.boolean "depot_location_manually_confirmed", default: false, null: false
     t.index ["demo"], name: "index_companies_on_single_demo", unique: true, where: "(demo = true)"
     t.index ["depot_locality_id"], name: "index_companies_on_depot_locality_id"
     t.check_constraint "NOT commercial_suggestions_enabled OR business_type::text = 'water_delivery'::text", name: "companies_commercial_suggestions_water_only"
+    t.check_constraint "NOT depot_location_manually_confirmed OR depot_location_confirmed AND depot_latitude IS NOT NULL AND depot_longitude IS NOT NULL", name: "companies_manual_depot_location_integrity"
     t.check_constraint "NOT dynamic_delivery_enabled OR business_type::text = 'water_delivery'::text", name: "companies_dynamic_delivery_water_only"
     t.check_constraint "business_type::text = ANY (ARRAY['general_delivery'::character varying, 'water_delivery'::character varying]::text[])", name: "companies_valid_business_type"
     t.check_constraint "commercial_delay_multiplier >= 1.3 AND commercial_delay_multiplier <= 2.5", name: "companies_commercial_delay_multiplier_valid"

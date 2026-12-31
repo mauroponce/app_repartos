@@ -22,15 +22,15 @@ module Routing
         evaluator = TimeWindowEvaluator.new(
           departure_time: @route.departure_time,
           service_minutes: @company.default_service_minutes,
-          depot_coord: @company.depot_coordinates,
+          depot_coord: @company.routing_depot_coordinates,
           origin_type: @route.origin_type,
           return_to_depot: @route.return_to_depot
         )
 
         ordered_stops = if optimize && @company.water_delivery?
-          located = stops.select { |stop| stop.customer.located? }
+          located = stops.select { |stop| stop.coordinates.present? }
           optimized = TwoOptOptimizer.new(evaluator).optimize(located).each
-          stops.map { |stop| stop.customer.located? ? optimized.next : stop }
+          stops.map { |stop| stop.coordinates.present? ? optimized.next : stop }
         elsif optimize
           TwoOptOptimizer.new(evaluator).optimize(stops)
         else

@@ -1625,6 +1625,7 @@ dialog.rh-drawer::backdrop {
 .rh-pin.is-route.is-rescheduled { background: var(--amber); border-color: var(--amber); color: #fff; }
 .rh-pin.is-route.is-partial { background: var(--amber); border-color: var(--amber); color: #fff; }
 .rh-pin.is-route.is-no-purchase { background: var(--secondary); color: var(--route-color); }
+.rh-pin.is-approximate { border-style: dashed; opacity: .78; }
 
 .rh-pin.is-depot::after {
   display: none;

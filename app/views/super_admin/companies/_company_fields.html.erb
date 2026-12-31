@@ -14,28 +14,25 @@
 
   <div class="space-y-3 pt-1">
     <h3 class="text-[14px] font-bold">Ubicación del depósito</h3>
+    <label class="rh-field max-w-sm">
+      <span>Localidad</span>
+      <%= f.select :depot_locality_id,
+            options_for_select(Locality.for_province(company.province_name).map { |l| [ l.label, l.id ] }, company.depot_locality_id),
+            { include_blank: "Elegir localidad…" },
+            required: true, class: "rh-select", data: { locality_select_target: "locality", location_picker_target: "locality",
+              action: "change->location-picker#addressChanged change->location-picker#addressCompleted" } %>
+    </label>
     <div class="grid grid-cols-1 sm:grid-cols-6 md:grid-cols-12 gap-5">
-      <label class="rh-field sm:col-span-4 md:col-span-5">
+      <label class="rh-field sm:col-span-4 md:col-span-8">
         <span>Calle</span>
         <%= f.text_field :depot_street, required: true, class: "rh-input", placeholder: "Ej. Av. Mitre",
-              data: { location_picker_target: "street", action: "input->location-picker#addressChanged" } %>
+              data: { location_picker_target: "street", action: "input->location-picker#addressChanged focusout->location-picker#addressCompleted" } %>
       </label>
-      <label class="rh-field sm:col-span-2 md:col-span-2">
+      <label class="rh-field sm:col-span-2 md:col-span-4">
         <span>Altura</span>
         <%= f.text_field :depot_street_number, class: "rh-input", placeholder: "Ej. 1250",
-              data: { location_picker_target: "streetNumber", action: "input->location-picker#addressChanged" } %>
-      </label>
-      <label class="rh-field sm:col-span-6 md:col-span-5">
-        <span>Localidad</span>
-        <%= f.select :depot_locality_id,
-              options_for_select(Locality.for_province(company.province_name).map { |l| [ l.label, l.id ] }, company.depot_locality_id),
-              { include_blank: "Elegir localidad…" },
-              required: true, class: "rh-select", data: { locality_select_target: "locality", location_picker_target: "locality",
-                action: "change->location-picker#addressChanged" } %>
+              data: { location_picker_target: "streetNumber", action: "input->location-picker#addressChanged focusout->location-picker#addressCompleted" } %>
       </label>
     </div>
   </div>
-  <p class="text-[12px]" style="color:var(--muted);">
-    Buscamos el depósito con LocationIQ. Podés ajustar el pin y confirmarlo desde esta edición.
-  </p>
 </div>

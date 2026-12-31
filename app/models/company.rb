@@ -164,6 +164,10 @@ class Company < ApplicationRecord
     [ depot_latitude.to_f, depot_longitude.to_f ]
   end
 
+  def routing_depot_coordinates
+    depot_coordinates if depot_location_confirmed?
+  end
+
   def map_center_coordinates
     depot_coordinates ||
       depot_locality&.coordinates ||
@@ -261,6 +265,9 @@ class Company < ApplicationRecord
   def validate_depot_coordinates_pair
     if depot_latitude.present? ^ depot_longitude.present?
       errors.add(:depot_latitude, "y longitud deben indicarse juntas")
+    end
+    if depot_location_manually_confirmed? && (!depot_location_confirmed? || depot_coordinates.nil?)
+      errors.add(:depot_location_manually_confirmed, "requiere un pin ajustado")
     end
   end
 

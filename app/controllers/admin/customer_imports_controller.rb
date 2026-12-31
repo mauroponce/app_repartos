@@ -125,14 +125,21 @@ module Admin
                        (attrs.key?(:longitude) && attrs[:longitude].to_s != row.longitude.to_s)
 
       row.assign_attributes(attrs)
+      verified = Geocoding::LocationToken.read(params[:geocoded_location_token],
+        street: row.normalized_street, street_number: row.normalized_street_number,
+        locality_id: row.locality_id, company_id: current_company.id) if params[:geocoded_location_token].present?
       if row.raw_data["_water_import_error"].present? && params[:confirm_water_opening_correction] == "1"
         row.raw_data = row.raw_data.except("_water_import_error")
       end
-      if address_changed && !coords_changed
+      if address_changed && !coords_changed && !verified
         row.assign_attributes(latitude: nil, longitude: nil, location_status: "unlocated", manually_confirmed: false)
       end
       confirm_flag = ActiveModel::Type::Boolean.new.cast(params[:confirm_location])
-      if row.latitude.present? && row.longitude.present? && (confirm_flag || coords_changed)
+      if verified && !confirm_flag
+        row.assign_attributes(latitude: verified[:latitude], longitude: verified[:longitude],
+          location_status: verified[:status], manually_confirmed: false)
+        row.geocode_notes = verified[:status] == "confirmed" ? "Dirección encontrada automáticamente" : "Ubicación aproximada"
+      elsif row.latitude.present? && row.longitude.present? && (confirm_flag || coords_changed)
         row.location_status = "confirmed"
         row.manually_confirmed = true
         row.geocode_notes = "Confirmado manualmente en revisión"

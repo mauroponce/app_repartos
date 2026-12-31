@@ -1,16 +1,14 @@
 require "test_helper"
 
 class Geocoding::LocationiqClientTest < ActiveSupport::TestCase
-  test "same house number on another street remains under review" do
+  test "same house number on another street is rejected" do
     client = Geocoding::LocationiqClient.new(api_key: "test")
     candidate = client.send(:build_candidate, {
       "lat" => "-34.70", "lon" => "-58.40", "display_name" => "Otra calle 100",
       "address" => { "road" => "Otra calle", "house_number" => "100", "city" => "Banfield" },
       "matchquality" => { "matchcode" => "exact", "matchlevel" => "house_number" }
     }, expected_street: "Maipú", expected_number: "100", expected_locality: "Banfield")
-    assert_equal "needs_review", candidate.location_status
-    assert_not candidate.precise
-    assert_equal "street", candidate.precision
+    assert_nil candidate
   end
 
   test "calle sin altura conserva precisión aproximada" do
@@ -34,9 +32,11 @@ class Geocoding::LocationiqClientTest < ActiveSupport::TestCase
     item["matchquality"]["matchcode"] = "exact"
     assert client.send(:build_candidate, item, expected_street: "Mitre", expected_number: "100", expected_locality: "Banfield").precise
     item["address"]["city"] = "Banfield Oeste"
-    assert_not client.send(:build_candidate, item, expected_street: "Mitre", expected_number: "100", expected_locality: "Banfield").precise
+    assert_nil client.send(:build_candidate, item, expected_street: "Mitre", expected_number: "100", expected_locality: "Banfield")
     item["address"]["city"] = "Banfield"
     assert_not client.send(:build_candidate, item, expected_street: "Mitre", expected_number: "100 bis", expected_locality: "Banfield").precise
+    item["address"]["state"] = "Córdoba"
+    assert_nil client.send(:build_candidate, item, expected_street: "Mitre", expected_number: "100", expected_locality: "Banfield", expected_province: "Buenos Aires")
   end
 
   test "search_address usa la provincia de la localidad y agrega partido solo si es ambigua" do
@@ -149,7 +149,7 @@ class Geocoding::LocationiqClientTest < ActiveSupport::TestCase
 
       assert_equal "confirmed", exact.first.location_status
       assert_in_delta(-34.7611234, exact.first.latitude, 0.00001)
-      assert_equal "needs_review", approx.first.location_status
+      assert_empty approx
     end
 
     first_params = URI.decode_www_form(requested_uris.first.query).to_h

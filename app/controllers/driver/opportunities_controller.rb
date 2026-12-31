@@ -51,7 +51,7 @@ module Driver
         end
       end
       nearby = points.empty? ? [] : commercial.filter_map do |item|
-        next if route_customer_ids.include?(item.customer_id) || !item.customer.located?
+        next if route_customer_ids.include?(item.customer_id) || !item.customer.navigation_coordinates?
         distance = points.map { |point| Routing::DistanceCalculator.haversine_km(point, item.customer.coordinates) }.compact.min
         next unless distance
         next if distance > 3

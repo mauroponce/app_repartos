@@ -22,7 +22,7 @@ module ApplicationHelper
       label = manual ? "Confirmada (manual)" : "Confirmada"
       status_pill(label, :green)
     when "needs_review"
-      status_pill("Revisar pin", :amber)
+      status_pill("Ubicación aproximada", :amber)
     else
       status_pill("Sin ubicar", :grey)
     end

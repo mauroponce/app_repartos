@@ -115,7 +115,7 @@ class Stop < ApplicationRecord
   end
 
   def coordinates
-    customer.coordinates
+    customer.coordinates if customer.navigation_coordinates?
   end
 
   def water_pending_20l

@@ -38,19 +38,19 @@
     <section class="space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="text-[14px] font-bold">Pin del depósito</h3>
-        <span data-location-picker-target="status" class="text-[12px]" style="color:var(--muted)"><%= @company.depot_coordinates.nil? ? "Sin ubicación" : @company.depot_location_confirmed? ? "Ubicación confirmada" : "Ubicación pendiente de confirmar" %></span>
+        <span data-location-picker-target="status" class="text-[12px]" style="color:var(--muted)"></span>
       </div>
-      <button type="button" class="btn-link text-[12.5px]" data-action="location-picker#toggleMap">Ver o ajustar en el mapa</button>
+      <div class="flex gap-2"><button type="button" data-location-picker-target="retry" hidden class="btn-link text-[12.5px]" data-action="location-picker#search">Reintentar</button><button type="button" data-location-picker-target="mapToggle" class="btn-link text-[12.5px]" data-action="location-picker#toggleMap">Ubicar manualmente</button></div>
+      <div data-location-picker-target="results" class="space-y-1.5"></div>
       <div data-location-picker-target="panel" hidden class="space-y-3">
-        <button type="button" class="btn-ghost text-[12.5px]" data-action="location-picker#search"><%= lucide_icon("Search", size: 14) %> Buscar en el mapa</button>
         <div data-location-picker-target="mapWarning" hidden role="alert" class="text-[12px]" style="color:var(--amber)">No se pudo cargar el mapa. Podés buscar y seleccionar un domicilio de la lista.</div>
-        <div data-location-picker-target="results" class="space-y-1.5"></div>
         <div class="relative rounded-xl overflow-hidden border" style="height:240px;border-color:var(--ctrl)"><div data-location-picker-target="map" class="w-full h-full"></div></div>
-        <p class="text-[12px]" style="color:var(--muted)">Una coincidencia aproximada queda pendiente. Arrastrá el pin o tocá el mapa para confirmar la ubicación.</p>
       </div>
       <%= f.hidden_field :depot_latitude, data: { location_picker_target: "lat" } %>
       <%= f.hidden_field :depot_longitude, data: { location_picker_target: "lon" } %>
       <%= f.hidden_field :depot_location_confirmed, value: @company.depot_location_confirmed? ? "1" : "0", data: { location_picker_target: "confirmed" } %>
+      <%= f.hidden_field :depot_location_manually_confirmed, value: @company.depot_location_manually_confirmed? ? "1" : "0", data: { location_picker_target: "manual" } %>
+      <%= hidden_field_tag :geocoded_location_token, params[:geocoded_location_token], data: { location_picker_target: "token" } %>
     </section>
     <hr style="border-color:var(--stroke)">
     <section class="space-y-3">

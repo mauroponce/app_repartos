@@ -131,10 +131,10 @@
       <div class="driver-opportunity-body space-y-3">
         <div data-driver-pwa-target="newCustomerFields" class="space-y-3">
           <label class="rh-field"><span>Nombre y apellido o razón social</span><input class="rh-input" required maxlength="120" autocomplete="name" data-driver-pwa-target="newCustomerName" data-action="input->driver-pwa#showNewCustomerMatches"></label>
-          <label class="rh-field"><span>Domicilio</span><input class="rh-input" required maxlength="140" autocomplete="street-address" placeholder="Calle" data-driver-pwa-target="newCustomerStreet" data-action="input->driver-pwa#showNewCustomerMatches"></label>
-          <div class="grid grid-cols-2 gap-2">
-            <label class="rh-field"><span>Altura (opcional)</span><input class="rh-input" maxlength="30" inputmode="numeric" data-driver-pwa-target="newCustomerNumber" data-action="input->driver-pwa#showNewCustomerMatches"></label>
-            <label class="rh-field"><span>Localidad</span><select class="rh-select" required data-driver-pwa-target="newCustomerLocality" data-action="change->driver-pwa#showNewCustomerMatches"></select></label>
+          <label class="rh-field"><span>Localidad</span><select class="rh-select" required data-driver-pwa-target="newCustomerLocality" data-action="change->driver-pwa#showNewCustomerMatches"></select></label>
+          <div class="grid grid-cols-3 gap-2">
+            <label class="rh-field col-span-2"><span>Calle</span><input class="rh-input" required maxlength="140" autocomplete="street-address" data-driver-pwa-target="newCustomerStreet" data-action="input->driver-pwa#showNewCustomerMatches"></label>
+            <label class="rh-field"><span>Altura</span><input class="rh-input" maxlength="30" inputmode="numeric" data-driver-pwa-target="newCustomerNumber" data-action="input->driver-pwa#showNewCustomerMatches"></label>
           </div>
           <label class="rh-field"><span>Teléfono (opcional)</span><input type="tel" class="rh-input" autocomplete="tel" data-driver-pwa-target="newCustomerPhone" data-action="input->driver-pwa#showNewCustomerMatches"></label>
           <details class="driver-optional-fields">
@@ -142,7 +142,7 @@
             <div class="space-y-3 mt-3">
               <label class="rh-field"><span>Piso, departamento o referencia (opcional)</span><input class="rh-input" data-driver-pwa-target="newCustomerDetails"></label>
               <label class="rh-field"><span>Observaciones (opcional)</span><textarea rows="2" class="rh-textarea" data-driver-pwa-target="newCustomerNotes"></textarea></label>
-              <div class="grid grid-cols-2 gap-2"><button type="button" class="btn-ghost min-h-[42px]" data-action="driver-pwa#geocodeNewCustomer">Buscar en el mapa</button><button type="button" class="btn-ghost min-h-[42px]" data-action="driver-pwa#locateNewCustomer">Usar mi ubicación</button></div>
+              <button type="button" class="btn-ghost min-h-[42px]" data-action="driver-pwa#locateNewCustomer">Usar mi ubicación</button>
               <div class="text-[12px]" style="color:var(--muted);" data-driver-pwa-target="newCustomerLocationStatus">Podés guardar sin ubicación.</div>
             </div>
           </details>
