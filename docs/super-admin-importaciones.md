@@ -2,6 +2,8 @@
 
 En Empresas, abrí «Importar distribuidora» en la empresa de agua elegida. Descargá la plantilla XLSX V2 y el contrato; completá el archivo sin cambiar hojas ni encabezados. Los códigos se cargan como texto y los datos desconocidos quedan vacíos. El archivo puede normalizarse externamente con el prompt del contrato; RutaHoy no envía datos a servicios de inteligencia artificial.
 
+Si falta el nombre de un cliente de agua, dejá esa celda vacía: se mostrará su domicilio. El código de cliente, la calle y la localidad siguen siendo necesarios para identificarlo con seguridad en reimportaciones. No inventes un nombre.
+
 Antes de validar, configurá las localidades de servicio de la empresa y los repartidores activos mencionados en la planilla. Sus nombres deben identificar a una sola persona de esa empresa. Si usaste acceso como administrador para configurarlos, volvé a la sesión real de Super Admin para importar.
 
 Cargá un único XLSX de hasta 5 MB y seleccioná «Validar archivo». La revisión separa clientes, productos, envases, consumos, precios especiales, aperturas y recorridos; los detalles se consultan por sección y página. Si hay errores bloqueantes descargá el CSV, corregí el XLSX original y cargalo de nuevo. No se ignoran errores ni se importa parcialmente.

@@ -95,13 +95,16 @@ class LiveTrackingBroadcastTest < ActionDispatch::IntegrationTest
     sign_in_as(@admin)
     get admin_planning_path(date: @date, tab: "driver", driver_id: @driver.id)
     assert_response :success
-    assert_select "a[href='#{admin_tracking_path(date: @date, driver_id: @driver.id)}']", text: /Tabla/
-    assert_select "a[href='#{new_admin_incident_path(date: @date.iso8601, return_to: 'planning', driver_id: @driver.id)}']", text: /Reportar incidencia/
+    assert_select "button[data-view='map']", text: /Mapa/
+    assert_select "button[data-view='table']", text: /Tabla/
+    assert_select "a[href='#{new_admin_incident_path(date: @date.iso8601, return_to: 'planning')}']", text: /Reportar incidencia/
 
     get admin_tracking_path(date: @date, driver_id: @driver.id)
+    assert_redirected_to admin_planning_path(date: @date, driver_id: @driver.id)
+    follow_redirect!
     assert_response :success
-    assert_select "a[href='#{admin_planning_path(date: @date, tab: 'driver', driver_id: @driver.id)}']", text: /Mapa/
-    assert_select "a[href='#{new_admin_incident_path(date: @date.iso8601, return_to: 'tracking', driver_id: @driver.id)}']", text: /Reportar incidencia/
+    assert_select "button[data-view='map']", text: /Mapa/
+    assert_select "button[data-view='table']", text: /Tabla/
   end
 
   test "admin tracking and planning views subscribe only to current company signed stream" do
@@ -110,6 +113,8 @@ class LiveTrackingBroadcastTest < ActionDispatch::IntegrationTest
     foreign_signed = Turbo::StreamsChannel.signed_stream_name(@other_company.tracking_stream_key(@date))
 
     get admin_tracking_path(date: @date.iso8601)
+    assert_response :see_other
+    follow_redirect!
     assert_response :success
     assert_select "turbo-cable-stream-source[signed-stream-name='#{expected_signed}']", count: 1
     assert_not_includes response.body, foreign_signed
@@ -208,7 +213,7 @@ class LiveTrackingBroadcastTest < ActionDispatch::IntegrationTest
       assert_response :ok
     end
     assert_equal 1, messages.size
-    assert_includes messages.first.to_s, "Finalizada"
+    assert_includes messages.first.to_s, "Rendición pendiente"
   end
 
   test "uploading stop evidence broadcasts live update once and skips idempotent replay" do

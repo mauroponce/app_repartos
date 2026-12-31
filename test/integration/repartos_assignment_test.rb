@@ -29,8 +29,8 @@ class RepartosAssignmentTest < ActionDispatch::IntegrationTest
 
     get admin_planning_path(date: Date.current, selection: "route:#{original.id}")
     assert_response :success
-    assert_includes response.body, "Sin ruta"
-    assert_not_includes response.body, "Agregá al menos una parada"
+    assert_includes response.body, "Sin asignar"
+    assert_includes response.body, "No tiene visitas asignadas"
 
     patch assign_admin_stop_path(stop), params: { assign_target: "driver:#{@first_driver.id}" }
     assert_response :see_other
@@ -70,7 +70,7 @@ class RepartosAssignmentTest < ActionDispatch::IntegrationTest
 
     get admin_planning_path(date: Date.current, selection: "route:#{route.id}")
     assert_response :success
-    assert_includes response.body, "Agregá al menos una parada"
+    assert_includes response.body, "No tiene visitas asignadas"
   end
 
   test "la omisión respeta el estado de ruta y permite recuperar" do

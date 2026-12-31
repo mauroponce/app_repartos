@@ -55,10 +55,12 @@ class WaterReconciliationTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "-34.71"
 
     get admin_tracking_path(date: @route.scheduled_date, view: "table")
+    assert_response :see_other
+    follow_redirect!
     assert_response :success
-    assert_select "body", text: /Agua:.*previstos 1 × 20 L/m
+    assert_select "body", text: /Agua: 1 × 20 L/
     get admin_tracking_path(date: @route.scheduled_date, view: "map", map_tab: "driver", driver_id: @driver.id)
-    assert_redirected_to admin_planning_path(date: @route.scheduled_date, tab: "driver", driver_id: @driver.id)
+    assert_redirected_to admin_planning_path(date: @route.scheduled_date, driver_id: @driver.id)
     follow_redirect!
     assert_response :success
     assert_select "body", text: /Agua: 1 × 20 L/m
@@ -77,10 +79,12 @@ class WaterReconciliationTest < ActionDispatch::IntegrationTest
     @company.update!(water_enabled: false)
 
     get admin_tracking_path(date: @route.scheduled_date, view: "table")
+    assert_response :see_other
+    follow_redirect!
     assert_response :success
     assert_select "body", text: /Llenos 1 \/ 0/
     get admin_tracking_path(date: @route.scheduled_date, view: "map", map_tab: "driver", driver_id: @driver.id)
-    assert_redirected_to admin_planning_path(date: @route.scheduled_date, tab: "driver", driver_id: @driver.id)
+    assert_redirected_to admin_planning_path(date: @route.scheduled_date, driver_id: @driver.id)
     follow_redirect!
     assert_response :success
     assert_select "body", text: /Llenos 1 \/ 0/

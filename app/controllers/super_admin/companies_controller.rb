@@ -3,12 +3,36 @@ module SuperAdmin
     before_action :set_company, only: %i[edit update geocode_depot toggle_active impersonate]
 
     def index
-      @companies = Company.includes(:users).order(created_at: :desc)
+      @companies = Company.includes(:users, :depot_locality).order(created_at: :desc)
       if params[:q].present?
         ids = Support::Memory.search(params[:q]).map { |match| match[:id] }
         @companies = @companies.where(id: ids)
       end
       @provinces = Locality.provinces_list
+      company_ids = @companies.map(&:id)
+      customer_counts = Customer.active.where(company_id: company_ids).group(:company_id).count
+      schedule_counts = CustomerSchedule.active.joins(:customer)
+        .where(company_id: company_ids, customers: { active: true }).group(:company_id).count
+      unassigned_counts = CustomerSchedule.active.joins(:customer)
+        .where(company_id: company_ids, customers: { active: true })
+        .where(usual_driver_id: nil, customers: { usual_driver_id: nil }).group(:company_id).count
+      @readiness_by_company = @companies.to_h do |company|
+        missing = []
+        missing << "depósito" if company.depot_street.blank? || company.depot_locality_id.blank?
+        missing << "administrador" unless company.users.any? { |user| user.admin? && user.active? }
+        missing << "repartidor" unless company.users.any? { |user| user.driver? && user.active? }
+        missing << "clientes" if customer_counts[company.id].to_i.zero?
+        missing << "días de visita" if schedule_counts[company.id].to_i.zero?
+        unassigned = unassigned_counts[company.id].to_i
+        missing << "repartidor habitual en #{unassigned} #{unassigned == 1 ? 'visita' : 'visitas'}" if unassigned.positive?
+        [ company.id, missing ]
+      end
+      @unassigned_today = Stop.where(company_id: company_ids, scheduled_date: Time.current.in_time_zone(Company::BUENOS_AIRES_TIME_ZONE).to_date,
+        delivery_route_id: nil, status: "pending").group(:company_id).count
+      @unresolved_sync = SyncOperation.where(company_id: company_ids, status: %w[rejected conflict], resolved_at: nil)
+        .group(:company_id).count
+      @unconfirmed_reports = IntelligentReport.where(company_id: company_ids, sent_at: nil)
+        .where.not(send_attempted_at: nil).group(:company_id).count
     end
 
     def new

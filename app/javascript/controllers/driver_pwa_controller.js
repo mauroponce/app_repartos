@@ -87,6 +87,7 @@ export default class extends Controller {
     this.stopSearch = ""
     this.selectedStopId = null
     this.routePositionId = this.loadRoutePosition()
+    this.explicitResolvedStopId = null
     this.syncing = false
     this.opportunityCatalog = await OfflineDB.loadOpportunityCatalog()
     if (!currentConnection()) return
@@ -232,6 +233,7 @@ export default class extends Controller {
     this.snapshot = null
     this.selectedStopId = null
     this.routePositionId = this.loadRoutePosition()
+    this.explicitResolvedStopId = null
     this.showCompleted = date < this.operationalDateValue
     this.stopSearch = ""
     this.destroyMap()
@@ -413,9 +415,10 @@ export default class extends Controller {
   localCustomerFromOperation(op) {
     const payload = op.payload || {}
     const locality = this.opportunityCatalog?.localities?.find((item) => item.id === Number(payload.locality_id))
+    const address = [[payload.street, payload.street_number].filter(Boolean).join(" "), locality?.name].filter(Boolean).join(", ")
     return { id: `local:${op.operation_id}`, creation_operation_id: op.operation_id, created_by_driver: true,
-      name: payload.name, phone: payload.phone,
-      address: [payload.street, payload.street_number, locality?.name].filter(Boolean).join(" "),
+      name: payload.name?.trim() || address, phone: payload.phone,
+      address,
       account_opening_known: !this.snapshot?.visit_only, account_balance: this.snapshot?.visit_only ? null : "0", pending_transfers: this.snapshot?.visit_only ? null : "0",
       special_prices: {}, pending_visits: [] }
   }
@@ -430,6 +433,7 @@ export default class extends Controller {
 
   openNewCustomer() {
     if (!this.opportunityCatalog?.permissions?.customers) return this.showError("El alta de clientes no está habilitada.")
+    const permissions = this.opportunityCatalog.permissions
     this.closeOpportunity()
     this.newCustomerDialogTarget.querySelector("form").reset()
     this.newCustomerCoordinates = null
@@ -447,12 +451,23 @@ export default class extends Controller {
     try { preferredLocality = localStorage.getItem(`rutahoy:driver-locality:${this.companyIdValue}:${this.userIdValue}`) || "" } catch (_error) { /* Preferencia opcional. */ }
     this.newCustomerLocalityTarget.value = preferredLocality && [...this.newCustomerLocalityTarget.options].some((option) => option.value === preferredLocality) ?
       preferredLocality : String(this.opportunityCatalog.default_locality_id || "")
+    const scheduleChoice = this.newCustomerDialogTarget.querySelector("[data-new-customer-schedule-choice]")
+    scheduleChoice.hidden = !permissions.recurrence
+    scheduleChoice.open = false
+    const weekday = new Date(`${this.operationalDateValue}T12:00:00`).getDay() || 7
+    this.newCustomerWeekdayTarget.value = String(weekday)
+    scheduleChoice.querySelector("[data-new-customer-day-hint]").textContent = `Sugerencia: hoy (${["", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"][weekday]}). Elegí los días para agregarlos.`
+    const drivers = this.opportunityCatalog.drivers?.length ? this.opportunityCatalog.drivers :
+      [{ id: this.userIdValue, name: this.snapshot?.driver_name || "Repartidor actual" }]
+    const driverSelect = scheduleChoice.querySelector("[data-new-customer-driver]")
+    driverSelect.innerHTML = drivers.map((driver) => `<option value="${driver.id}">${this.esc(driver.name)}</option>`).join("")
+    driverSelect.value = String(this.userIdValue)
     this.newCustomerNextTarget.querySelector('[data-new-customer-next="sale"]').hidden = !this.opportunityCatalog.permissions.sales
     this.newCustomerNextTarget.querySelector('[data-new-customer-next="order"]').hidden = !this.opportunityCatalog.permissions.orders
     this.newCustomerNextTarget.querySelector('[data-new-customer-next="schedule"]').hidden = !this.opportunityCatalog.permissions.recurrence
     this.newCustomerNextTarget.querySelector('[data-new-customer-next="visit"]').hidden = !(this.snapshot?.routes || []).some((route) => ["published", "in_progress"].includes(route.status))
     this.newCustomerDialogTarget.showModal()
-    this.newCustomerNameTarget.focus()
+    this.newCustomerLocalityTarget.focus()
   }
 
   closeNewCustomer() { this.newCustomerDialogTarget.close() }
@@ -513,7 +528,13 @@ export default class extends Controller {
     navigator.geolocation.getCurrentPosition((position) => {
       if (!this.newCustomerDialogTarget.open || address !== [this.newCustomerStreetTarget.value,
         this.newCustomerNumberTarget.value, this.newCustomerLocalityTarget.value].join("|")) return
-      this.newCustomerCoordinates = { latitude: position.coords.latitude, longitude: position.coords.longitude }
+      if (!Number.isFinite(position.coords.accuracy) || position.coords.accuracy > 15) {
+        this.newCustomerCoordinates = null
+        this.newCustomerLocationStatusTarget.textContent = "La señal GPS no alcanza para ubicar este domicilio. Lo buscaremos al sincronizar."
+        return
+      }
+      this.newCustomerCoordinates = { latitude: position.coords.latitude, longitude: position.coords.longitude,
+        gps_accuracy_meters: position.coords.accuracy }
       this.newCustomerLocationStatusTarget.textContent = "Ubicación GPS guardada para este cliente."
     }, () => { this.newCustomerLocationStatusTarget.textContent = "No se obtuvo la ubicación. Podés guardar el cliente igual." },
     { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 })
@@ -526,12 +547,15 @@ export default class extends Controller {
       return this.showError("Conectate para validar el alta de clientes.")
     }
     const operationId = generateUuid()
+    const scheduleChoice = this.newCustomerDialogTarget.querySelector("[data-new-customer-schedule-choice]")
+    const weekdays = this.opportunityCatalog.permissions.recurrence ?
+      [...scheduleChoice.querySelectorAll("[data-new-customer-weekday]:checked")].map((input) => Number(input.value)) : []
     const payload = { name: this.newCustomerNameTarget.value.trim(), street: this.newCustomerStreetTarget.value.trim(),
       street_number: this.newCustomerNumberTarget.value.trim() || null, locality_id: Number(this.newCustomerLocalityTarget.value),
       phone: this.newCustomerPhoneTarget.value.trim() || null, address_details: this.newCustomerDetailsTarget.value.trim() || null,
       notes: this.newCustomerNotesTarget.value.trim() || null, ...this.newCustomerCoordinates,
       duplicate_confirmed: !!this.resolvingCustomerOp }
-    if (!payload.name || !payload.street || !payload.locality_id) return this.showError("Completá nombre, domicilio y localidad.")
+    if (!payload.street || !payload.locality_id) return this.showError("Completá calle y localidad.")
     this.newCustomerSubmitting = true
     this.newCustomerSubmitTarget.disabled = true
     try {
@@ -552,7 +576,28 @@ export default class extends Controller {
       this.newCustomerFieldsTarget.hidden = true
       this.newCustomerNextTarget.hidden = false
       this.newCustomerFooterTarget.hidden = true
-      this.newCustomerResultTarget.textContent = `${payload.name} · Guardado en el teléfono, pendiente de sincronización.`
+      this.newCustomerResultTarget.textContent = `${payload.name || payload.street} · Guardado en el teléfono, pendiente de sincronización.`
+      if (weekdays.length) {
+        const driverId = Number(scheduleChoice.querySelector("[data-new-customer-driver]").value)
+        const intervalWeeks = Number(scheduleChoice.querySelector("[data-new-customer-frequency]").value)
+        let saved = 0
+        for (const weekday of weekdays) {
+          try {
+            await OfflineDB.enqueueOperation({ operation_id: generateUuid(), action_type: "create_schedule",
+              date: this.operationalDateValue, client_recorded_at: new Date().toISOString(), created_at: Date.now(),
+              payload: { customer_id: this.newCustomer.id, customer_creation_operation_id: operationId,
+                weekday, interval_weeks: intervalWeeks, starts_on: this.operationalDateValue, usual_driver_id: driverId } })
+            saved++
+          } catch (_error) {
+            this.showError(`Cliente guardado. ${saved} ${saved === 1 ? "día recurrente guardado" : "días recurrentes guardados"}; revisá los demás antes de cerrar.`)
+            break
+          }
+        }
+        if (saved === weekdays.length) {
+          this.newCustomerResultTarget.textContent += ` ${saved} ${saved === 1 ? "día recurrente guardado" : "días recurrentes guardados"}.`
+          this.newCustomerNextTarget.querySelector('[data-new-customer-next="schedule"]').hidden = true
+        }
+      }
       await this.updatePendingBadge()
       if (navigator.onLine) this.syncNow()
     } catch (_error) { this.showError("No se pudo guardar el cliente en el teléfono. Revisá el almacenamiento disponible.") }
@@ -1380,25 +1425,17 @@ export default class extends Controller {
     const review = all.filter((stop) => stop.status === "pending" && !this.eligibleBulkStop(stop)).length
     const revisits = all.filter((stop) => stop.status === "pending" && stop.postponed_at).length
     const issues = all.filter((stop) => stop.sync_error).length
-    const unselected = visible.length - this.bulkSelection.size
-    const resolved = all.length - all.filter((stop) => stop.status === "pending").length
-    panel.innerHTML = `<div class="driver-bulk-stats">${all.length} visitas · ${resolved} resueltas · <span data-driver-bulk-selected>${this.bulkSelection.size}</span> seleccionadas · <span data-driver-bulk-unselected>${unselected}</span> sin seleccionar · ${revisits} repasos · ${issues} problemas</div><p>Confirmá solo las visitas que realizaste. Desmarcá las demás.</p><div class="driver-bulk-list">${visible.map((stop) => `<div class="driver-bulk-row"><label><input type="checkbox" class="driver-bulk-check" data-stop-id="${stop.id}" data-action="change->driver-pwa#toggleBulk" ${this.bulkSelection.has(stop.id) ? "checked" : ""}><span><strong>${this.esc(stop.customer_name)}</strong><small>${this.esc(stop.address)}</small></span></label><button type="button" data-stop-id="${stop.id}" data-action="driver-pwa#selectStop">Resolver excepción</button></div>`).join("")}</div>${review ? `<p>${review} ${review === 1 ? "visita requiere" : "visitas requieren"} revisión individual y no se confirmarán acá.</p>` : ""}<p data-driver-bulk-count></p><button type="button" class="btn-primary" data-driver-bulk-confirm data-action="driver-pwa#confirmBulk"></button>`
+    panel.innerHTML = `<div class="driver-bulk-stats">${visible.length} ${visible.length === 1 ? "visita disponible" : "visitas disponibles"}${revisits ? ` · ${revisits} ${revisits === 1 ? "repaso pendiente" : "repasos pendientes"}` : ""}${issues ? ` · ${issues} para revisar` : ""}</div><p>Desmarcá las visitas que no realizaste.</p><div class="driver-bulk-list">${visible.map((stop) => `<div class="driver-bulk-row"><label><input type="checkbox" class="driver-bulk-check" data-stop-id="${stop.id}" data-action="change->driver-pwa#toggleBulk" ${this.bulkSelection.has(stop.id) ? "checked" : ""}><span><strong>${this.esc(stop.customer_name)}</strong><small>${this.esc(stop.address)}</small></span></label><button type="button" data-stop-id="${stop.id}" data-action="driver-pwa#selectStop">Resolver excepción</button></div>`).join("")}</div>${review ? `<p>${review} ${review === 1 ? "visita requiere" : "visitas requieren"} revisión individual y no se confirmarán acá.</p>` : ""}<button type="button" class="btn-primary" data-driver-bulk-confirm data-action="driver-pwa#confirmBulk"></button>`
     this.updateBulkCount()
   }
 
   updateBulkCount() {
     const count = this.bulkSelection.size
-    const selected = this.routesContainerTarget.querySelector("[data-driver-bulk-selected]")
-    const unselected = this.routesContainerTarget.querySelector("[data-driver-bulk-unselected]")
-    if (selected) selected.textContent = count
-    if (unselected) unselected.textContent = this.visibleBulkStops().length - count
     const button = this.routesContainerTarget.querySelector("[data-driver-bulk-confirm]")
     if (button) {
       button.textContent = `Confirmar ${count} ${count === 1 ? "visita realizada" : "visitas realizadas"}`
       button.disabled = count === 0
     }
-    const label = this.routesContainerTarget.querySelector("[data-driver-bulk-count]")
-    if (label) label.textContent = `${count} ${count === 1 ? "seleccionada" : "seleccionadas"}`
   }
 
   async confirmBulk(event) {
@@ -1423,7 +1460,10 @@ export default class extends Controller {
       }
       this.renderRoutes()
       await this.updatePendingBadge()
-      if (saved && !skipped) this.showSavedNotice(`${saved} ${saved === 1 ? "visita guardada" : "visitas guardadas"} en el teléfono. Las demás siguen pendientes.`)
+      if (saved && !skipped) {
+        const remaining = (this.snapshot?.routes || []).some((route) => route.stops.some((stop) => stop.status === "pending"))
+        this.showSavedNotice(`${saved} ${saved === 1 ? "visita guardada" : "visitas guardadas"} en el teléfono. ${remaining ? "Las demás siguen pendientes." : "Pendientes de sincronizar."}`)
+      }
       if (skipped) this.showError(`${saved} ${saved === 1 ? "visita guardada" : "visitas guardadas"} en el teléfono. ${skipped} cambiaron o ya no se pueden confirmar; revisá la jornada.`)
       if (navigator.onLine) this.syncNow()
     } catch (_error) { this.showError("No se pudieron guardar todas las visitas en el teléfono. Revisá las que siguen seleccionadas.") }
@@ -1579,6 +1619,7 @@ export default class extends Controller {
 
   selectStop(event) {
     this.selectedStopId = Number(event.currentTarget.dataset.stopId)
+    this.explicitResolvedStopId = this.selectedStopId
     this.setRoutePosition(this.selectedStopId)
     this.showStopSheet()
   }
@@ -1600,19 +1641,29 @@ export default class extends Controller {
 
   moveRoutePosition(event) {
     const stops = (this.snapshot?.routes || []).flatMap((route) => route.stops || [])
+    this.currentRoutePosition(stops.map((stop) => ({ stop })))
     const index = stops.findIndex((stop) => stop.id === this.routePositionId)
     const next = stops[index + Number(event.currentTarget.dataset.direction)]
-    if (next) this.setRoutePosition(next.id)
+    if (next) {
+      this.explicitResolvedStopId = next.id
+      this.setRoutePosition(next.id)
+    }
   }
 
   currentRoutePosition(stops) {
+    if (!stops.some(({ stop }) => stop.status === "pending")) {
+      this.routePositionId = null
+      return null
+    }
     const selected = stops.find(({ stop }) => stop.id === this.routePositionId)
-    if (selected) return selected
+    if (selected && (selected.stop.status === "pending" || this.explicitResolvedStopId === selected.stop.id)) return selected
     const fallback = stops.find(({ stop }) => stop.status === "pending" && !stop.postponed_at) ||
-      stops.find(({ stop }) => stop.status === "pending") || stops[0]
-    if (fallback && this.routePositionId) {
+      stops.find(({ stop }) => stop.status === "pending")
+    if (fallback) {
       this.routePositionId = fallback.stop.id
       try { localStorage.setItem(this.routePositionKey(), String(fallback.stop.id)) } catch (_error) { /* Sin persistencia local. */ }
+    } else {
+      this.routePositionId = null
     }
     return fallback
   }
@@ -1623,7 +1674,9 @@ export default class extends Controller {
     const index = stops.findIndex((stop) => stop.id === id)
     const next = stops.slice(index + 1).find((stop) => stop.status === "pending") ||
       stops.slice(0, index).find((stop) => stop.status === "pending")
+    this.explicitResolvedStopId = null
     if (next) this.setRoutePosition(next.id)
+    else this.routePositionId = null
   }
 
   openMapStop() {
@@ -1692,7 +1745,7 @@ export default class extends Controller {
     const done = stops.filter((stop) => COMPLETED_STATUSES.includes(stop.status)).length
     const progress = screen.querySelector("[role='progressbar']")
     const count = screen.querySelector(".driver-progress-head span")
-    if (count) count.textContent = `${done} de ${stops.length} resueltas`
+    if (count) count.textContent = `${this.dateValue === this.operationalDateValue ? "Hoy" : this.formatDate(this.dateValue)} · ${stops.length} visitas`
     if (progress) {
       progress.setAttribute("aria-valuenow", String(done))
       progress.setAttribute("aria-valuemax", String(stops.length))
@@ -1745,6 +1798,11 @@ export default class extends Controller {
 
   renderRoutes() {
     if (this.snapshot?.visit_only && this.section === "commercial") this.section = "stops"
+    if (this.section === "map" && this.map && this.routesContainerTarget.querySelector("[data-driver-map]")) {
+      this.updateMapStops(this.snapshot?.routes || [])
+      this.refreshDetailAvailability()
+      return
+    }
     this.destroyMap()
     const routes = this.snapshot?.routes || []
     const incidents = this.snapshot?.incidents || []
@@ -1802,7 +1860,7 @@ export default class extends Controller {
     const doneStatuses = COMPLETED_STATUSES
     const allStops = routes.flatMap((route) => route.stops.map((stop, index) => ({ stop, route, index })))
     const done = allStops.filter(({ stop }) => doneStatuses.includes(stop.status)).length
-    const header = `<div class="driver-progress-head"><h1>Progreso del día</h1><span>${done} de ${allStops.length} resueltas</span></div><div class="driver-progress rounded-full" role="progressbar" aria-label="Visitas resueltas" aria-valuenow="${done}" aria-valuemin="0" aria-valuemax="${allStops.length}" style="background:#dfe6ef;"><div class="h-full rounded-full" style="background:#245fd8;width:${allStops.length ? done / allStops.length * 100 : 0}%"></div></div>${routes.filter((route) => route.status === "completed" || (route.stops.length && route.stops.every((stop) => COMPLETED_STATUSES.includes(stop.status)))).map((route) => this.routeCompletionHtml(route)).join("")}`
+    const header = `<div class="driver-progress-head"><h1 class="sr-only">Mi recorrido</h1><span>${this.dateValue === this.operationalDateValue ? "Hoy" : this.formatDate(this.dateValue)} · ${allStops.length} visitas</span></div>${done < allStops.length ? `<div class="driver-progress rounded-full" role="progressbar" aria-label="Visitas resueltas" aria-valuenow="${done}" aria-valuemin="0" aria-valuemax="${allStops.length}" style="background:#dfe6ef;"><div class="h-full rounded-full" style="background:#245fd8;width:${allStops.length ? done / allStops.length * 100 : 0}%"></div></div>` : ""}`
     if (this.section === "map") {
       this.routesContainerTarget.innerHTML = `<div class="driver-map-screen">${header}<div class="driver-map" data-driver-map aria-label="Mapa de visitas"></div><button type="button" class="driver-map-center" data-action="driver-pwa#centerMap" aria-label="Centrar mapa">◎</button><div class="driver-map-card" data-driver-map-card></div></div>`
       this.renderMap(routes)
@@ -1812,12 +1870,15 @@ export default class extends Controller {
     const revisitCount = allStops.filter(({ stop }) => stop.status === "pending" && stop.postponed_at).length
     const next = this.currentRoutePosition(allStops)
     const positionIndex = allStops.indexOf(next)
-    const nextConsumption = this.snapshot?.visit_only ? "" : next?.stop.dynamic_catalog?.additional_products_enabled ? next.stop.dynamic_catalog.products.filter((item) => Number(item.planned_quantity) > 0).map((item) => `${this.esc(item.name)} × ${item.planned_quantity}`).join(" · ") : next ? [[next.stop.water_planned_20l, "20 L"], [next.stop.water_planned_12l, "12 L"]].filter(([quantity]) => Number(quantity) > 0).map(([quantity, size]) => `${quantity} × ${size}`).join(" · ") : ""
-    const nextCard = next ? `<section class="driver-next"><span class="driver-eyebrow">${this.snapshot?.visit_only ? "Visita seleccionada" : next.stop.postponed_at ? "Repaso pendiente" : "Visita seleccionada"} · ${positionIndex + 1} de ${allStops.length}</span><h2>${this.esc(next.stop.customer_name)}</h2><p>${this.esc(next.stop.address)}</p>${nextConsumption ? `<p>${next.stop.water_demand_confirmed ? "Pedido" : "Previsto"}: ${nextConsumption}</p>` : ""}${next.stop.notes ? `<p class="driver-next-note">${this.esc(next.stop.notes)}</p>` : ""}${!this.snapshot?.visit_only && next.stop.account_opening_known && Number(next.stop.account_balance) > 0 ? `<p>Deuda: $${displayMoney(next.stop.account_balance)}</p>` : ""}<div class="driver-next-actions"><button type="button" class="btn-primary" data-stop-id="${next.stop.id}" data-action="driver-pwa#navigate">Navegar</button><button type="button" class="btn-ghost" data-stop-id="${next.stop.id}" data-action="driver-pwa#selectStop">Ver visita</button></div><div class="driver-position-actions"><button type="button" data-direction="-1" data-action="driver-pwa#moveRoutePosition" ${positionIndex === 0 ? "disabled" : ""}>‹ Anterior</button><button type="button" data-direction="1" data-action="driver-pwa#moveRoutePosition" ${positionIndex === allStops.length - 1 ? "disabled" : ""}>Siguiente ›</button></div></section>` : ""
+    const nextCard = next ? `<section class="driver-next"><div class="driver-next-heading"><span class="driver-eyebrow">${next.stop.postponed_at ? "Repaso pendiente" : next.stop.status !== "pending" ? this.esc(next.stop.status_label || "Visita resuelta") : "Visita seleccionada"} · ${positionIndex + 1} de ${allStops.length}</span><div class="driver-position-actions"><button type="button" data-direction="-1" data-action="driver-pwa#moveRoutePosition" aria-label="Visita anterior" ${positionIndex === 0 ? "disabled" : ""}>‹</button><button type="button" data-direction="1" data-action="driver-pwa#moveRoutePosition" aria-label="Visita siguiente" ${positionIndex === allStops.length - 1 ? "disabled" : ""}>›</button></div></div><div class="driver-next-main"><button type="button" class="driver-next-customer" data-stop-id="${next.stop.id}" data-action="driver-pwa#selectStop"><strong>${this.esc(next.stop.customer_name)}</strong><span>${this.esc(next.stop.address)}</span></button><button type="button" class="driver-next-navigate" data-stop-id="${next.stop.id}" data-action="driver-pwa#navigate">Navegar</button></div></section>` : ""
+    const finished = !next && done === allStops.length
+    const localPending = allStops.filter(({ stop }) => stop.pending_sync).length
+    const localConflicts = allStops.filter(({ stop }) => stop.sync_error).length
+    const finishCard = finished ? `<section class="driver-finished" role="status"><strong>Terminaste el recorrido</strong><span>${done} de ${allStops.length} visitas resueltas</span>${localPending || localConflicts ? `<small>${localPending ? `${localPending} ${localPending === 1 ? "visita guardada" : "visitas guardadas"} en el teléfono · sin confirmar` : ""}${localConflicts ? ` ${localConflicts} para revisar` : ""}</small>` : ""}</section>` : ""
     const bulk = this.snapshot.visit_only && this.isOperationalDate() && allStops.filter(({ stop }) => this.eligibleBulkStop(stop)).length > 1 ? `<details class="driver-bulk" data-action="toggle->driver-pwa#toggleBulkMode"><summary>Terminé de repartir</summary><div data-driver-bulk-panel></div></details>` : ""
     const bulkOpen = this.routesContainerTarget.querySelector(".driver-bulk")?.open
     const completedOpen = this.routesContainerTarget.querySelector(".driver-completed")?.open
-    this.routesContainerTarget.innerHTML = `${header}${nextCard}<div class="driver-list-tools">${allStops.length - done ? `<strong>${allStops.length - done} ${allStops.length - done === 1 ? "pendiente" : "pendientes"}</strong>` : "<span></span>"}<button type="button" class="driver-search-toggle" data-action="driver-pwa#toggleSearch" aria-label="Buscar visitas">⌕</button><button type="button" class="driver-revisits-toggle" data-driver-revisits-toggle data-action="driver-pwa#toggleRevisits" aria-pressed="${!!this.showRevisitsOnly}" ${revisitCount || this.showRevisitsOnly ? "" : "hidden"}>↻ ${revisitCount} ${revisitCount === 1 ? "repaso" : "repasos"}</button></div>${this.showSearch ? `<label class="driver-search"><input type="search" placeholder="Buscar cliente o domicilio" aria-label="Buscar nombre o domicilio" value="${this.esc(this.stopSearch)}" data-action="input->driver-pwa#searchStops"></label>` : ""}${bulk}<div data-driver-stop-groups></div>${done ? `<details class="driver-completed"><summary>${done} ${done === 1 ? "visita resuelta" : "visitas resueltas"}</summary><div data-driver-completed-groups></div></details>` : ""}`
+    this.routesContainerTarget.innerHTML = `${header}${nextCard}${finishCard}${finished ? "" : `<div class="driver-list-tools"><strong>Clientes del día</strong><button type="button" class="driver-search-toggle" data-action="driver-pwa#toggleSearch" aria-label="Buscar visitas">⌕</button><button type="button" class="driver-revisits-toggle" data-driver-revisits-toggle data-action="driver-pwa#toggleRevisits" aria-pressed="${!!this.showRevisitsOnly}" ${revisitCount || this.showRevisitsOnly ? "" : "hidden"}>↻ ${revisitCount} ${revisitCount === 1 ? "repaso" : "repasos"}</button></div>${this.showSearch ? `<label class="driver-search"><input type="search" placeholder="Buscar cliente o domicilio" aria-label="Buscar nombre o domicilio" value="${this.esc(this.stopSearch)}" data-action="input->driver-pwa#searchStops"></label>` : ""}${bulk}<div data-driver-stop-groups></div>`}${done ? `<details class="driver-completed"><summary>${finished ? "Ver resumen del día" : `${done} ${done === 1 ? "visita resuelta" : "visitas resueltas"}`}</summary><div data-driver-completed-groups></div></details>` : ""}`
     if (bulkOpen) this.routesContainerTarget.querySelector(".driver-bulk")?.setAttribute("open", "")
     this.bulkModeOpen = !!bulkOpen
     if (completedOpen || this.showCompleted) this.routesContainerTarget.querySelector(".driver-completed")?.setAttribute("open", "")
@@ -1959,7 +2020,9 @@ export default class extends Controller {
     const failed = ["not_delivered", "rescheduled"].includes(stop.status)
     const revisit = stop.status === "pending" && !!stop.postponed_at
     const hint = stop.sync_error ? "Requiere atención" : stop.pending_sync || stop.postponement_pending ? "Sin confirmar" : stop.time_window
-    return `<div class="driver-stop-wrap"><button type="button" class="driver-stop" data-action="driver-pwa#selectStop" data-stop-id="${stop.id}"><span class="driver-stop-number ${success ? "is-done" : failed ? "is-failed" : ""}">${success ? "✓" : failed ? "!" : index + 1}</span><span class="driver-stop-info"><strong>${this.esc(stop.customer_name)}</strong><span class="driver-stop-address">${this.esc(stop.address)}</span>${revisit ? `<span class="driver-revisit-label">◷ Volver más tarde${stop.postponement_time ? ` · ${this.esc(stop.postponement_time)}` : ""}</span>` : ""}${this.commercialForCustomer(stop.customer_id) ? `<span class="driver-commercial-hint">${this.esc(this.commercialForCustomer(stop.customer_id).explanation)}</span>` : ""}${hint && hint !== "Sin horario" ? `<span class="driver-time">${this.esc(hint)}</span>` : ""}</span><span class="driver-stop-chevron" aria-hidden="true">›</span></button><button type="button" class="driver-stop-navigate" data-stop-id="${stop.id}" data-action="driver-pwa#navigate" aria-label="Navegar a ${this.esc(stop.customer_name)}">↗</button></div>`
+    const quickActions = this.snapshot?.visit_only && stop.status === "pending" && !stop.pending_sync && !stop.sync_error && this.isOperationalDate() ?
+      `<details class="driver-stop-menu"><summary aria-label="Acciones para ${this.esc(stop.customer_name)}">⋯</summary><div><button type="button" data-stop-id="${stop.id}" data-action="driver-pwa#confirmVisit">Visita realizada</button><button type="button" data-stop-id="${stop.id}" data-quick-status="not_delivered" data-action="driver-pwa#quickClosure">No atendió</button><button type="button" data-stop-id="${stop.id}" data-action="driver-pwa#postponeStop">Volver más tarde</button></div></details>` : ""
+    return `<div class="driver-stop-wrap ${stop.id === this.routePositionId ? "is-selected" : ""}"><button type="button" class="driver-stop" data-action="driver-pwa#selectStop" data-stop-id="${stop.id}"><span class="driver-stop-number ${success ? "is-done" : failed ? "is-failed" : ""}">${success ? "✓" : failed ? "!" : index + 1}</span><span class="driver-stop-info"><strong>${this.esc(stop.customer_name)}</strong><span class="driver-stop-address">${this.esc(stop.address)}</span>${revisit ? `<span class="driver-revisit-label">◷ Volver más tarde${stop.postponement_time ? ` · ${this.esc(stop.postponement_time)}` : ""}</span>` : ""}${this.commercialForCustomer(stop.customer_id) ? `<span class="driver-commercial-hint">${this.esc(this.commercialForCustomer(stop.customer_id).explanation)}</span>` : ""}${hint && hint !== "Sin horario" ? `<span class="driver-time">${this.esc(hint)}</span>` : ""}</span><span class="driver-stop-chevron" aria-hidden="true">›</span></button><button type="button" class="driver-stop-navigate" data-stop-id="${stop.id}" data-action="driver-pwa#navigate" aria-label="Navegar a ${this.esc(stop.customer_name)}">↗</button>${quickActions}</div>`
   }
 
   formatDate(value) {
@@ -1988,9 +2051,14 @@ export default class extends Controller {
     const unlocatedCount = routes.reduce((count, route) => count + route.stops.length, 0) - located.length
     this.renderMapCard(unlocatedCount)
     if (!located.length) {
-      container.textContent = "No hay visitas con ubicación disponible. Consultalas en Lista."
+      container.classList.add("is-empty")
+      container.innerHTML = '<div>Sin ubicaciones para mostrar.<br><button type="button" class="btn-link" data-action="driver-pwa#showList">Ver lista de clientes</button></div>'
+      this.element.querySelector("[data-action='driver-pwa#centerMap']")?.setAttribute("hidden", "")
+      const card = this.element.querySelector("[data-driver-map-card]")
+      if (card) card.hidden = true
       return
     }
+    container.classList.remove("is-empty")
     try {
       const { createMapLibreMap, maplibregl } = await import("lib/maplibre_setup")
       if (!this.active || generation !== this.mapGeneration || !container.isConnected) return
@@ -2082,10 +2150,11 @@ export default class extends Controller {
         }
         const success = SUCCESS_STATUSES.includes(stop.status)
         const failed = ["not_delivered", "rescheduled"].includes(stop.status)
-        entry.element.className = `driver-map-pin${success ? " is-done" : ""}${failed ? " is-failed" : ""}${stop.status === "pending" && stop.postponed_at ? " is-revisit" : ""}`
+        const approximate = stop.location_status !== "confirmed" || !["manual", "house_number", null].includes(stop.location_precision)
+        entry.element.className = `driver-map-pin${success ? " is-done" : ""}${failed ? " is-failed" : ""}${approximate ? " is-approximate" : ""}${stop.status === "pending" && stop.postponed_at ? " is-revisit" : ""}`
         entry.element.style.setProperty("--route-color", ROUTE_COLORS[routeIndex % ROUTE_COLORS.length])
         entry.element.textContent = success ? "✓" : failed ? "!" : String(index + 1)
-        entry.element.setAttribute("aria-label", `${index + 1}. ${stop.customer_name}, ${stop.status === "pending" && stop.postponed_at ? "pendiente de repaso" : stop.status === "rescheduled" ? "reprogramada" : stop.status === "not_delivered" ? "no entregada" : success ? "realizada" : "pendiente"}`)
+        entry.element.setAttribute("aria-label", `${index + 1}. ${stop.customer_name}, ${approximate ? "ubicación aproximada, " : ""}${stop.status === "pending" && stop.postponed_at ? "pendiente de repaso" : stop.status === "rescheduled" ? "reprogramada" : stop.status === "not_delivered" ? "no entregada" : success ? "realizada" : "pendiente"}`)
         bounds.extend(coords)
       })
       this.mapBounds = bounds
@@ -2126,7 +2195,7 @@ export default class extends Controller {
     const status = stop?.status === "pending" && stop.postponed_at ? "Volver más tarde" : stop?.status === "visited" ? "Visita realizada" : stop?.status === "no_purchase" ? "Sin compra" : stop?.status === "rescheduled" ? "Reprogramada" : failed ? "No entregada" : success ? "Con resultado" : "Pendiente"
     const revisitInfo = stop?.status === "pending" && stop.postponed_at ? `<p class="driver-revisit-map-info">${stop.postponement_time ? `Horario sugerido: ${this.esc(stop.postponement_time)}` : ""}${stop.postponement_reason ? `${stop.postponement_time ? " · " : ""}${this.esc(stop.postponement_reason)}` : ""}</p>` : ""
     card.style.setProperty("--route-color", stop ? ROUTE_COLORS[selected.routeIndex % ROUTE_COLORS.length] : ROUTE_COLORS[0])
-    card.innerHTML = stop ? `<div class="driver-map-card-main"><span class="driver-stop-number ${success ? "is-done" : failed ? "is-failed" : ""}">${success ? "✓" : failed ? "!" : selected.index + 1}</span><div class="driver-map-card-info"><strong>${this.esc(stop.customer_name)}</strong><span>${this.esc(stop.address)}</span></div><span class="driver-map-card-status">${status}</span></div>${revisitInfo}<div class="driver-map-card-actions"><button type="button" class="driver-map-step" aria-label="Visita anterior" data-direction="-1" data-action="driver-pwa#cycleMapStop">‹</button><button type="button" class="btn-primary" data-action="driver-pwa#openMapStop">Ver visita</button><button type="button" class="driver-map-step" aria-label="Visita siguiente" data-direction="1" data-action="driver-pwa#cycleMapStop">›</button></div>${hint}` : `${hint}<span>${unlocatedCount === totalStops ? "Todas las visitas están disponibles en Lista." : "Tocá un pin para ver la visita."}</span>`
+    card.innerHTML = stop ? `<div class="driver-map-card-main"><span class="driver-stop-number ${success ? "is-done" : failed ? "is-failed" : ""}">${success ? "✓" : failed ? "!" : selected.index + 1}</span><div class="driver-map-card-info"><strong>${this.esc(stop.customer_name)}</strong><span>${this.esc(stop.address)}${stop.location_status !== "confirmed" ? " · Ubicación aproximada" : ""}</span></div><span class="driver-map-card-status">${status}</span></div>${revisitInfo}<div class="driver-map-card-actions"><button type="button" class="driver-map-step" aria-label="Visita anterior" data-direction="-1" data-action="driver-pwa#cycleMapStop">‹</button><button type="button" class="btn-primary" data-stop-id="${stop.id}" data-action="driver-pwa#navigate">Navegar</button><button type="button" class="btn-ghost" data-action="driver-pwa#openMapStop">Ver visita</button><button type="button" class="driver-map-step" aria-label="Visita siguiente" data-direction="1" data-action="driver-pwa#cycleMapStop">›</button></div>${hint}` : `${hint}<span>${unlocatedCount === totalStops ? "Todas las visitas están disponibles en Lista." : "Tocá un pin para ver la visita."}</span>`
   }
 
   cycleMapStop(event) {
@@ -2299,7 +2368,7 @@ export default class extends Controller {
         (Number(product.returnable_container_type_id) === Number(type.id) ? Number(product.planned_quantity) * Number(product.containers_per_unit || 1) : 0), 0) :
         type.historical_key === "water_20l" ? Number(stop.water_planned_20l || 0) :
           type.historical_key === "water_12l" ? Number(stop.water_planned_12l || 0) : 0
-      return `<div class="driver-compact-return"><strong>${this.esc(type.name)}</strong><div class="driver-compact-return-buttons"><button type="button" data-return-id="${type.id}" data-return-quantity="0" data-action="driver-pwa#setCompactReturn">Ninguno</button><button type="button" data-return-id="${type.id}" data-return-quantity="1" data-action="driver-pwa#setCompactReturn">1</button>${equivalent > 1 ? `<button type="button" data-return-id="${type.id}" data-return-quantity="${equivalent}" data-action="driver-pwa#setCompactReturn">${equivalent}</button>` : ""}</div><label>Otra cantidad<input type="number" min="0" step="1" inputmode="numeric" value="0" class="rh-input" data-compact-return-id="${type.id}" data-compact-return-key="${this.esc(type.historical_key || "")}"></label></div>`
+      return `<div class="driver-compact-return"><strong>${this.esc(type.name)}</strong><div class="driver-compact-return-buttons"><button type="button" data-return-id="${type.id}" data-return-quantity="0" data-action="driver-pwa#setCompactReturn" aria-pressed="true">Ninguno</button><button type="button" data-return-id="${type.id}" data-return-quantity="1" data-action="driver-pwa#setCompactReturn" aria-pressed="false">Una unidad</button>${equivalent > 1 ? `<button type="button" data-return-id="${type.id}" data-return-quantity="${equivalent}" data-action="driver-pwa#setCompactReturn" aria-pressed="false">Igual a la entrega (${equivalent})</button>` : ""}<button type="button" data-return-id="${type.id}" data-return-custom data-action="driver-pwa#setCompactReturn" aria-pressed="false">Otra cantidad</button></div><label hidden>Otra cantidad<input type="number" min="0" step="1" inputmode="numeric" value="0" class="rh-input" data-compact-return-id="${type.id}" data-compact-return-key="${this.esc(type.historical_key || "")}" data-action="input->driver-pwa#customCompactReturn"></label></div>`
     }).join("")
     this.changeCompactSalePayment()
     dialog.showModal()
@@ -2326,8 +2395,18 @@ export default class extends Controller {
 
   setCompactReturn(event) {
     const button = event.currentTarget
-    const input = this.element.querySelector(`[data-driver-compact-sale] [data-compact-return-id='${button.dataset.returnId}']`)
-    if (input) input.value = button.dataset.returnQuantity
+    const row = button.closest(".driver-compact-return")
+    const input = row.querySelector("[data-compact-return-id]")
+    row.querySelectorAll("[data-return-id]").forEach((option) => option.setAttribute("aria-pressed", String(option === button)))
+    const custom = button.hasAttribute("data-return-custom")
+    input.closest("label").hidden = !custom
+    if (custom) input.focus()
+    else input.value = button.dataset.returnQuantity
+  }
+
+  customCompactReturn(event) {
+    const row = event.currentTarget.closest(".driver-compact-return")
+    row.querySelectorAll("[data-return-id]").forEach((option) => option.setAttribute("aria-pressed", String(option.hasAttribute("data-return-custom"))))
   }
 
   closeCompactSale() {

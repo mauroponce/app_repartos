@@ -77,6 +77,7 @@ class Stop < ApplicationRecord
   before_validation :set_catalog_only_mode, on: :create
   before_update :mark_manually_changed_water_plan
   before_update :clear_pending_postponement, if: :closing_pending_postponement?
+  before_save :snapshot_visit_location, if: :snapshot_visit_location?
   after_save :sync_legacy_product_lines
 
   def set_dynamic_delivery_mode
@@ -115,7 +116,46 @@ class Stop < ApplicationRecord
   end
 
   def coordinates
-    customer.coordinates if customer.navigation_coordinates?
+    visit_coordinates if visit_navigation_coordinates?
+  end
+
+  def visit_address
+    status == "pending" ? customer.full_address : address_snapshot.presence || customer.full_address
+  end
+
+  def visit_address_details
+    status == "pending" ? customer.address_details : address_details_snapshot
+  end
+
+  def visit_province
+    status == "pending" ? customer.locality.province_name : province_snapshot.presence || customer.locality.province_name
+  end
+
+  def visit_latitude
+    status == "pending" ? customer.latitude : latitude_snapshot
+  end
+
+  def visit_longitude
+    status == "pending" ? customer.longitude : longitude_snapshot
+  end
+
+  def visit_location_status
+    status == "pending" ? customer.location_status : location_status_snapshot
+  end
+
+  def visit_location_precision
+    status == "pending" ? customer.location_precision : location_precision_snapshot
+  end
+
+  def visit_coordinates
+    return nil unless visit_latitude && visit_longitude
+
+    [ visit_latitude.to_f, visit_longitude.to_f ]
+  end
+
+  def visit_navigation_coordinates?
+    visit_coordinates.present? && visit_location_status == "confirmed" &&
+      (visit_location_precision.nil? || %w[manual house_number].include?(visit_location_precision))
   end
 
   def water_pending_20l
@@ -177,23 +217,37 @@ class Stop < ApplicationRecord
   end
 
   def google_maps_url
-    destination = if customer.navigation_coordinates?
-      "#{customer.latitude},#{customer.longitude}"
+    destination = if visit_navigation_coordinates?
+      "#{visit_latitude},#{visit_longitude}"
     else
-      [ customer.full_address, customer.locality.province_name, "Argentina" ].compact_blank.join(", ")
+      [ visit_address, visit_province, "Argentina" ].compact_blank.join(", ")
     end
     "https://www.google.com/maps/dir/?api=1&destination=#{ERB::Util.url_encode(destination)}"
   end
 
   def waze_url
-    if customer.navigation_coordinates?
-      "https://waze.com/ul?ll=#{customer.latitude},#{customer.longitude}&navigate=yes"
+    if visit_navigation_coordinates?
+      "https://waze.com/ul?ll=#{visit_latitude},#{visit_longitude}&navigate=yes"
     else
-      "https://waze.com/ul?q=#{ERB::Util.url_encode([ customer.full_address, customer.locality.province_name, 'Argentina' ].compact_blank.join(', '))}&navigate=yes"
+      "https://waze.com/ul?q=#{ERB::Util.url_encode([ visit_address, visit_province, 'Argentina' ].compact_blank.join(', '))}&navigate=yes"
     end
   end
 
   private
+
+  def snapshot_visit_location?
+    status != "pending" && (new_record? || will_save_change_to_status?)
+  end
+
+  def snapshot_visit_location
+    self.address_snapshot = customer.full_address
+    self.address_details_snapshot = customer.address_details
+    self.province_snapshot = customer.locality.province_name
+    self.latitude_snapshot = customer.latitude
+    self.longitude_snapshot = customer.longitude
+    self.location_status_snapshot = customer.location_status
+    self.location_precision_snapshot = customer.location_precision
+  end
 
   def closing_pending_postponement?
     postponed_at.present? && will_save_change_to_status? && status != "pending"

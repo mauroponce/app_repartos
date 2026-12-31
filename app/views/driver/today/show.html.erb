@@ -130,20 +130,28 @@
       <div class="driver-opportunity-head"><h2 id="driver-new-customer-title">Nuevo cliente</h2><button type="button" class="btn-icon" aria-label="Cerrar" data-action="driver-pwa#closeNewCustomer"><%= lucide_icon("X", size: 20) %></button></div>
       <div class="driver-opportunity-body space-y-3">
         <div data-driver-pwa-target="newCustomerFields" class="space-y-3">
-          <label class="rh-field"><span>Nombre y apellido o razón social</span><input class="rh-input" required maxlength="120" autocomplete="name" data-driver-pwa-target="newCustomerName" data-action="input->driver-pwa#showNewCustomerMatches"></label>
           <label class="rh-field"><span>Localidad</span><select class="rh-select" required data-driver-pwa-target="newCustomerLocality" data-action="change->driver-pwa#showNewCustomerMatches"></select></label>
           <div class="grid grid-cols-3 gap-2">
             <label class="rh-field col-span-2"><span>Calle</span><input class="rh-input" required maxlength="140" autocomplete="street-address" data-driver-pwa-target="newCustomerStreet" data-action="input->driver-pwa#showNewCustomerMatches"></label>
             <label class="rh-field"><span>Altura</span><input class="rh-input" maxlength="30" inputmode="numeric" data-driver-pwa-target="newCustomerNumber" data-action="input->driver-pwa#showNewCustomerMatches"></label>
           </div>
+          <label class="rh-field"><span>Nombre del cliente (opcional)</span><input class="rh-input" maxlength="120" autocomplete="name" data-driver-pwa-target="newCustomerName" data-action="input->driver-pwa#showNewCustomerMatches"></label>
           <label class="rh-field"><span>Teléfono (opcional)</span><input type="tel" class="rh-input" autocomplete="tel" data-driver-pwa-target="newCustomerPhone" data-action="input->driver-pwa#showNewCustomerMatches"></label>
+          <button type="button" class="btn-ghost min-h-[42px]" data-action="driver-pwa#locateNewCustomer">Usar mi ubicación</button>
+          <div class="text-[12px]" style="color:var(--muted);" data-driver-pwa-target="newCustomerLocationStatus">Podés guardar sin ubicación.</div>
+          <details class="driver-optional-fields" data-new-customer-schedule-choice hidden>
+            <summary>Agregar visitas recurrentes (opcional)</summary>
+            <div class="space-y-3 mt-3">
+              <div class="rh-field"><span>Días de visita</span><div class="driver-weekdays"><% CustomerSchedule::WEEKDAYS.each do |day, label| %><label title="<%= label %>"><input type="checkbox" value="<%= day %>" data-new-customer-weekday><span><%= day == 3 ? 'X' : label.first %></span></label><% end %></div><small data-new-customer-day-hint></small></div>
+              <label class="rh-field"><span>Frecuencia</span><select class="rh-select" data-new-customer-frequency><option value="1">Semanal</option><option value="2">Quincenal</option></select></label>
+              <label class="rh-field"><span>Repartidor habitual</span><select class="rh-select" data-new-customer-driver></select></label>
+            </div>
+          </details>
           <details class="driver-optional-fields">
             <summary>Más datos del cliente</summary>
             <div class="space-y-3 mt-3">
               <label class="rh-field"><span>Piso, departamento o referencia (opcional)</span><input class="rh-input" data-driver-pwa-target="newCustomerDetails"></label>
               <label class="rh-field"><span>Observaciones (opcional)</span><textarea rows="2" class="rh-textarea" data-driver-pwa-target="newCustomerNotes"></textarea></label>
-              <button type="button" class="btn-ghost min-h-[42px]" data-action="driver-pwa#locateNewCustomer">Usar mi ubicación</button>
-              <div class="text-[12px]" style="color:var(--muted);" data-driver-pwa-target="newCustomerLocationStatus">Podés guardar sin ubicación.</div>
             </div>
           </details>
           <div data-driver-pwa-target="newCustomerMatches" class="driver-opportunity-customers" aria-live="polite"></div>

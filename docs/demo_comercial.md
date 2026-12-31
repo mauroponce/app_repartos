@@ -24,6 +24,19 @@ La tarea comprueba `demo=true` y el nombre reservado antes de borrar. El catálo
 
 ## Guion prioritario: distribuidora de agua
 
+### Conversación y demostración breve (5 a 10 minutos)
+
+Preguntá primero: ¿cómo organizan hoy los repartos?, ¿quién los prepara y cuánto tarda?, ¿cómo recuerdan las visitas?, ¿qué pasa si falta alguien?, ¿cómo registran deudas y envases?, ¿qué tarea molesta más? Elegí un solo problema para mostrar. En 2 minutos enseñá los clientes y recurrencias; en 2, la jornada preparada y una excepción; en 2, el recorrido del repartidor y su cierre; reservá 1 minuto para la puesta en marcha asistida. Mostrá ventas, cobros o envases sólo si surgieron en la conversación. Terminá acordando qué resultado comprobarán en la prueba.
+
+| Si hoy usan… | Mostrá | Evitá prometer |
+| --- | --- | --- |
+| Cuadernos | Pasar un listado a clientes, días habituales y repartidor; jornada preparada. | Digitalización sin revisión de domicilios o duplicados. |
+| Excel | Vista previa de importación, normalización y preservación del orden conocido. | Compatibilidad perfecta con cualquier planilla sin preparación. |
+| WhatsApp | Agregar una visita del día y mostrar cómo llega al recorrido conectado. | Cambios instantáneos en un teléfono sin señal. |
+| Otro sistema | Usar su exportación para organizar recorridos; sumar controles gradualmente. | Integración automática no implementada. |
+
+Los números y personas de la demo son ficticios. No presentar sus ventas o ahorros como resultados de clientes reales.
+
 Prepará el perfil `PROFILE=water` con las mismas credenciales y restricciones de producción anteriores. West Water contiene **90 clientes, tres repartidores** (`chofer1` a `chofer3`); los datos y pines son ficticios. Los estados varían y las acciones modifican la demo: revisá los datos antes de cada presentación. El perfil general es el predeterminado. La tarea `demo:deliveries_sample` corresponde al perfil general.
 
 1. En **Clientes**, mostrá el alta de un cliente nuevo o existente, consumo habitual y apertura conocida o desconocida de envases y cuenta. Mostrá la importación CSV/XLSX y su revisión; usar un archivo ficticio preparado para la demostración. La normalización es local; la geocodificación real depende de LocationIQ.

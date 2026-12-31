@@ -49,7 +49,7 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
 
   test "alta sin coordenadas y edición de pin no requieren confirmación" do
     locality = Locality.find_by!(name: "Acceso Agua")
-    get new_admin_customer_path
+    get new_admin_customer_path, headers: { "Turbo-Frame" => "drawer" }
     assert_response :success
     assert_select "input[name='confirm_location']", count: 0
     assert_select "input[name='manual_location_selected']", count: 1
@@ -502,9 +502,9 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     get admin_planning_path(date: Date.current)
     assert_response :success
     assert_select "#tracking-stop-#{cash_stop.id}", text: /10\.000.*Efectivo/m
-    assert_select "#tracking-stop-#{transfer_stop.id}", text: /3\.000.*Transferencia a confirmar/m
-    assert_select ".rh-control-attention", text: /Transferencias a revisar/
-    assert_select "#tracking-reconciliations", text: /Pendiente de rendición/
+    assert_select "#tracking-stop-#{transfer_stop.id}", text: /3\.000.*Transferencia a revisar/m
+    assert_select ".rh-control-attention", text: /transferencias a revisar/i
+    assert_select ".rh-control-attention", text: /rendición pendiente/i
 
     post confirm_reconciliation_admin_delivery_route_path(route), params: { counted_cash: "9900", reason: "Faltante contado" }
     reconciliation = route.reload.route_reconciliation
@@ -513,8 +513,8 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_equal(-100, reconciliation.difference)
     snapshot = reconciliation.collections_snapshot.deep_dup
     get admin_planning_path(date: Date.current)
-    assert_select "#reconciliation-route-#{route.id}", text: /Rendida con diferencia de efectivo/
-    assert_select "#reconciliation-route-#{route.id}", text: /movimientos posteriores/, count: 0
+    assert_select "body", text: /Rendida.*Diferencia documentada/m
+    assert_select "body", text: /Rendición para revisar/, count: 0
 
     transfer = transfer_stop.water_payments.find_by!(method: "transfer")
     patch admin_review_water_transfer_path(transfer), params: { decision: "confirmed" }
@@ -525,8 +525,9 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_equal 10000, reconciliation.collected_total
     assert reconciliation.needs_review?
     get admin_planning_path(date: Date.current)
-    assert_select "#reconciliation-route-#{route.id}", text: /Rendida con diferencia de efectivo.*Requiere revisión por movimientos posteriores/m
-    assert_select "#tracking-stop-#{transfer_stop.id}", text: /3\.000.*Transferencia confirmada/m
+    assert_select "body", text: /Rendición para revisar/
+    assert_select "#tracking-stop-#{transfer_stop.id}", text: /3\.000.*Transferencia/m
+    assert_select "#tracking-stop-#{transfer_stop.id}", text: /a revisar/, count: 0
 
     delete session_path
     post session_path, params: { email_address: driver.email_address, password: "Password123!" }
@@ -543,9 +544,11 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     driver = @company.users.create!(name: "Chofer tarjetas", email_address: "water-card@test.com", password: "Password123!", role: "driver")
     customer = @company.customers.create!(name: "Cliente tarjetas", street: "Mitre", locality: locality)
     route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: driver, status: "in_progress")
-    @company.stops.create!(scheduled_date: Date.current, customer: customer, delivery_route: route, status: "partially_delivered",
+    stop = @company.stops.create!(scheduled_date: Date.current, customer: customer, delivery_route: route, status: "partially_delivered",
       water_planned_20l: 2, water_delivered_20l: 1, water_returned_20l: 2, water_pending_20l_count: 1, water_unit_price_20l: 8000)
     get admin_planning_path(date: Date.current, route_id: route.id)
+    assert_response :success
+    get admin_stop_path(stop), headers: { "Turbo-Frame" => "drawer" }
     assert_response :success
     assert_match(/Entregados:.*1 Bidón de agua de 20 L/m, response.body)
     assert_match(/Vacíos retirados:.*2 × Bidón de 20 L/m, response.body)
@@ -573,9 +576,9 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_equal "applied", result.operation.status, result.operation.error_message
     get admin_planning_path(date: Date.current)
     assert_response :success
-    assert_match(/Venta confirmada/, response.body)
+    assert_match(/Ventas registradas/, response.body)
     assert_no_match(/Saldo entregado/, response.body)
-    assert_select "#tracking-stop-#{stop.id}", text: /3\.000.*Efectivo.*5\.000.*Transferencia a confirmar/m
+    assert_select "#tracking-stop-#{stop.id}", text: /3\.000.*Efectivo.*5\.000.*Transferencia a revisar/m
     get admin_reports_path(route_id: route.id)
     assert_response :success
     assert_match(/Venta real/, response.body)
@@ -591,6 +594,6 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     Water::ReviewTransfer.new(payment: transfer, reviewer: @admin, decision: "confirmed").call
     assert route.route_reconciliation.reload.needs_review?
     get admin_planning_path(date: Date.current)
-    assert_select "#reconciliation-route-#{route.id}", text: /Rendida sin diferencia.*Requiere revisión por movimientos posteriores/m
+    assert_select "body", text: /Rendición para revisar/
   end
 end

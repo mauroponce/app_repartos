@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_213000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_31_001000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -968,6 +968,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_213000) do
     t.boolean "assignment_locked", default: false, null: false
     t.boolean "time_window_locked", default: false, null: false
     t.uuid "creation_key"
+    t.string "address_snapshot"
+    t.decimal "latitude_snapshot", precision: 10, scale: 7
+    t.decimal "longitude_snapshot", precision: 10, scale: 7
+    t.string "location_status_snapshot"
+    t.string "location_precision_snapshot"
+    t.string "province_snapshot"
+    t.string "address_details_snapshot"
     t.index ["closed_by_id"], name: "index_stops_on_closed_by_id"
     t.index ["company_id", "creation_key"], name: "index_stops_on_company_id_and_creation_key", unique: true, where: "(creation_key IS NOT NULL)"
     t.index ["company_id", "id"], name: "index_stops_on_company_id_and_id", unique: true

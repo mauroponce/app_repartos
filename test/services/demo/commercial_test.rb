@@ -54,7 +54,8 @@ class Demo::CommercialTest < ActiveSupport::TestCase
       assert_equal 150, Imports::ReviewDeliveries.new(batch: delivery_import).call.count { |row| row.status == "ready" }
       assert_equal 150, Imports::CommitDeliveries.new(batch: delivery_import).call[:created]
       assert_equal 150, company.deliveries.for_date(tomorrow).count
-      assert_equal 5, Routing::ClusterPlanner.new(company: company, scheduled_date: tomorrow).call.size
+      assert_equal 5, company.delivery_routes.for_date(tomorrow).count
+      assert_empty Routing::ClusterPlanner.new(company: company, scheduled_date: tomorrow).call
     end
     import_result = Imports::CommitImport.new(company.customer_imports.first).call
     assert_equal 5, import_result.created_count

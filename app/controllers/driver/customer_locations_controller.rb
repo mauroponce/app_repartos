@@ -11,7 +11,7 @@ module Driver
 
       candidates = client.search_address(street: params[:street], street_number: params[:street_number],
         locality: locality, limit: 3)
-      render json: { candidates: candidates.map(&:to_h) }
+      render json: { candidates: Geocoding::CandidateSelection.display(candidates).map(&:to_h) }
     end
   end
 end

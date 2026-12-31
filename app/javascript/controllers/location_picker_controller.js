@@ -2,7 +2,7 @@ import { Controller } from "@hotwired/stimulus"
 import { createMapLibreMap, maplibregl } from "lib/maplibre_setup"
 
 export default class extends Controller {
-  static targets = ["map", "panel", "street", "streetNumber", "locality", "lat", "lon", "confirmed", "manual", "precision", "token", "results", "mapWarning", "status", "retry", "mapToggle"]
+  static targets = ["map", "panel", "street", "streetNumber", "locality", "lat", "lon", "confirmed", "manual", "precision", "token", "results", "mapWarning", "status", "retry", "mapToggle", "withoutNumber"]
   static values = {
     lookupUrl: String,
     centerLat: { type: Number, default: -34.6037 },
@@ -24,6 +24,7 @@ export default class extends Controller {
     this.lastResultKey = this.latTarget.value && this.lonTarget.value ? this.initialKey : null
     this.lookupGeneration = 0
     this.updateStatus()
+    this.updateWithoutNumber()
     this.handleBeforeCache = () => {
       this.lookupRequest?.abort()
       this.lookupRequest = null
@@ -117,6 +118,8 @@ export default class extends Controller {
     this.lookupRequest?.abort()
     this.lookupRequest = null
     this.pendingKey = null
+    if (this.hasStreetNumberTarget && this.streetNumberTarget.value.trim()) this.withoutNumber = false
+    this.updateWithoutNumber()
     if (this.addressKey() === this.initialKey && this.lastResultKey === this.initialKey) return
     this.lastResultKey = null
     this.autoPrecise = false
@@ -133,12 +136,28 @@ export default class extends Controller {
     this.pin = null
     if (this.hasResultsTarget) this.resultsTarget.innerHTML = ""
     this.updateStatus()
+    if (this.hasRetryTarget) this.retryTarget.hidden = true
   }
 
   addressCompleted() {
     clearTimeout(this.searchTimer)
-    if (!this.streetTarget.value.trim() || !this.localityTarget.value) return
+    if (!this.addressReady()) return
     this.searchTimer = setTimeout(() => this.search(), 350)
+  }
+
+  addressReady() {
+    return !!(this.streetTarget.value.trim() && this.localityTarget.value && !this.localityTarget.disabled &&
+      (!this.hasStreetNumberTarget || this.streetNumberTarget.value.trim() || this.withoutNumber))
+  }
+
+  searchWithoutNumber() {
+    this.withoutNumber = true
+    this.search()
+  }
+
+  updateWithoutNumber() {
+    if (this.hasWithoutNumberTarget) this.withoutNumberTarget.hidden = !this.hasStreetNumberTarget ||
+      !this.streetTarget.value.trim() || !!this.streetNumberTarget.value.trim() || !this.localityTarget.value
   }
 
   rememberLocality() {
@@ -149,7 +168,7 @@ export default class extends Controller {
   async search(event) {
     clearTimeout(this.searchTimer)
     const searchedAddress = this.addressKey()
-    if ((!event && this.lastResultKey === searchedAddress) || this.pendingKey === searchedAddress || this.manualSelected()) return
+    if ((!event && this.lastResultKey === searchedAddress) || this.pendingKey === searchedAddress || this.manualSelected() || !this.addressReady()) return
     this.lookupRequest?.abort()
     this.lookupRequest = null
     const street = this.streetTarget.value.trim()
@@ -183,17 +202,17 @@ export default class extends Controller {
       if (request.signal.aborted || this.lookupRequest !== request || generation !== this.lookupGeneration || !this.element.isConnected ||
         searchedAddress !== this.addressKey()) return
       if (!res.ok) {
-        this.setStatus("No pudimos buscar la dirección en este momento")
+        this.setStatus("No pudimos buscar la dirección")
         return
       }
 
       const allCandidates = data.candidates || []
       // Si hay coincidencia exacta, ocultar las aproximadas
-      const exact = allCandidates.filter((c) => c.location_status === "confirmed")
+      const exact = allCandidates.filter((c) => c.location_status === "confirmed" && c.precise)
       const candidates = exact.length > 0 ? exact : allCandidates
       if (candidates.length === 0) {
         this.lastResultKey = searchedAddress
-        this.setStatus("No encontramos la ubicación")
+        this.setStatus("Ubicación no encontrada")
         return
       }
 
@@ -203,7 +222,7 @@ export default class extends Controller {
         this.lastResultKey = searchedAddress
         return
       }
-      this.setStatus("Encontramos varias ubicaciones posibles")
+      this.setStatus("Varias ubicaciones posibles")
       candidates.forEach((cand) => {
         const btn = document.createElement("button")
         btn.type = "button"
@@ -223,7 +242,7 @@ export default class extends Controller {
 
     } catch (error) {
       if (error.name !== "AbortError" && this.lookupRequest === request && this.element.isConnected) {
-        this.setStatus("No pudimos buscar la dirección en este momento")
+        this.setStatus("No pudimos buscar la dirección")
       }
     } finally {
       if (this.lookupRequest === request) {
@@ -244,6 +263,7 @@ export default class extends Controller {
     if (this.hasManualTarget) this.manualTarget.value = "0"
     if (this.hasTokenTarget) this.tokenTarget.value = candidate.token || ""
     this.updateStatus()
+    if (this.hasRetryTarget) this.retryTarget.hidden = true
   }
 
   setStatus(message) {
@@ -252,7 +272,7 @@ export default class extends Controller {
       this.statusTarget.classList.toggle("animate-pulse", message.startsWith("Buscando"))
       this.statusTarget.style.color = "var(--muted)"
     }
-    if (this.hasRetryTarget) this.retryTarget.hidden = !/No encontramos|No pudimos/.test(message)
+    if (this.hasRetryTarget) this.retryTarget.hidden = !/no encontrada|No pudimos/i.test(message)
   }
 
   manualSelected() {
@@ -324,11 +344,11 @@ export default class extends Controller {
     const confirmed = this.manualSelected()
     const exact = this.hasPrecisionTarget && this.precisionTarget.value === "house_number"
     const reliable = confirmed || exact || this.autoPrecise || (this.hasManualTarget && this.confirmedTarget.value === "1")
-    this.statusTarget.textContent = !located ? "" : confirmed ? "● Ubicación ajustada" : reliable ? "● Dirección encontrada" : "Ubicación aproximada"
+    this.statusTarget.textContent = !located ? "" : confirmed ? "✓ Ubicación ajustada" : reliable ? "✓ Dirección encontrada" : "Ubicación aproximada"
     this.statusTarget.style.color = reliable ? "var(--ok)" : "var(--muted)"
     this.statusTarget.title = located && !reliable ? "La navegación usará el domicilio escrito" : ""
     this.statusTarget.classList.remove("animate-pulse")
-    if (this.hasMapToggleTarget) this.mapToggleTarget.textContent = !located ? "Ubicar manualmente" : reliable && !confirmed ? "Ver mapa" : "Ajustar ubicación"
+    if (this.hasMapToggleTarget) this.mapToggleTarget.textContent = !located ? "Ubicar manualmente" : reliable && !confirmed ? "Ver mapa" : "Ajustar pin"
   }
 
   escape(text) {

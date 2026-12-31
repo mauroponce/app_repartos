@@ -237,7 +237,7 @@ module Admin
       )
 
       render json: {
-        candidates: candidates.map { |candidate| candidate.to_h.merge(token: Geocoding::LocationToken.issue(
+        candidates: Geocoding::CandidateSelection.display(candidates).map { |candidate| candidate.to_h.merge(token: Geocoding::LocationToken.issue(
           candidate: candidate, street: params[:street], street_number: params[:street_number], locality_id: locality.id,
           company_id: current_company.id)) },
         locality_center: locality.coordinates

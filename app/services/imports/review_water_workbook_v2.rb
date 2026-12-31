@@ -78,11 +78,11 @@ module Imports
       item[:effective] = effective(item[:existing], item[:proposed])
       item[:references][:locality_id] = item[:effective][:locality_id]
       values = item[:effective]
-      [ [ :name, "Nombre" ], [ :street, "Calle" ], [ :locality_id, "Localidad" ] ].each do |key, column|
+      [ [ :street, "Calle" ], [ :locality_id, "Localidad" ] ].each do |key, column|
         conflict(item, column, values[key], "El dato es necesario para crear o actualizar el cliente.") if values[key].blank?
       end
       validate_lengths(item, CUSTOMER_FIELDS, external_code: 255, name: 120, phone: 255, street: 140, street_number: 255, address_details: 255)
-      if values.values_at(:name, :street, :locality_id).all?(&:present?)
+      if values.values_at(:street, :locality_id).all?(&:present?)
         key = [ normalized(values[:name]), normalized(values[:street]), values[:locality_id] ]
         ambiguous = @customers_by_identity.fetch(key, []).any? do |customer|
           customer.id != record&.id && (values[:street_number].nil? || customer.street_number.nil? ||

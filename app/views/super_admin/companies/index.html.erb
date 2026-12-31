@@ -22,6 +22,7 @@
               <th>Empresa</th>
               <th>Provincia</th>
               <th>Admins / Repartidores</th>
+              <th>Inicio operativo</th>
               <th>Estado</th>
               <th class="text-right">Acciones</th>
             </tr>
@@ -37,7 +38,28 @@
                 <td>
                   <span><%= company.users.count(&:admin?) %> admins · <%= company.users.count(&:driver?) %> repartidores</span>
                 </td>
-                <td><%= status_pill(company.active? ? "Activa" : "Suspendida", company.active? ? :green : :amber) %></td>
+                <td>
+                  <% missing = @readiness_by_company.fetch(company.id) %>
+                  <% if !company.active? %>
+                    <span style="color:var(--muted);">—</span>
+                  <% elsif missing.empty? %>
+                    <%= status_pill("Datos mínimos presentes", :green) %>
+                  <% else %>
+                    <span class="text-[12px]" style="color:var(--amber);">Falta: <%= missing.join(", ") %></span>
+                  <% end %>
+                </td>
+                <td>
+                  <%= status_pill(company.active? ? "Activa" : "Suspendida", company.active? ? :green : :amber) %>
+                  <% if company.active? && @unassigned_today[company.id].to_i.positive? %>
+                    <div class="text-[12px] mt-1" style="color:var(--amber);"><%= @unassigned_today[company.id] %> visitas sin asignar hoy</div>
+                  <% end %>
+                  <% if company.active? && @unresolved_sync[company.id].to_i.positive? %>
+                    <div class="text-[12px] mt-1" style="color:var(--amber);"><%= @unresolved_sync[company.id] %> operaciones para conciliar</div>
+                  <% end %>
+                  <% if company.active? && company.report_email_enabled? && @unconfirmed_reports[company.id].to_i.positive? %>
+                    <div class="text-[12px] mt-1" style="color:var(--amber);"><%= @unconfirmed_reports[company.id] %> informes sin envío confirmado</div>
+                  <% end %>
+                </td>
                 <td class="text-right">
                   <%= render "shared/row_actions" do %>
                     <% if company.active? %>

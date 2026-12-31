@@ -33,7 +33,7 @@ class DriverDynamicCatalogTest < ActionDispatch::IntegrationTest
     assert_equal "800.0", extra["unit_price"]
     assert_equal 1, extra["containers_per_unit"]
     assert_equal 1, extra["planned_quantity"]
-    assert_not extra["available_for_delivery"]
+    assert extra["available_for_delivery"] # La cantidad prevista conserva su producto aun sin nuevas ventas espontáneas.
     container = data["container_types"].find { |c| c["id"] == @type.id }
     assert_equal "Sifón", container["name"]
     assert_not container.key?("quantity")

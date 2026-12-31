@@ -75,6 +75,7 @@
         <%= f.text_field :street_number, class: "rh-input", placeholder: "420", data: { location_picker_target: "streetNumber", action: "input->location-picker#addressChanged focusout->location-picker#addressCompleted" } %>
       </label>
     </div>
+    <button type="button" hidden data-location-picker-target="withoutNumber" class="btn-link text-[12px]" data-action="location-picker#searchWithoutNumber">Buscar domicilio sin altura</button>
 
     <div class="flex items-center gap-2 text-[12px]" style="color:var(--muted);" aria-live="polite">
       <span data-location-picker-target="status"></span>

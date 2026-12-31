@@ -30,6 +30,22 @@ class DriverBulkVisitsTest < ActionDispatch::IntegrationTest
     assert_equal "completed", @route.reload.status
   end
 
+  test "ochenta visitas se confirman sin inventar ventas ni cobros" do
+    78.times do |index|
+      @company.stops.create!(customer: @first.customer, delivery_route: @route,
+        scheduled_date: Date.current, position: index + 3)
+    end
+
+    @route.stops.order(:position).each do |stop|
+      assert_equal "applied", confirm(stop).operation.status
+    end
+
+    assert_equal 80, @route.stops.where(status: "visited").count
+    assert_equal "completed", @route.reload.status
+    assert_equal 0, @company.water_payments.count
+    assert_equal 0, @company.water_account_entries.count
+  end
+
   test "administración reabre una visita realizada con motivo y auditoría" do
     confirm(@first)
     confirm(@last)

@@ -4,7 +4,7 @@
   <td><%= link_to stop.customer.display_name, admin_stop_path(stop), data: { turbo_frame: "drawer", stop_detail_link: true }, class: "font-semibold hover:underline" %><div class="text-xs" style="color:var(--muted);"><%= stop.customer.full_address %></div><% if stop.time_window_mode.present? && stop.time_window_mode != "any" %><div class="text-[11px]" style="color:var(--muted);">Horario preferido: <%= stop.effective_time_window_label %></div><% end %><% if stop.notes.present? %><div class="text-[11px]" style="color:var(--muted);"><%= truncate(stop.notes, length: 80) %></div><% end %></td>
   <td><%= render "admin/planning/assignment_field", stop: stop, route: nil %></td>
   <td><span class="pill pill-amber">Pendiente</span></td>
-  <td><% if stop.company.water_delivery? %><% lines = water_operational_lines(stop, :planned_quantity) %><%= 'Previsto: ' if lines.any? %><%= lines.any? ? lines.first(2).map { |line| "#{line.planned_quantity} × #{compact_water_product_name(line.product_name)}" }.join(" · ") : "—" %><%= " · +#{lines.size - 2} en detalle" if lines.size > 2 %><% else %><%= stop.merchandise_summary.presence || "—" %><% end %></td>
-  <td>—</td>
+  <% if @planning_show_products %><td><% if stop.company.water_delivery? %><% lines = water_operational_lines(stop, :planned_quantity) %><%= 'Previsto: ' if lines.any? %><%= lines.any? ? lines.first(2).map { |line| "#{line.planned_quantity} × #{compact_water_product_name(line.product_name)}" }.join(" · ") : "—" %><%= " · +#{lines.size - 2} en detalle" if lines.size > 2 %><% else %><%= stop.merchandise_summary.presence || "—" %><% if stop.water_planned_20l.positive? || stop.water_planned_12l.positive? %><div class="text-xs">Agua: <%= stop.water_planned_20l %> × 20 L · <%= stop.water_planned_12l %> × 12 L</div><% end %><% end %></td><% end %>
+  <% if @planning_show_commercial %><td>—</td><% end %>
   <td><%= render "admin/planning/stop_actions", stop: stop, route: nil %></td>
 </tr>

@@ -56,17 +56,24 @@ class DriverCustomerGeocodingJobTest < ActiveSupport::TestCase
     assert_nil customer.reload.coordinates
   end
 
-  test "no cambia la ubicación de una visita ya cerrada" do
+  test "ubica al cliente con historial sin cambiar la visita cerrada" do
     locality = Locality.create!(province_code: "AR-B", province_name: "Buenos Aires", name: "Banfield")
     company = Company.create!(name: "Sodería histórica", province_name: "Buenos Aires", business_type: "water_delivery",
       water_price_20l: 1000, water_price_12l: 700)
     customer = company.customers.create!(name: "Casa", street: "Mitre", street_number: "100", locality: locality)
-    company.stops.create!(customer: customer, scheduled_date: Date.yesterday, status: "visited", completed_at: Time.current)
+    stop = company.stops.create!(customer: customer, scheduled_date: Date.yesterday, status: "visited", completed_at: Time.current)
+    old_address = stop.visit_address
+    candidate = Geocoding::LocationiqClient::Candidate.new(latitude: -34.7, longitude: -58.4,
+      location_status: "confirmed", precise: true, precision: "house_number")
     client = Object.new
     client.define_singleton_method(:configured?) { true }
-    client.define_singleton_method(:forward_geocode) { |**| raise "No debía consultar LocationIQ" }
+    client.define_singleton_method(:forward_geocode) { |**| [ candidate ] }
 
     DriverCustomerGeocodingJob.perform_now(customer.id, locationiq_client: client)
-    assert_nil customer.reload.coordinates
+    assert_equal [ -34.7, -58.4 ], customer.reload.coordinates
+    assert_equal old_address, stop.reload.visit_address
+    assert_nil stop.visit_coordinates
+    customer.update!(street_number: "200")
+    assert_equal old_address, stop.reload.visit_address
   end
 end

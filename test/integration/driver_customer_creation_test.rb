@@ -50,9 +50,13 @@ class DriverCustomerCreationTest < ActionDispatch::IntegrationTest
 
     creation = process("create_customer", customer_payload)
     assert_equal "applied", creation.operation.status, creation.operation.error_message
+    other_driver = @company.users.create!(name: "Otra repartidora", email_address: "other-new-customers@test.com",
+      password: "password123", role: "driver")
     schedule = process("create_schedule", { customer_id: creation.operation.customer.id,
-      weekday: Date.current.cwday, interval_weeks: 1, starts_on: Date.current.iso8601 })
+      weekday: Date.current.cwday, interval_weeks: 1, starts_on: Date.current.iso8601,
+      usual_driver_id: other_driver.id })
     assert_equal "applied", schedule.operation.status, schedule.operation.error_message
+    assert_equal other_driver, creation.operation.customer.customer_schedules.sole.usual_driver
     assert_equal 0, @company.water_account_entries.count
     assert_equal 0, @company.water_payments.count
   end
@@ -96,12 +100,21 @@ class DriverCustomerCreationTest < ActionDispatch::IntegrationTest
     assert_equal "unlocated", customer.reload.location_status
   end
 
-  test "GPS guarda ubicación confirmada sin aprobación adicional" do
-    result = process("create_customer", customer_payload.merge(latitude: "-34.6037", longitude: "-58.3816"))
+  test "GPS preciso solicitado expresamente guarda ubicación confirmada" do
+    result = process("create_customer", customer_payload.merge(latitude: "-34.6037", longitude: "-58.3816", gps_accuracy_meters: 8))
     customer = result.operation.customer
     assert_equal "confirmed", customer.location_status
     assert customer.location_manually_confirmed?
     assert_equal BigDecimal("-34.6037"), customer.latitude
+  end
+
+  test "GPS impreciso no confirma el domicilio y permite geocodificación posterior" do
+    result = process("create_customer", customer_payload.merge(name: "", latitude: "-34.6037", longitude: "-58.3816", gps_accuracy_meters: 80))
+    assert_equal "applied", result.operation.status, result.operation.error_message
+    customer = result.operation.customer
+    assert_equal "unlocated", customer.location_status
+    assert_nil customer.coordinates
+    assert_equal customer.full_address, customer.display_name
   end
 
   test "primera venta de agua conserva saldo inicial desconocido" do

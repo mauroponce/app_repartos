@@ -140,7 +140,7 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
   test "customer form preserves pending location until explicitly confirmed" do
     sign_in_as(@admin_a)
 
-    get new_admin_customer_path
+    get new_admin_customer_path, headers: { "Turbo-Frame" => "drawer" }
     assert_response :success
     assert_select "input[type='hidden'][name='customer[latitude]'][data-location-picker-target='lat']", count: 1
     assert_select "input[type='hidden'][name='customer[longitude]'][data-location-picker-target='lon']", count: 1
@@ -206,7 +206,7 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
   test "customer form manages recurring per-day schedules and one-off visits" do
     sign_in_as(@admin_a)
 
-    get new_admin_customer_path
+    get new_admin_customer_path, headers: { "Turbo-Frame" => "drawer" }
     assert_response :success
     assert_includes response.body, "¿Cómo trabajás con este cliente?"
     assert_select "select[name='work_mode'] option", count: 2
@@ -246,8 +246,7 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
 
     get admin_customers_path
     assert_response :success
-    assert_includes response.body, "Lun · Semanal"
-    assert_includes response.body, "Mar · Semanal"
+    assert_includes response.body, "Lun y Mar"
 
     # Editing the customer preselects both days and switches cleanly to one_off
     get edit_admin_customer_path(created)
@@ -392,10 +391,12 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     sign_in_as(@admin_a)
 
     get admin_tracking_path
+    assert_response :see_other
+    follow_redirect!
     assert_response :success
     assert_includes response.body, "Repartidor A"
     assert_includes response.body, "Almacén Sur"
-    assert_includes response.body, "1/1 (100%)"
+    assert_includes response.body, "1 de 1"
 
     get admin_reports_path
     assert_response :success

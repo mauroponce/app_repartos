@@ -53,8 +53,8 @@ class WaterImportGeocodingJob < ApplicationJob
       elsif candidates.empty?
         entry.update!(status: "not_found")
       else
-        candidate = candidates.first
-        exact = candidates.one? && candidate.precise && candidate.location_status == "confirmed"
+        candidate = Geocoding::CandidateSelection.unambiguous(candidates) || Geocoding::CandidateSelection.preferred(candidates).first
+        exact = candidate == Geocoding::CandidateSelection.unambiguous(candidates) && candidate.precise && candidate.location_status == "confirmed"
         entry.update!(status: exact ? "exact" : "review", found_address: candidate.display_name,
           latitude: candidate.latitude, longitude: candidate.longitude)
         apply_exact_location(customer, entry) if exact

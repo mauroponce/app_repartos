@@ -66,16 +66,16 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
     assert_equal @vehicle.id, route.vehicle_id
   end
 
-  test "una ubicación pendiente bloquea la disponibilidad y permite volver a la ruta" do
+  test "una ubicación aproximada permite operar la ruta sin aviso administrativo" do
     @customer.update!(location_status: "needs_review")
     route = @company.delivery_routes.create!(scheduled_date: Date.current, driver: @driver, vehicle: @vehicle, status: "draft")
     @company.stops.create!(scheduled_date: Date.current, customer: @customer, delivery_route: route, status: "pending")
 
     Planning::RefreshRoutes.call(routes: [ route ])
-    assert_equal "draft", route.reload.status
+    assert_equal "published", route.reload.status
     get admin_planning_path(date: Date.current, route_id: route.id)
-    assert_select "body", text: /Kiosco Centro.*ubicación sin confirmar/m
-    assert_select "a[href=?]", edit_admin_customer_path(@customer, planning_route_id: route.id)
+    assert_select "body", text: /Kiosco Centro/
+    assert_select "body", text: /ubicación sin confirmar/, count: 0
     patch admin_customer_path(@customer), params: { planning_route_id: route.id, confirm_location: "1", customer: { latitude: -34.6037, longitude: -58.3816 } }
     assert_redirected_to admin_planning_path(date: route.scheduled_date, route_id: route.id)
     assert_equal "confirmed", @customer.reload.location_status
@@ -83,7 +83,7 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
     assert_equal "published", route.status
   end
 
-  test "habilitar rutas listas deja bloqueadas las que necesitan corrección" do
+  test "habilitar rutas no exige coordenadas para navegar por domicilio" do
     other_driver = @company.users.create!(name: "Otra repartidora", email_address: "other-#{SecureRandom.hex(5)}@example.test", password: "password123", role: "driver", active: true)
     other_vehicle = @company.vehicles.create!(name: "Otro vehículo", vehicle_type: "van", status: "active")
     pending_customer = @company.customers.create!(name: "Pendiente", street: "Mitre", locality: @locality, location_status: "unlocated")
@@ -93,7 +93,7 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
     @company.stops.create!(scheduled_date: Date.current, customer: pending_customer, delivery_route: blocked, status: "pending")
     Planning::RefreshRoutes.call(routes: [ ready, blocked ])
     assert_equal "published", ready.reload.status
-    assert_equal "draft", blocked.reload.status
+    assert_equal "published", blocked.reload.status
   end
 
   test "vehículo histórico compartido no bloquea la disponibilidad conjunta" do
@@ -168,7 +168,7 @@ class PlanningAndRoutesTest < ActionDispatch::IntegrationTest
     assert_select "section.rh-stage.rh-control-stage"
     assert_equal "cancelled", route.reload.status
     assert_nil route.driver_id
-    assert_select "nav.rh-control-selector a.rh-control-route", text: /Camila Reparto/
+    assert_select "nav.rh-control-selector", text: /Camila Reparto/
     assert_select "nav.rh-control-selector a.rh-control-route", text: /Repartidor Inactivo/, count: 0
   end
 

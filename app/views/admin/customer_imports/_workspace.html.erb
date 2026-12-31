@@ -190,10 +190,11 @@
                           <%= f.select :locality_id,
                                 (localities_by_province.size > 1 ? grouped_options_for_select(localities_by_province, row.locality_id) : options_for_select(localities_by_province.values.flatten(1), row.locality_id)),
                                 { include_blank: "Localidad…" },
-                                data: { location_picker_target: "locality" },
+                                data: { location_picker_target: "locality", action: "change->location-picker#addressChanged change->location-picker#addressCompleted" },
                                 class: "rh-select min-h-[32px] py-0.5 text-[12px] w-[150px]" %>
-                          <%= f.text_field :normalized_street, placeholder: "Calle", data: { location_picker_target: "street" }, class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[145px]" %>
-                          <%= f.text_field :normalized_street_number, placeholder: "Altura", data: { location_picker_target: "streetNumber" }, class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[70px]" %>
+                          <%= f.text_field :normalized_street, placeholder: "Calle", data: { location_picker_target: "street", action: "input->location-picker#addressChanged focusout->location-picker#addressCompleted" }, class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[145px]" %>
+                          <%= f.text_field :normalized_street_number, placeholder: "Altura", data: { location_picker_target: "streetNumber", action: "input->location-picker#addressChanged focusout->location-picker#addressCompleted" }, class: "rh-input min-h-[32px] py-0.5 text-[12px] w-[70px]" %>
+                          <button type="button" hidden data-location-picker-target="withoutNumber" class="btn-link text-[12px]" data-action="location-picker#searchWithoutNumber">Sin altura</button>
                           <button type="button"
                                   class="btn-ghost min-h-[32px] py-0.5 px-2.5 text-[12px]"
                                   data-action="location-picker#toggleMap">

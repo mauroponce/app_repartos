@@ -42,8 +42,10 @@ async function run() {
     executablePath: process.env.RUTAHOY_E2E_CHROME || undefined, args: [ "--no-sandbox" ] })
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const lookups = []
     await page.route("**/admin/clientes/buscar-ubicacion", async (route) => {
       const address = route.request().postDataJSON()
+      lookups.push(address)
       let candidates = []
       if (address.street === "Mitre" && address.street_number === "100") {
         candidates = [ { latitude: -34.744, longitude: -58.395, location_status: "confirmed",
@@ -59,8 +61,15 @@ async function run() {
     await login(page, "visual-admin@test.local")
 
     let form = await openCustomer(page)
-    await fillAddress(form, "Casa exacta", "Mitre", "100")
+    await form.locator('input[name="customer[name]"]').fill("Casa exacta")
+    await form.locator('input[name="customer[street]"]').fill("Mitre")
+    await form.locator('input[name="customer[street]"]').press("Tab")
+    await page.waitForTimeout(450)
+    assert.equal(lookups.length, 0, "No debe buscar antes de completar la altura")
+    await form.locator('input[name="customer[street_number]"]').fill("100")
+    await form.locator('input[name="customer[street_number]"]').press("Tab")
     await form.getByText("Dirección encontrada").waitFor()
+    assert.equal(lookups.length, 1)
     assert.equal(await form.locator('[data-location-picker-target="panel"]').isVisible(), false)
     await page.screenshot({ path: `${output}/01-exacta-escritorio.png` })
     await form.getByRole("button", { name: "Guardar cliente" }).click()
@@ -75,10 +84,21 @@ async function run() {
 
     form = await openCustomer(page)
     await fillAddress(form, "Casa sin pin", "Calle sin resultado", "5")
-    await form.getByText("No encontramos la ubicación").waitFor()
+    await form.getByText("Ubicación no encontrada").waitFor()
     await page.screenshot({ path: `${output}/03-sin-coordenadas-escritorio.png` })
     await form.getByRole("button", { name: "Guardar cliente" }).click()
     await page.getByRole("link", { name: "Casa sin pin" }).first().waitFor()
+
+    form = await openCustomer(page)
+    await form.locator('input[name="customer[name]"]').fill("Casa sin altura")
+    await form.locator('input[name="customer[street]"]').fill("Calle sin altura")
+    await form.locator('input[name="customer[street]"]').press("Tab")
+    const beforeNoNumber = lookups.length
+    await page.waitForTimeout(450)
+    assert.equal(lookups.length, beforeNoNumber)
+    await form.getByRole("button", { name: "Buscar domicilio sin altura" }).click()
+    await form.getByText("Ubicación no encontrada").waitFor()
+    assert.equal(lookups.length, beforeNoNumber + 1)
 
     await page.goto(`${base}/admin/clientes`)
     await page.getByRole("link", { name: "Casa exacta" }).first().click()
@@ -88,7 +108,7 @@ async function run() {
     await page.screenshot({ path: `${output}/04-edicion-escritorio.png` })
     await form.locator('input[name="customer[street_number]"]').fill("101")
     await form.locator('input[name="customer[street_number]"]').press("Tab")
-    await form.getByText("No encontramos la ubicación").waitFor()
+    await form.getByText("Ubicación no encontrada").waitFor()
     assert.equal(await form.locator('input[name="customer[latitude]"]').inputValue(), "")
     await page.screenshot({ path: `${output}/05-domicilio-modificado.png` })
     await form.locator('[data-location-picker-target="mapToggle"]').click()
@@ -106,7 +126,7 @@ async function run() {
     await login(mobile, "visual-admin@test.local")
     const mobileForm = await openCustomer(mobile)
     await fillAddress(mobileForm, "Casa móvil", "Calle sin resultado", "7")
-    await mobileForm.getByText("No encontramos la ubicación").waitFor()
+    await mobileForm.getByText("Ubicación no encontrada").waitFor()
     await mobile.screenshot({ path: `${output}/07-alta-movil.png` })
     await mobile.goto(`${base}/admin/repartos`)
     await mobile.getByRole("link", { name: /Agregar visita/ }).first().click()

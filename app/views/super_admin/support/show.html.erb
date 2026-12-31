@@ -1,6 +1,11 @@
 <% content_for :title, "Soporte · #{@company.name}" %>
 <header class="rh-header"><div class="flex items-center gap-3"><%= link_to "← Empresas", super_admin_companies_path, class: "btn-ghost" %><h1>Historial / Soporte · <%= @company.name %></h1></div></header>
 <div class="rh-page"><div class="rh-page-stack">
+  <section class="rh-card p-5 text-[13px] space-y-2">
+    <div class="flex items-center justify-between gap-3"><h2 class="font-bold">Operación actual</h2><%= link_to "Editar empresa", edit_super_admin_company_path(@company), class: "btn-link" %></div>
+    <p><%= @company.users.where(role: "admin", active: true).count %> administradores · <%= @company.users.where(role: "driver", active: true).count %> repartidores · <%= @company.customers.active.count %> clientes · <%= @company.customer_schedules.active.count %> días habituales configurados</p>
+    <p style="color:var(--muted);"><%= @company.depot_full_address.presence || "Depósito sin configurar" %> · <%= @company.water_delivery? ? (@company.driver_visit_only? ? "Solo recorridos y visitas" : "Registro comercial habilitado") : "Reparto general" %> · <%= @company.report_email_enabled? ? "Informe por correo activado" : "Informe por correo desactivado" %></p>
+  </section>
   <section class="rh-card p-5 space-y-3">
     <h2 class="font-bold">Memoria de la empresa</h2>
     <%= form_with model: @company, url: super_admin_company_support_path(@company), method: :patch, class: "space-y-2" do |f| %>

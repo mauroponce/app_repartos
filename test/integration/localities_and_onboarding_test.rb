@@ -47,7 +47,7 @@ class LocalitiesAndOnboardingTest < ActionDispatch::IntegrationTest
     admin = company.admins.first
     admin.update!(password: "password123")
     sign_in_as(admin)
-    get new_admin_customer_path
+    get new_admin_customer_path, headers: { "Turbo-Frame" => "drawer" }
     assert_response :success
     assert_select "select#customer_province option", count: 2 # AMBA: CABA + Buenos Aires
   end

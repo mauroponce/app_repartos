@@ -2,6 +2,7 @@ require "test_helper"
 require Rails.root.join("db/migrate/20261223040000_create_stop_product_lines")
 require Rails.root.join("db/migrate/20261223050000_add_dynamic_returnable_containers")
 require Rails.root.join("db/migrate/20261223050100_strengthen_returnable_constraints")
+require Rails.root.join("db/migrate/20261230140000_remove_product_container_factor")
 
 class StopProductLineTest < ActiveSupport::TestCase
   def after_teardown
@@ -85,12 +86,15 @@ class StopProductLineTest < ActiveSupport::TestCase
     migration.suppress_messages do
       constraints_migration = StrengthenReturnableConstraints.new
       dynamic_migration = AddDynamicReturnableContainers.new
+      removed_factor_migration = RemoveProductContainerFactor.new
+      removed_factor_migration.down
       constraints_migration.down
       dynamic_migration.down
       migration.down
       migration.up
       dynamic_migration.up
       constraints_migration.up
+      removed_factor_migration.up
     end
     water = stop.stop_product_lines.find_by!(product: @water)
     assert_equal [ 4, 3, 1, BigDecimal("123.45") ], [ water.planned_quantity, water.delivered_quantity, water.pending_quantity, water.unit_price ]

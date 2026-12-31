@@ -128,7 +128,7 @@ class CompanyConfigurationOwnershipTest < ActionDispatch::IntegrationTest
     patch super_admin_company_path(@company), params: { company: { load_control_mode: "strict" } }
     assert_response :unprocessable_entity
     assert_equal "off", @company.reload.load_control_mode
-    assert_select "body", text: /no se puede cambiar con rutas operativas/
+    assert_select "body", text: /No se puede cambiar el modo de reparto con rutas operativas/
   end
 
   test "control de carga distingue ruta sin control físico de rendición pendiente" do

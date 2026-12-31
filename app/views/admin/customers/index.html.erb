@@ -100,7 +100,8 @@
                     <% balance = @account_balances.fetch(c.id, 0).to_d %>
                     <% balance_label = if !c.water_account_opening_known? then "Por confirmar" elsif balance.positive? then "#{format_ars(balance)} de deuda" elsif balance.negative? then "#{format_ars(balance.abs)} a favor" else "Al día · $0" end %>
                     <% balance_color = !c.water_account_opening_known? ? "var(--amber)" : balance.positive? ? "var(--danger)" : "var(--ok)" %>
-                    <span class="block truncate text-[12.5px] font-semibold" title="<%= balance_label %>" style="color:<%= balance_color %>"><%= balance_label %></span>
+                    <% balance_path = @account_filter ? history_admin_customer_path(c, listing: { account: @account_filter }) : history_admin_customer_path(c) %>
+                    <%= link_to balance_label, balance_path, class: "block truncate text-[12.5px] font-semibold", title: balance_label, style: "color:#{balance_color}" %>
                   <% else %><span style="color:var(--muted);">—</span><% end %>
                 </td>
                 <td>

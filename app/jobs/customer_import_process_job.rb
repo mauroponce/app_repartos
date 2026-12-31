@@ -137,10 +137,10 @@ class CustomerImportProcessJob < ApplicationJob
     end
 
     candidates = fetch_with_rate_limit_retry(client, row, company)
-    best = candidates.first
+    best = Geocoding::CandidateSelection.unambiguous(candidates) || Geocoding::CandidateSelection.preferred(candidates).first
 
     if best
-      ambiguous = candidates.size > 1
+      ambiguous = Geocoding::CandidateSelection.unambiguous(candidates).nil?
       row.update!(
         latitude: best.latitude,
         longitude: best.longitude,

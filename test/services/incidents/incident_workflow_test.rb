@@ -216,7 +216,7 @@ class Incidents::IncidentWorkflowTest < ActiveSupport::TestCase
     assert_equal 0, @company.incidents.count
   end
 
-  test "route incident with vehicle_blocked marks urgent and blocks vehicle until resolved" do
+  test "route incident ignores legacy vehicle_blocked without blocking a vehicle" do
     vehicle_cause = @company.incident_causes.find_by!(code: "delay")
     res = Incidents::ReportIncident.new(
       company: @company,
@@ -230,8 +230,8 @@ class Incidents::IncidentWorkflowTest < ActiveSupport::TestCase
     ).call
 
     assert res.success?, res.error
-    assert res.incident.urgent?
-    assert @vehicle.blocked_by_incident_on?(@date)
+    assert_not res.incident.vehicle_blocked?
+    assert_not @vehicle.blocked_by_incident_on?(@date)
 
     res.incident.update!(status: "resolved", resolved_at: Time.current)
     assert_not @vehicle.blocked_by_incident_on?(@date)

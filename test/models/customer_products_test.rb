@@ -6,6 +6,7 @@ require Rails.root.join("db/migrate/20261223030000_create_customer_products")
 require Rails.root.join("db/migrate/20261223040000_create_stop_product_lines")
 require Rails.root.join("db/migrate/20261223050000_add_dynamic_returnable_containers")
 require Rails.root.join("db/migrate/20261223050100_strengthen_returnable_constraints")
+require Rails.root.join("db/migrate/20261230140000_remove_product_container_factor")
 
 class CustomerProductsTest < ActiveSupport::TestCase
   def after_teardown
@@ -91,7 +92,9 @@ class CustomerProductsTest < ActiveSupport::TestCase
       draft_migration.migrate(:down)
       audit_migration.migrate(:down)
       dynamic_migration = AddDynamicReturnableContainers.new
+      removed_factor_migration = RemoveProductContainerFactor.new
       constraints_migration = StrengthenReturnableConstraints.new
+      removed_factor_migration.down
       constraints_migration.down
       dynamic_migration.down
       stop_lines_migration = CreateStopProductLines.new
@@ -101,6 +104,7 @@ class CustomerProductsTest < ActiveSupport::TestCase
       stop_lines_migration.up
       dynamic_migration.up
       constraints_migration.up
+      removed_factor_migration.up
       audit_migration.migrate(:up)
       draft_migration.migrate(:up)
       locations_migration.migrate(:up)

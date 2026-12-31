@@ -75,11 +75,10 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     post session_path, params: { email_address: @admin.email_address, password: "password123" }
 
     get admin_tracking_path(date: Date.current)
+    assert_response :see_other
+    follow_redirect!
     assert_response :success
-    assert_includes response.body, "Productos entregados"
-    assert_includes response.body, "Soda"
-    assert_includes response.body, "Pack descartable"
-    assert_includes response.body, "Venta confirmada"
+    assert_includes response.body, "Ventas registradas"
     assert_includes response.body, "21.410,55"
 
     get reconciliation_admin_delivery_route_path(@route)
@@ -144,9 +143,12 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     post session_path, params: { email_address: @admin.email_address, password: "password123" }
     get admin_planning_path(date: Date.current)
     assert_response :success
+    assert_includes response.body, "Previsto:"
+    get admin_stop_path(only_soda), headers: { "Turbo-Frame" => "drawer" }
+    assert_response :success
     assert_includes response.body, "3 Soda (unidad)"
     assert_includes response.body, "1 Pack descartable (pack)"
-    assert_includes response.body, "11.400"
+    assert_equal BigDecimal("11400"), Water::OperationalProductSummary.new([ only_soda ]).planned_value
     only_soda.update_column(:dynamic_delivery_required, false)
     summary = Water::OperationalProductSummary.new([ only_soda.reload ])
     assert_empty summary.planned
@@ -223,7 +225,7 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
 
   test "una visita manual prepara consumos y protege cambios de productos publicados" do
     post session_path, params: { email_address: @admin.email_address, password: "password123" }
-    post admin_stops_path, params: { stop: { customer_id: @customer.id, scheduled_date: Date.current, water_planned_20l: 1 } }
+    post admin_stops_path, params: { allow_additional_visit: "1", stop: { customer_id: @customer.id, scheduled_date: Date.current, water_planned_20l: 1 } }
     assert_response :redirect
     manual = @company.stops.where(customer: @customer).where.not(id: @stop.id).sole
     line = manual.stop_product_lines.find_by!(product: @soda)
@@ -609,7 +611,6 @@ class WaterDynamicClosureTest < ActionDispatch::IntegrationTest
     post session_path, params: { email_address: @driver.email_address, password: "password123" }
     get driver_today_path(date: Date.current), as: :json
     item = response.parsed_body.fetch("routes").first.fetch("stops").first.fetch("dynamic_catalog").fetch("products").find { |p| p["id"] == @soda.id }
-    assert item["active"]
     assert item["available_for_delivery"]
     assert_equal [ 3, "1800.0" ], item.values_at("planned_quantity", "unit_price")
     post driver_sync_operations_path, params: { operation_id: SecureRandom.uuid, action_type: "close_stop", payload: base_payload }, as: :json

@@ -21,6 +21,8 @@ export default class extends Controller {
     const province = this.provinceTarget.value
     const previous = this.localityTarget.value
     this.localityTarget.disabled = true
+    this.localityTarget.value = ""
+    this.localityTarget.dispatchEvent(new Event("change", { bubbles: true }))
 
     try {
       const res = await fetch(`${this.urlValue}?province=${encodeURIComponent(province)}`, {

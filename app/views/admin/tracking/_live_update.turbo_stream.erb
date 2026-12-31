@@ -1,10 +1,10 @@
 <%= turbo_stream.replace "tracking-day-totals" do %>
-  <%= render "admin/tracking/day_totals", day_totals: day_totals, container_id: "tracking-day-totals" %>
+  <%= render "admin/tracking/day_totals", day_totals: day_totals, container_id: "tracking-day-totals", company: route.company %>
 <% end %>
 
 <% if route.driver_id.present? && driver_totals.present? %>
   <%= turbo_stream.replace "tracking-day-totals-driver-#{route.driver_id}" do %>
-    <%= render "admin/tracking/day_totals", day_totals: driver_totals, container_id: "tracking-day-totals-driver-#{route.driver_id}" %>
+    <%= render "admin/tracking/day_totals", day_totals: driver_totals, container_id: "tracking-day-totals-driver-#{route.driver_id}", company: route.company %>
   <% end %>
 <% end %>
 

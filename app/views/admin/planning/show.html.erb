@@ -1,5 +1,10 @@
 <% content_for :title, "Repartos" %>
 <% content_for :main_class, "rh-main--planning" %>
+<% future_day = @date > Time.current.in_time_zone(current_company.time_zone).to_date %>
+<% @planning_show_commercial = !future_day && (!current_company.driver_visit_only? ||
+  @day_totals.fetch(:water_sales, 0).positive? || @day_totals.fetch(:collected_amount, 0).to_d.positive? ||
+  (@day_totals.fetch(:water_cash, 0) + @day_totals.fetch(:water_transfer_confirmed, 0)).positive?) %>
+<% @planning_show_products = @planning_show_commercial || (future_day && !current_company.driver_visit_only?) %>
 
 <%= turbo_stream_from current_company.tracking_stream_key(@date) %>
 <div id="tracking-refresh-signal" hidden></div>
@@ -55,17 +60,17 @@
   <% total_visits = @total_stops_count %>
   <% pending_visits = @day_totals[:pending_stops] + @unassigned_stops.size %>
   <% progress = total_visits.zero? ? 0 : (100 * @day_totals[:closed_stops] / total_visits) %>
-  <%= link_to admin_planning_path(date: @date, tab: 'all', visit_status: 'closed'), class: 'rh-indicator-card', data: { filter_action: true } do %><small>Visitas resueltas</small><strong><%= @day_totals[:closed_stops] %> de <%= total_visits %></strong><span class="rh-control-progress"><span style="width:<%= progress %>%;background:var(--brand)"></span></span><% if pending_visits.positive? %><small><%= pending_visits %> <%= pending_visits == 1 ? 'pendiente' : 'pendientes' %></small><% end %><% end %>
-  <% if current_company.water_delivery? %>
+  <%= link_to admin_planning_path(date: @date, tab: 'all', visit_status: future_day ? nil : 'closed'), class: 'rh-indicator-card', data: { filter_action: true } do %><small><%= future_day ? 'Visitas previstas' : 'Visitas resueltas' %></small><strong><%= future_day ? total_visits : "#{@day_totals[:closed_stops]} de #{total_visits}" %></strong><% unless future_day %><span class="rh-control-progress"><span style="width:<%= progress %>%;background:var(--brand)"></span></span><% end %><% if pending_visits.positive? && !future_day %><small><%= pending_visits %> <%= pending_visits == 1 ? 'pendiente' : 'pendientes' %></small><% end %><% end %>
+  <% if @planning_show_commercial && current_company.water_delivery? %>
     <div class="rh-indicator-card"><small>Ventas registradas</small><strong class="is-green"><%= water_amount(@day_totals.fetch(:water_sales, 0)) %></strong></div>
     <div class="rh-indicator-card"><small>Cobros confirmados</small><strong><%= water_amount(@day_totals.fetch(:water_cash, 0) + @day_totals.fetch(:water_transfer_confirmed, 0)) %></strong><details class="rh-indicator-breakdown"><summary>Ver desglose</summary><div>Efectivo <b><%= water_amount(@day_totals.fetch(:water_cash, 0)) %></b></div><div>Transferencias confirmadas <b><%= water_amount(@day_totals.fetch(:water_transfer_confirmed, 0)) %></b></div><div>Cobranzas independientes incluidas <b><%= water_amount(@independent_collections_amount) %></b></div><div>Transferencias a revisar, excluidas <b><%= water_amount(@day_totals.fetch(:water_transfer_pending, 0)) %></b></div></details></div>
-  <% else %>
+  <% elsif @planning_show_commercial %>
     <div class="rh-indicator-card"><small>Cobros registrados</small><strong><%= format_ars(@day_totals[:collected_amount]) %></strong></div>
   <% end %>
 </div>
 <% pending_reconciliations = @routes.select { |route| route.reconciliation_status == :pending } %>
 <% reconciliation_reviews = @routes.select { |route| route.route_reconciliation && route.reconciliation_status == :review } %>
-<% if @unassigned_stops.any? || @day_open_incidents_count.positive? || pending_reconciliations.any? || reconciliation_reviews.any? || @pending_day_transfers_count.positive? || @uncovered_absences.any? || @blocked_routes.any? || @pending_location_routes&.any? || @pending_sync_operations_count.positive? %>
+<% if @unassigned_stops.any? || @day_open_incidents_count.positive? || pending_reconciliations.any? || reconciliation_reviews.any? || @pending_day_transfers_count.positive? || @uncovered_absences.any? || @blocked_routes.any? || @pending_sync_operations_count.positive? %>
 <div class="rh-control-attention">
     <strong>Requiere atención</strong>
     <% if @unassigned_stops.any? %><%= link_to "#{@unassigned_stops.size} visitas sin asignar →", admin_planning_path(date: @date, visit_status: 'unassigned'), class: "btn-link" %><% end %>
@@ -76,11 +81,10 @@
     <% if @pending_day_transfers_count.positive? %><%= link_to "#{@pending_day_transfers_count} transferencias a revisar", admin_water_accounts_path(filter: 'transfers'), class: "btn-link" %><% end %>
     <% if @uncovered_absences.any? %><%= link_to "#{@uncovered_absences.size} ausencias sin cobertura", admin_driver_absences_path(@uncovered_absences.first.driver, date: @date), class: "btn-link" %><% end %>
     <% if @blocked_routes.any? %><%= link_to "#{@blocked_routes.size} recorridos para revisar", admin_planning_path(date: @date, issues: 'open'), class: "btn-link" %><% end %>
-    <% if @pending_location_routes&.any? %><%= link_to "#{@pending_location_routes.sum { |_, stops| stops.size }} ubicaciones para revisar", admin_planning_path(date: @date, issues: 'open'), class: "btn-link" %><% end %>
     <% if @pending_sync_operations_count.positive? %>
       <%= link_to "#{@pending_sync_operations_count} operaciones para revisar", admin_sync_operations_path, class: "btn-link" %>
       <% @rejected_sync_operations.each do |operation| %>
-        <%= link_to "Revisar #{operation.stop&.customer&.display_name || 'operación'}", admin_sync_operation_path(operation), class: "btn-link" %>
+        <%= link_to "Revisar #{operation.stop&.customer&.display_name || 'operación'}: #{operation.error_message.presence || 'sin detalle'}", admin_sync_operation_path(operation), class: "btn-link" %>
       <% end %>
     <% end %>
 </div>
@@ -113,18 +117,18 @@
         <% failed_stops = stops.count { |stop| stop.status == 'not_delivered' } %>
         <% selected = @panel_tab == 'driver' && (route ? @selected_route&.id == route.id : @selected_route.nil? && @selected_driver&.id == driver&.id) %>
         <%= link_to admin_planning_path(date: @date, selection: (route ? "route:#{route.id}" : "driver:#{driver.id}"), search: params[:search], visit_status: params[:visit_status]), class: "rh-control-route rh-control-route--driver #{'is-active' if selected}", aria: { current: (selected ? 'page' : nil) } do %>
-          <span class="rh-control-route-heading"><strong><span class="rh-control-dot" style="background:<%= route ? route.driver_color : driver.color %>"></span><%= entry[:label] %></strong><b class="rh-control-route-status rh-control-route-status--<%= route&.status || 'none' %>"><%= route ? { 'draft' => 'Borrador', 'published' => 'Publicada' }.fetch(route.status, DeliveryRoute::STATUS_LABELS.fetch(route.status)) : 'Sin recorrido' %></b></span>
+          <span class="rh-control-route-heading"><strong><span class="rh-control-dot" style="background:<%= route ? route.driver_color : driver.color %>"></span><%= entry[:label] %></strong><% if route && !%w[draft published].include?(route.status) %><b class="rh-control-route-status rh-control-route-status--<%= route.status %>"><%= DeliveryRoute::STATUS_LABELS.fetch(route.status) %></b><% end %></span>
           <% if stops.any? %>
             <small class="rh-control-route-metrics"><span><%= resolved_stops %>/<%= stops.size %> resueltas</span><span><%= stops.count { |stop| stop.status == 'pending' } %> pendientes</span></small>
             <span class="rh-control-progress rh-control-route-progress"><span style="width:<%= (100 * (resolved_stops - failed_stops) / stops.size) %>%;background:<%= route.driver_color %>"></span><span style="width:<%= (100 * failed_stops / stops.size) %>%;background:var(--amber)"></span></span>
           <% end %>
           <% if pending_reconciliations.include?(route) %><small style="color:var(--amber);">Rendición pendiente<% if route.expected_cash.positive? %> · Efectivo <%= current_company.water_delivery? ? water_amount(route.expected_cash) : format_ars(route.expected_cash) %><% end %></small><% end %>
           <% if reconciliation_reviews.include?(route) %><small style="color:var(--amber);">Rendición para revisar</small><% elsif route&.route_reconciliation %><small>Rendida<%= " · Diferencia documentada" if route.route_reconciliation.difference.to_d != 0 || route.route_reconciliation.load_snapshot.fetch("differences", []).any? %></small><% end %>
-          <% if route && stops.any? && (route.estimated_distance_km || route.estimated_finish_time.present?) %><small class="rh-control-route-estimate"><% if route.estimated_distance_km %><%= number_with_precision(route.estimated_distance_km, precision: 1, separator: ",", delimiter: ".") %> km est.<% end %><% if route.estimated_distance_km && route.estimated_finish_time.present? %> · <% end %><% if route.estimated_finish_time.present? %>Fin est. <%= route.estimated_finish_time %><% end %></small><% end %>
+          <% if route && stops.any? && route.estimated_distance_km %><small class="rh-control-route-estimate"><%= number_with_precision(route.estimated_distance_km, precision: 1, separator: ",", delimiter: ".") %> km aprox.</small><% end %>
           <% if driver && @absences.any? { |a| a.driver_id == driver.id } %><small style="color:var(--amber)">Ausente</small><% end %>
         <% end %>
       <% end %>
-      <% if idle_entries.any? %>
+      <% if idle_entries.any? && (!future_day || @total_stops_count.positive?) %>
         <details class="rh-control-idle" <%= 'open' if idle_entries.any? { |entry| @panel_tab == 'driver' && (entry[:route] ? @selected_route&.id == entry[:route].id : @selected_route.nil? && @selected_driver&.id == entry[:driver]&.id) } %>>
           <summary>Sin recorrido <span><%= idle_entries.size %></span></summary>
           <% idle_entries.each do |entry| %>
@@ -138,15 +142,10 @@
   </div>
 
   <div class="rh-control-main">
-    <% if params[:issues] == 'open' && (@blocked_routes.any? || @pending_location_routes&.any? || @pending_sync_operations_count.positive?) %>
+    <% if params[:issues] == 'open' && (@blocked_routes.any? || @pending_sync_operations_count.positive?) %>
       <div id="repartos-issues" class="rh-control-issues">
         <% @blocked_routes.each do |route, errors| %>
           <div class="rh-planning-issue"><strong><%= route.display_name %>:</strong> <%= errors.join(" · ") %> <%= link_to "Ver ruta →", admin_planning_path(date: @date, route_id: route.id), class: "btn-link" %></div>
-        <% end %>
-        <% @pending_location_routes&.each do |route, stops| %>
-          <% stops.each do |stop| %>
-            <div class="rh-planning-issue"><strong><%= route.display_name %> · <%= stop.customer.display_name %>:</strong> ubicación sin confirmar <%= link_to "Revisar ubicación →", edit_admin_customer_path(stop.customer, planning_route_id: route.id), data: { turbo_frame: "_top" }, class: "btn-link" %></div>
-          <% end %>
         <% end %>
         <% if @pending_sync_operations_count.positive? %>
           <div class="rh-planning-issue"><strong><%= @pending_sync_operations_count %> operaciones para revisar</strong> <%= link_to "Ver sincronización →", admin_sync_operations_path, class: "btn-link" %></div>
@@ -158,8 +157,8 @@
       <% selected_reconciliation_status = @selected_route&.reconciliation_status %>
       <div><strong><%= unassigned_selected ? 'Visitas sin repartidor' : (@panel_tab == 'all' ? 'Todas las visitas' : (@selected_route&.empty_draft_without_operations? ? @selected_driver&.name : (@selected_route&.display_name&.sub(/\ARuta /, 'Recorrido ') || @selected_driver&.name || 'Repartidor'))) %></strong>
         <% if @panel_tab == 'driver' %><span><%= @selected_route && !@selected_route.empty_draft_without_operations? ? @selected_route.planning_status_label.sub('Pendiente de inicio', 'Por iniciar') : 'Sin recorrido' %><%= ' · No requiere rendición' if selected_reconciliation_status == :not_required %></span><% end %>
-        <% if @route_totals && @route_totals[:total_stops].positive? %><span><%= @route_totals[:closed_stops] %> de <%= @route_totals[:total_stops] %> resueltas<% if current_company.water_delivery? %> · Ventas <%= water_amount(@route_totals.fetch(:water_sales, 0)) %> · Cobros <%= water_amount(@route_totals.fetch(:water_cash, 0) + @route_totals.fetch(:water_transfer_confirmed, 0)) %><% end %></span><% end %>
-        <% if current_company.water_delivery? && @route_totals && @route_totals[:total_stops].zero? && (@route_totals.fetch(:water_sales, 0).positive? || (@route_totals.fetch(:water_cash, 0) + @route_totals.fetch(:water_transfer_confirmed, 0)).positive?) %><span>Ventas <%= water_amount(@route_totals.fetch(:water_sales, 0)) %> · Cobros <%= water_amount(@route_totals.fetch(:water_cash, 0) + @route_totals.fetch(:water_transfer_confirmed, 0)) %></span><% end %>
+        <% if @route_totals && @route_totals[:total_stops].positive? %><span><%= future_day ? "#{@route_totals[:total_stops]} visitas previstas" : "#{@route_totals[:closed_stops]} de #{@route_totals[:total_stops]} resueltas" %><% if @planning_show_commercial && current_company.water_delivery? %> · Ventas <%= water_amount(@route_totals.fetch(:water_sales, 0)) %> · Cobros <%= water_amount(@route_totals.fetch(:water_cash, 0) + @route_totals.fetch(:water_transfer_confirmed, 0)) %><% end %></span><% end %>
+        <% if @planning_show_commercial && current_company.water_delivery? && @route_totals && @route_totals[:total_stops].zero? && (@route_totals.fetch(:water_sales, 0).positive? || (@route_totals.fetch(:water_cash, 0) + @route_totals.fetch(:water_transfer_confirmed, 0)).positive?) %><span>Ventas <%= water_amount(@route_totals.fetch(:water_sales, 0)) %> · Cobros <%= water_amount(@route_totals.fetch(:water_cash, 0) + @route_totals.fetch(:water_transfer_confirmed, 0)) %></span><% end %>
       </div>
       <div class="rh-context-actions">
         <% operational_stops = @selected_route&.stops&.reject { |stop| stop.status == "skipped" } || [] %>
@@ -233,8 +232,8 @@
       </div>
     <% end %>
     <div class="overflow-x-auto" data-repartos-target="tableContent" <%= 'hidden' if @stop_rows.empty? && @visible_unassigned_stops.empty? %>><table class="rh-table rh-repartos-table min-w-[690px]">
-      <colgroup><% if @assign_target_options.any? %><col style="width:3%"><% end %><col style="width:6%"><col style="width:19%"><col style="width:18%"><col style="width:10%"><col style="width:24%"><col style="width:13%"><col style="width:7%"></colgroup>
-      <thead><tr><% if @assign_target_options.any? %><th><input type="checkbox" data-planning-bulk-target="all" data-action="change->planning-bulk#toggleAll" aria-label="Seleccionar visitas visibles"></th><% end %><th>Orden</th><th>Cliente y domicilio</th><th>Repartidor</th><th>Estado</th><th><%= current_company.water_delivery? ? 'Productos' : 'Mercadería' %></th><th>Cobrado</th><th aria-label="Acciones"></th></tr></thead>
+      <colgroup><% if @assign_target_options.any? %><col style="width:3%"><% end %><col style="width:6%"><col style="width:25%"><col style="width:18%"><col style="width:10%"><% if @planning_show_products %><col style="width:24%"><% end %><% if @planning_show_commercial %><col style="width:13%"><% end %><col style="width:7%"></colgroup>
+      <thead><tr><% if @assign_target_options.any? %><th><input type="checkbox" data-planning-bulk-target="all" data-action="change->planning-bulk#toggleAll" aria-label="Seleccionar visitas visibles"></th><% end %><th>Orden</th><th>Cliente y domicilio</th><th>Repartidor</th><th>Estado</th><% if @planning_show_products %><th><%= current_company.water_delivery? ? (future_day ? 'Productos previstos' : 'Productos') : 'Mercadería' %></th><% end %><% if @planning_show_commercial %><th>Cobrado</th><% end %><th aria-label="Acciones"></th></tr></thead>
       <tbody id="tracking-stops">
         <% @stop_rows.each do |route, stop| %><%= render "admin/tracking/stop_row", route: route, stop: stop %><% end %>
         <% @visible_unassigned_stops.each do |stop| %><%= render "admin/planning/unassigned_table_row", stop: stop %><% end %>

@@ -23,8 +23,8 @@ module Companies
         locality: @company.depot_locality,
         limit: 3
       )
-      return false unless candidates.one?
-      candidate = candidates.first
+      candidate = Geocoding::CandidateSelection.unambiguous(candidates)
+      return false unless candidate
 
       applied = false
       @company.with_lock do

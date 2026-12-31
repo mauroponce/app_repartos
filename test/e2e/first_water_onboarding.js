@@ -34,7 +34,8 @@ async function run() {
       createdCompany = true
     }
     assert.match(await page.locator("body").innerText(), /Distribuidora Ficticia Primera Agua/)
-    await page.getByRole("button", { name: "Cerrar sesión" }).click()
+    await page.getByRole("button", { name: /Opciones de/ }).click()
+    await page.getByRole("menuitem", { name: "Cerrar Sesión" }).click()
     await page.waitForURL(/\/ingresar/)
     await page.locator('input[name="email_address"]').fill("admin-primera-agua@test.local")
     await page.locator('input[name="password"]').fill("Password123!")

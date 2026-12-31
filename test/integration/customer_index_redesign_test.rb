@@ -31,9 +31,9 @@ class CustomerIndexRedesignTest < ActionDispatch::IntegrationTest
     assert_select "a[href=?]", history_admin_customer_path(unknown), text: "Por confirmar"
     assert_select "input[name='customer_ids[]']", count: 4
     assert_select "input[aria-label='Seleccionar todos los clientes visibles']", count: 1
-    assert_select "[data-controller='dropdown']", count: 4
+    assert_select "[data-controller='dropdown']", count: 1
     assert_includes response.body, "Repartidor Tomás"
-    assert_includes response.body, "Semanal"
+    assert_includes response.body, CustomerSchedule::WEEKDAY_SHORT.fetch(Date.current.cwday)
     assert_includes response.body, "Sin reparto recurrente"
     assert_select "a", text: /Importar clientes|Importaciones anteriores|Exportar envases CSV/, count: 0
     assert_select "table", text: /Última compra|Envases:|Cuenta:|Fecha Creación/, count: 0

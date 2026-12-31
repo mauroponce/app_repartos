@@ -15,11 +15,11 @@ class PilotIntegrityTest < ActionDispatch::IntegrationTest
     post session_path, params: { email_address: @admin.email_address, password: "Password123!" }
   end
 
-  test "availability rejects unconfirmed pin but does not require a vehicle" do
+  test "availability accepts an approximate pin and does not require a vehicle" do
     @customer.update!(location_status: "needs_review")
     Planning::RefreshRoutes.call(routes: [ @route ])
-    assert_equal "draft", @route.reload.status
-    assert_includes @route.publication_errors, "Revisá ubicaciones sin confirmar"
+    assert_equal "published", @route.reload.status
+    assert_empty @route.publication_errors
 
     @customer.update!(location_status: "confirmed")
     @route.update!(vehicle: nil)

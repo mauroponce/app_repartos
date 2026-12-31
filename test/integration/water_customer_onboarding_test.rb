@@ -121,7 +121,7 @@ class WaterCustomerOnboardingTest < ActionDispatch::IntegrationTest
       password: "Password123!", role: "admin")
     delete session_path
     post session_path, params: { email_address: admin.email_address, password: "Password123!" }
-    get new_admin_customer_path
+    get new_admin_customer_path, headers: { "Turbo-Frame" => "drawer" }
     assert_response :success
     assert_not_includes response.body, "Incorporación del cliente"
     create_customer("General", water_incorporation: "existing", water_containers_status: "pending",

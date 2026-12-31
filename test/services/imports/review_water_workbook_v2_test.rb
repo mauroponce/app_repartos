@@ -33,7 +33,14 @@ class Imports::ReviewWaterWorkbookV2Test < ActiveSupport::TestCase
     assert_equal [ :conflict, :conflict ], result.clients.map { |item| item[:action] }
     assert result.errors.any? { |error| error[:column] == "Código cliente" }
     assert result.errors.any? { |error| error[:column] == "Localidad" }
-    assert result.errors.any? { |error| error[:column] == "Nombre" }
+    assert result.errors.any? { |error| error[:column] == "Calle" }
+  end
+
+  test "permite cliente de agua sin nombre si tiene código y domicilio" do
+    result = review(clients: [ client("SIN-NOMBRE", nil, "Mitre", "Banfield") ])
+    assert_empty result.errors
+    assert_equal :create, result.clients.first[:action]
+    assert_nil result.clients.first[:effective][:name]
   end
 
   test "resuelve envase nuevo en el lote y precio cero" do

@@ -89,14 +89,6 @@ module Admin
       all_day_stops = assigned_stops + @unassigned_stops
       @total_stops_count = all_day_stops.size
       @total_deliveries_count = current_company.uses_remitos? ? current_company.deliveries.for_visit_date(@date).count : 0
-      unless current_company.water_delivery?
-        @located_stops_count = all_day_stops.count { |s| s.customer.located? }
-        @review_stops_count = all_day_stops.count { |s| s.customer.location_status != "confirmed" }
-        @pending_location_routes = @routes.select { |r| r.status == "draft" }.filter_map do |route|
-          stops = route.stops.reject { |stop| stop.status == "skipped" || (stop.customer.location_status == "confirmed" && stop.customer.located?) }
-          [ route, stops.uniq(&:customer_id) ] if stops.any?
-        end
-      end
       @publication_errors = Planning::PublicationReadiness.new(@routes.select { |route| route.status == "draft" && !route.empty_draft_without_operations? }).errors_by_route
       @blocked_routes = @publication_errors.select { |_, errors| errors.any? }
 

@@ -4,7 +4,7 @@
   closed_time = stop.completed_at&.in_time_zone(Company::BUENOS_AIRES_TIME_ZONE)&.strftime("%H:%M")
 %>
 
-<tr id="tracking-stop-<%= stop.id %>" tabindex="0" aria-label="Ver detalle de <%= stop.customer.display_name %>" data-action="click->repartos#openStop keydown->repartos#openStop" data-repartos-target="row" data-stop-id="<%= stop.id %>" data-status="<%= stop.status %>" data-search="<%= [stop.customer.display_name, stop.customer.full_address].join(' ').downcase %>">
+<tr id="tracking-stop-<%= stop.id %>" tabindex="0" aria-label="Ver detalle de <%= stop.customer.display_name %>" data-action="click->repartos#openStop keydown->repartos#openStop" data-repartos-target="row" data-stop-id="<%= stop.id %>" data-status="<%= stop.status %>" data-search="<%= [stop.customer.display_name, stop.visit_address].join(' ').downcase %>">
   <% if @assign_target_options.present? %><td><% if stop.status == "pending" && (route.editable? || route.status == "in_progress") %><input type="checkbox" value="<%= stop.id %>" data-planning-bulk-target="checkbox" data-action="change->planning-bulk#toggle" aria-label="Seleccionar <%= stop.customer.display_name %>"><% end %></td><% end %>
   <td class="whitespace-nowrap">
     <span class="rh-index-badge" style="background:<%= stop.status == 'delivered' ? 'var(--ok)' : route.driver_color %>"><%= position %></span>
@@ -17,18 +17,18 @@
   </td>
   <td>
     <%= link_to stop.customer.display_name, admin_stop_path(stop), data: { turbo_frame: "drawer", stop_detail_link: true }, class: "font-semibold hover:underline" %>
-    <% if stop.customer.full_address != stop.customer.display_name %><div class="text-[11.5px]" style="color:var(--muted);"><%= stop.customer.full_address %></div><% end %>
+    <% if stop.visit_address != stop.customer.display_name %><div class="text-[11.5px]" style="color:var(--muted);"><%= stop.visit_address %></div><% end %>
     <% if stop.status == "pending" && stop.time_window_mode.present? && stop.time_window_mode != "any" %><div class="text-[11px]" style="color:var(--muted);">Horario preferido: <%= stop.effective_time_window_label %></div><% end %>
     <% if stop.status == "pending" && stop.notes.present? %><div class="text-[11px]" style="color:var(--muted);"><%= truncate(stop.notes, length: 80) %></div><% end %>
   </td>
   <td class="whitespace-nowrap"><%= render "admin/planning/assignment_field", stop: stop, route: route %></td>
   <td class="whitespace-nowrap"><%= stop_status_badge(stop.status) %><% if stop.status == "delivered" && closed_time.present? %><div class="text-[11px]" style="color:var(--muted);">Cierre <%= closed_time %></div><% end %><% if stop.pending_revisit? %><div class="text-[11px]" style="color:var(--amber);">Volver más tarde<%= " · #{stop.postponement_time}" if stop.postponement_time.present? %></div><% end %></td>
-  <% if stop.company.water_delivery? %>
+  <% if @planning_show_products != false && stop.company.water_delivery? %>
     <% delivered = water_operational_lines(stop, :delivered_quantity) %>
     <% planned = water_operational_lines(stop, :planned_quantity) %>
     <% pending = water_operational_lines(stop, :pending_quantity) %>
     <td><% completed_sale = stop.closed? && stop.status != "visited" %><% lines = completed_sale ? delivered : planned %><% if lines.any? %><%= completed_sale ? 'Entregado: ' : 'Previsto: ' %><%= lines.first(2).map { |line| "#{completed_sale ? line.delivered_quantity : line.planned_quantity} × #{compact_water_product_name(line.product_name)}" }.join(" · ") %><% if lines.size > 2 %> · +<%= lines.size - 2 %> en detalle<% end %><% else %>—<% end %><% if pending.any? && completed_sale %><div class="text-xs" style="color:var(--amber);">Pendientes: <%= pending.first(2).map { |line| "#{line.pending_quantity} × #{compact_water_product_name(line.product_name)}" }.join(" · ") %><%= " · +#{pending.size - 2} en detalle" if pending.size > 2 %></div><% end %></td>
-    <td class="text-right">
+    <% if @planning_show_commercial != false %><td class="text-right">
       <% if stop.closed? %>
         <% totals = water_visit_payment_totals(stop) %>
         <% cash, confirmed, pending = totals.values_at(:cash, :transfer_confirmed, :transfer_pending) %>
@@ -37,10 +37,15 @@
         <% if pending.positive? %><div class="rh-table-secondary"><%= water_amount(pending) %> · Transferencia a revisar</div><% end %>
         <% if cash.zero? && confirmed.zero? && pending.zero? %>—<% end %>
       <% else %>—<% end %>
+    </td><% end %>
+  <% elsif @planning_show_products != false %>
+    <td><%= stop.merchandise_summary.presence || (stop.packages_count.present? ? "#{stop.packages_count} bultos" : "—") %>
+      <% if [stop.water_planned_20l, stop.water_planned_12l, stop.water_delivered_20l, stop.water_delivered_12l].any?(&:positive?) %>
+        <div class="text-xs">Agua: <%= stop.water_planned_20l %> × 20 L · <%= stop.water_planned_12l %> × 12 L</div>
+        <% if stop.closed? %><div class="text-xs">Llenos <%= stop.water_delivered_20l %> / <%= stop.water_delivered_12l %></div><% end %>
+      <% end %>
     </td>
-  <% else %>
-    <td><%= stop.merchandise_summary.presence || (stop.packages_count.present? ? "#{stop.packages_count} bultos" : "—") %></td>
-    <td><%= stop.collected_amount.present? ? format_ars(stop.collected_amount) : "—" %></td>
+    <% if @planning_show_commercial != false %><td><%= stop.collected_amount.present? ? format_ars(stop.collected_amount) : "—" %></td><% end %>
   <% end %>
   <% unless @assign_target_options.nil? %><td><%= render "admin/planning/stop_actions", stop: stop, route: route %></td><% end %>
 </tr>

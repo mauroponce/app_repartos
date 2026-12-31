@@ -16,8 +16,14 @@ module DriverSync
       interval = Integer(@payload.fetch("interval_weeks"))
       starts_on = Date.iso8601(@payload.fetch("starts_on").to_s)
       raise InvalidSchedule, "Ese día ya tiene una visita recurrente." if customer.customer_schedules.active.exists?(weekday: weekday)
+      usual_driver = if @payload["usual_driver_id"].present?
+        @company.active_drivers.find_by(id: @payload["usual_driver_id"])
+      else
+        @user
+      end
+      raise InvalidSchedule, "Elegí un repartidor activo de la empresa." unless usual_driver
       customer.customer_schedules.create!(company: @company, weekday: weekday, interval_weeks: interval,
-        starts_on: starts_on, usual_driver: @user)
+        starts_on: starts_on, usual_driver: usual_driver)
       @sync_operation.customer = customer
       @sync_operation.status = "applied"
     rescue KeyError, ArgumentError, TypeError

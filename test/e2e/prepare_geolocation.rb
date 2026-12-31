@@ -19,6 +19,7 @@ company = Company.find_or_create_by!(name: "Distribuidora visual") do |record|
   record.driver_customer_creation_enabled = true
   record.driver_visit_only = true
 end
+company.update!(driver_customer_recurrence_enabled: true) unless company.driver_customer_recurrence_enabled?
 company.users.find_or_create_by!(email_address: "visual-admin@test.local") do |record|
   record.name = "Administración visual"
   record.password = "Password123!"
@@ -29,9 +30,35 @@ driver = company.users.find_or_create_by!(email_address: "visual-driver@test.loc
   record.password = "Password123!"
   record.role = "driver"
 end
-company.delivery_routes.find_or_create_by!(driver: driver, scheduled_date: Date.current) do |record|
+company.users.find_or_create_by!(email_address: "visual-driver-2@test.local") do |record|
+  record.name = "Otra repartidora visual"
+  record.password = "Password123!"
+  record.role = "driver"
+end
+route = company.delivery_routes.find_or_create_by!(driver: driver, scheduled_date: Date.current) do |record|
   record.status = "published"
   record.departure_time = "08:00"
+end
+
+[ [ "Ana López", "Mitre", "1200" ], [ "María González", "Espora", "1250" ],
+  [ "Carlos Fernández", "Belgrano", "1350" ] ].each_with_index do |(name, street, number), index|
+  customer = company.customers.find_or_create_by!(name: name, street: street, street_number: number, locality: locality)
+  if customer.location_status == "unlocated"
+    customer.apply_location!(latitude: -34.7433 + index * 0.001, longitude: -58.3958 + index * 0.001,
+      status: index == 2 ? "needs_review" : "confirmed", precision: index == 2 ? "street" : "house_number")
+  end
+  company.stops.find_or_create_by!(customer: customer, delivery_route: route, scheduled_date: Date.current) do |stop|
+    stop.position = index + 1
+  end
+end
+
+future_route = company.delivery_routes.find_or_create_by!(driver: driver, scheduled_date: Date.tomorrow) do |record|
+  record.status = "published"
+  record.departure_time = "08:00"
+end
+future_customer = company.customers.find_by!(name: "Ana López")
+company.stops.find_or_create_by!(customer: future_customer, delivery_route: future_route, scheduled_date: Date.tomorrow) do |stop|
+  stop.position = 1
 end
 
 def signed_location(company, locality, street, number, status, precision, latitude, longitude)

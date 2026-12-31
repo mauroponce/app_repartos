@@ -89,6 +89,9 @@ module Driver
         localities: current_company.service_localities.order(:name, :id).map { |locality| {
           id: locality.id, name: locality.label
         } },
+        drivers: current_company.driver_customer_recurrence_enabled? ? current_company.active_drivers.order(:name).map { |driver| {
+          id: driver.id, name: driver.name
+        } } : [],
         products: products.map { |product| {
           id: product.id, name: product.name, sale_unit: product.sale_unit, price: product.price&.to_s("F"),
           historical_key: product.historical_key, returnable_container_type_id: product.returnable_container_type_id,
