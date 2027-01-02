@@ -69,8 +69,8 @@
             <%= check_box_tag "work_schedule[#{day}][enabled]", "1", enabled, id: "work_schedule_#{day}_enabled", class: "w-4 h-4" %>
             <span><%= label %></span>
           </label>
-          <%= time_field_tag "work_schedule[#{day}][start]", cfg["start"].presence || "08:00", class: "rh-input min-h-[32px] py-1 px-2 text-[12px]" %>
-          <%= time_field_tag "work_schedule[#{day}][end]", cfg["end"].presence || "17:00", class: "rh-input min-h-[32px] py-1 px-2 text-[12px]" %>
+          <%= time_field_tag "work_schedule[#{day}][start]", cfg["start"].presence || "08:00", class: "rh-input min-h-[32px] py-1 px-2 text-[12px]", min: "06:00", max: "22:00" %>
+          <%= time_field_tag "work_schedule[#{day}][end]", cfg["end"].presence || "17:00", class: "rh-input min-h-[32px] py-1 px-2 text-[12px]", min: "06:00", max: "22:00" %>
         </div>
       <% end %>
     </div>

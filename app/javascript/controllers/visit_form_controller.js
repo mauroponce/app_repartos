@@ -1,7 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
-  static targets = ["search", "customerId", "results", "address", "date", "target", "targetHint", "timeLabel", "mode", "duplicate", "duplicateLink", "additional", "productRows", "productTemplate", "productDetails", "planned20", "planned12", "submit"]
+  static targets = ["search", "customerId", "results", "address", "date", "target", "targetHint", "mode", "duplicate", "duplicateLink", "additional", "productRows", "productTemplate", "productDetails", "planned20", "planned12", "submit"]
   static values = { url: String, preferredTarget: String, manualTarget: Boolean }
 
   connect() {
@@ -140,8 +140,16 @@ export default class extends Controller {
       const data = await response.json()
       const timeDefaultsKey = `${data.customer.id}:${this.dateTarget.value}`
       if (this.currentTimeDefaultsKey !== timeDefaultsKey) {
+        const legacyWindow = this.modeTarget.querySelector('option[value="window"]')
+        if (data.time_mode === "window" && !legacyWindow) this.modeTarget.add(new Option("Entre dos horarios (existente)", "window"))
+        if (data.time_mode !== "window" && legacyWindow) legacyWindow.remove()
         this.modeTarget.value = data.time_mode
-        this.element.querySelector('[data-time-mode="preferred"] input').value = data.time_values.preferred_time || ""
+        this.modeTarget.dispatchEvent(new Event("change", { bubbles: true }))
+        const preferredSelect = this.element.querySelector('[data-time-mode="preferred"] select')
+        const preferredTime = data.time_values.preferred_time || "10:30"
+        if (preferredTime && ![...preferredSelect.options].some((option) => option.value === preferredTime)) preferredSelect.add(new Option(preferredTime, preferredTime))
+        preferredSelect.value = preferredTime
+        preferredSelect.dispatchEvent(new Event("change", { bubbles: true }))
         const windowInputs = this.element.querySelectorAll('[data-time-mode="window"] input')
         windowInputs[0].value = data.time_values.window_start || ""
         windowInputs[1].value = data.time_values.window_end || ""
@@ -155,7 +163,6 @@ export default class extends Controller {
       else if (manuallyChosen && previous === "") this.targetTarget.value = ""
       else { this.targetTarget.value = data.target || ""; this.manualTarget = false }
       this.targetHintTarget.textContent = manuallyChosen && previous && previous !== this.targetTarget.value ? "La elección anterior ya no está disponible." : ""
-      this.timeLabelTarget.textContent = data.time_label
       if (this.currentCustomerId !== String(data.customer.id)) {
         if (this.hasPlanned20Target && (this.resetPlan || !this.productDetailsTarget.open || !this.planned20Target.value)) this.planned20Target.value = data.customer.usual_20l
         if (this.hasPlanned12Target && (this.resetPlan || !this.productDetailsTarget.open || !this.planned12Target.value)) this.planned12Target.value = data.customer.usual_12l
@@ -175,7 +182,7 @@ export default class extends Controller {
     this.element.querySelectorAll("[data-time-mode]").forEach((section) => {
       const enabled = section.dataset.timeMode === this.modeTarget.value
       section.hidden = !enabled
-      section.querySelectorAll("input").forEach((input) => { input.disabled = !enabled })
+      section.querySelectorAll("input, select").forEach((input) => { input.disabled = !enabled })
     })
   }
 

@@ -16,6 +16,7 @@ export default class extends Controller {
     document.addEventListener("click", this.navigate, true)
     document.addEventListener("submit", this.submitDate, true)
     this.applyFilters(false)
+    this.element.dataset.repartosReady = "true"
   }
 
   disconnect() {
@@ -23,6 +24,7 @@ export default class extends Controller {
     this.request?.abort()
     document.removeEventListener("click", this.navigate, true)
     document.removeEventListener("submit", this.submitDate, true)
+    delete this.element.dataset.repartosReady
   }
 
   retainFilters(event) {
@@ -367,11 +369,11 @@ export default class extends Controller {
     this.timer = setTimeout(() => this.refresh(), 150)
   }
 
-  async refresh() {
+  async refresh(force = false) {
     if (this.mutationBusy) {
       clearTimeout(this.timer)
       this.timer = setTimeout(() => this.refresh(), 1200)
-      return
+      return false
     }
     this.request?.abort()
     const request = new AbortController()
@@ -380,12 +382,14 @@ export default class extends Controller {
     const sequence = ++this.refreshSequence
     try {
       const response = await fetch(window.location.href, { signal: request.signal, headers: { Accept: "text/html" } })
-      if (!response.ok) return
+      if (!response.ok) return false
       const doc = new DOMParser().parseFromString(await response.text(), "text/html")
-      if (sequence !== this.refreshSequence || version !== this.mutationVersion || request.signal.aborted) return
-      this.updateFromDocument(doc)
+      if (sequence !== this.refreshSequence || version !== this.mutationVersion || request.signal.aborted || !doc.getElementById("tracking-stops")) return false
+      this.updateFromDocument(doc, force)
+      return true
     } catch (error) {
       if (error.name !== "AbortError") console.error("No se pudieron actualizar las visitas", error)
+      return false
     }
   }
 

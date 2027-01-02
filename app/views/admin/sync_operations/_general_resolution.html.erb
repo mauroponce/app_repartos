@@ -58,7 +58,7 @@
         <% fields.each do |key, label| %>
           <label class="rh-field"><span><%= label %></span>
             <% if %w[scheduled_date starts_on].include?(key) %><%= date_field_tag "corrections[#{key}]", payload[key], class: "rh-input" %>
-            <% elsif key == "suggested_time" %><%= time_field_tag "corrections[#{key}]", payload[key], class: "rh-input" %>
+            <% elsif key == "suggested_time" %><%= time_field_tag "corrections[#{key}]", payload[key], class: "rh-input", min: "06:00", max: "22:00" %>
             <% elsif %w[weekday interval_weeks].include?(key) %><%= number_field_tag "corrections[#{key}]", payload[key], min: key == "weekday" ? 0 : 1, max: key == "weekday" ? 6 : nil, class: "rh-input" %>
             <% else %><%= text_field_tag "corrections[#{key}]", payload[key], class: "rh-input" %><% end %>
           </label>

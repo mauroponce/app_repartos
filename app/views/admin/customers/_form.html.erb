@@ -197,7 +197,7 @@
               <label class="rh-field">
                 <span class="text-[13px] font-bold">Horario</span>
                 <%= select_tag "schedule_rules[#{day_num}][time_window_mode]",
-                      options_for_select(TimeWindowable::TIME_WINDOW_LABELS.map { |k, v| [ v, k ] }, day_mode),
+                      options_for_select((TimeWindowable::FORM_TIME_WINDOW_LABELS.to_a + (day_mode == "window" ? [[ "window", "Entre dos horarios (existente)" ]] : [])).map { |k, v| [ v, k ] }, day_mode),
                       class: "rh-select",
                       disabled: !day_enabled,
                       data: {
@@ -209,9 +209,9 @@
               <div class="rh-more-times" data-time-section="preferred" <%= "hidden" unless day_mode == "preferred" %>>
                 <label class="rh-field">
                   <span>Hora preferida</span>
-                  <%= time_field_tag "schedule_rules[#{day_num}][preferred_time]",
-                        day_pref,
-                        class: "rh-input",
+                  <%= select_tag "schedule_rules[#{day_num}][preferred_time]",
+                        options_for_select((TimeWindowable::PREFERRED_TIME_OPTIONS + [day_pref]).uniq.sort, day_pref),
+                        class: "rh-select",
                         required: (day_enabled && day_mode == "preferred"),
                         disabled: !(day_enabled && day_mode == "preferred") %>
                 </label>
@@ -224,6 +224,7 @@
                         day_start,
                         class: "rh-input",
                         required: (day_enabled && day_mode == "window"),
+                        min: "06:00", max: "22:00",
                         disabled: !(day_enabled && day_mode == "window") %>
                 </label>
                 <label class="rh-field">
@@ -232,6 +233,7 @@
                         day_end,
                         class: "rh-input",
                         required: (day_enabled && day_mode == "window"),
+                        min: "06:00", max: "22:00",
                         disabled: !(day_enabled && day_mode == "window") %>
                 </label>
               </div>
@@ -244,7 +246,7 @@
         </div>
 
         <p class="rh-recurrence-help">
-          Las preferencias son flexibles. “Entre dos horarios” indica cuándo puede recibirte.
+          Las preferencias son flexibles y ayudan a organizar el recorrido.
         </p>
       </div>
 
@@ -258,7 +260,7 @@
           <label class="rh-field">
             <span class="text-[13px] font-bold">Horario habitual (opcional)</span>
             <%= f.select :time_window_mode,
-                  TimeWindowable::TIME_WINDOW_LABELS.map { |k, v| [ v, k ] },
+                  (TimeWindowable::FORM_TIME_WINDOW_LABELS.to_a + (customer_mode == "window" ? [[ "window", "Entre dos horarios (existente)" ]] : [])).map { |k, v| [ v, k ] },
                   {},
                   class: "rh-select",
                   disabled: !one_off_enabled,
@@ -271,9 +273,11 @@
           <div class="rh-more-times" data-time-section="preferred" <%= "hidden" unless customer_mode == "preferred" %>>
             <label class="rh-field">
               <span>Hora preferida</span>
-              <%= f.time_field :preferred_time,
-                    value: customer.preferred_time&.strftime("%H:%M") || "10:30",
-                    class: "rh-input",
+              <% preferred_time = customer.preferred_time&.strftime("%H:%M") || "10:30" %>
+              <%= f.select :preferred_time,
+                    (TimeWindowable::PREFERRED_TIME_OPTIONS + [preferred_time]).uniq.sort,
+                    { selected: preferred_time },
+                    class: "rh-select",
                     required: (one_off_enabled && customer_mode == "preferred"),
                     disabled: !(one_off_enabled && customer_mode == "preferred") %>
             </label>
@@ -286,6 +290,7 @@
                     value: customer.window_start&.strftime("%H:%M") || "09:00",
                     class: "rh-input",
                     required: (one_off_enabled && customer_mode == "window"),
+                    min: "06:00", max: "22:00",
                     disabled: !(one_off_enabled && customer_mode == "window") %>
             </label>
             <label class="rh-field">
@@ -294,13 +299,14 @@
                     value: customer.window_end&.strftime("%H:%M") || "12:00",
                     class: "rh-input",
                     required: (one_off_enabled && customer_mode == "window"),
+                    min: "06:00", max: "22:00",
                     disabled: !(one_off_enabled && customer_mode == "window") %>
             </label>
           </div>
         </div>
 
         <p class="rh-recurrence-help">
-          Las preferencias son flexibles. “Entre dos horarios” indica cuándo puede recibirte.
+          Las preferencias son flexibles y ayudan a organizar el recorrido.
         </p>
       </div>
     </div>

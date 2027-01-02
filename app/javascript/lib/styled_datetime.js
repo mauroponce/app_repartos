@@ -117,6 +117,16 @@ function normalizeTimeValue(raw) {
   return m ? `${m[1]}:${m[2]}` : ""
 }
 
+function normalizeToTimeBounds(input, value) {
+  const normalized = normalizeTimeValue(value)
+  if (!normalized) return ""
+  const min = normalizeTimeValue(input.min) || "06:00"
+  const max = normalizeTimeValue(input.max) || "22:00"
+  if (normalized < min) return min
+  if (normalized > max) return max
+  return normalized
+}
+
 function copyLayoutClasses(input, wrapper) {
   input.classList.forEach((cls) => {
     if (
@@ -591,6 +601,8 @@ class StyledTimeInput {
 
   constructor(input) {
     this.input = input
+    this.input.min = "06:00"
+    this.input.max = "22:00"
     this.isOpen = false
     this.valueOnOpen = ""
     this.digitBuffer = ""
@@ -680,7 +692,7 @@ class StyledTimeInput {
     }
 
     const raw = getNativeValue(this.input)
-    const normalized = normalizeTimeValue(raw)
+    const normalized = normalizeToTimeBounds(this.input, raw)
     if (raw && normalized && raw !== normalized) {
       setNativeValue(this.input, normalized)
     }
@@ -775,9 +787,9 @@ class StyledTimeInput {
         const hh = Number(this.digitBuffer.slice(0, 2))
         const mm = Number(this.digitBuffer.slice(2, 4))
         this.digitBuffer = ""
-        if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+        if (hh >= 6 && hh <= 22 && mm >= 0 && mm <= 59) {
           const val = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`
-          this.commitImmediate(val)
+          this.commitImmediate(normalizeToTimeBounds(this.input, val))
         }
       }
     }
@@ -811,7 +823,7 @@ class StyledTimeInput {
 
     const hoursCol = document.createElement("div")
     hoursCol.className = "rh-tp-col"
-    for (let h = 0; h < 24; h++) {
+    for (let h = 6; h <= 22; h++) {
       const hh = String(h).padStart(2, "0")
       const btn = document.createElement("button")
       btn.type = "button"
@@ -831,7 +843,9 @@ class StyledTimeInput {
       hoursCol.appendChild(btn)
     }
 
-    const minsSet = new Set(["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"])
+    const minsSet = curH === "22"
+      ? new Set(["00"])
+      : new Set(["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"])
     if (curM) minsSet.add(curM)
     const mins = Array.from(minsSet).sort()
 

@@ -88,7 +88,7 @@ export default class extends Controller {
     if (prefBox) {
       const active = cardEnabled && mode === "preferred"
       prefBox.hidden = mode !== "preferred"
-      prefBox.querySelectorAll("input").forEach((inp) => {
+      prefBox.querySelectorAll("select").forEach((inp) => {
         inp.disabled = !active
         inp.required = active
         if (active && !inp.value) inp.value = "10:30"

@@ -10,6 +10,8 @@ module TimeWindowable
     "preferred" => "Hora preferida",
     "window" => "Entre dos horarios"
   }.freeze
+  FORM_TIME_WINDOW_LABELS = TIME_WINDOW_LABELS.except("window").freeze
+  PREFERRED_TIME_OPTIONS = (12..44).map { |slot| minutes = slot * 30; format("%02d:%02d", minutes / 60, minutes % 60) }.freeze
 
   included do
     validates :time_window_mode, inclusion: { in: TIME_WINDOW_MODES }, allow_nil: true

@@ -56,7 +56,7 @@
     <section class="space-y-3">
       <h2 class="text-[16px] font-bold">Planificación de repartos</h2>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <label class="rh-field"><span>Hora de salida habitual</span><%= f.time_field :default_departure_time, class: "rh-input" %></label>
+        <label class="rh-field"><span>Hora de salida habitual</span><%= f.time_field :default_departure_time, class: "rh-input", min: "06:00", max: "22:00" %></label>
         <label class="rh-field"><span>Minutos estimados por parada</span><%= f.number_field :default_service_minutes, min: 0, max: 240, class: "rh-input" %></label>
       </div>
     </section>
@@ -102,7 +102,7 @@
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label class="rh-field"><span>Frecuencia</span><%= f.select :report_email_frequency, [["Diario", "daily"], ["Semanal", "weekly"]], {}, class: "rh-select", data: { action: "change->report-schedule#frequencyChanged" } %></label>
-          <label class="rh-field"><span>Hora local</span><%= f.select :report_email_hour, (0..23).map { |hour| [format("%02d:00", hour), hour] }, {}, class: "rh-select" %></label>
+          <label class="rh-field"><span>Hora local</span><%= f.select :report_email_hour, (6..22).map { |hour| [format("%02d:00", hour), hour] }, {}, class: "rh-select" %></label>
         </div>
         <div class="text-[13px]"><strong>Días de envío</strong>
           <div class="flex flex-wrap gap-3 mt-2">

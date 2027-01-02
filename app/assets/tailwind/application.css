@@ -1500,11 +1500,28 @@ dialog.rh-drawer {
   color: var(--text);
   box-shadow: -10px 0 38px rgba(18, 38, 69, 0.18);
   overflow: hidden;
+  transform: translateX(100%);
+  transition: transform 180ms ease;
 }
 
 dialog.rh-drawer[open] {
   display: flex;
   flex-direction: column;
+  transform: translateX(0);
+}
+
+@starting-style {
+  dialog.rh-drawer[open] {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.rh-drawer,
+  dialog.rh-drawer[open] {
+    transform: none;
+    transition: none;
+  }
 }
 
 dialog.rh-drawer::backdrop {
@@ -3096,7 +3113,13 @@ a.rh-indicator-card:hover { border-color: var(--brand); }
 .rh-indicator-card .rh-control-progress { width: 100%; }
 .rh-control-progress { height: 4px; border-radius: 3px; background: var(--secondary); overflow: hidden; }
 .rh-control-progress > span { display: block; height: 100%; }
-.rh-control-stage { overflow: hidden; grid-template-columns: 270px minmax(0, 1fr); gap: 12px; padding: 0 20px 16px; background: var(--secondary); }
+.rh-control-stage { position: relative; overflow: hidden; grid-template-columns: 270px minmax(0, 1fr); gap: 12px; padding: 0 20px 16px; background: var(--secondary); }
+.rh-control-loading { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; gap: 10px; background: var(--secondary); color: var(--muted); font-size: 13px; font-weight: 600; }
+.rh-control-loading-spinner { width: 18px; height: 18px; border: 2px solid var(--stroke); border-top-color: var(--brand); border-radius: 50%; animation: rh-control-loading-spin 0.8s linear infinite; }
+body[data-drawer-ready="true"] .rh-control-stage[data-repartos-ready="true"] > .rh-control-loading { display: none; }
+@keyframes rh-control-loading-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rh-control-loading-spinner { animation: none; } }
+@media (max-width: 760px) { .rh-control-loading { align-items: flex-start; padding-top: 48px; } }
 .rh-control-stage .rh-pane { max-height: none; border: 1px solid var(--stroke); border-radius: 11px; overflow: hidden; }
 .rh-control-stage .rh-pane-top { display: flex; align-items: center; justify-content: space-between; padding: 11px 12px 7px; border-bottom: 0; font-size: 13px; }
 .rh-control-stage .rh-pane-top small { color: var(--muted); font-size: 11px; }
@@ -3162,7 +3185,8 @@ a.rh-indicator-card:hover { border-color: var(--brand); }
 .rh-control-table .rh-table td { padding: 9px 11px; height: 56px; }
 .rh-control-table .rh-table th:first-child, .rh-control-table .rh-table td:first-child { padding-left: 14px; }
 .rh-control-table tbody tr[data-stop-id] { cursor: pointer; }
-.rh-control-table tbody tr[data-stop-id]:focus-visible { outline: 2px solid var(--muted); outline-offset: -2px; }
+.rh-control-table tbody tr[data-stop-id]:focus,
+.rh-control-table tbody tr[data-stop-id]:focus-visible { outline: none; }
 .rh-visit-drawer-facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--stroke); font-size: 12px; }
 .rh-visit-drawer-facts dt { color: var(--muted); }
 .rh-visit-drawer-facts dd { font-weight: 600; text-align: right; }

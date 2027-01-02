@@ -138,6 +138,7 @@ Rails.application.routes.draw do
         get :resolve_past, path: "resolver", to: "stop_resolutions#new"
         post :resolve_past, path: "resolver", to: "stop_resolutions#create"
         patch :assign, path: "asignar"
+        patch :update_products, path: "productos"
         get :correction, path: "corregir"
         post :preview_correction, path: "corregir/vista-previa"
         patch :correct, path: "corregir"

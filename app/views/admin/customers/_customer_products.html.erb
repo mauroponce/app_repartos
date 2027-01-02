@@ -12,6 +12,6 @@
       <% usual_rows.each do |row| %><%= render "admin/customers/customer_product_row", row: row %><% end %>
     </div>
     <button type="button" class="btn-link" data-action="customer-products#addUsual">+ Agregar producto</button>
-    <template data-customer-products-target="usualTemplate"><%= render "admin/customers/customer_product_row", row: {} %></template>
+    <template data-customer-products-target="usualTemplate"><%= render "admin/customers/customer_product_row", row: { "quantity" => 1 } %></template>
   </section>
 </div>

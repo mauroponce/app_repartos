@@ -344,11 +344,15 @@ class StyledSelect {
     }
 
     const rect = this.trigger.getBoundingClientRect()
-    const viewportH = window.innerHeight
+    const dialog = this.menu.parentElement?.closest("dialog[open]")
+    const bounds = dialog?.getBoundingClientRect()
+    const top = bounds?.top || 0
+    const left = bounds?.left || 0
+    const bottom = bounds?.bottom ?? window.innerHeight
     const margin = 8
     const gap = 4
-    const spaceBelow = viewportH - rect.bottom - margin
-    const spaceAbove = rect.top - margin
+    const spaceBelow = bottom - rect.bottom - margin
+    const spaceAbove = rect.top - top - margin
     const openUpward = spaceBelow < 180 && spaceAbove > spaceBelow
     const maxHeight = Math.max(120, Math.min(280, (openUpward ? spaceAbove : spaceBelow) - gap))
 
@@ -356,15 +360,15 @@ class StyledSelect {
     this.menu.style.width = `${rect.width}px`
     this.menu.style.minWidth = `${rect.width}px`
     this.menu.style.maxWidth = `${rect.width}px`
-    this.menu.style.left = `${rect.left}px`
+    this.menu.style.left = `${rect.left - left}px`
     this.menu.style.maxHeight = `${maxHeight}px`
 
     if (openUpward) {
       this.menu.style.top = "auto"
-      this.menu.style.bottom = `${viewportH - rect.top + gap}px`
+      this.menu.style.bottom = `${bottom - rect.top + gap}px`
     } else {
       this.menu.style.bottom = "auto"
-      this.menu.style.top = `${rect.bottom + gap}px`
+      this.menu.style.top = `${rect.bottom - top + gap}px`
     }
   }
 

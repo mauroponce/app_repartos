@@ -1,6 +1,15 @@
 <% catalog_only_visit = stop.new_record? ? current_company.water_catalog_only? : stop.catalog_only? %>
-<%= form_with model: [ :admin, stop ], data: { turbo_frame: "drawer", controller: "visit-form", visit_form_url_value: suggestions_admin_stops_path, visit_form_preferred_target_value: @preferred_target, visit_form_manual_target_value: stop.errors.any? && params.key?(:assign_target) }, class: "flex flex-col flex-1 min-h-0" do |f| %>
+<% detail = local_assigns[:detail] == true %>
+<%= form_with model: [ :admin, stop ], data: { turbo_frame: "drawer", controller: "visit-form#{' customer-products' if detail}", visit_form_url_value: suggestions_admin_stops_path, visit_form_preferred_target_value: @preferred_target, visit_form_manual_target_value: stop.errors.any? && params.key?(:assign_target) }, class: "flex flex-col flex-1 min-h-0" do |f| %>
   <div class="flex-1 overflow-y-auto px-5 py-4 space-y-3">
+    <%= hidden_field_tag :detail_form, "1" if detail %>
+    <% if detail %>
+      <div>
+        <h3 class="text-[19px] font-bold"><%= stop.customer.display_name %></h3>
+        <p class="text-[12px] mt-1" style="color:var(--muted);"><%= stop.visit_address %></p>
+        <div class="mt-3"><%= planning_stop_status_badge(stop) %></div>
+      </div>
+    <% end %>
     <% if stop.errors.any? %>
       <div class="p-3 rounded-lg text-[12.5px]" style="background:var(--amberbg);color:var(--amber);">
         <%= stop.errors.full_messages.to_sentence %>
@@ -24,7 +33,7 @@
       </label>
     <% end %>
 
-    <label class="rh-field">
+    <% unless detail %><label class="rh-field">
       <span>Repartidor sugerido</span>
       <% if stop.new_record? %>
         <%= select_tag :assign_target, options_for_select([["Dejar sin asignar", ""]] + @visit_defaults.targets, @assign_target), class: "rh-select", data: { visit_form_target: "target", action: "change->visit-form#targetChanged" } %>
@@ -32,7 +41,7 @@
       <% else %>
         <%= f.select :delivery_route_id, options_from_collection_for_select(@routes, :id, :display_name, stop.delivery_route_id), { include_blank: "Dejar sin asignar" }, class: "rh-select" %>
       <% end %>
-    </label>
+    </label><% end %>
 
     <% if stop.new_record? %>
       <div class="text-[12px] <%= 'hidden' unless @duplicate_stop %>" style="color:var(--amber);" data-visit-form-target="duplicate">
@@ -41,6 +50,21 @@
       </div>
     <% end %>
 
+    <% if detail && current_company.water_delivery? && stop.status == "pending" %>
+      <% lines = stop.stop_product_lines.includes(:product).select { |line| !line.operational? && line.planned_quantity.positive? } %>
+      <% products = current_company.products.current.order(:position, :name).to_a %>
+      <% products.select! { |product| product.historical_key.present? } unless stop.dynamic_delivery_required? %>
+      <% products = (products + lines.map(&:product)).uniq(&:id) %>
+      <%= hidden_field_tag :visit_products_present, "1" %>
+      <%= hidden_field_tag :water_visit_version, stop.water_visit_version %>
+      <div data-customer-products-target="usualRows" class="space-y-4">
+        <% lines.each do |line| %><%= render "visit_product_row", products: products, row: { "product_id" => line.product_id, "quantity" => line.planned_quantity } %><% end %>
+      </div>
+      <% if products.any? %>
+        <button type="button" class="btn-link" data-action="customer-products#addUsual">+ Agregar producto</button>
+        <template data-customer-products-target="usualTemplate"><%= render "visit_product_row", products: products, row: { "quantity" => 1 } %></template>
+      <% end %>
+    <% else %>
     <details class="pt-2 border-t" style="border-color:var(--stroke);" data-visit-form-target="productDetails" data-action="toggle->visit-form#productDetailsChanged" <%= 'open' if stop.persisted? || params[:new_products].present? || params.dig(:stop, :water_demand_confirmed) == '1' %>>
       <summary class="cursor-pointer text-[13px] font-semibold py-1"><%= current_company.water_delivery? ? "+ Agregar pedido" : "+ Agregar mercadería" %></summary>
       <div class="space-y-3 pt-2">
@@ -56,7 +80,6 @@
           </div>
           <% if current_company.water_delivery? %>
             <p class="text-[12px]" style="color:var(--muted);">Estas cantidades son una previsión. La venta se registra al entregar.</p>
-            <label class="text-[12px]"><%= f.check_box :water_demand_confirmed %> El cliente confirmó esta cantidad para la visita</label>
           <% end %>
         </div>
       <% end %>
@@ -133,34 +156,47 @@
       <% end %>
       </div>
     </details>
+    <% end %>
 
-    <details class="pt-2 border-t" style="border-color:var(--stroke);" <%= 'open' if stop.persisted? && stop.time_window_mode != 'any' || params.dig(:stop, :time_window_mode).present? %>>
-      <summary class="cursor-pointer text-[13px] font-semibold py-1">Preferencia horaria <span class="font-normal text-[12px]" style="color:var(--muted);" data-visit-form-target="timeLabel"><%= stop.new_record? ? @visit_defaults.time_label : stop.effective_time_window_label %></span></summary>
+    <% if detail %>
+      <label class="rh-field"><span>Repartidor</span>
+        <%= f.select :delivery_route_id, options_for_select(@routes.map { |route| [route.driver&.name || route.display_name, route.id] }, stop.delivery_route_id), { include_blank: "Dejar sin asignar" }, class: "rh-select" %>
+      </label>
+    <% end %>
+
+    <div class="pt-2">
       <div class="space-y-2 pt-2">
       <label class="rh-field">
-        <span>Preferencia</span>
+        <span>Horario Preferido</span>
+        <% selected_time_mode = stop.new_record? ? (params.dig(:stop, :time_window_mode).presence || @visit_defaults.time_mode) : stop.time_window_mode %>
+        <% time_mode_options = (TimeWindowable::FORM_TIME_WINDOW_LABELS.to_a + (selected_time_mode == "window" ? [[ "window", "Entre dos horarios (existente)" ]] : [])).map { |mode, label| [ label, mode ] } %>
         <% if stop.new_record? %>
-          <%= select_tag "stop[time_window_mode]", options_for_select(TimeWindowable::TIME_WINDOW_LABELS.map { |k, v| [ v, k ] }, params.dig(:stop, :time_window_mode).presence || @visit_defaults.time_mode), class: "rh-select", data: { visit_form_target: "mode", action: "change->visit-form#modeChanged" } %>
+          <%= select_tag "stop[time_window_mode]", options_for_select(time_mode_options, selected_time_mode), class: "rh-select", data: { visit_form_target: "mode", action: "change->visit-form#modeChanged" } %>
         <% else %>
-          <%= f.select :time_window_mode, TimeWindowable::TIME_WINDOW_LABELS.map { |k, v| [ v, k ] }, {}, class: "rh-select", data: { visit_form_target: "mode", action: "change->visit-form#modeChanged" } %>
+          <%= f.select :time_window_mode, time_mode_options, {}, class: "rh-select", data: { visit_form_target: "mode", action: "change->visit-form#modeChanged" } %>
         <% end %>
       </label>
       <% default_time_values = stop.new_record? && !params.key?(:stop) ? @visit_defaults.time_values : {} %>
       <label class="rh-field" data-time-mode="preferred">
         <span>Hora preferida</span>
-        <%= f.time_field :preferred_time, value: (stop.preferred_time || default_time_values[:preferred_time])&.strftime("%H:%M"), class: "rh-input" %>
+        <% preferred_time = (stop.preferred_time || default_time_values[:preferred_time])&.strftime("%H:%M") || "10:30" %>
+        <%= f.select :preferred_time, (TimeWindowable::PREFERRED_TIME_OPTIONS + [preferred_time]).uniq.sort, { selected: preferred_time }, class: "rh-select" %>
       </label>
       <div class="grid grid-cols-2 gap-2" data-time-mode="window">
-        <label class="rh-field"><span>Desde</span><%= f.time_field :window_start, value: (stop.window_start || default_time_values[:window_start])&.strftime("%H:%M"), class: "rh-input" %></label>
-        <label class="rh-field"><span>Hasta</span><%= f.time_field :window_end, value: (stop.window_end || default_time_values[:window_end])&.strftime("%H:%M"), class: "rh-input" %></label>
+        <label class="rh-field"><span>Desde</span><%= f.time_field :window_start, value: (stop.window_start || default_time_values[:window_start])&.strftime("%H:%M"), class: "rh-input", min: "06:00", max: "22:00" %></label>
+        <label class="rh-field"><span>Hasta</span><%= f.time_field :window_end, value: (stop.window_end || default_time_values[:window_end])&.strftime("%H:%M"), class: "rh-input", min: "06:00", max: "22:00" %></label>
       </div>
       </div>
-    </details>
+    </div>
 
-    <details class="pt-2 border-t" style="border-color:var(--stroke);" <%= 'open' if stop.notes.present? %>>
-      <summary class="cursor-pointer text-[13px] font-semibold py-1">+ Agregar observación</summary>
-      <label class="rh-field pt-2"><span>Indicación para esta visita</span><%= f.text_area :notes, rows: 2, placeholder: "Ej. Hoy tocar el timbre del portón lateral", class: "rh-textarea" %></label>
-    </details>
+    <label class="rh-field pt-2"><span>Indicación para esta visita</span><%= f.text_area :notes, rows: 2, placeholder: "Ej. Hoy tocar el timbre del portón lateral", class: "rh-textarea" %></label>
+    <% if detail %>
+      <div class="flex gap-3 flex-wrap text-[12px]">
+        <% if @route&.status.in?(%w[published in_progress completed]) %><%= link_to "Reportar incidencia", new_admin_incident_path(date: stop.scheduled_date, delivery_route_id: @route.id, stop_id: stop.id, return_to: "planning"), data: { turbo_frame: "drawer" }, class: "btn-link" %><% end %>
+        <% if (incident = stop.incidents.to_a.find(&:can_reschedule?)) %><%= link_to "Reprogramar", reschedule_form_admin_incident_path(incident), data: { turbo_frame: "drawer" }, class: "btn-link" %><% end %>
+        <% if stop.status == "pending" && (@route.nil? || @route.editable?) %><%= link_to "Omitir visita", skip_admin_stop_path(stop), data: { turbo_method: :patch, turbo_frame: "_top" }, class: "btn-link" %><% end %>
+      </div>
+    <% end %>
   </div>
 
   <div class="px-5 py-3.5 border-t flex items-center justify-between gap-2" style="border-color:var(--stroke);">
@@ -172,8 +208,8 @@
       <span></span>
     <% end %>
     <div class="flex gap-2">
-      <button type="button" class="btn-ghost" data-action="drawer#close">Cancelar</button>
-      <%= f.submit(stop.new_record? ? "Agregar visita" : "Guardar cambios", class: "btn-primary", data: { visit_form_target: "submit" }) %>
+      <button type="button" class="btn-ghost" data-action="drawer#close"><%= detail ? "Cerrar" : "Cancelar" %></button>
+      <%= f.submit(detail ? "Guardar" : (stop.new_record? ? "Agregar visita" : "Guardar cambios"), class: "btn-primary", data: { visit_form_target: "submit" }) %>
     </div>
   </div>
 <% end %>

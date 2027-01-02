@@ -2,10 +2,8 @@
 <% content_for :main_class, "rh-main--planning" %>
 <% future_day = @date > Time.current.in_time_zone(current_company.time_zone).to_date %>
 <% past_day = @date < Time.current.in_time_zone(current_company.time_zone).to_date %>
-<% @planning_show_commercial = !future_day && (!current_company.driver_visit_only? ||
-  @day_totals[:water_sales].to_d.positive? || @day_totals.fetch(:water_products, []).present? || @day_totals.fetch(:collected_amount, 0).to_d.positive? ||
-  (@day_totals.fetch(:water_cash, 0) + @day_totals.fetch(:water_transfer_confirmed, 0)).positive?) %>
-<% @planning_show_products = past_day || @planning_show_commercial || (future_day && !current_company.driver_visit_only?) %>
+<% @planning_show_commercial = true %>
+<% @planning_show_products = true %>
 
 <%= turbo_stream_from current_company.tracking_stream_key(@date) %>
 <div id="tracking-refresh-signal" hidden></div>
@@ -139,6 +137,10 @@
          data-action="turbo:before-stream-render@document->repartos#stream"
          data-map-payload-value="<%= @map_payload.to_json %>">
   <div id="planning_map_sync" hidden></div>
+  <div class="rh-control-loading" role="status" aria-live="polite">
+    <span class="rh-control-loading-spinner" aria-hidden="true"></span>
+    <span>Preparando repartos…</span>
+  </div>
 
   <div class="rh-pane">
     <div class="rh-pane-top"><strong>Recorridos</strong><small><%= @driver_entries.size %> repartidores</small></div>
@@ -286,7 +288,7 @@
     <% end %>
     <div class="overflow-x-auto" data-repartos-target="tableContent" <%= 'hidden' if @stop_rows.empty? && @visible_unassigned_stops.empty? %>><table class="rh-table rh-repartos-table min-w-[690px]">
       <colgroup><% if @assign_target_options.any? || past_day %><col style="width:3%"><% end %><col style="width:6%"><col style="width:25%"><col style="width:12%"><col style="width:18%"><col style="width:10%"><% if @planning_show_products %><col style="width:24%"><% end %><% if @planning_show_commercial %><col style="width:13%"><% end %><col style="width:7%"></colgroup>
-      <thead><tr><% if @assign_target_options.any? || past_day %><th><input type="checkbox" data-planning-bulk-target="all" data-action="change->planning-bulk#toggleAll" aria-label="Seleccionar visitas visibles"></th><% end %><th>Orden</th><th>Cliente y domicilio</th><th>Tipo</th><th>Repartidor</th><th>Estado</th><% if @planning_show_products %><th><%= current_company.water_delivery? ? (future_day ? 'Productos previstos' : 'Productos') : 'Mercadería' %></th><% end %><% if @planning_show_commercial %><th class="text-right">Cobrado</th><% end %><th aria-label="Acciones"></th></tr></thead>
+      <thead><tr><% if @assign_target_options.any? || past_day %><th><input type="checkbox" data-planning-bulk-target="all" data-action="change->planning-bulk#toggleAll" aria-label="Seleccionar visitas visibles"></th><% end %><th>Orden</th><th>Cliente y domicilio</th><th>Tipo</th><th>Repartidor</th><th>Estado</th><% if @planning_show_products %><th><%= current_company.water_delivery? ? 'Productos' : 'Mercadería' %></th><% end %><% if @planning_show_commercial %><th class="text-right">Cobrado</th><% end %><th aria-label="Acciones"></th></tr></thead>
       <tbody id="tracking-stops">
         <% @stop_rows.each do |route, stop| %><%= render "admin/tracking/stop_row", route: route, stop: stop %><% end %>
         <% @visible_unassigned_stops.each do |stop| %><%= render "admin/planning/unassigned_table_row", stop: stop %><% end %>

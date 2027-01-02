@@ -12,13 +12,18 @@
   else
     @stop.collected_amount || 0
   end %>
+  <% editable_visit = !past_visit && !@stop.closed? && !@stop.deliveries.exists? %>
 
   <div class="flex items-center justify-between px-5 py-4 border-b shrink-0" style="border-color:var(--stroke);">
     <h2 class="text-[17px] font-bold">Detalle de visita</h2>
     <button type="button" class="btn-icon" data-action="drawer#close" aria-label="Cerrar detalle"><%= lucide_icon("X") %></button>
   </div>
 
+  <% if editable_visit %>
+    <%= render "form", stop: @stop, detail: true %>
+  <% else %>
   <div class="flex-1 overflow-y-auto p-5 space-y-4">
+    <% if flash[:alert].present? %><div class="p-3 rounded-lg text-[12px]" style="background:var(--amberbg);color:var(--amber);"><%= flash[:alert] %></div><% end %>
     <div>
       <h3 class="text-[19px] font-bold"><%= @stop.customer.display_name %></h3>
       <p class="text-[12px] mt-1" style="color:var(--muted);"><%= @stop.visit_address %></p>
@@ -47,41 +52,27 @@
       <div class="text-[12.5px] space-y-1" style="color:var(--muted);"><%= render "admin/planning/water_delivery_summary", stop: @stop %></div>
     <% end %>
 
-    <% if !past_visit && @stop.status == "pending" && (@route.nil? || @route.editable? || @route.status == "in_progress") %>
-      <% current_assignment = @route ? "route:#{@route.id}" : "" %>
-      <% assign_options = @assign_target_options + (@stop.pending_revisit? ? @revisit_routes.map { |candidate| [candidate.display_name, "route:#{candidate.id}"] } : []) %>
-      <%= form_with url: assign_admin_stop_path(@stop, tab: "all"), method: :patch, data: { turbo_frame: "_top", controller: "assignment", planning_path: admin_planning_path, action: "submit->assignment#submit" }, class: "space-y-2" do %>
-        <%= hidden_field_tag :return_to, "", data: { assignment_target: "return" } %>
-        <%= hidden_field_tag :from_tracking, "1" if @stop.pending_revisit? %>
-        <label class="rh-field"><span>Repartidor</span>
-          <%= select_tag :assign_target, options_for_select([["Sin asignar", ""]] + assign_options.uniq { |_, value| value } + (@route && assign_options.none? { |_, value| value == current_assignment } ? [[@route.display_name, current_assignment]] : []), current_assignment),
-                class: "rh-select", data: { assignment_target: "select", action: "change->assignment#change", original: current_assignment } %>
-        </label>
-        <%= button_tag "Confirmar asignación", class: "btn-primary", data: { assignment_target: "button" }, hidden: true %>
-      <% end %>
-    <% end %>
-    <% if @route&.status.in?(%w[published in_progress completed]) %><%= link_to "Reportar incidencia", new_admin_incident_path(date: @stop.scheduled_date, delivery_route_id: @route.id, stop_id: @stop.id, return_to: "planning"), data: { turbo_frame: "drawer" }, class: "btn-ghost" %><% end %>
     <% if (incident = @stop.incidents.to_a.find(&:can_reschedule?)) %><%= link_to "Reprogramar", reschedule_form_admin_incident_path(incident), data: { turbo_frame: "drawer" }, class: "btn-link" %><% end %>
     <% if past_visit && @stop.status == 'pending' %><%= link_to "Reprogramar visita u omitir definitivamente", resolve_past_admin_stop_path(@stop), data: { turbo_frame: "drawer" }, class: "btn-primary" %><% end %>
 
-    <div class="flex gap-3 flex-wrap text-[12px]">
+    <div class="flex gap-3 flex-nowrap overflow-x-auto text-[12px]">
+      <% if @route&.status.in?(%w[published in_progress completed]) %><%= link_to "Reportar incidencia", new_admin_incident_path(date: @stop.scheduled_date, delivery_route_id: @route.id, stop_id: @stop.id, return_to: "planning"), data: { turbo_frame: "drawer" }, class: "btn-link" %><% end %>
       <% if @stop.closed? %>
         <%= link_to "Corregir cierre", correction_admin_stop_path(@stop), data: { turbo_frame: "_top" }, class: "btn-link" %>
       <% elsif !past_visit %>
-        <%= link_to "Editar parada", edit_admin_stop_path(@stop), data: { turbo_frame: "drawer" }, class: "btn-link" %>
         <% if @stop.status == "pending" && (@route.nil? || @route.editable?) %><%= button_to "Omitir visita", skip_admin_stop_path(@stop), method: :patch, form: { data: { turbo_frame: "_top" } }, class: "btn-link" %><% end %>
       <% end %>
     </div>
 
-    <% if @route %>
-      <details class="rh-visit-drawer-more"><summary>Más información de la visita</summary>
-        <div class="space-y-2 text-[12px] mt-3"><%= render "admin/tracking/visit_detail", route: @route, stop: @stop %></div>
-      </details>
-    <% elsif @stop.notes.present? || @stop.remito_number.present? %>
+    <% if !@route && (@stop.notes.present? || @stop.remito_number.present?) %>
       <div class="text-[12px] space-y-1" style="color:var(--muted);">
         <% if @stop.remito_number.present? %><div>Remito: <%= @stop.remito_number %></div><% end %>
         <% if @stop.notes.present? %><div>Nota: <%= @stop.notes %></div><% end %>
       </div>
     <% end %>
   </div>
+  <div class="px-5 py-3.5 border-t shrink-0 flex justify-end gap-2" style="border-color:var(--stroke);">
+    <button type="button" class="btn-ghost" data-action="drawer#close">Cerrar</button>
+  </div>
+  <% end %>
 <% end %>

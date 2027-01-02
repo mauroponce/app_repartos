@@ -4,7 +4,7 @@
   <%= form_with url: assign_admin_stop_path(stop), method: :patch, data: { action: "submit->repartos#assign", assignment_form: true }, class: "rh-inline-assignment m-0" do %>
     <%= hidden_field_tag :return_to, "", data: { assignment_return: true } %>
     <%= hidden_field_tag :from_tracking, "1" if stop.pending_revisit? %>
-    <% targets = @assign_targets + (stop.pending_revisit? ? @revisit_routes.map { |candidate| { label: candidate.display_name, value: "route:#{candidate.id}", color: candidate.driver_color } } : []) + (route ? [{ label: route.display_name, value: current, color: route.driver_color }] : []) %>
+    <% targets = @assign_targets + (stop.pending_revisit? ? @revisit_routes.map { |candidate| { label: candidate.driver&.name || candidate.display_name, value: "route:#{candidate.id}", color: candidate.driver_color } } : []) + (route ? [{ label: route.driver&.name || route.display_name, value: current, color: route.driver_color }] : []) %>
     <label class="sr-only" for="assignment-<%= stop.id %>">Repartidor de <%= stop.customer.display_name %></label>
     <%= select_tag :assign_target, options_for_select([["Sin asignar", ""]] + targets.uniq { |target| target[:value] }.map { |target| [target[:label], target[:value], { style: "color:#{target[:color] || 'inherit'}" }] }, current),
           id: "assignment-#{stop.id}", data: { action: "change->repartos#assignChanged", original: current },

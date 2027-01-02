@@ -1,9 +1,9 @@
 module Admin
   class StopsController < BaseController
-    before_action :set_stop, only: %i[show edit update destroy assign move skip restore correction preview_correction correct]
+    before_action :set_stop, only: %i[show edit update update_products destroy assign move skip restore correction preview_correction correct]
     before_action :reject_generic_stop_fields!, only: %i[create update]
     before_action :reject_past_creation!, only: %i[new create]
-    before_action :reject_past_mutation!, only: %i[edit update destroy assign move skip restore]
+    before_action :reject_past_mutation!, only: %i[edit update update_products destroy assign move skip restore]
 
     def new
       @date = parse_scheduled_date(params[:date])
@@ -148,19 +148,17 @@ module Admin
     end
 
     def show
-      @route = @stop.delivery_route
-      routes = current_company.delivery_routes.for_date(@stop.scheduled_date).active.includes(:driver).order(:id).to_a
-      absent_ids = current_company.driver_absences.covering_date(@stop.scheduled_date).pluck(:driver_id)
-      @assign_target_options = routes.select { |route| (route.editable? || route.status == "in_progress") && (route.driver.nil? || route.driver.active?) && !absent_ids.include?(route.driver_id) }.map { |route| [ route.display_name, "route:#{route.id}" ] }
-      assigned_driver_ids = routes.filter_map(&:driver_id).to_set
-      @assign_target_options += current_company.active_drivers.order(:name).reject { |driver| assigned_driver_ids.include?(driver.id) || absent_ids.include?(driver.id) }
-        .map { |driver| [ driver.name, "driver:#{driver.id}" ] }
-      if @stop.pending_revisit?
-        @revisit_routes = routes.select { |route| route.driver&.active? && route.status.in?(%w[published in_progress]) && !absent_ids.include?(route.driver_id) }
-        @revisit_history = current_company.sync_operations.where(action: "postpone_stop", status: "applied", stop_id: @stop.id)
-          .includes(:user).order(:processed_at, :id).group_by(&:stop_id)
-      end
+      load_show_context
       render layout: false if turbo_frame_request?
+    end
+
+    def update_products
+      Water::UpdateVisitProducts.new(company: current_company, stop: @stop, actor: current_user,
+        version: params[:water_visit_version], rows: params.fetch(:visit_products, [])).call
+      redirect_to admin_planning_path(date: @stop.scheduled_date), status: :see_other, notice: "Cambios guardados."
+    rescue Water::UpdateVisitProducts::Invalid, ActiveRecord::RecordInvalid => e
+      message = e.is_a?(ActiveRecord::RecordInvalid) ? e.record.errors.full_messages.to_sentence : e.message
+      redirect_to admin_stop_path(@stop), status: :see_other, alert: message
     end
 
     def update
@@ -178,6 +176,9 @@ module Admin
           raise ArgumentError, "No se puede cambiar el cliente de una visita con precios congelados."
         end
         original_version = @stop.water_visit_version if current_company.water_delivery?
+        if visit_products_submission? && params[:water_visit_version] != original_version
+          raise ArgumentError, "La visita cambió; recargá antes de guardar."
+        end
         product_changes = prepared_product_changes(@stop, old_route)
         new_product = new_prepared_product(@stop, old_route)
         @stop.assign_attributes(stop_params)
@@ -208,6 +209,10 @@ module Admin
         end
 
         if (saved = save_with_scoped_associations(@stop, customer:, route: new_route))
+          if visit_products_submission?
+            Water::UpdateVisitProducts.new(company: current_company, stop: @stop, actor: current_user,
+              version: @stop.water_visit_version, rows: params.fetch(:visit_products, [])).call
+          end
           product_changes.each { |line, quantity| line.update!(planned_quantity: quantity) }
           if new_product
             product, quantity, price = new_product
@@ -219,10 +224,15 @@ module Admin
           end
           @stop.touch if product_changes.any? || new_product
           redirect_to admin_planning_path(date: @stop.scheduled_date, route_id: @stop.delivery_route_id),
-            notice: "Parada actualizada."
+            notice: detail_form_submission? ? "Cambios guardados." : "Parada actualizada."
         else
-          @routes = current_company.delivery_routes.for_date(@stop.scheduled_date).active.includes(:driver)
-          render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
+          if detail_form_submission?
+            load_show_context
+            render :show, status: :unprocessable_entity, layout: !turbo_frame_request?
+          else
+            @routes = current_company.delivery_routes.for_date(@stop.scheduled_date).active.includes(:driver)
+            render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
+          end
         end
       end
       if saved
@@ -231,10 +241,17 @@ module Admin
           DriverSync::BroadcastTrackingUpdate.after_commit(delivery_route: affected)
         end
       end
-    rescue ArgumentError => e
-      @stop.errors.add(:base, e.message)
-      @routes = current_company.delivery_routes.for_date(@stop.scheduled_date).active.includes(:driver)
-      render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
+    rescue ArgumentError, Water::UpdateVisitProducts::Invalid, ActiveRecord::RecordInvalid => e
+      if detail_form_submission?
+        @stop.reload
+        @stop.errors.add(:base, e.message)
+        load_show_context
+        render :show, status: :unprocessable_entity, layout: !turbo_frame_request?
+      else
+        @stop.errors.add(:base, e.message)
+        @routes = current_company.delivery_routes.for_date(@stop.scheduled_date).active.includes(:driver)
+        render :edit, status: :unprocessable_entity, layout: !turbo_frame_request?
+      end
     end
 
     def assign
@@ -575,6 +592,30 @@ module Admin
     end
 
     private
+
+    def detail_form_submission?
+      params[:detail_form] == "1"
+    end
+
+    def visit_products_submission?
+      detail_form_submission? && current_company.water_delivery? && params[:visit_products_present] == "1"
+    end
+
+    def load_show_context
+      @route = @stop.delivery_route
+      routes = current_company.delivery_routes.for_date(@stop.scheduled_date).active.includes(:driver).order(:id).to_a
+      @routes = (routes + [ @route ]).compact.uniq(&:id)
+      absent_ids = current_company.driver_absences.covering_date(@stop.scheduled_date).pluck(:driver_id)
+      @assign_target_options = routes.select { |route| (route.editable? || route.status == "in_progress") && (route.driver.nil? || route.driver.active?) && !absent_ids.include?(route.driver_id) }.map { |route| [ route.driver&.name || route.display_name, "route:#{route.id}" ] }
+      assigned_driver_ids = routes.filter_map(&:driver_id).to_set
+      @assign_target_options += current_company.active_drivers.order(:name).reject { |driver| assigned_driver_ids.include?(driver.id) || absent_ids.include?(driver.id) }
+        .map { |driver| [ driver.name, "driver:#{driver.id}" ] }
+      if @stop.pending_revisit?
+        @revisit_routes = routes.select { |route| route.driver&.active? && route.status.in?(%w[published in_progress]) && !absent_ids.include?(route.driver_id) }
+        @revisit_history = current_company.sync_operations.where(action: "postpone_stop", status: "applied", stop_id: @stop.id)
+          .includes(:user).order(:processed_at, :id).group_by(&:stop_id)
+      end
+    end
 
     def correct_visited
       reason = params[:reason].to_s.strip
