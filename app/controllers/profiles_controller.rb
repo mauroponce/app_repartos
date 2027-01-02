@@ -6,7 +6,16 @@ class ProfilesController < ApplicationController
   end
 
   def update
-    if current_user.update(profile_params)
+    submitted_password = profile_params[:password].to_s
+    password_confirmation = profile_params[:password_confirmation].to_s
+
+    if submitted_password.present? && !current_user.authenticate(params.dig(:user, :current_password).to_s)
+      current_user.errors.add(:base, "La contraseña actual no es correcta.")
+      render :edit, status: :unprocessable_entity
+    elsif submitted_password.present? && submitted_password != password_confirmation
+      current_user.errors.add(:password_confirmation, "no coincide con la nueva contraseña.")
+      render :edit, status: :unprocessable_entity
+    elsif current_user.update(profile_params)
       redirect_to edit_profile_path, notice: "Perfil actualizado."
     else
       render :edit, status: :unprocessable_entity
@@ -20,6 +29,11 @@ class ProfilesController < ApplicationController
   end
 
   def profile_params
-    params.require(:user).permit(:name, :email_address)
+    permitted = params.require(:user).permit(:name, :email_address, :password, :password_confirmation)
+    if permitted[:password].blank?
+      permitted.delete(:password)
+      permitted.delete(:password_confirmation)
+    end
+    permitted
   end
 end

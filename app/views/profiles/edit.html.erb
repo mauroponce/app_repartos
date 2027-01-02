@@ -21,6 +21,27 @@
         <%= f.email_field :email_address, required: true, autocomplete: "email", class: "rh-input" %>
       </label>
 
+      <div class="border-t pt-5 space-y-5" style="border-color:var(--line)">
+        <p class="text-[13px] font-semibold">Cambiar contraseña</p>
+
+        <label class="rh-field">
+          <span>Contraseña actual</span>
+          <%= f.password_field :current_password, autocomplete: "current-password", class: "rh-input", placeholder: "••••••••" %>
+        </label>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <label class="rh-field">
+            <span>Nueva contraseña</span>
+            <%= f.password_field :password, autocomplete: "new-password", class: "rh-input", placeholder: "••••••••" %>
+          </label>
+
+          <label class="rh-field">
+            <span>Confirmar nueva contraseña</span>
+            <%= f.password_field :password_confirmation, autocomplete: "new-password", class: "rh-input", placeholder: "••••••••" %>
+          </label>
+        </div>
+      </div>
+
       <%= f.submit "Guardar cambios", class: "btn-primary" %>
     <% end %>
   </div>
