@@ -503,7 +503,7 @@ class WaterProfileAccessTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "#tracking-stop-#{cash_stop.id}", text: /10\.000.*Efectivo/m
     assert_select "#tracking-stop-#{transfer_stop.id}", text: /3\.000.*Transferencia a revisar/m
-    assert_select ".rh-control-attention", text: /transferencias a revisar/i
+    assert_select ".rh-control-attention", text: /transferencia(?:s)? a revisar/i
     assert_select ".rh-control-attention", text: /rendición pendiente/i
 
     post confirm_reconciliation_admin_delivery_route_path(route), params: { counted_cash: "9900", reason: "Faltante contado" }

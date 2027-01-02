@@ -3,7 +3,8 @@ module Admin
     def show
       @date = parse_scheduled_date(params[:date])
 
-      if @date >= Date.current
+      today = Time.current.in_time_zone(current_company.time_zone).to_date
+      if @date >= today
         if @date == Time.current.in_time_zone(current_company.time_zone).to_date
           if !current_company.delivery_routes.for_date(@date).exists? &&
               (current_company.stops.for_date(@date).unassigned.exists? || current_company.customer_schedules.active.for_weekday(@date.cwday).exists?)
@@ -16,7 +17,7 @@ module Admin
       end
 
       @routes = load_day_routes
-      if !current_company.water_delivery? && @date >= Date.current && @routes.select { |r| r.driver_id.present? && r.editable? }.group_by(&:driver_id).any? { |_, list| list.size > 1 }
+      if !current_company.water_delivery? && @date >= today && @routes.select { |r| r.driver_id.present? && r.editable? }.group_by(&:driver_id).any? { |_, list| list.size > 1 }
         Planning::ConsolidateDriverRoutes.new(company: current_company, scheduled_date: @date).call
         @routes = load_day_routes
       end
@@ -96,6 +97,14 @@ module Admin
       @visible_unassigned_stops = @panel_tab == "all" ? @unassigned_stops : []
       @day_totals = DeliveryRoute.build_day_totals(@routes)
       @route_totals = DeliveryRoute.build_day_totals(@visible_routes) if @panel_tab == "driver" && @selected_route
+      @indicator_unassigned = @panel_tab == "all" && params[:visit_status] == "unassigned"
+      @indicator_totals = @indicator_unassigned ? nil : (@panel_tab == "driver" ? (@route_totals || DeliveryRoute.build_day_totals([])) : @day_totals)
+      @indicator_stops = @indicator_unassigned ? @unassigned_stops :
+        (@panel_tab == "driver" ? @visible_routes : @routes).flat_map { |route| route.stops.reject { |stop| stop.status == "skipped" } }
+      @indicator_total_visits = @indicator_stops.size + (@panel_tab == "all" && !@indicator_unassigned ? @unassigned_stops.size : 0)
+      @indicator_sales_count = @indicator_stops.count do |stop|
+        stop.closed? && stop.stop_product_lines.any? { |line| line.operational? && line.delivered_quantity.positive? }
+      end if current_company.water_delivery? && @date <= today
       @pending_day_transfers_count = if current_company.water_delivery?
         @routes.flat_map(&:water_payments).count { |payment| payment.source == "driver" && payment.method == "transfer" && payment.status == "pending" }
       else

@@ -4,7 +4,7 @@
   closed_time = stop.completed_at&.in_time_zone(Company::BUENOS_AIRES_TIME_ZONE)&.strftime("%H:%M")
 %>
 
-<tr id="tracking-stop-<%= stop.id %>" tabindex="0" aria-label="Ver detalle de <%= stop.customer.display_name %>" data-action="click->repartos#openStop keydown->repartos#openStop" data-repartos-target="row" data-stop-id="<%= stop.id %>" data-status="<%= stop.status %>" data-search="<%= [stop.customer.display_name, stop.visit_address].join(' ').downcase %>">
+<tr id="tracking-stop-<%= stop.id %>" tabindex="0" aria-label="Ver detalle de <%= stop.customer.display_name %>" data-action="click->repartos#openStop keydown->repartos#openStop" data-repartos-target="row" data-stop-id="<%= stop.id %>" data-status="<%= stop.status %>" data-sale="<%= stop.company.water_delivery? && stop.closed? && stop.stop_product_lines.any? { |line| line.operational? && line.delivered_quantity.positive? } %>" data-search="<%= [stop.customer.display_name, stop.visit_address].join(' ').downcase %>">
   <% if @assign_target_options.present? %><td><% if stop.status == "pending" && (route.editable? || route.status == "in_progress") %><input type="checkbox" value="<%= stop.id %>" data-planning-bulk-target="checkbox" data-action="change->planning-bulk#toggle" aria-label="Seleccionar <%= stop.customer.display_name %>"><% end %></td><% end %>
   <td class="whitespace-nowrap">
     <span class="rh-index-badge" style="background:<%= stop.status == 'delivered' ? 'var(--ok)' : route.driver_color %>"><%= position %></span>

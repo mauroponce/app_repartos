@@ -86,7 +86,7 @@ export default class extends Controller {
     const ids = []
     for (const row of this.element.querySelectorAll('[data-repartos-target~="row"]')) {
       const rowStatus = row.dataset.status
-      const matchesStatus = !status || rowStatus === status || (status === "closed" && !["pending", "unassigned"].includes(rowStatus)) || (status === "pending" && rowStatus === "unassigned")
+      const matchesStatus = !status || rowStatus === status || (status === "closed" && !["pending", "unassigned"].includes(rowStatus)) || (status === "pending" && rowStatus === "unassigned") || (status === "sale" && row.dataset.sale === "true")
       row.hidden = !matchesStatus || !row.dataset.search.includes(query)
       if (!row.hidden) ids.push(Number(row.dataset.stopId))
     }
@@ -406,7 +406,7 @@ export default class extends Controller {
     this.element.querySelector("#tracking-stops")?.replaceWith(nextRows)
     nextRows.querySelectorAll('[data-planning-bulk-target="checkbox"]').forEach((checkbox) => { checkbox.checked = selectedIds.has(checkbox.value) })
 
-    for (const selector of ["#repartos-indicators", ".rh-control-attention", ".rh-control-header", ".rh-pane-top",
+    for (const selector of ["#repartos-indicators", ".rh-control-header", ".rh-pane-top",
       ".rh-control-selector", ".rh-control-context", ".rh-control-zero", ".rh-map-legend", "#repartos-issues",
       "#repartos-skipped", "#repartos-transfer", ".rh-control-table thead", ".rh-bulk-bar"]) {
       const current = document.querySelector(selector)
@@ -426,8 +426,7 @@ export default class extends Controller {
         if (selector === ".rh-control-selector") next.scrollTop = selectorScroll
       } else if (current && !next) current.remove()
       else if (!current && next) {
-        if (selector === ".rh-control-attention") document.querySelector("#repartos-indicators")?.after(next)
-        else if (selector === "#repartos-issues") this.element.querySelector(".rh-control-main")?.prepend(next)
+        if (selector === "#repartos-issues") this.element.querySelector(".rh-control-main")?.prepend(next)
         else if (selector === ".rh-bulk-bar") this.tableSectionTarget.querySelector(".rh-control-filters")?.after(next)
         else if (selector === "#repartos-skipped" || selector === "#repartos-transfer") this.element.querySelector(".rh-control-main")?.append(next)
       }
