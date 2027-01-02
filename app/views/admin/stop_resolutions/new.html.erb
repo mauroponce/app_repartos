@@ -1,0 +1,40 @@
+<%= turbo_frame_tag "drawer", class: "flex flex-col h-full min-h-0" do %>
+  <div class="flex items-center justify-between px-5 py-4 border-b" style="border-color:var(--stroke)">
+    <h2 class="text-[17px] font-bold">Resolver visita no realizada</h2>
+    <button type="button" class="btn-icon" data-action="drawer#close" aria-label="Cerrar"><%= lucide_icon("X") %></button>
+  </div>
+  <div class="flex-1 overflow-y-auto p-5 space-y-5 text-[13px]">
+    <div><strong><%= @stop.customer.display_name %></strong><div style="color:var(--muted)"><%= @stop.visit_address %> · Jornada <%= l(@stop.scheduled_date) %></div><div>Repartidor original: <%= @stop.delivery_route&.driver&.name || "Sin asignar" %></div></div>
+    <section class="space-y-3 border-t pt-4" style="border-color:var(--stroke)">
+      <h3 class="font-semibold">Reprogramar visita</h3>
+      <div class="flex flex-wrap gap-2"><%= link_to "Hoy", resolve_past_admin_stop_path(@stop, target_date: @operational_today || Time.current.in_time_zone(current_company.time_zone).to_date), data: { turbo_frame: "drawer" }, class: "btn-ghost" %><%= link_to "Próximo día de reparto", resolve_past_admin_stop_path(@stop, target_date: @next_date), data: { turbo_frame: "drawer" }, class: "btn-ghost" %></div>
+      <%= form_with url: resolve_past_admin_stop_path(@stop), method: :get, data: { turbo_frame: "drawer" }, class: "flex items-end gap-2" do %>
+        <label class="rh-field flex-1"><span>Otra fecha</span><%= date_field_tag :target_date, @target_date, min: Time.current.in_time_zone(current_company.time_zone).to_date, class: "rh-input" %></label>
+        <button class="btn-ghost">Revisar</button>
+      <% end %>
+      <%= form_with url: resolve_past_admin_stop_path(@stop), method: :post,
+        data: { turbo_frame: "_top", controller: "past-resolution", action: "submit->past-resolution#confirm", past_resolution_kind_value: "rescheduled" }, class: "space-y-3" do %>
+        <%= hidden_field_tag :kind, "rescheduled" %><%= hidden_field_tag :target_date, @target_date.iso8601 %>
+        <div class="rounded-lg p-3" style="background:var(--wash)">Destino: <strong><%= l(@target_date) %></strong></div>
+        <label class="rh-field"><span>Repartidor de destino (si se crea una visita nueva)</span><%= select_tag :target_driver_id,
+          options_for_select([["Sin asignar", "none"]] + @drivers.map { |driver| [driver.name, driver.id] }, @suggested_driver&.id || "none"), class: "rh-select" %></label>
+        <% if @existing_stops.any? || @scheduled_occurrence %>
+          <div class="rounded-lg p-3" style="background:var(--amberbg);color:var(--amber)">Ya hay una visita o una recurrencia prevista para este cliente. Si la vinculás, conservará su repartidor, productos y cantidades actuales; no se sumarán automáticamente los de la visita original. Revisalos antes de continuar.</div>
+          <label class="rh-field"><span>Visita existente</span><%= select_tag :link_existing_stop_id,
+            options_for_select([["Elegí una visita para vincular", ""]] + @existing_stops.map { |stop| ["##{stop.id} · #{stop.visit_address} · #{stop.delivery_route&.driver&.name || 'Sin asignar'}", stop.id] } + (@scheduled_occurrence && @existing_stops.empty? ? [["Visita recurrente prevista", "scheduled"]] : [])), class: "rh-select" %></label>
+        <% end %>
+        <label class="rh-field"><span>Observación opcional</span><%= text_area_tag :reason, nil, rows: 2, class: "rh-input" %></label>
+        <button class="btn-primary">Confirmar reprogramación</button>
+      <% end %>
+    </section>
+    <section class="space-y-3 border-t pt-4" style="border-color:var(--stroke)">
+      <h3 class="font-semibold">Omitir definitivamente</h3>
+      <%= form_with url: resolve_past_admin_stop_path(@stop), method: :post,
+        data: { turbo_frame: "_top", controller: "past-resolution", action: "submit->past-resolution#confirm", past_resolution_kind_value: "skipped" }, class: "space-y-3" do %>
+        <%= hidden_field_tag :kind, "skipped" %>
+        <label class="rh-field"><span>Motivo</span><%= select_tag :reason, options_for_select([["Elegí un motivo", ""], ["Cliente ausente", "Cliente ausente"], ["No necesitaba mercadería", "No necesitaba mercadería"], ["Cliente inactivo", "Cliente inactivo"], ["Problema operativo", "Problema operativo"], ["Otro motivo", "Otro motivo"]]), required: true, class: "rh-select" %></label>
+        <button class="btn-ghost">Confirmar omisión</button>
+      <% end %>
+    </section>
+  </div>
+<% end %>

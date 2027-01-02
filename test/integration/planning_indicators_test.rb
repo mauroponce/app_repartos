@@ -27,20 +27,21 @@ class PlanningIndicatorsTest < ActionDispatch::IntegrationTest
     get admin_planning_path(date: Date.current)
 
     assert_select "#repartos-indicators", text: /Visitas resueltas.*0 de 0/m
-    assert_select "#repartos-indicators", text: /Todo en orden/
+    assert_select "#repartos-indicators", text: /Sin visitas programadas/
     assert_select "#repartos-indicators", text: /Ventas registradas.*\$0/m
   end
 
   test "una visita sin compra cuenta como resuelta y una pendiente histórica no" do
     date = Date.current - 1.day
     route = create_route(date, status: "completed")
-    create_stop(route, date, status: "no_purchase")
+    closed = create_stop(route, date, status: "no_purchase")
+    closed.update!(completed_at: Time.find_zone!(@company.time_zone).local(date.year, date.month, date.day, 12))
     create_stop(route, date)
 
     get admin_planning_path(date: date)
 
-    assert_select "#repartos-indicators", text: /Visitas resueltas.*1 de 2.*1 no realizada/m
-    assert_select "#repartos-indicators", text: /0 ventas registradas/
+    assert_select "#repartos-indicators", text: /Visitas planificadas.*2.*Completadas en la jornada.*1.*50%.*No realizadas.*1/m
+    assert_select "#repartos-indicators", text: /Ventas registradas.*\$0/m
     assert_select "#repartos-indicators a[href*='/admin/repartos/reportes']", count: 1
   end
 

@@ -16,7 +16,7 @@ module Admin
     def parse_scheduled_date(raw)
       Date.parse(raw.to_s)
     rescue ArgumentError
-      Date.current
+      Time.current.in_time_zone(current_company.time_zone).to_date
     end
   end
 end

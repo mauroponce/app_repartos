@@ -4,6 +4,13 @@ module Admin
       @date = parse_scheduled_date(params[:date])
 
       today = Time.current.in_time_zone(current_company.time_zone).to_date
+      @operational_today = today
+      if params[:history] == "pending"
+        load_historical_pending(today)
+        return render :historical_pending
+      end
+      @past_day = @date < today
+      @historical_pending_count = current_company.stops.where(status: "pending").where("scheduled_date < ?", today).count if @date == today
       if @date >= today
         if @date == Time.current.in_time_zone(current_company.time_zone).to_date
           if !current_company.delivery_routes.for_date(@date).exists? &&
@@ -24,7 +31,7 @@ module Admin
 
       @unassigned_stops = current_company.stops
         .for_date(@date)
-        .unassigned
+        .unassigned.where(status: "pending")
         .includes(:company, :deliveries, :stop_product_lines, :water_usual_driver, :sync_operations, :water_closure_corrections, :incidents, customer: [ :locality, :usual_driver ])
         .order(:id)
         .to_a
@@ -79,22 +86,37 @@ module Admin
       @pending_sync_operations_count = pending_operations.count
       @rejected_sync_operations = pending_operations.includes(:user, stop: :customer).order(created_at: :desc).limit(5)
       @driver_entries = build_driver_entries
-      @assign_target_options = build_assign_target_options
+      @assign_target_options = @past_day ? [] : build_assign_target_options
       @assign_targets = @assign_target_options.map do |label, value|
         driver = value.start_with?("route:") ? @routes.find { |route| route.id == value.delete_prefix("route:").to_i }&.driver :
           @active_drivers.find { |candidate| candidate.id == value.delete_prefix("driver:").to_i }
         { label: label, value: value, color: driver&.color }
       end
 
-      assigned_stops = @routes.flat_map { |r| r.stops.reject { |s| s.status == "skipped" } }
-      all_day_stops = assigned_stops + @unassigned_stops
+      assigned_stops = @routes.flat_map { |r| @past_day ? r.stops : r.stops.reject { |s| s.status == "skipped" } }
+      historical_unassigned = @past_day ? current_company.stops.for_date(@date).where(delivery_route_id: nil).where.not(status: "pending").includes(customer: :locality).to_a : []
+      all_day_stops = assigned_stops + @unassigned_stops + historical_unassigned
       @total_stops_count = all_day_stops.size
+      if @past_day
+        @historical_stats = {
+          planned: all_day_stops.size,
+          completed: all_day_stops.count { |stop| %w[visited delivered no_purchase partially_delivered not_delivered].include?(stop.status) && stop.completed_at&.in_time_zone(current_company.time_zone)&.to_date == @date },
+          pending: all_day_stops.count { |stop| stop.status == "pending" },
+          rescheduled: all_day_stops.count { |stop| stop.status == "rescheduled" },
+          skipped: all_day_stops.count { |stop| stop.status == "skipped" }
+        }
+        @historical_stats[:compliance] = @historical_stats[:planned].positive? ? (100.0 * @historical_stats[:completed] / @historical_stats[:planned]).round : 0
+        if current_company.water_delivery?
+          lines = StopProductLine.where(stop_id: all_day_stops.map(&:id), operational: true).where("delivered_quantity > 0")
+          @historical_stats[:sales] = lines.where(unit_price: nil).exists? ? nil : lines.sum("delivered_quantity * unit_price")
+        end
+      end
       @total_deliveries_count = current_company.uses_remitos? ? current_company.deliveries.for_visit_date(@date).count : 0
       @publication_errors = Planning::PublicationReadiness.new(@routes.select { |route| route.status == "draft" && !route.empty_draft_without_operations? }).errors_by_route
       @blocked_routes = @publication_errors.select { |_, errors| errors.any? }
 
       @visible_routes = @panel_tab == "driver" ? (@selected_route ? [ @selected_route ] : []) : @routes
-      @visible_unassigned_stops = @panel_tab == "all" ? @unassigned_stops : []
+      @visible_unassigned_stops = @panel_tab == "all" ? @unassigned_stops + historical_unassigned : []
       @day_totals = DeliveryRoute.build_day_totals(@routes)
       @route_totals = DeliveryRoute.build_day_totals(@visible_routes) if @panel_tab == "driver" && @selected_route
       @indicator_unassigned = @panel_tab == "all" && params[:visit_status] == "unassigned"
@@ -114,7 +136,7 @@ module Admin
         payment.source == "driver" && payment.stop_id.nil? && payment.status == "confirmed" ? payment.amount : 0
       end if current_company.water_delivery?
       @stop_rows = @visible_routes.flat_map do |route|
-        route.stops.reject { |stop| stop.status == "skipped" }.map { |stop| [ route, stop ] }
+        (@past_day ? route.stops : route.stops.reject { |stop| stop.status == "skipped" }).map { |stop| [ route, stop ] }
       end.sort_by { |route, stop| [ route.departure_time.to_s, stop.position, stop.id ] }
       @revisit_routes = @routes.select { |route| route.driver&.active? && route.status.in?(%w[published in_progress]) && @absences.none? { |absence| absence.driver_id == route.driver_id } }
       @revisit_history = current_company.sync_operations.where(action: "postpone_stop", status: "applied", stop_id: @stop_rows.map { |_, stop| stop.id })
@@ -145,6 +167,24 @@ module Admin
 
     private
 
+    def load_historical_pending(today)
+      @historical_stops = current_company.stops.where(status: "pending").where("scheduled_date < ?", today)
+        .includes(:stop_product_lines, { customer: :locality }, { delivery_route: :driver })
+      if params[:date].present?
+        date = Date.iso8601(params[:date]) rescue nil
+        @historical_stops = @historical_stops.where(scheduled_date: date) if date
+      end
+      @historical_stops = @historical_stops.where(delivery_routes: { driver_id: params[:driver_id] })
+        .joins(:delivery_route) if params[:driver_id].present?
+      if params[:search].present?
+        term = "%#{ActiveRecord::Base.sanitize_sql_like(params[:search].to_s.strip)}%"
+        @historical_stops = @historical_stops.joins(:customer).where("customers.name ILIKE :q OR customers.street ILIKE :q", q: term)
+      end
+      @historical_stops = @historical_stops.order(:scheduled_date, :id).limit(200).to_a
+      @historical_total_count = current_company.stops.where(status: "pending").where("scheduled_date < ?", today).count
+      @historical_drivers = current_company.drivers.order(:name)
+    end
+
     def unassign_inactive_driver_routes!
       current_company.delivery_routes
         .for_date(@date)
@@ -173,9 +213,9 @@ module Admin
     end
 
     def load_day_routes
-      current_company.delivery_routes
-        .for_date(@date)
-        .active
+      routes = current_company.delivery_routes.for_date(@date)
+      routes = routes.active unless @past_day
+      routes
         .includes(:company, :driver, :vehicle, :route_reconciliation, :water_payments, :route_load_movements, :delivery_route_events, :sync_operations, :incidents,
           stops: [ :company, { customer: :locality }, :closed_by, :incidents, :water_payments,
             :water_account_entries, { stop_product_lines: :product }, :sync_operations,

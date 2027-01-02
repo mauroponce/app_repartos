@@ -86,7 +86,8 @@ export default class extends Controller {
     const ids = []
     for (const row of this.element.querySelectorAll('[data-repartos-target~="row"]')) {
       const rowStatus = row.dataset.status
-      const matchesStatus = !status || rowStatus === status || (status === "closed" && !["pending", "unassigned"].includes(rowStatus)) || (status === "pending" && rowStatus === "unassigned") || (status === "sale" && row.dataset.sale === "true")
+      const closed = this.element.dataset.pastDay === "true" ? ["visited", "delivered", "no_purchase", "partially_delivered", "not_delivered"].includes(rowStatus) : !["pending", "unassigned", "unresolved"].includes(rowStatus)
+      const matchesStatus = !status || rowStatus === status || (status === "unresolved" && rowStatus === "unassigned") || (status === "closed" && closed) || (status === "pending" && rowStatus === "unassigned") || (status === "sale" && row.dataset.sale === "true")
       row.hidden = !matchesStatus || !row.dataset.search.includes(query)
       if (!row.hidden) ids.push(Number(row.dataset.stopId))
     }

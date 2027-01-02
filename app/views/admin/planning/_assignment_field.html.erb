@@ -1,5 +1,5 @@
 <% current = route ? "route:#{route.id}" : "" %>
-<% editable = stop.status == "pending" && (route.nil? || route.editable? || route.status == "in_progress") %>
+<% editable = !@past_day && stop.status == "pending" && (route.nil? || route.editable? || route.status == "in_progress") %>
 <% if editable && (@assign_target_options.present? || route.present? || (stop.pending_revisit? && @revisit_routes&.any?)) %>
   <%= form_with url: assign_admin_stop_path(stop), method: :patch, data: { action: "submit->repartos#assign", assignment_form: true }, class: "rh-inline-assignment m-0" do %>
     <%= hidden_field_tag :return_to, "", data: { assignment_return: true } %>

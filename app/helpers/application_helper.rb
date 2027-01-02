@@ -41,6 +41,16 @@ module ApplicationHelper
     end
   end
 
+  def planning_stop_status_badge(stop)
+    if stop.status == "pending" && stop.scheduled_date < Time.current.in_time_zone(stop.company.time_zone).to_date
+      status_pill("No realizada", :amber)
+    elsif stop.scheduled_date < Time.current.in_time_zone(stop.company.time_zone).to_date && stop.closed? && stop.status != "rescheduled"
+      status_pill("Completada", :green)
+    else
+      stop_status_badge(stop.status)
+    end
+  end
+
   def incident_status_badge(status)
     label = Incident::STATUS_LABELS[status] || status
     tone = case status

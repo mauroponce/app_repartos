@@ -31,6 +31,7 @@ class Company < ApplicationRecord
   has_many :delivery_imports, dependent: :destroy
   has_many :stop_evidences, dependent: :destroy
   has_many :sync_operations, dependent: :destroy
+  has_many :stop_resolutions, dependent: :restrict_with_error
   has_many :customer_imports, dependent: :destroy
   has_many :incident_causes, dependent: :destroy
   has_many :incidents, dependent: :destroy

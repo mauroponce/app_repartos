@@ -131,8 +131,12 @@ Rails.application.routes.draw do
       collection do
         patch :bulk_assign, path: "asignar-lote"
         get :suggestions, path: "sugerencias"
+        post :preview_past_resolutions, path: "resolver-pasadas/vista-previa", to: "stop_resolutions#preview"
+        post :bulk_resolve_past, path: "resolver-pasadas", to: "stop_resolutions#bulk_create"
       end
       member do
+        get :resolve_past, path: "resolver", to: "stop_resolutions#new"
+        post :resolve_past, path: "resolver", to: "stop_resolutions#create"
         patch :assign, path: "asignar"
         get :correction, path: "corregir"
         post :preview_correction, path: "corregir/vista-previa"

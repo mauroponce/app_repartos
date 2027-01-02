@@ -1,0 +1,16 @@
+<% content_for :title, "Revisar resolución · Repartos" %>
+<div class="rh-page"><div class="rh-page-stack"><header class="rh-header"><h1>Revisar resolución masiva</h1><%= link_to "Volver a pendientes", admin_planning_path(history: "pending"), class: "btn-ghost" %></header>
+  <section class="rh-card p-5 space-y-3">
+    <p><strong><%= @ready.size %> de <%= @stops.size + @missing_count %> visitas</strong> pueden <%= @kind == "skipped" ? "omitirse" : "reprogramarse" %>.</p>
+    <% if @kind == 'rescheduled' %><p>Destino: <%= @target_date ? l(@target_date) : 'fecha inválida' %>. Se conservará el repartidor original si está disponible; si no, la visita quedará sin asignar.</p><% else %><p>Motivo: <%= @reason.presence || 'faltante' %>.</p><% end %>
+    <% if @missing_count.positive? %><p class="pill pill-amber"><%= @missing_count %> visitas ya no están pendientes o no pertenecen a esta empresa.</p><% end %>
+    <div class="overflow-x-auto"><table class="rh-table min-w-[600px]"><thead><tr><th>Visita</th><th>Fecha</th><th>Cliente</th><th>Resultado</th></tr></thead><tbody>
+      <% @stops.each do |stop| %><tr><td>#<%= stop.id %></td><td><%= l(stop.scheduled_date) %></td><td><%= stop.customer.display_name %></td><td><%= @issues[stop.id] || "Lista para procesar" %></td></tr><% end %>
+    </tbody></table></div>
+    <% if @ready.any? %><%= form_with url: bulk_resolve_past_admin_stops_path, method: :post, data: { turbo_confirm: "¿Confirmar #{@kind == 'skipped' ? 'la omisión' : 'la reprogramación'} de #{@ready.size} visitas?" }, class: "space-y-3" do %>
+      <%= hidden_field_tag :kind, @kind %><%= hidden_field_tag :target_date, @target_date&.iso8601 %><%= hidden_field_tag :reason, @reason %>
+      <% @ready.each do |stop| %><%= hidden_field_tag "stop_ids[]", stop.id %><% end %>
+      <button class="btn-primary">Confirmar <%= @ready.size %> visitas</button>
+    <% end %><% end %>
+  </section>
+</div></div>

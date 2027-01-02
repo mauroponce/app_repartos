@@ -45,6 +45,8 @@ class Stop < ApplicationRecord
   has_many :water_container_movements, dependent: :restrict_with_error
   has_many :water_account_entries, dependent: :restrict_with_error
   has_many :water_payments, dependent: :restrict_with_error
+  has_one :resolution, class_name: "StopResolution", foreign_key: :original_stop_id, dependent: :restrict_with_error
+  has_many :source_resolutions, class_name: "StopResolution", foreign_key: :target_stop_id, dependent: :restrict_with_error
 
   validates :scheduled_date, presence: true
   validates :status, inclusion: { in: STATUSES }
@@ -120,31 +122,31 @@ class Stop < ApplicationRecord
   end
 
   def visit_address
-    status == "pending" ? customer.full_address : address_snapshot.presence || customer.full_address
+    current_customer_location? ? customer.full_address : address_snapshot.presence || customer.full_address
   end
 
   def visit_address_details
-    status == "pending" ? customer.address_details : address_details_snapshot
+    current_customer_location? ? customer.address_details : address_details_snapshot
   end
 
   def visit_province
-    status == "pending" ? customer.locality.province_name : province_snapshot.presence || customer.locality.province_name
+    current_customer_location? ? customer.locality.province_name : province_snapshot.presence || customer.locality.province_name
   end
 
   def visit_latitude
-    status == "pending" ? customer.latitude : latitude_snapshot
+    current_customer_location? ? customer.latitude : latitude_snapshot
   end
 
   def visit_longitude
-    status == "pending" ? customer.longitude : longitude_snapshot
+    current_customer_location? ? customer.longitude : longitude_snapshot
   end
 
   def visit_location_status
-    status == "pending" ? customer.location_status : location_status_snapshot
+    current_customer_location? ? customer.location_status : location_status_snapshot
   end
 
   def visit_location_precision
-    status == "pending" ? customer.location_precision : location_precision_snapshot
+    current_customer_location? ? customer.location_precision : location_precision_snapshot
   end
 
   def visit_coordinates
@@ -235,8 +237,13 @@ class Stop < ApplicationRecord
 
   private
 
+  def current_customer_location?
+    status == "pending" && (scheduled_date.nil? || company.nil? || scheduled_date >= Time.current.in_time_zone(company.time_zone).to_date)
+  end
+
   def snapshot_visit_location?
-    status != "pending" && (new_record? || will_save_change_to_status?)
+    new_record? || (status != "pending" && will_save_change_to_status? &&
+      !(address_snapshot.present? && scheduled_date < Time.current.in_time_zone(company.time_zone).to_date && status.in?(%w[rescheduled skipped])))
   end
 
   def snapshot_visit_location

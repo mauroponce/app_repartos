@@ -2,6 +2,8 @@ module Admin
   class StopsController < BaseController
     before_action :set_stop, only: %i[show edit update destroy assign move skip restore correction preview_correction correct]
     before_action :reject_generic_stop_fields!, only: %i[create update]
+    before_action :reject_past_creation!, only: %i[new create]
+    before_action :reject_past_mutation!, only: %i[edit update destroy assign move skip restore]
 
     def new
       @date = parse_scheduled_date(params[:date])
@@ -286,6 +288,10 @@ module Admin
 
     def bulk_assign
       date = parse_scheduled_date(params[:date])
+      if date < operational_today
+        redirect_to admin_planning_path(date: date), status: :see_other, alert: "Las visitas históricas sólo admiten resolución auditada."
+        return
+      end
       stop_ids = Array(params[:stop_ids]).map(&:to_i).uniq
       stops = current_company.stops.for_date(date).where(id: stop_ids).includes(:delivery_route, :customer).to_a
       missing_ids = stop_ids - stops.map(&:id)
@@ -770,6 +776,25 @@ module Admin
 
     def set_stop
       @stop = current_company.stops.find(params[:id])
+    end
+
+    def operational_today
+      Time.current.in_time_zone(current_company.time_zone).to_date
+    end
+
+    def reject_past_creation!
+      date = parse_scheduled_date(params.dig(:stop, :scheduled_date) || params[:date])
+      return unless date < operational_today
+
+      redirect_to admin_planning_path(date: date), status: :see_other,
+        alert: "No se pueden agregar visitas a una jornada pasada. Resolvé las visitas pendientes desde su detalle."
+    end
+
+    def reject_past_mutation!
+      return unless @stop.scheduled_date < operational_today
+
+      redirect_to admin_planning_path(date: @stop.scheduled_date), status: :see_other,
+        alert: "La jornada es histórica. La visita sólo admite resolución auditada."
     end
 
     def scoped_customer(customer_id)

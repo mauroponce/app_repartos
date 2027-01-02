@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_31_001000) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_02_000000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -911,6 +911,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_001000) do
     t.check_constraint "unit_price IS NULL OR unit_price >= 0::numeric", name: "stop_product_lines_nonnegative_price"
   end
 
+  create_table "stop_resolutions", force: :cascade do |t|
+    t.bigint "company_id", null: false
+    t.bigint "original_stop_id", null: false
+    t.bigint "target_stop_id"
+    t.bigint "resolved_by_id", null: false
+    t.string "kind", null: false
+    t.text "reason"
+    t.datetime "resolved_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id"], name: "index_stop_resolutions_on_company_id"
+    t.index ["original_stop_id"], name: "index_stop_resolutions_on_original_stop_id", unique: true
+    t.index ["resolved_by_id"], name: "index_stop_resolutions_on_resolved_by_id"
+    t.index ["target_stop_id"], name: "index_stop_resolutions_on_target_stop_id"
+    t.check_constraint "kind::text = 'rescheduled'::text AND target_stop_id IS NOT NULL OR kind::text = 'skipped'::text AND target_stop_id IS NULL", name: "stop_resolutions_valid_kind_target"
+  end
+
   create_table "stops", force: :cascade do |t|
     t.bigint "company_id", null: false
     t.date "scheduled_date", null: false
@@ -1469,6 +1486,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_001000) do
   add_foreign_key "stop_product_lines", "products", column: ["company_id", "product_id"], primary_key: ["company_id", "id"], name: "fk_stop_product_lines_product_company"
   add_foreign_key "stop_product_lines", "returnable_container_types", column: ["company_id", "returnable_container_type_id"], primary_key: ["company_id", "id"], name: "fk_stop_lines_container_type_company"
   add_foreign_key "stop_product_lines", "stops", column: ["company_id", "stop_id"], primary_key: ["company_id", "id"], name: "fk_stop_product_lines_stop_company"
+  add_foreign_key "stop_resolutions", "companies"
+  add_foreign_key "stop_resolutions", "stops", column: "original_stop_id"
+  add_foreign_key "stop_resolutions", "stops", column: "target_stop_id"
+  add_foreign_key "stop_resolutions", "users", column: "resolved_by_id"
   add_foreign_key "stops", "companies"
   add_foreign_key "stops", "customer_schedules"
   add_foreign_key "stops", "customers"

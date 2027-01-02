@@ -5,6 +5,10 @@ module Admin
 
     def create
       date = parse_scheduled_date(params[:scheduled_date] || params.dig(:delivery_route, :scheduled_date))
+      if date < Time.current.in_time_zone(current_company.time_zone).to_date
+        redirect_to admin_planning_path(date: date), alert: "No se puede modificar una jornada pasada."
+        return
+      end
       driver = current_company.drivers.find_by(id: params.dig(:delivery_route, :driver_id))
 
       create_route = lambda do
@@ -164,6 +168,10 @@ module Admin
     end
 
     def ensure_editable
+      if @route.scheduled_date < Time.current.in_time_zone(current_company.time_zone).to_date
+        redirect_to admin_planning_path(date: @route.scheduled_date), alert: "No se puede modificar una ruta histórica."
+        return
+      end
       return if @route.editable?
 
       redirect_to admin_planning_path(date: @route.scheduled_date, route_id: @route.id),

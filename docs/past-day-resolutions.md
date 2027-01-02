@@ -1,0 +1,11 @@
+# Resolución de jornadas pasadas
+
+`/admin/repartos` usa la fecha operativa de la empresa. Las fechas futuras permiten planificar; la jornada actual muestra la operación; las pasadas son de consulta y resolución. La alerta de hoy enlaza a `?history=pending`, una vista de pendientes históricos ordenados desde el más antiguo. No se generan visitas por el mero cambio de fecha histórica.
+
+Una parada `pending` de una fecha anterior se presenta como **No realizada** sin cambiar automáticamente su estado. El administrador puede omitirla con motivo (`skipped`) o reprogramarla (`rescheduled`). `stop_resolutions` conserva empresa, origen, destino, actor, motivo y momento; `original_stop_id` es único. La parada original mantiene su fecha y ruta. Una nueva parada usa una ocurrencia puntual, copia el plan y las líneas adicionales congeladas, y conserva los remitos mediante `Deliveries::CarryToVisit`. Las recurrencias y sus próximas ocurrencias no se modifican. También se puede vincular explícitamente una visita compatible ya prevista; sus cantidades no se suman automáticamente.
+
+Las visitas nuevas guardan una instantánea del domicilio al planificarse. Al pasar a histórica, una visita pendiente muestra esa instantánea. Las visitas anteriores a esta versión que nunca fueron cerradas pueden no tenerla: en esos casos se muestra el domicilio actual del cliente y se debe revisar antes de reprogramar si hubo cambios.
+
+La resolución se ejecuta bajo bloqueo de empresa y de paradas en una transacción. La selección masiva valida cada visita, informa conflictos y confirma sólo las elegibles; si alguna cambia antes de guardar, se revierte todo el lote enviado. El cierre offline tardío de una parada ya omitida o reprogramada queda en conflicto para revisión, sin crear venta. Las correcciones de cierres existentes siguen siendo operaciones auditadas separadas.
+
+La jornada histórica muestra planificadas, completadas en la fecha original, pendientes, reprogramadas, omitidas, cumplimiento operativo y ventas registradas. **Finalizada** significa que no quedan visitas pendientes, incidencias abiertas ni operaciones de sincronización por revisar; no implica 100% de cumplimiento. Los cierres posteriores no aumentan el cumplimiento original.
