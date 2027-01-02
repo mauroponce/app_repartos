@@ -16,9 +16,10 @@ class PwaController < ApplicationController
     else
       [ { src: "/icon.png", type: "image/png", sizes: "512x512", purpose: "any maskable" } ]
     end
-    render json: { id: "/repartidor/hoy", name: brand.name, short_name: brand.short_name,
-      description: "Ejecución de rutas y cierre de entregas sin conexión", start_url: "/repartidor/hoy",
-      scope: "/", display: "standalone", orientation: "portrait",
+    launch_url = driver_today_path(company_id: current_company.id)
+    render json: { id: launch_url, name: brand.name, short_name: brand.short_name,
+      description: "Ejecución de rutas y cierre de entregas sin conexión", start_url: launch_url,
+      scope: "/repartidor/", display: "standalone", orientation: "portrait",
       background_color: "#f4f7fb", theme_color: "#245fd8", icons: icons },
       content_type: "application/manifest+json"
   end

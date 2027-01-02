@@ -23,14 +23,12 @@ module Companies
     end
 
     def self.attach!(company, upload)
-      old_blob = company.logo.blob if company.logo.attached?
       blob = ActiveStorage::Blob.create_and_upload!(
         key: "company-logos/#{company.id}/#{SecureRandom.uuid}",
         io: upload, filename: upload.original_filename,
         content_type: upload.content_type, identify: false
       )
       company.logo.attach(blob)
-      old_blob&.purge_later
     rescue StandardError
       blob&.purge_later unless blob&.attachments&.exists?
       raise

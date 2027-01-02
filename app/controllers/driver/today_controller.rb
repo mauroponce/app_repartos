@@ -1,6 +1,8 @@
 module Driver
   class TodayController < BaseController
     def show
+      return head :not_found if params[:company_id].present? && params[:company_id].to_s != current_company.id.to_s
+
       @today = Time.current.in_time_zone(current_company.time_zone).to_date
       @date = begin
         params[:date].present? ? Date.iso8601(params[:date].to_s) : @today

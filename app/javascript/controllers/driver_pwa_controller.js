@@ -100,6 +100,12 @@ export default class extends Controller {
     this.opportunityMode = "order"
     this.retryDelay = 1000
     this.accountChanged = false
+    let previousBrand
+    try { previousBrand = JSON.parse(localStorage.getItem("rutahoy:offline-context")) } catch (_) {}
+    this.logoUrl = this.element.dataset.offlineShell === "true" ? previousBrand?.logoUrl : this.element.querySelector(".driver-brand img")?.getAttribute("src")
+    this.offlineLogoData = previousBrand?.companyId === this.companyIdValue &&
+      previousBrand?.userId === this.userIdValue && previousBrand?.logoUrl === this.logoUrl ? previousBrand.logoData : null
+    this.cachingOfflineLogo = false
     this.syncIssues = []
     this.serverClock = null
     this.logoutChannel = "BroadcastChannel" in window ? new BroadcastChannel("rutahoy-driver-session") : null
@@ -249,9 +255,35 @@ export default class extends Controller {
     try {
       localStorage.setItem("rutahoy:offline-context", JSON.stringify({ companyId: this.companyIdValue,
         companyName: this.companyNameValue, shortName: this.shortNameValue,
+        logoUrl: this.logoUrl, logoData: this.offlineLogoData || null,
         userId: this.userIdValue, businessType: this.businessTypeValue, date, operationalDate: this.operationalDateValue, timeZone: this.timeZoneValue }))
+      if (!this.offlineLogoData && !this.cachingOfflineLogo && navigator.onLine && this.element.dataset.offlineShell !== "true") this.cacheOfflineLogo()
     } catch (_error) {
       this.showError("No se pudo guardar la jornada para reabrirla sin conexión.")
+    }
+  }
+
+  async cacheOfflineLogo() {
+    const image = this.element.querySelector(".driver-brand img")
+    if (!image || !this.logoUrl || this.logoUrl === "/icon.png") return
+    this.cachingOfflineLogo = true
+    try {
+      await image.decode()
+      if (this.accountChanged) return
+      const canvas = document.createElement("canvas")
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      canvas.getContext("2d").drawImage(image, 0, 0)
+      this.offlineLogoData = canvas.toDataURL("image/png")
+      const context = JSON.parse(localStorage.getItem("rutahoy:offline-context"))
+      if (context?.companyId === this.companyIdValue && context?.userId === this.userIdValue) {
+        context.logoData = this.offlineLogoData
+        localStorage.setItem("rutahoy:offline-context", JSON.stringify(context))
+      }
+    } catch (_) {
+      // El nombre comercial sigue disponible sin conexión si falla la imagen.
+    } finally {
+      this.cachingOfflineLogo = false
     }
   }
 

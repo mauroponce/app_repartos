@@ -50,9 +50,14 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     manifest = JSON.parse(response.body)
     assert_equal "Empresa A", manifest.fetch("name")
     assert_equal "Aguas A", manifest.fetch("short_name")
-    assert_equal "/repartidor/hoy", manifest.fetch("id")
+    assert_equal driver_today_path(company_id: @company_a.id), manifest.fetch("id")
+    assert_equal driver_today_path(company_id: @company_a.id), manifest.fetch("start_url")
+    assert_equal "/repartidor/", manifest.fetch("scope")
     assert_equal "private, no-store", response.headers["Cache-Control"]
     refute_includes response.body, "Empresa B"
+
+    get driver_today_path(company_id: @company_b.id)
+    assert_response :not_found
   end
 
   test "super admin uploads and removes a company logo without exposing it to another company" do
@@ -74,6 +79,7 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     logo_url = brand_logo_path(company_id: @company_a.id, size: :icon_192, v: @company_a.logo.blob.key)
     get logo_url
     assert_response :success
+    assert_equal "private, no-store", response.headers["Cache-Control"]
     assert_equal "image/png", response.media_type
     assert_equal 192, Vips::Image.new_from_buffer(response.body, "").width
     get pwa_manifest_path(company_id: @company_a.id)
@@ -88,10 +94,18 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
 
     @driver_b = @company_b.users.create!(name: "Repartidor B", email_address: "driver_b@rutahoy.test", password: "password123", role: "driver")
     sign_in_as(@driver_b)
+    get logo_url
+    assert_response :not_found
     get brand_logo_path(company_id: @company_b.id, size: :icon_192, v: @company_a.logo.blob.key)
     assert_response :not_found
     get pwa_manifest_path
-    assert_equal "Empresa B", JSON.parse(response.body).fetch("name")
+    company_b_manifest = JSON.parse(response.body)
+    assert_equal "Empresa B", company_b_manifest.fetch("name")
+    assert_equal driver_today_path(company_id: @company_b.id), company_b_manifest.fetch("id")
+
+    delete session_path
+    get logo_url
+    assert_redirected_to login_path
 
     patch super_admin_company_path(@company_a), params: { company: { name: "Intrusión" } }
     assert_equal "Empresa A", @company_a.reload.name
@@ -116,6 +130,58 @@ class AccessAndPlanningFlowTest < ActionDispatch::IntegrationTest
     refute @company_a.logo.attached?
   ensure
     file&.close!
+  end
+
+  test "replacing and removing a logo purges the previous files" do
+    @company_a.update_columns(depot_street: "Laprida", depot_locality_id: @loc.id)
+    files = [ [ 20, 80, 170 ], [ 170, 80, 20 ] ].map do |color|
+      Tempfile.new([ "logo", ".png" ]).tap do |file|
+        file.binmode
+        file.write(Vips::Image.black(64, 64).new_from_image(color).pngsave_buffer)
+        file.rewind
+      end
+    end
+    sign_in_as(@super_admin)
+    patch super_admin_company_path(@company_a), params: { company: { name: @company_a.name,
+      logo: Rack::Test::UploadedFile.new(files.first.path, "image/png") } }
+    first_blob = @company_a.reload.logo.blob
+    assert first_blob.service.exist?(first_blob.key)
+
+    perform_enqueued_jobs(only: ActiveStorage::PurgeJob) do
+      patch super_admin_company_path(@company_a), params: { company: { name: @company_a.name,
+        logo: Rack::Test::UploadedFile.new(files.last.path, "image/png") } }
+    end
+    assert_response :redirect
+    refute_equal first_blob.id, @company_a.reload.logo.blob.id
+    refute ActiveStorage::Blob.exists?(first_blob.id)
+    refute first_blob.service.exist?(first_blob.key)
+
+    second_blob = @company_a.logo.blob
+    perform_enqueued_jobs(only: ActiveStorage::PurgeJob) do
+      patch super_admin_company_path(@company_a), params: { company: { name: @company_a.name, remove_logo: "1" } }
+    end
+    refute @company_a.reload.logo.attached?
+    refute ActiveStorage::Blob.exists?(second_blob.id)
+    refute second_blob.service.exist?(second_blob.key)
+  ensure
+    files&.each(&:close!)
+  end
+
+  test "logo file validation rejects oversized and oversized dimensions" do
+    files = [ Tempfile.new([ "large", ".png" ]), Tempfile.new([ "wide", ".png" ]) ]
+    files.first.binmode
+    files.first.write("x" * (Companies::LogoUpload::MAX_BYTES + 1))
+    files.first.rewind
+    files.last.binmode
+    files.last.write(Vips::Image.black(4097, 1).new_from_image([ 20, 80, 170 ]).pngsave_buffer)
+    files.last.rewind
+
+    assert_equal "El logo debe pesar menos de 5 MB.", Companies::LogoUpload.validate(
+      Rack::Test::UploadedFile.new(files.first.path, "image/png"))
+    assert_equal "El logo debe medir entre 1 y 4096 píxeles por lado.", Companies::LogoUpload.validate(
+      Rack::Test::UploadedFile.new(files.last.path, "image/png"))
+  ensure
+    files&.each(&:close!)
   end
 
   test "super_admin can create a new company and initial admin" do

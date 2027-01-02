@@ -53,6 +53,12 @@
             root.innerHTML = '<div class="rh-card p-6">Conectate e ingresá para descargar tu reparto antes de usarlo sin conexión.</div>';
             return;
           }
+          const installedCompany = new URLSearchParams(location.search).get('company_id');
+          if (installedCompany && installedCompany !== String(context.companyId)) {
+            root.removeAttribute('data-controller');
+            root.innerHTML = '<div class="rh-card p-6">Este acceso directo pertenece a otra empresa. Conectate con la cuenta correspondiente.</div>';
+            return;
+          }
           root.dataset.driverPwaCompanyIdValue = context.companyId;
           root.dataset.driverPwaUserIdValue = context.userId;
           root.dataset.driverPwaBusinessTypeValue = context.businessType;
@@ -62,8 +68,13 @@
           root.dataset.driverPwaTodayUrlValue = '/repartidor/hoy.json?date=' + encodeURIComponent(context.date);
           const companyName = context.companyName || 'RutaHoy';
           root.querySelector('[data-driver-brand-name]').textContent = companyName;
+          if (context.logoData && context.logoData.startsWith('data:image/png;base64,')) {
+            root.querySelector('.driver-brand img').src = context.logoData;
+            document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach((link) => { link.href = context.logoData; });
+          }
           document.title = 'Repartidor · ' + companyName;
           document.querySelector('meta[name="apple-mobile-web-app-title"]').content = context.shortName || companyName;
+          document.querySelector('meta[name="application-name"]').content = companyName;
           root.dataset.offlineShell = 'true';
           const water = context.businessType === 'water_delivery';
           root.querySelectorAll('[data-offline-water-only]').forEach((item) => {

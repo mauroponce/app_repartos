@@ -24,7 +24,7 @@
       </div>
     <% end %>
     <%= render "company_fields", f: f, company: @company, provinces: @provinces %>
-    <section class="space-y-3 border-t pt-5" style="border-color:var(--stroke)" data-controller="logo-preview">
+    <section class="space-y-3 border-t pt-5" style="border-color:var(--stroke)" data-controller="logo-preview" data-logo-preview-default-logo-value="/icon.png">
       <h2 class="text-[16px] font-bold">Identidad visual</h2>
       <p class="text-[12px]" style="color:var(--muted)">El nombre comercial se edita arriba. La identidad se aplica al panel y a la aplicación del repartidor.</p>
       <label class="rh-field max-w-sm"><span>Nombre corto de la aplicación</span><%= f.text_field :driver_app_short_name, maxlength: 16, class: "rh-input", placeholder: "Se abrevia automáticamente si queda vacío" %></label>
@@ -33,7 +33,7 @@
         <img src="<%= BrandIdentity.new(@company).logo_url %>" alt="Vista previa del logo" class="w-12 h-12 object-contain" data-logo-preview-target="image">
         <strong class="truncate min-w-0" data-logo-preview-target="name"><%= @company.name %></strong>
       </div>
-      <% if @company.logo.attached? %><label class="flex items-center gap-2 text-[13px]"><%= check_box_tag "company[remove_logo]", "1", false %> Eliminar logo y usar el predeterminado</label><% end %>
+      <% if @company.logo.attached? %><label class="flex items-center gap-2 text-[13px]"><%= check_box_tag "company[remove_logo]", "1", false, data: { logo_preview_target: "remove", action: "change->logo-preview#removeChanged" } %> Eliminar logo y usar el predeterminado</label><% end %>
     </section>
     <section class="space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
